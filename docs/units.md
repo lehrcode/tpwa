@@ -256,7 +256,7 @@ if Fehler <> 0 then WriteLn('Fehler ', Fehler);
 | `RmDir(Pfad: string)` | Löscht ein leeres Verzeichnis. |
 | `GetDir(Laufwerk: Byte; var S: string)` | Liefert das aktuelle Verzeichnis als `/pfad` (normalisiert, die Wurzel als `/`); `Laufwerk` wird ignoriert. |
 
-### Strings
+### Pascal Strings
 
 | Signatur | Beschreibung |
 | --- | --- |
