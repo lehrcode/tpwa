@@ -12,7 +12,7 @@ import (
 	"runtime/debug"
 	"time"
 
-	"github.com/lehrcode/wasmpascal/internal/compilereq"
+	"github.com/lehrcode/tpwa/internal/compilereq"
 )
 
 // serve ist "pascal serve": Compiler-Server im Dauerbetrieb. Je Zeile auf

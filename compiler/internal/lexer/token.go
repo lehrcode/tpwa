@@ -1,6 +1,6 @@
 package lexer
 
-import "github.com/lehrcode/wasmpascal/compiler/internal/source"
+import "github.com/lehrcode/tpwa/compiler/internal/source"
 
 // Kind ist die Art eines Tokens.
 type Kind int

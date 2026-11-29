@@ -11,7 +11,7 @@ import (
 	"testing/fstest"
 	"time"
 
-	"github.com/lehrcode/wasmpascal/runner"
+	"github.com/lehrcode/tpwa/runner"
 )
 
 // compileSrc übersetzt main.pas mit src und einem Zeitlimit von 2 s.

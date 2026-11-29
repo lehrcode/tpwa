@@ -3,7 +3,7 @@ package analysis
 import (
 	"testing"
 
-	"github.com/lehrcode/wasmpascal/compiler/internal/ir"
+	"github.com/lehrcode/tpwa/compiler/internal/ir"
 )
 
 func TestMarkSuspendable(t *testing.T) {

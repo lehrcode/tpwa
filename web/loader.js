@@ -1,9 +1,9 @@
-// WasmPascal-Loader für Programme, die mit `pascal build -target gojs`
+// TPWA-Loader für Programme, die mit `pascal build -target gojs`
 // übersetzt wurden. Er setzt auf wasm_exec.js aus der Go-Distribution auf
 // (vorher laden; im Browser als <script>, in Node.js per require) und läuft
 // im Browser wie in Node.js.
 //
-//   const result = await WasmPascal.run(wasmBytes, {
+//   const result = await Tpwa.run(wasmBytes, {
 //     args: ["prog", "a", "b"],          // argv[0] ist der Programmname
 //     write(fd, bytes) { … },            // Ausgabe (UTF-8), fd 1 oder 2
 //     readLine() { return Promise },     // nächstes Stück Eingabe, "" oder null = Ende
@@ -11,7 +11,7 @@
 //     env,                               // Umgebung { NAME: "WERT" } (optional)
 //     signal,                            // AbortSignal zum Abbrechen (optional)
 //   });
-//   // result = { exitCode, error }  (error: WasmPascal.RuntimeError oder null)
+//   // result = { exitCode, error }  (error: Tpwa.RuntimeError oder null)
 //
 // Ein Laufzeitfehler erscheint wie unter WASI als Meldung
 // "Runtime error NNN at datei.pas(zeile) in Prozedur" auf fd 2, nachdem die
@@ -41,7 +41,7 @@
 	if (typeof module === "object" && module.exports) {
 		module.exports = factory();
 	} else {
-		root.WasmPascal = factory();
+		root.Tpwa = factory();
 	}
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
 	"use strict";
@@ -81,7 +81,7 @@
 			return;
 		}
 		if (typeof Go !== "function" || !globalThis.fs) {
-			throw new Error("WasmPascal: wasm_exec.js muss vor loader.js geladen werden");
+			throw new Error("TPWA: wasm_exec.js muss vor loader.js geladen werden");
 		}
 		const fs = globalThis.fs;
 		const orig = fs.writeSync;
@@ -110,9 +110,9 @@
 	}
 
 	// readLines liest Datei- und Prozedurnamen aus der Custom Section
-	// wasmpascal.lines.
+	// tpwa.lines.
 	function readLines(module) {
-		const sections = WebAssembly.Module.customSections(module, "wasmpascal.lines");
+		const sections = WebAssembly.Module.customSections(module, "tpwa.lines");
 		if (sections.length === 0) {
 			return null;
 		}
@@ -123,7 +123,7 @@
 			let shift = 0;
 			for (;;) {
 				if (pos >= b.length) {
-					throw new Error("wasmpascal.lines: unerwartetes Ende");
+					throw new Error("tpwa.lines: unerwartetes Ende");
 				}
 				const c = b[pos++];
 				v += (c & 0x7f) * 2 ** shift;
@@ -502,7 +502,7 @@
 		// Umgebung: genau opts.env; ohne opts.env nur der UTC-Versatz für die
 		// Ortszeit der Unit Dos (wie Go unter GOOS=js: einmal beim Start).
 		go.env = opts.env ? Object.assign({}, opts.env)
-			: { WASMPASCAL_UTC_OFFSET: String(-new Date().getTimezoneOffset()) };
+			: { UTC_OFFSET_MIN: String(-new Date().getTimezoneOffset()) };
 		let memory = null;
 		go.importObject.wasi_snapshot_preview1 = wasiFiles(() => memory, opts.files);
 		const { module, instance } = await instantiate(source, go.importObject);
@@ -640,7 +640,7 @@
 
 			// vom Programm aufgerufen, wenn es eine Eingabe braucht; f setzt
 			// es fort und darf nicht schon während dieses Aufrufs laufen
-			go.wasmPascalReadLine = (f) => {
+			go.tpwaReadLine = (f) => {
 				Promise.resolve()
 					.then(() => (opts.readLine ? opts.readLine() : null))
 					.then((line) => {

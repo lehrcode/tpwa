@@ -7,10 +7,10 @@ import (
 	"math"
 	"path"
 
-	"github.com/lehrcode/wasmpascal/compiler/internal/analysis"
-	"github.com/lehrcode/wasmpascal/compiler/internal/ir"
-	"github.com/lehrcode/wasmpascal/compiler/internal/types"
-	"github.com/lehrcode/wasmpascal/compiler/internal/wasm"
+	"github.com/lehrcode/tpwa/compiler/internal/analysis"
+	"github.com/lehrcode/tpwa/compiler/internal/ir"
+	"github.com/lehrcode/tpwa/compiler/internal/types"
+	"github.com/lehrcode/tpwa/compiler/internal/wasm"
 )
 
 // Options steuert die Codegenerierung.
@@ -19,7 +19,7 @@ type Options struct {
 	// Das prüft, dass jede Variable auslagerbar ist (Voraussetzung für die
 	// anhaltefähigen Prozeduren aus Etappe 8).
 	ForceFrame bool
-	// NoLines lässt Name Section und wasmpascal.lines weg.
+	// NoLines lässt Name Section und tpwa.lines weg.
 	NoLines bool
 	// GoJS erzeugt die Schnittstelle von GOOS=js (Exporte run, resume, getsp,
 	// mem) statt _start für WASI.
@@ -31,7 +31,7 @@ type Options struct {
 const (
 	globalSP   = 0 // Schatten-Stack-Zeiger
 	globalCode = 1 // Nummer des Laufzeitfehlers (0: echter WASM-Trap)
-	globalFile = 2 // Datei der aktuellen Anweisung (Index in wasmpascal.lines)
+	globalFile = 2 // Datei der aktuellen Anweisung (Index in tpwa.lines)
 	globalLine = 3 // Zeile der aktuellen Anweisung
 	globalFunc = 4 // Funktionsindex der aktuellen Prozedur
 
@@ -750,7 +750,7 @@ func (g *generator) nameSection() wasm.Custom {
 	return wasm.Custom{Name: "name", Bytes: append(b, names...)}
 }
 
-// linesSection erzeugt wasmpascal.lines: Version, Dateinamen und je Funktion
+// linesSection erzeugt tpwa.lines: Version, Dateinamen und je Funktion
 // Index, Anzeigename, Datei und Zeile der Deklaration. Der Runner übersetzt
 // damit die Laufzeitfehler-Globalen in eine Meldung. Eingebettet wird nur der
 // Dateiname ohne Verzeichnis, damit das Modul keine Hostpfade enthält.
@@ -767,7 +767,7 @@ func (g *generator) linesSection() wasm.Custom {
 		b = wasm.AppendU32(b, uint32(f.Pos.File))
 		b = wasm.AppendU32(b, uint32(f.Pos.Line))
 	}
-	return wasm.Custom{Name: "wasmpascal.lines", Bytes: b}
+	return wasm.Custom{Name: "tpwa.lines", Bytes: b}
 }
 
 func appendName(b []byte, s string) []byte {

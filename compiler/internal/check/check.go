@@ -5,9 +5,9 @@ package check
 
 import (
 	"context"
-	"github.com/lehrcode/wasmpascal/compiler/internal/ast"
-	"github.com/lehrcode/wasmpascal/compiler/internal/source"
-	"github.com/lehrcode/wasmpascal/compiler/internal/types"
+	"github.com/lehrcode/tpwa/compiler/internal/ast"
+	"github.com/lehrcode/tpwa/compiler/internal/source"
+	"github.com/lehrcode/tpwa/compiler/internal/types"
 )
 
 // Mode beschreibt, was ein Ausdruck bezeichnet.

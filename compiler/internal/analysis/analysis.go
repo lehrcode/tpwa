@@ -2,7 +2,7 @@
 // Anhaltefähigkeit (PLAN.md, Scheduler).
 package analysis
 
-import "github.com/lehrcode/wasmpascal/compiler/internal/ir"
+import "github.com/lehrcode/tpwa/compiler/internal/ir"
 
 // CallGraph ordnet jeder Funktion ihre direkten Aufrufer zu.
 type CallGraph map[*ir.Func][]*ir.Func

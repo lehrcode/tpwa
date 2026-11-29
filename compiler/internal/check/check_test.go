@@ -10,11 +10,11 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/lehrcode/wasmpascal/compiler/internal/ast"
-	"github.com/lehrcode/wasmpascal/compiler/internal/lexer"
-	"github.com/lehrcode/wasmpascal/compiler/internal/parser"
-	"github.com/lehrcode/wasmpascal/compiler/internal/source"
-	"github.com/lehrcode/wasmpascal/rtl"
+	"github.com/lehrcode/tpwa/compiler/internal/ast"
+	"github.com/lehrcode/tpwa/compiler/internal/lexer"
+	"github.com/lehrcode/tpwa/compiler/internal/parser"
+	"github.com/lehrcode/tpwa/compiler/internal/source"
+	"github.com/lehrcode/tpwa/rtl"
 )
 
 var update = flag.Bool("update", false, "Golden-Files (*.sym) neu schreiben")
@@ -247,8 +247,8 @@ func TestErrors(t *testing.T) {
 		{"vor deklaration", "var a: Integer; begin a := b end. var b: Integer;", "t.pas(1,28): Error 3: Unknown identifier (b)"},
 		{"result doppelt", "function F: Integer; var Result: Integer; begin end; begin end.", "t.pas(1,26): Error 4: Duplicate identifier (Result)"},
 		{"result als parameter", "function F(result: Integer): Integer; begin end; begin end.", "t.pas(1,12): Error 4: Duplicate identifier (result)"},
-		{"nicht unterstützt", "var p: Pointer; begin p := Ptr(CSeg, 0) end.", "t.pas(1,32): Error 902: Not supported by WasmPascal (CSeg)"},
-		{"mem", "begin Mem[0] := 1 end.", "t.pas(1,7): Error 902: Not supported by WasmPascal (Mem)"},
+		{"nicht unterstützt", "var p: Pointer; begin p := Ptr(CSeg, 0) end.", "t.pas(1,32): Error 902: Not supported by TPWA (CSeg)"},
+		{"mem", "begin Mem[0] := 1 end.", "t.pas(1,7): Error 902: Not supported by TPWA (Mem)"},
 		{"unit fehlt", "uses Crt; begin end.", "t.pas(1,6): Error 15: File not found (Crt.pas)"},
 		// Typen
 		{"typbezeichner erwartet", "var x: Integer; y: x; begin end.", "t.pas(1,20): Error 12: Type identifier expected"},

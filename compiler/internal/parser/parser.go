@@ -3,9 +3,9 @@
 package parser
 
 import (
-	"github.com/lehrcode/wasmpascal/compiler/internal/ast"
-	"github.com/lehrcode/wasmpascal/compiler/internal/lexer"
-	"github.com/lehrcode/wasmpascal/compiler/internal/source"
+	"github.com/lehrcode/tpwa/compiler/internal/ast"
+	"github.com/lehrcode/tpwa/compiler/internal/lexer"
+	"github.com/lehrcode/tpwa/compiler/internal/source"
 )
 
 // Parse liest ein Programm oder eine Unit. Text nach dem abschließenden
@@ -172,7 +172,7 @@ func (p *parser) isDirective(name string) bool {
 	return p.tok.Kind == lexer.Ident && p.tok.Name == name
 }
 
-// unsupported meldet Sprachmittel, die WasmPascal bewusst weglässt.
+// unsupported meldet Sprachmittel, die TPWA bewusst weglässt.
 func (p *parser) unsupported() {
 	if p.tok.Kind == lexer.Inline {
 		p.fail(p.tok.Pos, source.ErrNotSupported, "inline")

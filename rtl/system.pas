@@ -1,4 +1,4 @@
-{ System-Unit von WasmPascal.
+{ System-Unit von TPWA.
 
   Sie wird implizit vor jedem Programm uebersetzt. Routinen, deren Name mit
   einem Unterstrich beginnt, ruft der Compiler fuer Sprachmittel und
@@ -1229,7 +1229,7 @@ end;
   Argumente und Ergebnisse liegen ab sp+8 in 8-Byte-Faechern. JS-Werte sind
   8-Byte-Referenzen (NaN-Boxing, siehe wasm_exec.js). Eingaben liefert der
   Loader (web/loader.js) zeilenweise: Das Programm ruft
-  go.wasmPascalReadLine(f) am Go-Objekt auf; der Loader ruft die
+  go.tpwaReadLine(f) am Go-Objekt auf; der Loader ruft die
   Callback-Funktion f spaeter (nie innerhalb dieses Aufrufs) mit dem
   naechsten Stueck Eingabe auf, ein leerer String bedeutet Dateiende. }
 
@@ -1437,7 +1437,7 @@ begin
     if GoCall(GoObjRef, '_makeFuncWrapper', Num, InputFn) then
       HasInputFn := True
   end;
-  if HasInputFn and GoCall(GoObjRef, 'wasmPascalReadLine', InputFn, R) then
+  if HasInputFn and GoCall(GoObjRef, 'tpwaReadLine', InputFn, R) then
     WaitingInput := True
   else
   begin

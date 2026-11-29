@@ -1,4 +1,4 @@
-package wasmpascal_test
+package tpwa_test
 
 import (
 	"bytes"
@@ -15,7 +15,7 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/lehrcode/wasmpascal/compiler"
+	"github.com/lehrcode/tpwa/compiler"
 )
 
 // TestProgramsGoJS führt die Testprogramme unter testdata/ mit dem Ziel gojs
@@ -56,7 +56,7 @@ var runtimeErrorLine = regexp.MustCompile(`(?m)^Runtime error (\d+)[^\n]*\n\z`)
 // Ausgabe im Format von result. Ist root nicht leer, ist es die Wurzel für
 // Dateizugriffe; das Modul selbst liegt außerhalb davon.
 func (h harness) runNode(ctx context.Context, wasm []byte, args []string, stdin io.Reader, root string, env []string) (string, string, error) {
-	bin, err := os.MkdirTemp("", "wasmpascal-gojs-")
+	bin, err := os.MkdirTemp("", "tpwa-gojs-")
 	if err != nil {
 		return "", "", err
 	}

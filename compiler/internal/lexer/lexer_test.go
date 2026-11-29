@@ -7,7 +7,7 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/lehrcode/wasmpascal/compiler/internal/source"
+	"github.com/lehrcode/tpwa/compiler/internal/source"
 )
 
 // lexAll zerlegt main.pas aus files (oder src, wenn files nil ist) vollständig.
@@ -188,7 +188,7 @@ func TestDirectives(t *testing.T) {
 		{"ifndef", "{$IFNDEF X} a {$ELSE} b {$ENDIF}", "id:a"},
 		{"groß/klein egal", "{$define Foo}{$ifdef FOO}a{$endif}", "id:a"},
 		{"undef", "{$DEFINE X}{$UNDEF X}{$IFDEF X}a{$ELSE}b{$ENDIF}", "id:b"},
-		{"vordefiniert", "{$IFDEF VER50}a{$ENDIF}{$IFDEF WASMPASCAL}b{$ENDIF}{$IFDEF MSDOS}c{$ENDIF}", "id:a id:b"},
+		{"vordefiniert", "{$IFDEF VER50}a{$ENDIF}{$IFDEF TPWA}b{$ENDIF}{$IFDEF MSDOS}c{$ENDIF}", "id:a id:b"},
 		{"aus den optionen", "{$IFDEF opt}a{$ENDIF}", "id:a"},
 		{"verschachtelt inaktiv", "{$IFDEF NOPE} {$IFDEF VER50} a {$ELSE} b {$ENDIF} c {$ELSE} d {$ENDIF}", "id:d"},
 		{"verschachtelt aktiv", "{$IFDEF VER50} {$IFDEF NOPE} a {$ELSE} b {$ENDIF} c {$ENDIF}", "id:b id:c"},

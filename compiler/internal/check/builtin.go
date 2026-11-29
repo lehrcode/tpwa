@@ -3,10 +3,10 @@ package check
 import (
 	"strings"
 
-	"github.com/lehrcode/wasmpascal/compiler/internal/ast"
-	"github.com/lehrcode/wasmpascal/compiler/internal/lexer"
-	"github.com/lehrcode/wasmpascal/compiler/internal/source"
-	"github.com/lehrcode/wasmpascal/compiler/internal/types"
+	"github.com/lehrcode/tpwa/compiler/internal/ast"
+	"github.com/lehrcode/tpwa/compiler/internal/lexer"
+	"github.com/lehrcode/tpwa/compiler/internal/source"
+	"github.com/lehrcode/tpwa/compiler/internal/types"
 )
 
 // builtin prüft den Aufruf einer Standardprozedur oder -funktion. args ist nil

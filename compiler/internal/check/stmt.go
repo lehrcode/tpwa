@@ -1,9 +1,9 @@
 package check
 
 import (
-	"github.com/lehrcode/wasmpascal/compiler/internal/ast"
-	"github.com/lehrcode/wasmpascal/compiler/internal/source"
-	"github.com/lehrcode/wasmpascal/compiler/internal/types"
+	"github.com/lehrcode/tpwa/compiler/internal/ast"
+	"github.com/lehrcode/tpwa/compiler/internal/source"
+	"github.com/lehrcode/tpwa/compiler/internal/types"
 )
 
 // ---------------------------------------------------------------------------

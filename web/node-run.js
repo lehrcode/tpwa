@@ -7,7 +7,7 @@
 // Mit --dir bekommt das Programm das Verzeichnis verz als Wurzel für
 // Dateizugriffe; ohne --dir scheitert jeder Dateizugriff mit E/A-Fehler 5.
 // --env gibt die Umgebung dieses Prozesses weiter (dazu den UTC-Versatz in
-// WASMPASCAL_UTC_OFFSET), --setenv einzelne Variablen, --emptyenv eine leere
+// UTC_OFFSET_MIN), --setenv einzelne Variablen, --emptyenv eine leere
 // Umgebung (für Tests); ohne alles bekommt das Programm nur den UTC-Versatz.
 "use strict";
 
@@ -15,7 +15,7 @@ const fs = require("fs");
 const path = require("path");
 
 require("./wasm_exec.js");
-const WasmPascal = require("./loader.js");
+const Tpwa = require("./loader.js");
 
 // lines liefert stdin stückweise: jede Zeile mit ihrem Zeilenende, am Ende
 // den Rest ohne Zeilenende, danach null.
@@ -68,7 +68,7 @@ function stdinLines() {
 	};
 }
 
-// dirHost ist der Datei-Host für WasmPascal.run (Option files): Nodes fs,
+// dirHost ist der Datei-Host für Tpwa.run (Option files): Nodes fs,
 // mit allen Pfaden unterhalb von root. Der Loader liefert nur normalisierte
 // Pfade ohne ".." oberhalb der Wurzel.
 function dirHost(root) {
@@ -111,8 +111,8 @@ async function main() {
 		}
 		if (opt === "--env") {
 			env = Object.assign(env || {}, process.env);
-			if (env.WASMPASCAL_UTC_OFFSET === undefined) {
-				env.WASMPASCAL_UTC_OFFSET = String(-new Date().getTimezoneOffset());
+			if (env.UTC_OFFSET_MIN === undefined) {
+				env.UTC_OFFSET_MIN = String(-new Date().getTimezoneOffset());
 			}
 			continue;
 		}
@@ -138,7 +138,7 @@ async function main() {
 		return 2;
 	}
 	const name = path.basename(file, path.extname(file));
-	const result = await WasmPascal.run(fs.readFileSync(file), {
+	const result = await Tpwa.run(fs.readFileSync(file), {
 		args: [name, ...args],
 		write(fd, bytes) {
 			(fd === 2 ? process.stderr : process.stdout).write(bytes);

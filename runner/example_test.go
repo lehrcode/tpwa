@@ -7,8 +7,8 @@ import (
 	"os"
 	"testing/fstest"
 
-	"github.com/lehrcode/wasmpascal/compiler"
-	"github.com/lehrcode/wasmpascal/runner"
+	"github.com/lehrcode/tpwa/compiler"
+	"github.com/lehrcode/tpwa/runner"
 )
 
 // Übersetzt die Fakultät mit compiler.Compile und führt sie mit runner.Run aus.
@@ -59,7 +59,7 @@ func ExampleRuntimeError() {
 }
 
 // Die Umgebung des Programms; die Unit Dos liest sie mit GetEnv und nimmt
-// die Ortszeit aus WASMPASCAL_UTC_OFFSET.
+// die Ortszeit aus UTC_OFFSET_MIN.
 func ExampleRun_env() {
 	src := fstest.MapFS{"gruss.pas": {Data: []byte(`program Gruss;
 uses Dos;
@@ -74,7 +74,7 @@ end.
 	}
 	if _, err := runner.Run(context.Background(), res.Wasm, runner.Options{
 		Stdout: os.Stdout,
-		Env:    []string{"NAME=Ada", "WASMPASCAL_UTC_OFFSET=60"},
+		Env:    []string{"NAME=Ada", "UTC_OFFSET_MIN=60"},
 	}); err != nil {
 		fmt.Println(err)
 	}

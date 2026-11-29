@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/lehrcode/wasmpascal/compiler/internal/lexer"
+	"github.com/lehrcode/tpwa/compiler/internal/lexer"
 )
 
 // Sprint gibt den Baum als eingerückten S-Ausdruck aus (für Golden-Tests).

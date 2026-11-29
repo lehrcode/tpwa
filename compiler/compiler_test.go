@@ -9,8 +9,8 @@ import (
 	"testing/fstest"
 	"time"
 
-	"github.com/lehrcode/wasmpascal/compiler/internal/source"
-	"github.com/lehrcode/wasmpascal/runner"
+	"github.com/lehrcode/tpwa/compiler/internal/source"
+	"github.com/lehrcode/tpwa/runner"
 )
 
 func TestDiagnosticError(t *testing.T) {

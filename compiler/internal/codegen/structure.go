@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"sort"
 
-	"github.com/lehrcode/wasmpascal/compiler/internal/ir"
-	"github.com/lehrcode/wasmpascal/compiler/internal/wasm"
+	"github.com/lehrcode/tpwa/compiler/internal/ir"
+	"github.com/lehrcode/tpwa/compiler/internal/wasm"
 )
 
 // Strukturierter Kontrollfluss nach N. Ramsey, "Beyond Relooper: Recursive

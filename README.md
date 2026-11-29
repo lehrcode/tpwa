@@ -1,10 +1,10 @@
-# WasmPascal
+# Turbo Pascal WebAssembly (TPWA)
 
 Ein Compiler für Turbo Pascal 5.0 (mit einigen Erweiterungen aus TP 7 und
 Delphi) nach WebAssembly, geschrieben in Go. Die Laufzeit ist
 selbst in Pascal geschrieben. Übersetzte Programme laufen unter WASI (z. B.
 mit wazero oder Node.js) oder im Browser; der Compiler selbst läuft auch als
-WebAssembly im Browser.
+WebAssembly im Browser. Bis Version 0.3 hieß das Projekt WasmPascal.
 
 ```pascal
 program Mittelwert;
@@ -39,14 +39,15 @@ end.
   typisierten Konstanten und prozeduralen Typen (`type TFunc = function(X:
   Real): Real`, Funktionsparameter, Tabellen von Routinen); Exit-Prozeduren
   über `ExitProc`, auch nach Laufzeitfehlern, und `RunError`. `Comp` ist wie
-  in TP eine 64-Bit-Ganzzahl im Speicher. Dazu `Int64`, Host-Funktionen
-  über `external 'modul'` (aus Go mit `runner.Options.Imports`), `PChar` mit
-  der Unit `Strings` wie in TP 7 für Texte über 255 Bytes (Literale
-  schreibgeschützt), initialisierte Variablen (`var A: Integer = 5;`),
-  `Result`, `Break`/`Continue`, `Low`/`High`,
+  in TP eine 64-Bit-Ganzzahl im Speicher. `Integer` hat 32 Bit, `Word` und
+  `SmallInt` 16 Bit wie in TP.
+- **Erweiterungen:** `PChar` mit erweiterter Syntax und Unit `Strings` wie
+  in TP 7 für Texte über 255 Bytes (Literale schreibgeschützt),
+  initialisierte Variablen (`var A: Integer = 5;`), `Int64`,
+  Host-Funktionen über `external 'modul'` (aus Go mit
+  `runner.Options.Imports`), `Result`, `Break`/`Continue`, `Low`/`High`,
   `const`-Parameter, `for … in`, Funktionen mit Record- oder
-  Array-Ergebnis, `SmallInt` und `WideChar`. `Integer` hat 32 Bit, `Word`
-  und `SmallInt` 16 Bit wie in TP.
+  Array-Ergebnis, `SmallInt` und `WideChar`.
 - **Unicode:** Texte sind UTF-8, `string` bleibt der ShortString mit 255
   Bytes. Ein `WideChar` hält ein Zeichen bis U+FFFF (`W := 'ä'`,
   `W := #$20AC`) und wird als String zu UTF-8; `UTF8Length`, `UTF8Next`,
@@ -60,18 +61,21 @@ end.
   Dateien samt `FileMode`, Verzeichnisse, Strings, Mathematik, Heap), `Crt`
   (Farben, `ClrScr`, `GotoXY`, `Delay`, `ReadKey` zeilenweise) und `Dos`
   (Datum und Uhrzeit in Ortszeit, `FindFirst`/`FindNext`, `GetFAttr`,
-  `GetFTime`, `FExpand`, `FSplit`, `FSearch`, `GetEnv`). Alles Nutzbare beschreibt
+  `GetFTime`, `FExpand`, `FSplit`, `FSearch`, `GetEnv`) sowie `Strings`
+  (`StrLen`, `StrCopy`, `StrCat`, `StrPos`, `StrNew`, … wie in TP 7). Alles Nutzbare beschreibt
   [docs/units.md](docs/units.md); `WhereX`, `WhereY`, `Window` und
   `KeyPressed` fehlen.
 - **Ziele:** WASI (CLI mit wazero, `node:wasi`, …) und `gojs` für Browser und
   Node.js. Eingaben, `Delay` und lange Ausgaben halten das Programm an, statt
   den Browser zu blockieren. Dateien gibt es unter beiden Zielen, unter `gojs`
   über einen Datei-Host des Loaders.
+- **Kleine Module:** Ins Modul kommt nur, was das Programm erreicht; „Hallo
+  Welt“ ist rund 4,6 KB groß, mit `uses Crt, Dos` rund 9 KB.
 - **Robust für fremde Quelltexte:** einstellbare Grenzen für Quelltextmenge,
   Schachtelung, Tokens, statische Daten und Stack, Abbruch über `ctx`,
   geprüft mit Extremfällen und Fuzzing.
 
-Wo und warum WasmPascal von Turbo Pascal abweicht, steht in
+Wo und warum TPWA von Turbo Pascal abweicht, steht in
 [docs/abweichungen.md](docs/abweichungen.md), was sich zwischen den Versionen
 geändert hat, in [CHANGELOG.md](CHANGELOG.md).
 
@@ -81,6 +85,12 @@ Voraussetzung ist Go 1.27.4 oder neuer. Im ausgecheckten Repository:
 
 ```bash
 go install ./cmd/pascal
+```
+
+Ohne Checkout:
+
+```bash
+go install github.com/lehrcode/tpwa/cmd/pascal@latest
 ```
 
 ```bash
@@ -283,7 +293,7 @@ GOOS=js GOARCH=wasm go build -ldflags=-s -trimpath -o web/compiler.wasm ./cmd/pa
     console.log(r.error);                 // mit r.file, r.line, r.column, r.code
     return;
   }
-  const result = await WasmPascal.run(r.wasm, {
+  const result = await Tpwa.run(r.wasm, {
     args: ["hallo"],
     write: (fd, bytes) => console.log(new TextDecoder().decode(bytes)),
     readLine: async () => prompt("Eingabe:"),   // "" oder null = Ende der Eingabe
@@ -294,7 +304,7 @@ GOOS=js GOARCH=wasm go build -ldflags=-s -trimpath -o web/compiler.wasm ./cmd/pa
 ```
 
 Dateizugriffe des Programms gehen unter `gojs` an die Option `files` von
-`WasmPascal.run`: einen synchronen Host mit einer Teilmenge der Node-API `fs`
+`Tpwa.run`: einen synchronen Host mit einer Teilmenge der Node-API `fs`
 (`openSync`, `readSync`, `writeSync`, `statSync`, `mkdirSync`, …; Vertrag im
 Kopf von `web/loader.js`). Ohne `files` ergibt jeder Dateizugriff E/A-Fehler 5.
 In Node.js genügt:
@@ -316,10 +326,11 @@ Start und Schnittstellen beschreibt [web/README.md](web/README.md).
 
 | Datei | Inhalt |
 | --- | --- |
-| [docs/units.md](docs/units.md) | Referenz der Units System, Crt und Dos: Typen, Routinen, Laufzeitfehler |
-| [docs/abweichungen.md](docs/abweichungen.md) | Wo und warum WasmPascal von Turbo Pascal 5.0 abweicht |
+| [docs/units.md](docs/units.md) | Referenz der Units System, Crt, Dos und Strings: Typen, Routinen, Laufzeitfehler |
+| [docs/abweichungen.md](docs/abweichungen.md) | Wo und warum TPWA von Turbo Pascal 5.0 abweicht |
 | [CHANGELOG.md](CHANGELOG.md) | Änderungen je Version |
-| [PLAN.md](PLAN.md) | Sprachumfang, Erweiterungen, Typabbildung, Speichermodell, Architektur, Etappen |
+| [PLAN.md](PLAN.md) | Sprachumfang, Erweiterungen, Typabbildung, Speichermodell, Architektur, offene Etappen |
+| [docs/etappen.md](docs/etappen.md) | Erledigte Etappen mit allen Entscheidungen |
 | [web/README.md](web/README.md) | Browser-Demo, Loader mit Datei-Host, `pascalCompile`, Node-Werkzeuge |
 | [testdata/README.md](testdata/README.md) | Aufbau der Testprogramme, Fuzzing |
 | [CLAUDE.md](CLAUDE.md) | Arbeitsregeln für die Weiterentwicklung |

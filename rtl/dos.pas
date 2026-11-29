@@ -1,8 +1,8 @@
-{ Unit Dos von WasmPascal (docs/etappen.md, Etappen 7 und 15).
+{ Unit Dos von TPWA (docs/etappen.md, Etappen 7 und 15).
 
   Datum und Uhrzeit kommen aus der Uhr des Ziels (System._Clock) und gelten
   in Ortszeit: Den Versatz zu UTC liest die Unit beim Start aus der
-  Umgebungsvariable WASMPASCAL_UTC_OFFSET (Minuten oestlich von UTC; pascal
+  Umgebungsvariable UTC_OFFSET_MIN (Minuten oestlich von UTC; pascal
   run und web/loader.js setzen sie). Fehlt sie, gilt UTC. Der Versatz bleibt
   fuer den ganzen Lauf gleich.
 
@@ -501,7 +501,7 @@ var
 
 begin
   DosError := 0;
-  Val(GetEnv('WASMPASCAL_UTC_OFFSET'), OffsetMin, Code);
+  Val(GetEnv('UTC_OFFSET_MIN'), OffsetMin, Code);
   if Code <> 0 then
     OffsetMin := 0
 end.

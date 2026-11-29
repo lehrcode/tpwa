@@ -1,7 +1,7 @@
-# CLAUDE.md – WasmPascal
+# CLAUDE.md – Turbo Pascal WebAssembly (TPWA)
 
 Turbo-Pascal-5.0-Compiler (plus einige TP-7-/Delphi-Erweiterungen) nach WebAssembly, geschrieben in Go.
-Modul `github.com/lehrcode/wasmpascal`, CLI `pascal` (`build` | `run` | `check` | `serve`).
+Modul `github.com/lehrcode/tpwa`, CLI `pascal` (`build` | `run` | `check` | `serve`).
 
 **Verbindlich ist [PLAN.md](PLAN.md).** Diese Datei fasst nur die Arbeitsregeln und die Typabbildung zusammen;
 bei Widerspruch gilt PLAN.md. Abweichungen von TP 5.0 stehen in `docs/abweichungen.md`.
@@ -70,7 +70,7 @@ Standardroutinen oder `rtl/*.pas` mitpflegen.
 - **Adressfunktionen:** `@x`/`Addr` = lineare Adresse (bei Routinen und Prozedurvariablen der Tabellenindex), `Ofs` als LongInt, `Seg` = 0, `Ptr(seg,ofs)` ignoriert `seg`,
   `CSeg`/`DSeg`/`SSeg`/`SPtr`/`PrefixSeg`/`FreePtr`/`FreeMin` sind Compilerfehler.
 - **Laufzeitfehler:** `Runtime error NNN at datei.pas(zeile) in Prozedur` (nur Dateiname, ohne Verzeichnis); Traps über Name Section und Custom Section
-  `wasmpascal.lines`; `-nolines` lässt beides weg. Nach dem Trap ruft der Host den Export `_exit(code, zeile)`
+  `tpwa.lines`; `-nolines` lässt beides weg. Nach dem Trap ruft der Host den Export `_exit(code, zeile)`
   (Exit-Prozeduren, `_ErrorExit` in `rtl/system.pas`); das Programm endet mit Exit-Code `ExitCode*2+1` (Meldung)
   bzw. `ExitCode*2` (`ErrorAddr = nil`). Programmende und `Halt` laufen über `_Halt` und die Kette.
 - **Zeichensatz:** durchgehend UTF-8, `Char` = Byte, `Length` zählt Bytes, Bezeichner nur ASCII. `WideChar` = ein
@@ -99,7 +99,7 @@ bleiben nur `_MemGrow`, `_MemSize`, `_HeapBase`, `_RunError`, `_Suspend` und `_G
 `external`: Aufrufe als `ir.HostCall`, Importe in Reihenfolge der ersten Verwendung; in der Funktionstabelle steht
 der Import selbst, mit Single/Comp an der Grenze eine Hüllfunktion. Host-Funktionen in Go: `runner.Options.Imports`
 (Adapter per Reflection, Speicher über `runner.Memory`). Laufzeitroutinen (`Func.RTL`) pflegen die Fehlerstelle nicht.
-Laufzeitfehler: exportierte Globale `__rt_*` plus Custom Section `wasmpascal.lines`, ausgewertet in
+Laufzeitfehler: exportierte Globale `__rt_*` plus Custom Section `tpwa.lines`, ausgewertet in
 `runner/rterror.go` bzw. `web/loader.js`; danach Export `_exit` (WASI mit eigener Treiberschleife wie `_start`,
 gojs über `resume` mit Global `globalRoot`).
 
@@ -111,7 +111,7 @@ Je Ziel getrennt sind Konsole, Eingabe, Uhr, Argumente und Anhaltepunkte (`SysWr
 (`web/node-run.js --dir`, übersprungen ohne `node`).
 Umgebung: WASI `environ_get`, unter gojs hinter `argv` (von `wasm_exec.js`); `runner.Options.Env`, Loader-Option `env`,
 Harness `name.env`; `name.wasi` (leer) lässt `TestProgramsGoJS` ein Programm auslassen (eigene `external`-Routinen,
-deren Test-Importe `internal/wasmtest.Imports` liefert). Die Unit Dos nimmt die Ortszeit aus `WASMPASCAL_UTC_OFFSET` (Minuten, beim Start gelesen).
+deren Test-Importe `internal/wasmtest.Imports` liefert). Die Unit Dos nimmt die Ortszeit aus `UTC_OFFSET_MIN` (Minuten, beim Start gelesen).
 
 Browser: `cmd/pascaljs` (nur `GOOS=js GOARCH=wasm`) legt `pascalCompile` an; `web/index.html` ist die Demo
 (Bau und Start in `web/README.md`). `TestWebCompiler` verlangt byte-gleiche Module wie der native Compiler.

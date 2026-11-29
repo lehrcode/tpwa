@@ -1,4 +1,4 @@
-package wasmpascal_test
+package tpwa_test
 
 import (
 	"bytes"
@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lehrcode/wasmpascal/compiler"
+	"github.com/lehrcode/tpwa/compiler"
 )
 
 // TestWebCompiler baut den Compiler für den Browser (cmd/pascaljs, GOOS=js),

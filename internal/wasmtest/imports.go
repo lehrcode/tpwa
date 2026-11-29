@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/lehrcode/wasmpascal/runner"
+	"github.com/lehrcode/tpwa/runner"
 )
 
 // Imports liefert das Modul "test" für Programme mit external-Routinen

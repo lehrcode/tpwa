@@ -5,10 +5,10 @@ import (
 	"math"
 	"strings"
 
-	"github.com/lehrcode/wasmpascal/compiler/internal/ast"
-	"github.com/lehrcode/wasmpascal/compiler/internal/check"
-	"github.com/lehrcode/wasmpascal/compiler/internal/source"
-	"github.com/lehrcode/wasmpascal/compiler/internal/types"
+	"github.com/lehrcode/tpwa/compiler/internal/ast"
+	"github.com/lehrcode/tpwa/compiler/internal/check"
+	"github.com/lehrcode/tpwa/compiler/internal/source"
+	"github.com/lehrcode/tpwa/compiler/internal/types"
 )
 
 // Options steuert das Lowering.
@@ -24,7 +24,7 @@ const (
 	ErrStackOver    = 202
 	ErrHeapOver     = 203
 	ErrInvalidPtr   = 204
-	ErrNilPointer   = 216 // WasmPascal prüft jede Dereferenzierung (PLAN.md)
+	ErrNilPointer   = 216 // TPWA prüft jede Dereferenzierung (PLAN.md)
 	ErrInvalidFloat = 207
 )
 

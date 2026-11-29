@@ -17,7 +17,7 @@ import (
 	"sort"
 	"testing/fstest"
 
-	"github.com/lehrcode/wasmpascal/compiler"
+	"github.com/lehrcode/tpwa/compiler"
 )
 
 // Request ist eine Anfrage, wie sie pascal serve je Zeile liest.

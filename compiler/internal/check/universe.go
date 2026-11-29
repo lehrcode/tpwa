@@ -1,7 +1,7 @@
 package check
 
 import (
-	"github.com/lehrcode/wasmpascal/compiler/internal/types"
+	"github.com/lehrcode/tpwa/compiler/internal/types"
 )
 
 // Standardprozeduren und -funktionen der System-Unit.

@@ -1,4 +1,4 @@
-module github.com/lehrcode/wasmpascal
+module github.com/lehrcode/tpwa
 
 go 1.27.4
 

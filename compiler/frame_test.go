@@ -12,11 +12,11 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/lehrcode/wasmpascal/compiler/internal/ast"
-	"github.com/lehrcode/wasmpascal/compiler/internal/check"
-	"github.com/lehrcode/wasmpascal/compiler/internal/types"
-	"github.com/lehrcode/wasmpascal/internal/wasmtest"
-	"github.com/lehrcode/wasmpascal/runner"
+	"github.com/lehrcode/tpwa/compiler/internal/ast"
+	"github.com/lehrcode/tpwa/compiler/internal/check"
+	"github.com/lehrcode/tpwa/compiler/internal/types"
+	"github.com/lehrcode/tpwa/internal/wasmtest"
+	"github.com/lehrcode/tpwa/runner"
 )
 
 // TestForceFrame übersetzt die Testprogramme der Etappen 4 bis 7 so, dass

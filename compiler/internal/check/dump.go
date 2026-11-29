@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/lehrcode/wasmpascal/compiler/internal/types"
+	"github.com/lehrcode/tpwa/compiler/internal/types"
 )
 
 // Dump gibt die deklarierten Symbole mit Typen, Größen, Feld-Offsets und

@@ -33,7 +33,7 @@ type Options struct {
 	// EnvCount, EnvStr); nil bedeutet leere Umgebung. Einträge ohne Namen
 	// (leer vor dem ersten "=", z. B. die versteckten cmd.exe-Variablen
 	// "=C:") werden übersprungen, weil WASI solche Namen nicht darstellen
-	// kann. Die Ortszeit der Unit Dos kommt aus WASMPASCAL_UTC_OFFSET
+	// kann. Die Ortszeit der Unit Dos kommt aus UTC_OFFSET_MIN
 	// (Minuten östlich von UTC); fehlt die Variable, gilt UTC.
 	Env []string
 	// Imports stellt die external-Routinen des Programms bereit (Etappe 17):

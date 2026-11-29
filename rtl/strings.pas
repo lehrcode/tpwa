@@ -1,4 +1,4 @@
-{ Unit Strings von WasmPascal (PLAN.md, Etappe 19): nullterminierte Strings
+{ Unit Strings von TPWA (PLAN.md, Etappe 19): nullterminierte Strings
   wie in Turbo Pascal 7. Laengen und Groessen sind Integer (32 Bit) statt
   Word, damit auch Texte ueber 64 KB richtig gemessen werden. Bytes, nicht
   Zeichen: UTF-8 bleibt eine Bytefolge, #0 beendet den String. }

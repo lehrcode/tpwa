@@ -1,10 +1,10 @@
-# Projektplan WasmPascal: Turbo-Pascal-5.0-Compiler nach WASM in Go
+# Projektplan Turbo Pascal WebAssembly (TPWA): Turbo-Pascal-5.0-Compiler nach WASM in Go
 
 Nov 24, 2026 · @Christian Winkler
 
 ## Ziel und Rahmenbedingungen
 
-Wir bauen in Go **WasmPascal**, einen Compiler, der Turbo-Pascal-5.0-Quelltext in WebAssembly übersetzt (bis Etappe 15: Turbo Pascal 4.0). Modulpfad: `github.com/lehrcode/wasmpascal`; die CLI heißt `pascal`. Der Compiler läuft nativ und lässt sich selbst nach WASM kompilieren. Einen eigenen Interpreter gibt es nicht: `pascal run` kompiliert und führt das Modul sofort in wazero aus, im Browser übernimmt die Engine des Browsers.
+Wir bauen in Go **Turbo Pascal WebAssembly** (kurz **TPWA**; bis Version 0.3 hieß das Projekt WasmPascal, Modul `github.com/lehrcode/wasmpascal`), einen Compiler, der Turbo-Pascal-5.0-Quelltext in WebAssembly übersetzt (bis Etappe 15: Turbo Pascal 4.0). Modulpfad: `github.com/lehrcode/tpwa`; die CLI heißt `pascal`. Der Compiler läuft nativ und lässt sich selbst nach WASM kompilieren. Einen eigenen Interpreter gibt es nicht: `pascal run` kompiliert und führt das Modul sofort in wazero aus, im Browser übernimmt die Engine des Browsers.
 
 **Sprachumfang:** Turbo Pascal 5.0, plus die unten genannten Erweiterungen aus TP 7 und Delphi. Das umfasst Units, Records (auch variante), Aufzählungen, Teilbereiche, Mengen, Zeiger, ShortStrings, typisierte und untypisierte Dateien, verschachtelte Prozeduren, `var`-Parameter, prozedurale Typen und Exit-Prozeduren (seit Etappe 16). Ziel ist weitgehende Quelltext-Kompatibilität, aber keine Binär- und keine Layout-Kompatibilität.
 
@@ -80,7 +80,7 @@ Nur die unterste Schicht der Laufzeit (I/O, Zeit, Zufall, Anhalten/Fortsetzen) u
 **Go-API:** Compiler und Runner sind Bibliotheken, die sich in andere Go-Programme einbetten lassen. `cmd/pascal` ist nur eine dünne Hülle und nutzt ausschließlich diese öffentliche API. Alles andere liegt unter `compiler/internal/`.
 
 ```go
-package compiler // import "github.com/lehrcode/wasmpascal/compiler"
+package compiler // import "github.com/lehrcode/tpwa/compiler"
 
 type Target int
 
@@ -117,7 +117,7 @@ func Check(ctx context.Context, mainFile string, opts Options) error
 ```
 
 ```go
-package runner // import "github.com/lehrcode/wasmpascal/runner"
+package runner // import "github.com/lehrcode/tpwa/runner"
 
 type Options struct {
     Args           []string
@@ -232,7 +232,7 @@ Alle skalaren Typen werden auf WASM-Werttypen abgebildet. Aggregate liegen im li
 **Laufzeitfehler mit Zeilennummern:** Jeder Laufzeitfehler nennt Fehlernummer, Datei, Zeile und Prozedur, zum Beispiel `Runtime error 200 at zahlen.pas(42) in Auswerten`.
 
 - **Geprüfte Fehler** (Division durch 0, I/O-Fehler bei `{$I+}`, Heap voll, Stack-Überlauf, `nil`-Dereferenzierung als Runtime error 216): Der Compiler übergibt Datei-Index, Zeile und Prozedur-Index als Konstanten an die Fehlerroutine der Laufzeit.
-- **WASM-Traps** (Speicherzugriff außerhalb des gültigen Bereichs, `unreachable`): Der Compiler schreibt die standardisierte Name Section (Funktionsnamen) und eine eigene Custom Section `wasmpascal.lines`, die Byte-Offsets im Code auf Datei und Zeile abbildet. Der Go-Runner und der Browser-Loader übersetzen einen Trap damit in dieselbe Meldung.
+- **WASM-Traps** (Speicherzugriff außerhalb des gültigen Bereichs, `unreachable`): Der Compiler schreibt die standardisierte Name Section (Funktionsnamen) und eine eigene Custom Section `tpwa.lines`, die Byte-Offsets im Code auf Datei und Zeile abbildet. Der Go-Runner und der Browser-Loader übersetzen einen Trap damit in dieselbe Meldung.
 - Die Option `-nolines` (API: `Options.NoLines`) lässt Zeilentabelle und Name Section weg; geprüfte Fehler nennen dann nur die Fehlernummer.
 - In der Go-API kommt ein Laufzeitfehler als `*runner.RuntimeError` mit `Code`, `File`, `Line` und `Proc` zurück (per `errors.As`).
 
@@ -304,9 +304,9 @@ festgelegt wurde, gilt weiter, soweit die Abschnitte oben oder
 | 14 | `WideChar`, 16-Bit-Ganzzahlen und UTF-8-Hilfsfunktionen | 0.2.0 |
 | 15 | Unit `Dos` erweitern und Ortszeit | 0.3.0 |
 | 16 | Turbo Pascal 5.0 – prozedurale Typen, `ExitProc` | 0.3.0 |
-| 17 | `Int64`, `external` und Laufzeit ohne Intrinsics | unveröffentlicht |
-| 18 | Ungenutzten Code entfernen | unveröffentlicht |
-| 19 | `PChar`, Unit `Strings` und initialisierte Variablen | unveröffentlicht |
+| 17 | `Int64`, `external` und Laufzeit ohne Intrinsics | 0.4.0 |
+| 18 | Ungenutzten Code entfernen | 0.4.0 |
+| 19 | `PChar`, Unit `Strings` und initialisierte Variablen | 0.4.0 |
 
 ### Etappe 20: Bibliotheken mit `library` und `exports`
 

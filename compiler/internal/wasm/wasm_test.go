@@ -7,7 +7,7 @@ import (
 
 	"github.com/tetratelabs/wazero"
 
-	"github.com/lehrcode/wasmpascal/compiler/internal/wasm"
+	"github.com/lehrcode/tpwa/compiler/internal/wasm"
 )
 
 func TestLEB128(t *testing.T) {

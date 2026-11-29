@@ -7,8 +7,8 @@ import (
 	"os"
 	"testing/fstest"
 
-	"github.com/lehrcode/wasmpascal/compiler"
-	"github.com/lehrcode/wasmpascal/runner"
+	"github.com/lehrcode/tpwa/compiler"
+	"github.com/lehrcode/tpwa/runner"
 )
 
 func ExampleCompile() {

@@ -1,4 +1,4 @@
-{ Unit Crt von WasmPascal.
+{ Unit Crt von TPWA.
 
   Bildschirmsteuerung ueber ANSI-Sequenzen, ohne Schatten-Bildschirm und
   ohne Cursor-Verfolgung: Die Ausgabe geht als Text an das Terminal, Umbruch

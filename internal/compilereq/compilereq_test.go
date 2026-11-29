@@ -10,7 +10,7 @@ import (
 	"testing/fstest"
 	"time"
 
-	"github.com/lehrcode/wasmpascal/compiler"
+	"github.com/lehrcode/tpwa/compiler"
 )
 
 const hallo = "program Hallo; begin WriteLn('Hallo') end."

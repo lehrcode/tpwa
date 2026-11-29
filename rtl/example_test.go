@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"io/fs"
 
-	"github.com/lehrcode/wasmpascal/rtl"
+	"github.com/lehrcode/tpwa/rtl"
 )
 
 func ExampleFS() {

@@ -1,4 +1,4 @@
-package wasmpascal_test
+package tpwa_test
 
 import (
 	"bytes"
@@ -15,9 +15,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lehrcode/wasmpascal/compiler"
-	"github.com/lehrcode/wasmpascal/internal/wasmtest"
-	"github.com/lehrcode/wasmpascal/runner"
+	"github.com/lehrcode/tpwa/compiler"
+	"github.com/lehrcode/tpwa/internal/wasmtest"
+	"github.com/lehrcode/tpwa/runner"
 )
 
 var update = flag.Bool("update", false, "erwartete Ausgaben (*.out, *.err) unter testdata/ neu schreiben")

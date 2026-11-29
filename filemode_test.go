@@ -1,4 +1,4 @@
-package wasmpascal_test
+package tpwa_test
 
 import (
 	"bytes"
@@ -10,8 +10,8 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/lehrcode/wasmpascal/compiler"
-	"github.com/lehrcode/wasmpascal/runner"
+	"github.com/lehrcode/tpwa/compiler"
+	"github.com/lehrcode/tpwa/runner"
 )
 
 // TestReadOnlyFile prüft FileMode mit einer schreibgeschützten Datei auf dem

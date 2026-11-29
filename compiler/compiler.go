@@ -42,15 +42,15 @@ import (
 	"io/fs"
 	"path"
 
-	"github.com/lehrcode/wasmpascal/compiler/internal/analysis"
-	"github.com/lehrcode/wasmpascal/compiler/internal/ast"
-	"github.com/lehrcode/wasmpascal/compiler/internal/check"
-	"github.com/lehrcode/wasmpascal/compiler/internal/codegen"
-	"github.com/lehrcode/wasmpascal/compiler/internal/ir"
-	"github.com/lehrcode/wasmpascal/compiler/internal/lexer"
-	"github.com/lehrcode/wasmpascal/compiler/internal/parser"
-	"github.com/lehrcode/wasmpascal/compiler/internal/source"
-	"github.com/lehrcode/wasmpascal/rtl"
+	"github.com/lehrcode/tpwa/compiler/internal/analysis"
+	"github.com/lehrcode/tpwa/compiler/internal/ast"
+	"github.com/lehrcode/tpwa/compiler/internal/check"
+	"github.com/lehrcode/tpwa/compiler/internal/codegen"
+	"github.com/lehrcode/tpwa/compiler/internal/ir"
+	"github.com/lehrcode/tpwa/compiler/internal/lexer"
+	"github.com/lehrcode/tpwa/compiler/internal/parser"
+	"github.com/lehrcode/tpwa/compiler/internal/source"
+	"github.com/lehrcode/tpwa/rtl"
 )
 
 // Target wählt die Ziel-ABI des erzeugten Moduls.

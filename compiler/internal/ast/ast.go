@@ -6,8 +6,8 @@
 package ast
 
 import (
-	"github.com/lehrcode/wasmpascal/compiler/internal/lexer"
-	"github.com/lehrcode/wasmpascal/compiler/internal/source"
+	"github.com/lehrcode/tpwa/compiler/internal/lexer"
+	"github.com/lehrcode/tpwa/compiler/internal/source"
 )
 
 // Node ist jeder Knoten des Baums. Pos ist bei Ausdrücken immer der Anfang

@@ -22,7 +22,7 @@ func (p Pos) String() string {
 }
 
 // Fehlernummern. Sie folgen der Nummerierung von Turbo Pascal; Nummern ab 900
-// sind eigene Fehler von WasmPascal ohne Entsprechung in TP.
+// sind eigene Fehler von TPWA ohne Entsprechung in TP.
 //
 // TP-ANNAHME: Die Nummern stammen aus der Fehlerliste von Turbo Pascal 7, die
 // für die hier benutzten Fehler mit TP 4.0 übereinstimmen dürfte.
@@ -154,7 +154,7 @@ var messages = map[int]string{
 	ErrDotExpected:       `"." expected`,
 	ErrDotDotExpected:    `".." expected`,
 	ErrInStatement:       "Error in statement",
-	ErrNotSupported:      "Not supported by WasmPascal",
+	ErrNotSupported:      "Not supported by TPWA",
 	ErrBreakOutside:      "BREAK or CONTINUE outside of loop",
 
 	ErrUnknownIdent:        "Unknown identifier",

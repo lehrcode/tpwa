@@ -8,7 +8,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/lehrcode/wasmpascal/compiler/internal/source"
+	"github.com/lehrcode/tpwa/compiler/internal/source"
 )
 
 // maxIncludeDepth begrenzt die Verschachtelung von {$I}-Dateien (fängt auch

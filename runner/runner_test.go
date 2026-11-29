@@ -9,9 +9,9 @@ import (
 	"testing/fstest"
 	"time"
 
-	"github.com/lehrcode/wasmpascal/compiler"
-	"github.com/lehrcode/wasmpascal/internal/wasmtest"
-	"github.com/lehrcode/wasmpascal/runner"
+	"github.com/lehrcode/tpwa/compiler"
+	"github.com/lehrcode/tpwa/internal/wasmtest"
+	"github.com/lehrcode/tpwa/runner"
 )
 
 func TestRunOutputAndExitCode(t *testing.T) {

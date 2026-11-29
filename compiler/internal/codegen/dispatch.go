@@ -1,8 +1,8 @@
 package codegen
 
 import (
-	"github.com/lehrcode/wasmpascal/compiler/internal/ir"
-	"github.com/lehrcode/wasmpascal/compiler/internal/wasm"
+	"github.com/lehrcode/tpwa/compiler/internal/ir"
+	"github.com/lehrcode/tpwa/compiler/internal/wasm"
 )
 
 // Dispatch-Schleife (PLAN.md, Scheduler und goto): Der Rumpf wird nicht

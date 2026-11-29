@@ -9,9 +9,9 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/lehrcode/wasmpascal/compiler/internal/ast"
-	"github.com/lehrcode/wasmpascal/compiler/internal/lexer"
-	"github.com/lehrcode/wasmpascal/compiler/internal/source"
+	"github.com/lehrcode/tpwa/compiler/internal/ast"
+	"github.com/lehrcode/tpwa/compiler/internal/lexer"
+	"github.com/lehrcode/tpwa/compiler/internal/source"
 )
 
 var update = flag.Bool("update", false, "Golden-Files (*.ast) neu schreiben")
@@ -150,10 +150,10 @@ func TestErrors(t *testing.T) {
 		{"procedure P(x: string[5]); begin end; begin end.", `t.pas(1,22): Error 89: ")" expected`},
 		{"procedure; begin end.", "t.pas(1,10): Error 2: Identifier expected"},
 		{"var object: Integer; begin end.", "t.pas(1,5): Error 2: Identifier expected"},
-		{"var x: Integer absolute y; begin end.", "t.pas(1,16): Error 902: Not supported by WasmPascal (absolute)"},
-		{"procedure P; external; begin end.", "t.pas(1,14): Error 902: Not supported by WasmPascal (external)"},
-		{"procedure P; interrupt; begin end; begin end.", "t.pas(1,14): Error 902: Not supported by WasmPascal (interrupt)"},
-		{"begin inline($90) end.", "t.pas(1,7): Error 902: Not supported by WasmPascal (inline)"},
+		{"var x: Integer absolute y; begin end.", "t.pas(1,16): Error 902: Not supported by TPWA (absolute)"},
+		{"procedure P; external; begin end.", "t.pas(1,14): Error 902: Not supported by TPWA (external)"},
+		{"procedure P; interrupt; begin end; begin end.", "t.pas(1,14): Error 902: Not supported by TPWA (interrupt)"},
+		{"begin inline($90) end.", "t.pas(1,7): Error 902: Not supported by TPWA (inline)"},
 		{"unit U; begin end.", "t.pas(1,9): Error 55: INTERFACE expected"},
 		{"unit U; interface var x: Integer; begin end.", "t.pas(1,35): Error 73: IMPLEMENTATION expected"},
 		{"unit U; interface implementation", "t.pas(1,33): Error 10: Unexpected end of file"},

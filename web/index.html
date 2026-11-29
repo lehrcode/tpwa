@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WasmPascal</title>
+<title>Turbo Pascal WebAssembly</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.css">
 <style>
 	:root {
@@ -157,7 +157,7 @@
 <body>
 <main>
 	<header>
-		<h1>WasmPascal</h1>
+		<h1>Turbo Pascal WebAssembly</h1>
 		<p>Turbo Pascal 5.0 nach WebAssembly, übersetzt und ausgeführt im Browser</p>
 	</header>
 	<div class="toolbar">
@@ -189,9 +189,9 @@
 "use strict";
 
 const $ = (id) => document.getElementById(id);
-const terminal = WasmPascalTerminal.create($("terminal"));
+const terminal = TpwaTerminal.create($("terminal"));
 const source = $("source");
-const storeKey = "wasmpascal.source";
+const storeKey = "tpwa.source";
 
 let fileName = "zahlen.pas"; // Name des Programms in Meldungen
 let compilerReady = false;

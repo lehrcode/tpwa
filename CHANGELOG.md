@@ -1,19 +1,23 @@
 # Changelog
 
-Alle nennenswerten Änderungen an WasmPascal stehen in dieser Datei.
+Alle nennenswerten Änderungen an Turbo Pascal WebAssembly (TPWA, bis
+Version 0.3 WasmPascal) stehen in dieser Datei.
 
 Das Format basiert auf [Keep a Changelog](https://keepachangelog.com/de/1.1.0/),
 und dieses Projekt hält sich an [Semantic Versioning](https://semver.org/lang/de/).
 Solange die Hauptversion 0 ist, können sich Sprache, Speicherlayout und API
 auch in kleineren Versionen inkompatibel ändern; solche Änderungen sind unten
 ausdrücklich genannt. Einzelheiten zu jeder Änderung stehen in
-[PLAN.md](PLAN.md) (Etappen) und [docs/abweichungen.md](docs/abweichungen.md).
+[docs/etappen.md](docs/etappen.md) (Etappen) und [docs/abweichungen.md](docs/abweichungen.md).
 
 ## [Unreleased]
 
-Etappe 17: `Int64`, `external` und eine Laufzeit ohne fest eingebaute
-WASI-Aufrufe. Etappe 18: ungenutzter Code fällt weg. Etappe 19: `PChar`,
-Unit `Strings` und initialisierte Variablen.
+## [0.4.0] - 2026-11-29
+
+Das Projekt heißt jetzt Turbo Pascal WebAssembly (TPWA). Etappe 17:
+`Int64`, `external` und eine Laufzeit ohne fest eingebaute WASI-Aufrufe.
+Etappe 18: ungenutzter Code fällt weg. Etappe 19: `PChar`, Unit `Strings`
+und initialisierte Variablen.
 
 ### Hinzugefügt
 
@@ -33,6 +37,14 @@ Unit `Strings` und initialisierte Variablen.
 
 ### Geändert
 
+- **Inkompatibel:** Umbenennung von WasmPascal in Turbo Pascal WebAssembly
+  (TPWA). Go-Modul `github.com/lehrcode/tpwa` statt
+  `github.com/lehrcode/wasmpascal`; vordefiniertes Symbol `TPWA` statt
+  `WASMPASCAL`; die Ortszeit kommt aus `UTC_OFFSET_MIN` statt
+  `WASMPASCAL_UTC_OFFSET`; Custom Section `tpwa.lines` statt
+  `wasmpascal.lines`; im Browser und in Node.js heißen die Objekte `Tpwa`
+  und `TpwaTerminal` statt `WasmPascal` und `WasmPascalTerminal`; Error 902
+  lautet „Not supported by TPWA“.
 - **Inkompatibel:** Module enthalten nur noch die Routinen, die das Programm
   erreicht (Wurzeln: Hauptprogramm, die Laufzeitroutinen des Codegenerators
   und jede Routine der Funktionstabelle). „Hallo Welt“ schrumpft dadurch von
@@ -194,7 +206,8 @@ Erste Version: Etappen 0 bis 13.
 - Dokumentation: README, Referenz der Units (`docs/units.md`), Abweichungen
   von TP (`docs/abweichungen.md`), MIT-Lizenz.
 
-[Unreleased]: https://github.com/lehrcode/wasmpascal/compare/v0.3.0...HEAD
-[0.3.0]: https://github.com/lehrcode/wasmpascal/compare/v0.2.0...v0.3.0
-[0.2.0]: https://github.com/lehrcode/wasmpascal/compare/v0.1.0...v0.2.0
-[0.1.0]: https://github.com/lehrcode/wasmpascal/releases/tag/v0.1.0
+[Unreleased]: https://github.com/lehrcode/tpwa/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/lehrcode/tpwa/compare/v0.3.0...v0.4.0
+[0.3.0]: https://github.com/lehrcode/tpwa/compare/v0.2.0...v0.3.0
+[0.2.0]: https://github.com/lehrcode/tpwa/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/lehrcode/tpwa/releases/tag/v0.1.0

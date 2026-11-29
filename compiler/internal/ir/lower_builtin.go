@@ -4,9 +4,9 @@ import (
 	"math"
 	"strings"
 
-	"github.com/lehrcode/wasmpascal/compiler/internal/ast"
-	"github.com/lehrcode/wasmpascal/compiler/internal/check"
-	"github.com/lehrcode/wasmpascal/compiler/internal/types"
+	"github.com/lehrcode/tpwa/compiler/internal/ast"
+	"github.com/lehrcode/tpwa/compiler/internal/check"
+	"github.com/lehrcode/tpwa/compiler/internal/types"
 )
 
 // Laufzeitfehler aus der Mathematik.

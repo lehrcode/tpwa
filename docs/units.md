@@ -1,4 +1,4 @@
-# Units von WasmPascal
+# Units von TPWA
 
 Diese Referenz listet alles, was ein Programm aus den mitgelieferten Units
 benutzen kann: Typen, Konstanten, Variablen, Prozeduren und Funktionen. Es
@@ -500,7 +500,7 @@ keine eigenen Importe bereit. Fehler: 909 bei einem nicht erlaubten Typ,
 ### Nicht vorhanden
 
 Diese Bezeichner der System-Unit von TP 4.0 und 5.0 setzen das Speichermodell von
-DOS voraus. Ihre Verwendung ergibt Error 902 (Not supported by WasmPascal):
+DOS voraus. Ihre Verwendung ergibt Error 902 (Not supported by TPWA):
 
 `CSeg`, `DSeg`, `SSeg`, `SPtr`, `PrefixSeg`, `FreePtr`, `FreeMin`,
 `HeapOrg`, `HeapPtr`, `HeapError`, `Mem`, `MemW`, `MemL`, `Port`, `PortW`,
@@ -585,7 +585,7 @@ Umgebungsvariablen. Fehler melden die Routinen in `DosError`, nicht über
 
 **Ortszeit:** Datum, Uhrzeit und Dateizeiten gelten in Ortszeit. Den Versatz
 zu UTC liest die Unit beim Programmstart aus der Umgebungsvariable
-`WASMPASCAL_UTC_OFFSET` (Minuten östlich von UTC, z. B. `60` für MEZ);
+`UTC_OFFSET_MIN` (Minuten östlich von UTC, z. B. `60` für MEZ);
 `pascal run` und der Browser setzen sie selbst. Fehlt sie, gilt UTC.
 **Abweichung:** Der Versatz bleibt für den ganzen Lauf gleich – ein Wechsel
 der Sommerzeit während des Laufs und Dateizeiten aus der anderen
@@ -636,7 +636,7 @@ end.
 
 Woher die Umgebung kommt: `pascal run` gibt die Umgebung des Rechners weiter,
 `runner.Options.Env` und die Option `env` des Loaders genau die angegebenen
-Variablen. Im Browser ohne `env` enthält sie nur `WASMPASCAL_UTC_OFFSET`.
+Variablen. Im Browser ohne `env` enthält sie nur `UTC_OFFSET_MIN`.
 Unter `gojs` sind die Variablen nach Namen sortiert, und Argumente plus
 Umgebung dürfen zusammen höchstens etwa 8 KB lang sein (Grenze von
 `wasm_exec.js`).
@@ -697,6 +697,6 @@ können die Meldung unterdrücken und den Exit-Code ändern.
 | 200 | Division durch 0 |
 | 202 | Stapelüberlauf (zu tiefe Rekursion) |
 | 203 | Heap erschöpft |
-| 204 | `Dispose`/`FreeMem` mit `nil` |
-| 207 | Ungültige Gleitkommaoperation (`Sqrt` negativ, `Ln` ≤ 0, Überlauf bei `Trunc`/`Round`) |
-| 216 | Zugriff über `nil` oder außerhalb des Speichers |
+| 204 | `Dispose` oder `FreeMem` mit `nil`; `Dispose`, `FreeMem` oder `StrDispose` mit einer Adresse außerhalb des Heaps |
+| 207 | Ungültige Gleitkommaoperation (`Sqrt` negativ, `Ln` ≤ 0, Überlauf bei `Trunc`/`Round`), auch `Low(LongInt) div -1` und `Low(Int64) div -1` |
+| 216 | Zugriff über `nil` oder außerhalb des Speichers, Schreiben in ein `PChar`-Literal |

@@ -1,4 +1,4 @@
-// Package types enthält das Typsystem von WasmPascal: Typen mit Größen und
+// Package types enthält das Typsystem von TPWA: Typen mit Größen und
 // Ausrichtung nach dem Speichermodell aus PLAN.md, Konstantenwerte, Symbole
 // und Scopes.
 //

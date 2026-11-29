@@ -1,5 +1,5 @@
 program Dateizeit;
-{ GetFTime, PackTime und UnpackTime. Ohne WASMPASCAL_UTC_OFFSET gilt UTC
+{ GetFTime, PackTime und UnpackTime. Ohne UTC_OFFSET_MIN gilt UTC
   für Datum und Dateizeit gleichermaßen. }
 uses Dos;
 var

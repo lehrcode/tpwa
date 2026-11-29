@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/lehrcode/wasmpascal/internal/compilereq"
+	"github.com/lehrcode/tpwa/internal/compilereq"
 )
 
 // Eine Anfrage lesen, übersetzen und die Antwort als JSON-Zeile schreiben,

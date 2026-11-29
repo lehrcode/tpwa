@@ -1,6 +1,6 @@
 package types
 
-import "github.com/lehrcode/wasmpascal/compiler/internal/source"
+import "github.com/lehrcode/tpwa/compiler/internal/source"
 
 // Symbol ist ein deklarierter Name.
 type Symbol interface {
@@ -138,7 +138,7 @@ type Builtin struct {
 	symBase
 	ID          BuiltinID
 	IsFunc      bool
-	Unsupported bool // in WasmPascal bewusst nicht vorhanden (Error 902)
+	Unsupported bool // in TPWA bewusst nicht vorhanden (Error 902)
 }
 
 // Unit ist ein Unit-Name für qualifizierte Bezeichner.

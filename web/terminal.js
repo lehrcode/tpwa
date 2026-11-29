@@ -1,7 +1,7 @@
-// Terminal für WasmPascal-Programme im Browser: xterm.js mit einem einfachen
+// Terminal für TPWA-Programme im Browser: xterm.js mit einem einfachen
 // Zeileneditor. Vorher laden: xterm.js, addon-fit, wasm_exec.js, loader.js.
 //
-//   const t = WasmPascalTerminal.create(element);
+//   const t = TpwaTerminal.create(element);
 //   const result = await t.run(wasmBytes, { name: "zahlen", args: ["-fest"] });
 //   t.stop();      // bricht das laufende Programm ab
 //   t.running      // true, solange ein Programm läuft
@@ -87,7 +87,7 @@
 			}
 		});
 
-		// run führt ein gojs-Modul im Terminal aus; Ergebnis wie WasmPascal.run,
+		// run führt ein gojs-Modul im Terminal aus; Ergebnis wie Tpwa.run,
 		// bei Abbruch mit aborted: true.
 		const run = async (wasm, opts = {}) => {
 			if (controller) {
@@ -100,7 +100,7 @@
 			term.reset();
 			term.focus();
 			try {
-				const result = await WasmPascal.run(wasm, {
+				const result = await Tpwa.run(wasm, {
 					args: [opts.name || "programm", ...(opts.args || [])],
 					write: (fd, bytes) => term.write(bytes),
 					readLine,
@@ -129,5 +129,5 @@
 		};
 	}
 
-	root.WasmPascalTerminal = { create };
+	root.TpwaTerminal = { create };
 })(globalThis);

@@ -22,8 +22,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lehrcode/wasmpascal/compiler"
-	"github.com/lehrcode/wasmpascal/runner"
+	"github.com/lehrcode/tpwa/compiler"
+	"github.com/lehrcode/tpwa/runner"
 )
 
 func main() {
@@ -167,16 +167,16 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 }
 
 // programEnv ist die Umgebung für "pascal run": die des Hosts, wie bei einem
-// nativen Programm, dazu WASMPASCAL_UTC_OFFSET (Minuten östlich von UTC) für
+// nativen Programm, dazu UTC_OFFSET_MIN (Minuten östlich von UTC) für
 // die Ortszeit der Unit Dos, wenn die Variable nicht schon gesetzt ist.
 func programEnv(host []string, now time.Time) []string {
 	for _, kv := range host {
-		if strings.HasPrefix(kv, "WASMPASCAL_UTC_OFFSET=") {
+		if strings.HasPrefix(kv, "UTC_OFFSET_MIN=") {
 			return host
 		}
 	}
 	_, offset := now.Zone()
-	return append(append([]string{}, host...), "WASMPASCAL_UTC_OFFSET="+strconv.Itoa(offset/60))
+	return append(append([]string{}, host...), "UTC_OFFSET_MIN="+strconv.Itoa(offset/60))
 }
 
 // hostFS bildet Hostpfade auf ein fs.FS ab. Weil Units und Includes auch über

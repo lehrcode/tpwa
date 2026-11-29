@@ -1,4 +1,4 @@
-package wasmpascal_test
+package tpwa_test
 
 import (
 	"context"
@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lehrcode/wasmpascal/compiler"
-	"github.com/lehrcode/wasmpascal/internal/wasmtest"
+	"github.com/lehrcode/tpwa/compiler"
+	"github.com/lehrcode/tpwa/internal/wasmtest"
 )
 
 // TestHarness prüft den Harness selbst mit einer Compiler-Attrappe.
@@ -121,7 +121,7 @@ func TestCompilerBuildsForWasm(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, imp := range strings.Fields(string(out)) {
-			if !strings.HasPrefix(imp, "github.com/lehrcode/wasmpascal/") {
+			if !strings.HasPrefix(imp, "github.com/lehrcode/tpwa/") {
 				t.Errorf("compiler hängt von %s ab; erlaubt ist nur die Standardbibliothek", imp)
 			}
 		}

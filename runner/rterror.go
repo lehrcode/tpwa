@@ -10,7 +10,7 @@ import (
 // runtimeError übersetzt einen Trap in einen Pascal-Laufzeitfehler. Der
 // Compiler hinterlegt Fehlernummer, Datei, Zeile und Funktion in exportierten
 // Globalen; bei einem echten WASM-Trap (Nummer 0) bestimmt die Art des Traps
-// die Nummer. Namen kommen aus der Custom Section wasmpascal.lines. Für Module
+// die Nummer. Namen kommen aus der Custom Section tpwa.lines. Für Module
 // ohne diese Globalen liefert runtimeError nil.
 func runtimeError(mod api.Module, wasm []byte, trap error) *RuntimeError {
 	get := func(name string) (uint32, bool) {
@@ -58,9 +58,9 @@ func trapCode(msg string) int {
 	return 216
 }
 
-// readLines liest Dateinamen und Prozedurnamen aus wasmpascal.lines.
+// readLines liest Dateinamen und Prozedurnamen aus tpwa.lines.
 func readLines(wasm []byte) (files []string, funcs map[uint32]string, ok bool) {
-	payload, found := customSection(wasm, "wasmpascal.lines")
+	payload, found := customSection(wasm, "tpwa.lines")
 	if !found {
 		return nil, nil, false
 	}

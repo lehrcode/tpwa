@@ -30,7 +30,7 @@ import (
 	"syscall/js"
 	"testing/fstest"
 
-	"github.com/lehrcode/wasmpascal/compiler"
+	"github.com/lehrcode/tpwa/compiler"
 )
 
 func main() {

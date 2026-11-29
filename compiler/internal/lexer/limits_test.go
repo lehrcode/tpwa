@@ -8,7 +8,7 @@ import (
 	"testing/fstest"
 	"time"
 
-	"github.com/lehrcode/wasmpascal/compiler/internal/source"
+	"github.com/lehrcode/tpwa/compiler/internal/source"
 )
 
 // lexCount zerlegt main.pas aus files vollständig und zählt die Tokens.

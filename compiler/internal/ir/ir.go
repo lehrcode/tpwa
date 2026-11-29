@@ -13,7 +13,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/lehrcode/wasmpascal/compiler/internal/types"
+	"github.com/lehrcode/tpwa/compiler/internal/types"
 )
 
 // ValType ist die Darstellung eines Werts auf dem WASM-Stack.

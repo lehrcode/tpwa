@@ -11,7 +11,7 @@ type
   end;
 const
   Max: Integer = 100;
-  Name: string[10] = 'WasmPascal';
+  Name: string[10] = 'TPWA';
   Ursprung: TPunkt = (x: 0; y: 0);
   Einheit: TMatrix = ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0));
   Linie: TLinie = (Von: (x: 1; y: 2); Bis: (x: 3; y: 4); Farbe: Blau);

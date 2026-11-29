@@ -1,7 +1,12 @@
-# Erledigte Etappen von WasmPascal
+# Erledigte Etappen von Turbo Pascal WebAssembly (TPWA)
 
 Archiv aus [PLAN.md](../PLAN.md): jede abgeschlossene Etappe mit Ziel,
-Entscheidungen, Umsetzungsnotizen und Tests, unverändert übernommen. Die
+Entscheidungen, Umsetzungsnotizen und Tests, unverändert übernommen. Bis
+Version 0.3 hieß das Projekt WasmPascal; die Einträge nennen die damaligen
+Namen (`WasmPascal`, Modul `github.com/lehrcode/wasmpascal`, Symbol
+`WASMPASCAL`, `WASMPASCAL_UTC_OFFSET`, `wasmpascal.lines`, JS-Objekt
+`WasmPascal`). Heute heißen sie `TPWA`, `github.com/lehrcode/tpwa`, `TPWA`,
+`UTC_OFFSET_MIN`, `tpwa.lines` und `Tpwa`. Die
 allgemeinen Abschnitte von `PLAN.md` (Rahmenbedingungen, Architektur,
 Typabbildung, Scheduler) und [abweichungen.md](abweichungen.md) beschreiben den
 aktuellen Stand; spätere Etappen können frühere Festlegungen ändern.
