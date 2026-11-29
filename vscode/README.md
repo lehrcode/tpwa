@@ -22,10 +22,20 @@ Im VS Code dann „Extensions“ → „…“ → „Aus VSIX installieren …�
 VSIX-Datei wählen. Zum Entwickeln genügt es, den Projektordner als
 Workspace zu öffnen und im Extension Development Host zu starten (F5).
 
+## Code-Folding
+
+Über `folding.markers` in `language-configuration.json` lassen sich einklappen:
+
+- Code-Blöcke: `begin` … `end` (auch `end;`/`end.`), `record` … `end`,
+  `case` … `end`, `object` … `end` — Startwort am Zeilenanfang, `end` am
+  Zeilenanfang; verschachtelte Blöcke werden gestapelt.
+- Mehrzeilige Kommentare: öffnende Klammer `{` bzw. `(*` (allein) am
+  Zeilenende, schließende `}` bzw. `*)` (allein) am Zeilenanfang.
+
 ## Dateien
 
 | Datei | Zweck |
 | --- | --- |
 | `package.json` | Manifest: Sprache `tpwa-pascal`, Grammatik, Sprachkonfiguration |
-| `language-configuration.json` | Klammerpaare, Blockkommentar, Auto-Closing |
+| `language-configuration.json` | Klammerpaare, Blockkommentar, Auto-Closing, Folding-Marker |
 | `syntaxes/tpwa-pascal.tmLanguage.json` | TextMate-Grammatik (Scope `source.pascal.tpwa`) |
