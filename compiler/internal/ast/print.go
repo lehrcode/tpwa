@@ -304,6 +304,9 @@ func declSx(d Decl) sx {
 	case *TypeDecl:
 		return l("type", a(d.Name.Name), typeSx(d.Type))
 	case *VarDecl:
+		if d.Value != nil {
+			return l("var", la("", idents(d.Names)), typeSx(d.Type), exprSx(d.Value))
+		}
 		return l("var", la("", idents(d.Names)), typeSx(d.Type))
 	case *ProcDecl:
 		head := "procedure"

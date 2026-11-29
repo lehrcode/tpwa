@@ -50,7 +50,8 @@ Standardroutinen oder `rtl/*.pas` mitpflegen.
 | Records, Arrays | Adresse | natürliche Ausrichtung, Varianten als Union |
 | Dateivariablen | Adresse | Laufzeit-Record |
 
-- **Linearer Speicher:** Seite ab Adresse 0 bleibt frei; jedes `p^` prüft auf `nil` (Runtime error 216) → Datensegment (typisierte Konstanten, im Modul) → BSS (globale Variablen, nicht im Modul) →
+- **Linearer Speicher:** Seite ab Adresse 0 bleibt frei; jedes `p^` prüft lesend auf `nil`, schreibend auf `< RoEnd` (Runtime error 216) → `PChar`-Literale
+  (`DataBase` bis `RoEnd`, schreibgeschützt) → Datensegment (typisierte Konstanten, initialisierte globale Variablen, im Modul) → BSS (globale Variablen, nicht im Modul) →
   Schatten-Stack (wächst nach unten, Standard 1 MB, `-stack`/`{$M}`, Überlauf = Runtime error 202) →
   Heap (Free-List, `memory.grow`, erschöpft = Runtime error 203).
 - Einzelne Struktur höchstens 2 GB; die 64-KB-Grenze von TP entfällt.
@@ -59,7 +60,10 @@ Standardroutinen oder `rtl/*.pas` mitpflegen.
   ersten Parameter; String-, Record-, Array- und Mengenergebnisse über eine Adresse des Aufrufers.
 - **Erweiterungen** (Tabelle in PLAN.md): `Result`, schreibgeschützte typisierte Konstanten, `Break`/`Continue`,
   `Low`/`High`, `const`-Parameter, `for … in` (mit `WideChar` zeichenweise), Funktionsaufrufe als Anweisung (immer), strukturierte
-  Funktionsergebnisse wie Delphi 1.0, `WideChar` (Delphi 2.0), `SmallInt`.
+  Funktionsergebnisse wie Delphi 1.0, `WideChar` (Delphi 2.0), `SmallInt`, `Int64`, `external`, `PChar` mit erweiterter Syntax
+  und Unit `Strings` (TP 7), initialisierte Variablen (global wie Delphi, lokal je Aufruf als eigene Erweiterung).
+- **`PChar` (Etappe 19):** jeder Zeiger auf `Char` (`types.IsPChar`); Literale sammelt `check.Info.PCharLits`, `ir.Lower`
+  legt sie zuerst ab (`roEnd`); Schreibziele gehen über `fnState.target` (`designatorW`), `FillChar`/`Move` über `checkRange`.
 - **Prozedurale Typen (TP 5.0):** nur Routinen der obersten Ebene zuweisbar (sonst 143); der Tabellenindex steht
   schon in `ir` fest (`lowerer.tableIndex`), auch in typisierten Konstanten; indirekte Aufrufe sind anhaltefähig,
   wenn eine Routine der Tabelle mit gleicher WASM-Signatur es ist (`analysis`).

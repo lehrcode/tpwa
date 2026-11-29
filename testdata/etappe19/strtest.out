@@ -1,0 +1,29 @@
+0 3
+5
+2 Ha
+StrMove: ababcd
+StrLCopy: abc
+StrLCopy 0: 0
+StrPCopy: aus string
+StrCat: einszwei
+StrLCat: einszweidrei
+StrLCat voll: einszweidrei
+TRUE 0 TRUE TRUE
+0 TRUE
+0 TRUE 0
+0 TRUE
+StrScan: nane
+StrScan x: nil
+StrScan #0: TRUE
+StrRScan: ne
+StrRScan x: nil
+StrPos: nane
+StrPos x: nil
+StrPos leer: nil
+StrUpper: BANANE
+StrLower: banane
+banane 6
+StrNew: kopiert
+StrNew leer: nil
+StrNew nil: nil
+255 300

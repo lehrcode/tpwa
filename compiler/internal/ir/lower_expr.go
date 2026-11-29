@@ -32,6 +32,9 @@ func memOf(t types.Type) MemType {
 
 // value übersetzt e und passt das Ergebnis an den Zieltyp want an.
 func (s *fnState) value(e ast.Expr, want types.Type) Expr {
+	if types.IsPChar(want) && types.IsZeroCharArray(s.typeOf(e)) {
+		return s.addr(e) // null-basiertes Char-Array als PChar (Etappe 19)
+	}
 	if types.IsInt64(want) && types.Is(s.typeOf(e), types.Comp) && s.l.info.Types[e].Mode == check.Variable {
 		// Comp-Variable → Int64 ohne Umweg über f64 (exakt, Etappe 17)
 		return Load{Addr: s.designator(e), Mem: MemI64}
@@ -169,6 +172,9 @@ func constant(tv check.TypeAndValue) Expr {
 // vorgezogen; der Ausdruck selbst bleibt frei von Seiteneffekten.
 func (s *fnState) expr(e ast.Expr) Expr {
 	tv := s.l.info.Types[e]
+	if lit, ok := s.l.info.PCharLits[e]; ok { // String als PChar (Etappe 19)
+		return IntConst{V: int32(s.l.pchars[lit])}
+	}
 	if tv.Mode == check.Constant {
 		if c := constant(tv); c != nil {
 			return c
@@ -317,6 +323,10 @@ func (s *fnState) binary(e *ast.BinaryExpr) Expr {
 		return s.inSet(e)
 	}
 	xt, yt := s.typeOf(e.X), s.typeOf(e.Y)
+	if types.IsPChar(xt) || types.IsPChar(yt) {
+		// PChar: Arithmetik in Bytes, Vergleich wie Zeiger (Etappe 19)
+		return Bin{Op: intOps[e.Op], X: s.pcharOperand(e.X), Y: s.pcharOperand(e.Y)}
+	}
 	switch {
 	case isSet(xt):
 		a, b := s.setAddr(e.X), s.setAddr(e.Y)
@@ -367,6 +377,15 @@ func (s *fnState) binary(e *ast.BinaryExpr) Expr {
 	}
 }
 
+// pcharOperand liefert einen Operanden neben einem PChar: ein null-basiertes
+// Char-Array als Adresse, sonst den Wert (Ganzzahlen auf 32 Bit).
+func (s *fnState) pcharOperand(e ast.Expr) Expr {
+	if types.IsZeroCharArray(s.typeOf(e)) {
+		return s.addr(e)
+	}
+	return s.i32(e)
+}
+
 // bitTest prüft das Element x (0..255) in der Menge an Adresse set.
 func (s *fnState) bitTest(set, x Expr) Expr {
 	b := Load{Addr: Bin{Op: AddI, X: set, Y: Bin{Op: ShrI, X: x, Y: IntConst{V: 3}}}, Mem: MemU8}
@@ -408,7 +427,14 @@ func (s *fnState) inSet(e *ast.BinaryExpr) Expr {
 
 // addr liefert die Adresse eines Aggregatwerts: Strings und Mengen über
 // strAddr/setAddr (Ausdrücke landen in Hilfsvariablen), sonst designator.
-func (s *fnState) addr(e ast.Expr) Expr {
+func (s *fnState) addr(e ast.Expr) Expr { return s.addrW(e, false) }
+
+// addrW ist addr; mit write ist die Adresse Ziel eines Schreibzugriffs
+// (Schreibschutz für PChar-Literale, Etappe 19).
+func (s *fnState) addrW(e ast.Expr, write bool) Expr {
+	if write {
+		return s.designatorW(e, true)
+	}
 	switch s.typeOf(e).(type) {
 	case *types.String:
 		return s.strAddr(e)
@@ -421,7 +447,15 @@ func (s *fnState) addr(e ast.Expr) Expr {
 // designator liefert die Adresse einer Variable, eines Feldes, Elements oder
 // dereferenzierten Zeigers, einer Typumwandlung einer Variable oder eines
 // Aggregat-Funktionsergebnisses (in einer Hilfsvariable).
-func (s *fnState) designator(e ast.Expr) Expr {
+func (s *fnState) designator(e ast.Expr) Expr { return s.designatorW(e, false) }
+
+// target ist designator für das Ziel eines Schreibzugriffs: Eine
+// Dereferenzierung prüft dann Adresse < RoEnd statt Adresse = 0, damit
+// PChar-Literale schreibgeschützt sind (Etappe 19; nil liegt darin).
+func (s *fnState) target(e ast.Expr) Expr { return s.designatorW(e, true) }
+
+// designatorW ist designator, mit write als Ziel eines Schreibzugriffs.
+func (s *fnState) designatorW(e ast.Expr, write bool) Expr {
 	switch e := e.(type) {
 	case *ast.Ident, *ast.IndexExpr, *ast.DerefExpr:
 		if call := s.l.info.Calls[e]; call != nil {
@@ -437,12 +471,25 @@ func (s *fnState) designator(e ast.Expr) Expr {
 			return s.aggregateCall(call, nil)
 		}
 	}
-	return s.place(e)
+	return s.placeW(e, write)
 }
 
 // place ist designator ohne Aufrufe ohne Klammern: die Adresse der
 // Variable selbst (auch einer Prozedurvariable).
-func (s *fnState) place(e ast.Expr) Expr {
+func (s *fnState) place(e ast.Expr) Expr { return s.placeW(e, false) }
+
+// checkPtr prüft einen Zeiger vor dem Zugriff: lesend auf nil, schreibend
+// auf Adresse < RoEnd (nil und PChar-Literale), jeweils Runtime error 216.
+func (s *fnState) checkPtr(p Expr, write bool) {
+	if write {
+		s.check(Bin{Op: LtI, X: p, Y: IntConst{V: int32(s.l.roEnd)}}, ErrNilPointer)
+		return
+	}
+	s.check(Un{Op: EqzI, X: p}, ErrNilPointer)
+}
+
+// placeW ist place, mit write als Ziel eines Schreibzugriffs.
+func (s *fnState) placeW(e ast.Expr, write bool) Expr {
 	switch e := e.(type) {
 	case *ast.Ident:
 		if f, ok := s.l.info.Fields[e]; ok { // Feld über with
@@ -452,13 +499,25 @@ func (s *fnState) place(e ast.Expr) Expr {
 		return Addr{Var: s.addressed(v)}
 	case *ast.SelectorExpr:
 		if f, ok := s.l.info.Fields[e.Sel]; ok {
-			return add(s.addr(e.X), f.Offset)
+			return add(s.addrW(e.X, write), f.Offset)
 		}
 		v, _ := s.directVar(e)
 		return Addr{Var: s.addressed(v)}
 	case *ast.IndexExpr:
-		base := s.addr(e.X)
 		t := s.typeOf(e.X)
+		if types.IsPChar(t) {
+			// P[I]: Lesen prüft P auf nil, Schreiben P + I < RoEnd (Etappe 19)
+			p := s.keep(s.expr(e.X))
+			if !write {
+				s.checkPtr(p, false)
+			}
+			a := s.keep(Bin{Op: AddI, X: p, Y: s.i32(e.Indices[0])})
+			if write {
+				s.checkPtr(a, true)
+			}
+			return a
+		}
+		base := s.addrW(e.X, write)
 		for _, ie := range e.Indices {
 			if _, ok := t.(*types.String); ok {
 				base = Bin{Op: AddI, X: base, Y: s.i32(ie)}
@@ -478,7 +537,7 @@ func (s *fnState) place(e ast.Expr) Expr {
 		return base
 	case *ast.DerefExpr:
 		p := s.keep(s.expr(e.X))
-		s.check(Un{Op: EqzI, X: p}, ErrNilPointer)
+		s.checkPtr(p, write)
 		return p
 	case *ast.CallExpr:
 		call := s.l.info.Calls[e]
@@ -486,7 +545,7 @@ func (s *fnState) place(e ast.Expr) Expr {
 		case check.CallProc, check.CallIndirect:
 			return s.aggregateCall(call, e.Args)
 		case check.CallTypecast:
-			return s.designator(e.Args[0])
+			return s.designatorW(e.Args[0], write)
 		}
 	}
 	panic("ir: Ausdruck hat keine Adresse")

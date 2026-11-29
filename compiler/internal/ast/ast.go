@@ -358,11 +358,13 @@ type TypeDecl struct {
 	Type TypeExpr
 }
 
-// VarDecl ist a, b: T.
+// VarDecl ist a, b: T oder (Etappe 19) a: T = Wert. Value ist nil ohne
+// Anfangswert.
 type VarDecl struct {
 	Base
 	Names []*Ident
 	Type  TypeExpr
+	Value Expr
 }
 
 // ParamMode ist die Übergabeart eines Parameters.

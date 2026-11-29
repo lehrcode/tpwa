@@ -106,7 +106,7 @@ type Var struct {
 	Mode     ParamMode
 	ReadOnly bool
 	Owner    *Proc  // umschließende Prozedur, nil auf oberster Ebene
-	Val      *Value // Wert typisierter Konstanten
+	Val      *Value // Wert typisierter Konstanten, Anfangswert initialisierter Variablen
 }
 
 // Proc ist eine Prozedur oder Funktion.

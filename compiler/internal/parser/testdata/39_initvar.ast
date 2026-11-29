@@ -1,0 +1,11 @@
+(program initvar
+  (type tpunkt (record (field (x y) integer)))
+  (var (a) integer 5)
+  (var (r) (.. 1 9) 3)
+  (var (p) tpunkt (record-const (x 1) (y 2)))
+  (var (f) (array ((.. 0 2)) char) "ab\x00")
+  (var (g) pchar "Hallo")
+  (var (m) (set-of char) (set (.. "a" "z")))
+  (var (b) boolean)
+  (procedure q (var (i) integer (- 1)) (begin (empty)))
+  (begin (empty)))

@@ -138,6 +138,9 @@ func (c *checker) typedConst(t types.Type, e ast.Expr) *types.Value {
 		x = c.wideLiteral(x, e)
 	}
 	c.assignable(t, x, e)
+	if types.IsPChar(t) && isStringish(x.Type) {
+		return types.StrVal(strValue(x)) // Literal im Datensegment (Etappe 19)
+	}
 	if types.IsString(t) && types.Is(x.Type, types.WideChar) {
 		return types.StrVal(WideString(x.Val.Int))
 	}
@@ -403,12 +406,20 @@ func (c *checker) varDecl(d *ast.VarDecl) {
 	if c.proc != nil {
 		kind = types.LocalVar
 	}
+	var val *types.Value
+	if d.Value != nil {
+		// Anfangswert wie bei typisierten Konstanten (Etappe 19)
+		if containsFile(t) {
+			c.fail(d.Type.Pos(), source.ErrInvalidFileType, "")
+		}
+		val = c.typedConst(t, d.Value)
+	}
 	for _, id := range d.Names {
 		if kind == types.GlobalVar {
 			c.addStatic(id.Pos(), t.Size())
 		}
 		v := types.NewVar(id.Name, id.Text, id.Pos(), kind, t)
-		v.Owner = c.proc
+		v.Owner, v.Val = c.proc, val
 		c.declare(id, v)
 	}
 }

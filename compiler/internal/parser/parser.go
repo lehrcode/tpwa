@@ -354,6 +354,14 @@ func (p *parser) varSection() []ast.Decl {
 		p.nextType()
 		d.Type = p.typeExpr()
 		p.unsupported() // absolute
+		if p.tok.Kind == lexer.Eq {
+			// Anfangswert (Etappe 19): nur für eine Variable je Deklaration
+			if len(d.Names) > 1 {
+				p.failHere(source.ErrOneVarInit)
+			}
+			p.next()
+			d.Value = p.typedConst()
+		}
 		p.expect(lexer.Semicolon)
 		ds = append(ds, d)
 	}

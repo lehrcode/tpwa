@@ -11,7 +11,25 @@ ausdrücklich genannt. Einzelheiten zu jeder Änderung stehen in
 
 ## [Unreleased]
 
-Etappe 18: Ungenutzten Code entfernen.
+Etappe 17: `Int64`, `external` und eine Laufzeit ohne fest eingebaute
+WASI-Aufrufe. Etappe 18: ungenutzter Code fällt weg. Etappe 19: `PChar`,
+Unit `Strings` und initialisierte Variablen.
+
+### Hinzugefügt
+
+- `PChar` mit der erweiterten Syntax von TP 7 (Literale und null-basierte
+  `Char`-Arrays an `PChar`, `P[I]`, `P + N`, `P - Q`, `Inc`/`Dec`, `Write`)
+  und die Unit `Strings` mit allen 21 Routinen (Längen als `Integer`).
+  `PChar`-Literale sind schreibgeschützt (Runtime error 216).
+- Initialisierte Variablen: `var A: Integer = 5;` global wie Delphi, lokal
+  bei jedem Aufruf neu (eigene Erweiterung); Error 911 bei mehreren Namen.
+- Typ `Int64` (aus Delphi 4): 64-Bit-Arithmetik, sobald ein Operand `Int64`
+  ist; `Write`, `Read`, `Str`, `Val`, `file of Int64`, `for`-Schleifen.
+  Hexkonstanten mit 9 bis 16 Ziffern sind `Int64`.
+- `external 'modul' [name 'importname']` für Host-Funktionen (Ziel WASI),
+  in Go über `runner.Options.Imports` und `runner.Memory`; fehlende
+  Importe meldet `runner.Run` vor dem Start. Neue Fehler 909 (Typ an der
+  Grenze nicht erlaubt) und 910 (widersprüchlicher Import).
 
 ### Geändert
 
@@ -23,22 +41,9 @@ Etappe 18: Ungenutzten Code entfernen.
   erscheinen nicht als Importe. Die Typprüfung bleibt vollständig: Fehler in
   ungenutzten Routinen werden weiterhin gemeldet. Globale Variablen und
   typisierte Konstanten bleiben im Modul.
-
-Etappe 17: `Int64`, `external` und eine Laufzeit ohne fest eingebaute
-WASI-Aufrufe.
-
-### Hinzugefügt
-
-- Typ `Int64` (aus Delphi 4): 64-Bit-Arithmetik, sobald ein Operand `Int64`
-  ist; `Write`, `Read`, `Str`, `Val`, `file of Int64`, `for`-Schleifen.
-  Hexkonstanten mit 9 bis 16 Ziffern sind `Int64`.
-- `external 'modul' [name 'importname']` für Host-Funktionen (Ziel WASI),
-  in Go über `runner.Options.Imports` und `runner.Memory`; fehlende
-  Importe meldet `runner.Run` vor dem Start. Neue Fehler 909 (Typ an der
-  Grenze nicht erlaubt) und 910 (widersprüchlicher Import).
-
-### Geändert
-
+- **Inkompatibel:** `FreeMem` und `Dispose` mit einer Adresse außerhalb des
+  Heaps ergeben Runtime error 204; jedes Schreiben über einen Zeiger in die
+  freie Seite 0 ergibt 216 (bisher nur bei `nil`).
 - **Inkompatibel:** Dezimalkonstanten über `MaxLongInt` sind `Int64` statt
   Real (`3000000000` ist eine Ganzzahl; als `LongInt` zugewiesen Error 76).
 - **Inkompatibel:** `Comp` wird wie in TP als 64-Bit-Ganzzahl gespeichert

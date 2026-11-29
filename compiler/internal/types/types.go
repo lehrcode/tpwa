@@ -516,6 +516,20 @@ func IsInteger(t Type) bool {
 	return ok && b.IsInteger()
 }
 
+// IsPChar meldet PChar und gleichwertige Zeiger auf Char (^Char): Für sie
+// gilt die erweiterte Syntax von TP 7 (Etappe 19).
+func IsPChar(t Type) bool {
+	p, ok := t.(*Pointer)
+	return ok && p.Elem == Char
+}
+
+// IsZeroCharArray meldet null-basierte Char-Arrays (array[0..N] of Char); sie
+// sind mit PChar verträglich.
+func IsZeroCharArray(t Type) bool {
+	a, ok := t.(*Array)
+	return ok && a.Lo == 0 && a.Elem == Char
+}
+
 // IsInt64 meldet Int64 (und Teilbereiche davon, die es nicht gibt).
 func IsInt64(t Type) bool { return Underlying(t) == Int64 }
 

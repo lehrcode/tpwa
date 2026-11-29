@@ -28,7 +28,7 @@ Wir bauen in Go **WasmPascal**, einen Compiler, der Turbo-Pascal-5.0-Quelltext i
 
 - Quelltext muss gültiges UTF-8 sein, sonst Compilerfehler mit Hinweis auf `iconv -f CP437 -t UTF-8`. Ein BOM am Anfang wird übersprungen.
 - Bezeichner und Schlüsselwörter bestehen nur aus ASCII; in String-Literalen und Kommentaren ist beliebiges UTF-8 erlaubt.
-- `string` bleibt der ShortString von TP: Längenbyte plus höchstens 255 **Bytes**. `Length` zählt Bytes (`Length('Größe')` = 7), `s[0]` bleibt das Längenbyte. Es gibt keine längeren oder dynamischen Strings.
+- `string` bleibt der ShortString von TP: Längenbyte plus höchstens 255 **Bytes**. `Length` zählt Bytes (`Length('Größe')` = 7), `s[0]` bleibt das Längenbyte. Es gibt keine dynamischen Strings; längere Texte gehen seit Etappe 19 über `PChar` (nullterminiert, Unit `Strings`), ohne automatische Umwandlung zwischen `string` und `PChar`.
 - `Char` ist ein Byte. Ein Literal in Hochkommas, das mehr als ein Byte lang ist (`'ä'`), ist ein String und kein `Char`; wo ein `WideChar` erwartet wird, gilt ein Literal mit genau einem Zeichen bis U+FFFF als `WideChar` (seit Etappe 14).
 - `WideChar` (seit Etappe 14) ist ein einzelnes Zeichen bis U+FFFF; als String eingesetzt wird es zu UTF-8. Die Hilfsfunktionen `UTF8Length`, `UTF8Next`, `UTF8Index` und `UTF8Copy` arbeiten zeichenweise, `for … in` mit `WideChar`-Laufvariable ebenso.
 - In Literalen sind Steuerzeichen außer Tabulator und Noncharacters verboten (Error 907; Steuerzeichen über `#n`), Bidi-Steuerzeichen im ganzen Quelltext (Error 908).
@@ -52,6 +52,9 @@ Wir bauen in Go **WasmPascal**, einen Compiler, der Turbo-Pascal-5.0-Quelltext i
 | `SmallInt` | Delphi | 16 Bit mit Vorzeichen, 2 Byte; jede Zuweisung kürzt auf 16 Bit (Etappe 14). |
 | `Int64` | Delphi 4 | 64 Bit mit Vorzeichen, 8 Byte; 64-Bit-Arithmetik, sobald ein Operand `Int64` ist (Etappe 17). |
 | `external 'modul' [name 'x']` | BP 7, Delphi | Import einer Host-Funktion, nur einfache Typen an der Grenze, nur Ziel WASI (Etappe 17). |
+| `PChar`, erweiterte Syntax, Unit `Strings` | TP 7 | Nullterminierte Strings: Literale und null-basierte `Char`-Arrays an `PChar`, `P[I]`, `P ± N`, `P - Q`, `Write`; Literale sind schreibgeschützt (Etappe 19). |
+| Initialisierte globale Variablen | Delphi | `var A: Integer = 5;` im Datensegment, beschreibbar (Etappe 19). |
+| Initialisierte lokale Variablen | eigene Erweiterung | wie global, aber bei jedem Aufruf neu gesetzt (Etappe 19). |
 | `for … in` | Delphi 2005 | Über Arrays (alle Elemente in Indexreihenfolge), Strings (Bytes als `Char`, mit `WideChar`-Laufvariable die UTF-8-Zeichen – eigene Erweiterung, Etappe 14) und Mengen (enthaltene Elemente aufsteigend). Die Schleifenvariable ist im Rumpf schreibgeschützt. Keine Enumeratoren, da es keine Klassen gibt. |
 
 Bewusst nicht aufgenommen: offene Array-Parameter (`array of T`) und Standardwerte für Parameter.
@@ -205,7 +208,7 @@ Alle skalaren Typen werden auf WASM-Werttypen abgebildet. Aggregate liegen im li
 **Speicheraufteilung (linearer Speicher):**
 
 1. Ab Adresse 0 eine freie Seite, die nie belegt wird. WASM kennt keinen Speicherschutz; deshalb prüft jede Dereferenzierung `p^` den Zeiger und bricht bei `nil` mit `Runtime error 216` ab.
-2. Typisierte Konstanten und Konstanten des Compilers (Strings, Mengen) im Datensegment, das im Modul steht; dahinter, auf 16 Byte ausgerichtet, die nicht initialisierten globalen Variablen (BSS). Das BSS steht nicht im Modul, weil frischer WASM-Speicher ohnehin 0 ist (seit Etappe 12).
+2. Typisierte Konstanten, Konstanten des Compilers (Strings, Mengen) und initialisierte globale Variablen im Datensegment, das im Modul steht; an seinem Anfang (`DataBase` bis `RoEnd`) die `PChar`-Literale, schreibgeschützt: Jeder Schreibzugriff über einen Zeiger prüft `Adresse < RoEnd` statt `= 0` (Runtime error 216, seit Etappe 19); dahinter, auf 16 Byte ausgerichtet, die nicht initialisierten globalen Variablen (BSS). Das BSS steht nicht im Modul, weil frischer WASM-Speicher ohnehin 0 ist (seit Etappe 12).
 3. Schatten-Stack, wächst nach unten. Er nimmt Records, Arrays, Strings und Mengen als lokale Variablen auf, außerdem alle Locals, deren Adresse gebraucht wird (`var`-Argumente, `@x`), sowie die Frames anhaltefähiger Prozeduren.
 4. Heap für `New`/`Dispose`/`GetMem`/`FreeMem`/`Mark`/`Release`: ein einfacher Free-List-Allocator, wächst bei Bedarf mit `memory.grow`. `MemAvail`/`MaxAvail` liefern plausible Werte.
 
@@ -303,171 +306,7 @@ festgelegt wurde, gilt weiter, soweit die Abschnitte oben oder
 | 16 | Turbo Pascal 5.0 – prozedurale Typen, `ExitProc` | 0.3.0 |
 | 17 | `Int64`, `external` und Laufzeit ohne Intrinsics | unveröffentlicht |
 | 18 | Ungenutzten Code entfernen | unveröffentlicht |
-
-### Etappe 19: `PChar`, Unit `Strings` und initialisierte Variablen
-
-**Ziel:** Nullterminierte Strings wie in Turbo Pascal 7 (Typ `PChar`, die
-erweiterte Syntax dafür und die Unit `Strings`) stehen Programmen zur
-Verfügung, damit sich Texte über 255 Bytes verarbeiten lassen. Außerdem
-lassen sich Variablen bei der Deklaration initialisieren: globale wie in
-Delphi, lokale als eigene Erweiterung.
-
-**Entscheidungen (nach Rückfrage):**
-
-- `PChar` und die Unit `Strings` im Umfang von TP 7; die erweiterte Syntax
-  (in TP 7 `{$X+}`) ist immer an, wie schon Funktionsaufrufe als
-  Anweisung. `string` bleibt der ShortString mit 255 Bytes; keine
-  automatische Umwandlung zwischen `string` und `PChar` (wie TP 7, anders
-  als Delphi).
-- `var A: Integer = 5;` für globale Variablen (Delphi) und für lokale
-  Variablen (eigene Erweiterung). Das Beispiel aus der Rückfrage
-  (`var a: int = 5;`) ist so gemeint; `int` gibt es in Pascal nicht.
-- `library` und `exports` rücken auf Etappe 20.
-
-#### `PChar` und erweiterte Syntax
-
-| Thema | Festlegung |
-| --- | --- |
-| Typ | `PChar = ^Char` wird von der Implementation der System-Unit in ihr Interface verschoben (heute nur intern). Bytes, nicht Zeichen: UTF-8 bleibt Byte-Folge, `#0` beendet den String. |
-| Literale | Ein String-Literal (auch `Char`-Konstante oder `#`-Folge) und allgemein jeder konstante String-Ausdruck (`'a' + 'b'`, benannte Konstanten wie `const S = 'x'`) ist zuweisungsverträglich mit `PChar`; eine `WideChar`-Konstante (`#$20AC`) wird dabei zu UTF-8. Erlaubt als Wert, als Wertparameter, als typisierte Konstante (`const Gruss: PChar = 'Hallo';`). Der Compiler legt es nullterminiert ins Datensegment; gleiche Literale dürfen sich den Speicher teilen. Schreiben darüber ergibt Runtime error 216 (siehe Schreibschutz). `''` ergibt einen Zeiger auf `#0`, nicht `nil`. |
-| Null-basierte `Char`-Arrays | Ein `array[0..N] of Char` ist zuweisungsverträglich mit `PChar` (ergibt die Adresse des ersten Elements) und kann überall stehen, wo ein `PChar`-Wert erwartet wird, etwa `StrCopy(Buf, 'x')`. Arrays mit anderer Untergrenze nicht. |
-| Indizierung | `P[I]` ist `P^` an Byte-Versatz `I` (0-basiert, `I` jede Ganzzahl außer `Int64`), lesbar und schreibbar; keine Bereichsprüfung. Lesen prüft `P` auf `nil` (216), Schreiben prüft die Zieladresse `P + I < RoEnd` (siehe Schreibschutz). |
-| Zeigerarithmetik | `P + N`, `N + P`, `P - N` ergeben `PChar`; `P - Q` ergibt den Abstand in Bytes als `LongInt` (TP: `Word`); `Inc(P[, N])`, `Dec(P[, N])`. Nur für `PChar`, nicht für andere Zeigertypen (wie TP 7). Vergleiche wie bei Zeigern (`=`, `<>`, `nil`). |
-| Ein-/Ausgabe | `Write`/`WriteLn` mit einem `PChar` (oder null-basierten `Char`-Array) schreibt bis `#0`, mit Breite wie bei Strings (Breite in Bytes); `nil` schreibt nichts (`// TP-ANNAHME`). `Read`/`ReadLn` in ein `PChar` gibt es nicht (Puffergröße unbekannt). Ob TP 7 null-basierte Arrays in `Write` zuließ, beim Umsetzen gegen das Handbuch prüfen; falls nicht, trotzdem erlauben und als Abweichung notieren. |
-| Speicher | Wie in TP von Hand: `StrNew`/`StrDispose`, `GetMem`/`FreeMem`. Zugriffe über `nil` ergeben Runtime error 216 (bestehende Prüfung). Ein Literal bleibt für die ganze Laufzeit im Datensegment; eine neue Zuweisung an die `PChar`-Variable überschreibt nur den Zeiger. |
-| Schreibschutz für Literale (nach Rückfrage) | Alle `PChar`-Literale liegen am Anfang des Datensegments ab `DataBase`, vor allen übrigen Daten; das Ende dieses Bereichs (`RoEnd`) steht fest, bevor der erste Rumpf übersetzt wird. Weil `ir.Lower` seit Etappe 18 Rümpfe lazy übersetzt und Daten dabei verschränkt vergibt, sammelt die Typprüfung dazu alle `PChar`-Literale in `check.Info`, und `ir.Lower` legt sie in einem Vorlauf an (Literale aus totem Code bleiben dabei im Modul, nur wenige Bytes). Die freigehaltene Seite 0 kommt dafür nicht in Frage: Unter `gojs` schreibt `wasm_exec.js` ab Adresse 4096 Argumente und Umgebung dorthin. Jeder **Schreib**zugriff über einen Zeiger (`P^ := …`, `P[I] := …`, auch über andere Zeigertypen) prüft statt `Adresse = 0` jetzt `Adresse < RoEnd` (vorzeichenlos) und ergibt Runtime error 216; `nil` ist darin enthalten, die Prüfung kostet also keinen zusätzlichen Befehl. Lesen bleibt unverändert. `Move` und `FillChar` prüfen ihren Zielbereich (`Ziel < RoEnd` bei Länge > 0 → 216). Die Unit `Strings` ist dadurch automatisch abgedeckt, weil sie mit diesen Zugriffen geschrieben ist. Dafür bekommt `designator` im IR einen Schreibmodus (heute prüft jede Dereferenzierung gleich auf `nil`, ohne Lesen und Schreiben zu unterscheiden): Ziele von Zuweisungen, `Inc`/`Dec`, `Read`/`ReadLn`, die Ausgabeparameter von `Str` und `Val` sowie die Ziele von `FillChar` und `Move`. **Lücken** (Abweichung, dokumentieren): Schreiben über einen `var`-Parameter, dem `T^` übergeben wurde, über untypisierte Parameter (`BlockRead(F, T^, N)` usw.) und über Felder in `with P^ do X := …` (die Adresse entsteht beim Eintritt in `with`) wird nicht geprüft. Gilt für globale und lokale Variablen gleich. |
-| Ungültiges Freigeben | `FreeMem`, `Dispose` und `StrDispose` mit einer Adresse außerhalb des Heaps (unter dem Heap-Anfang oder ab `HeapPtr`, etwa ein Literal, eine globale Variable oder ein lokales Array) ergeben Runtime error 204 („Invalid pointer operation“) wie in TP, statt den Speicher still in die Freiliste zu hängen (heute keine Prüfung in `_FreeMem`). `nil` bleibt bei `StrDispose` erlaubt. Gilt für alle Programme, nicht nur für `PChar`. |
-
-#### Unit `Strings` (`rtl/strings.pas`, Pascal)
-
-Alle 21 Routinen aus TP 7, Signaturen wie dort, aber Längen und Größen als
-`Integer` statt `Word` (nach Rückfrage; `Integer` hat hier 32 Bit), damit
-Strings über 64 KB richtig gemessen werden:
-
-| Routine | Wirkung |
-| --- | --- |
-| `StrLen(Str: PChar): Integer` | Anzahl Bytes bis `#0` |
-| `StrEnd(Str: PChar): PChar` | Zeiger auf das abschließende `#0` |
-| `StrMove(Dest, Source: PChar; Count: Integer): PChar` | `Count` Bytes kopieren, Überlappung erlaubt |
-| `StrCopy(Dest, Source: PChar): PChar` | kopieren samt `#0` |
-| `StrECopy(Dest, Source: PChar): PChar` | wie `StrCopy`, Ergebnis zeigt auf das neue Ende |
-| `StrLCopy(Dest, Source: PChar; MaxLen: Integer): PChar` | höchstens `MaxLen` Bytes, immer mit `#0` |
-| `StrPCopy(Dest: PChar; Source: string): PChar` | ShortString → `PChar` |
-| `StrCat(Dest, Source: PChar): PChar` | anhängen |
-| `StrLCat(Dest, Source: PChar; MaxLen: Integer): PChar` | anhängen, Ergebnis höchstens `MaxLen` Bytes |
-| `StrComp(Str1, Str2: PChar): Integer` | Vergleich byteweise, < 0, 0, > 0 |
-| `StrIComp(Str1, Str2: PChar): Integer` | ohne Groß-/Kleinschreibung (ASCII) |
-| `StrLComp(Str1, Str2: PChar; MaxLen: Integer): Integer` | höchstens `MaxLen` Bytes |
-| `StrLIComp(Str1, Str2: PChar; MaxLen: Integer): Integer` | beides |
-| `StrScan(Str: PChar; Chr: Char): PChar` | erstes Vorkommen oder `nil` |
-| `StrRScan(Str: PChar; Chr: Char): PChar` | letztes Vorkommen oder `nil` |
-| `StrPos(Str1, Str2: PChar): PChar` | erstes Vorkommen von `Str2` oder `nil` |
-| `StrUpper(Str: PChar): PChar` | an Ort und Stelle groß (ASCII) |
-| `StrLower(Str: PChar): PChar` | an Ort und Stelle klein (ASCII) |
-| `StrPas(Str: PChar): string` | `PChar` → ShortString, nach 255 Bytes abgeschnitten |
-| `StrNew(Str: PChar): PChar` | Kopie auf dem Heap (`StrLen + 1` Bytes); `nil` oder `''` ergibt `nil` wie in TP |
-| `StrDispose(Str: PChar)` | gibt eine Kopie aus `StrNew` frei (`StrLen + 1` Bytes; `nil` erlaubt) |
-
-Ungenutzte Routinen fallen durch Etappe 18 aus dem Modul.
-
-#### Initialisierte Variablen
-
-```pascal
-var
-  Zaehler: Integer = 5;
-  Name: string[20] = 'Anna';
-  Punkt: record X, Y: Integer end = (X: 1; Y: 2);
-  Primzahlen: array[1..4] of Byte = (2, 3, 5, 7);
-  Gruss: PChar = 'Hallo';
-
-procedure P;
-var
-  I: Integer = 10;      { eigene Erweiterung: bei jedem Aufruf neu }
-begin
-  …
-end;
-```
-
-| Thema | Festlegung |
-| --- | --- |
-| Syntax | `Name: Typ = Wert;` im `var`-Abschnitt, genau ein Name je Deklaration (`var A, B: Integer = 5;` → neue Nummer 911 „Only one variable can be initialized“, wie Delphi). |
-| Wert | Wie bei typisierten Konstanten: konstanter Ausdruck, Strukturwert in Klammern für Records und Arrays, Mengen, `nil`, `@Routine`, Routine an Prozedurvariable, String-Literal an `PChar`. Keine Laufzeitausdrücke. Nicht für Dateitypen. |
-| Global (Delphi) | Variable im Datensegment mit dem Anfangswert statt im BSS, normal beschreibbar (anders als typisierte Konstanten, die schreibgeschützt sind, siehe Erweiterungen). In Programmen und im `interface` wie im `implementation`-Teil von Units. Der Wert gilt ab Programmstart, vor allen Initialisierungsteilen. |
-| Lokal (eigene Erweiterung) | Die Zuweisung geschieht **bei jedem Aufruf** der Routine, vor ihrem ersten Befehl, in der Reihenfolge der Deklaration (also kein „statisches“ Verhalten wie bei typisierten Konstanten in TP 4.0). Einfache Typen als `store`, strukturierte als Kopie aus einer Vorlage im Datensegment. Gilt auch für verschachtelte und anhaltefähige Routinen (der Wert landet im Frame) und bei Rekursion je Aufruf. |
-| `Char`-Arrays | Ein String-Literal ist als Anfangswert eines `array[L..H] of Char` erlaubt (wie bei typisierten Konstanten). Es muss genau so viele Zeichen haben, wie das Array Elemente hat, sonst Error 26 – dieselbe Regel wie bei typisierten Konstanten, die unverändert bleibt. Ein null-basierter Puffer bekommt sein `#0` also ausdrücklich: `Buf: array[0..5] of Char = 'Hallo'#0;`. Lokale Arrays werden dabei bei jedem Aufruf aus der Vorlage kopiert, sind also jedes Mal frisch. |
-| Lokale `PChar` mit Literal | `T: PChar = 'Hallo'` setzt bei jedem Aufruf nur den **Zeiger** auf das Literal im Datensegment; der Text selbst wird nicht erneuert. Die Adresse bleibt nach dem Ende der Routine gültig (sicher als Ergebnis). Schreiben über `T` (`T[0] := 'h'`) ergibt Runtime error 216 (Schreibschutz für Literale). Für veränderbare Puffer ein lokales `Char`-Array mit Anfangswert nehmen (Doku mit Beispiel). |
-| Unverändert | Variablen ohne Anfangswert verhalten sich wie bisher. |
-
-#### Umsetzung (Hinweise)
-
-- Parser: `= Wert` nach dem Typ einer Variablendeklaration (`ast.VarDecl`
-  bekommt `Value`); Error 911 bei mehreren Namen. `PChar`-Ausdrücke brauchen
-  keine neue Syntax.
-- Typprüfung: Verträglichkeit Literal/null-basiertes Array → `PChar`,
-  `P[I]` und Arithmetik nur für `PChar`, `Write` mit `PChar`; Anfangswerte
-  über `typedConst` (decl.go) prüfen und auswerten.
-- IR: zuerst die `PChar`-Literale aus `check.Info` ab `DataBase` ablegen
-  (`RoEnd`), dann alles Übrige; `designator` mit Schreibmodus für die
-  Prüfung `< RoEnd`. Globale Anfangswerte ins Datensegment (wie typisierte
-  Konstanten, aber beschreibbar); lokale als Zuweisungen am Anfang des Rumpfs (bei
-  anhaltefähigen Routinen vor dem ersten Basisblock, nicht nach dem
-  Fortsetzen erneut).
-- RTL: `PChar` ins Interface von `system.pas`, `_WritePChar`; neue
-  `rtl/strings.pas` (über `rtl.FS` eingebettet, auch im Browser-Compiler);
-  die internen Verwendungen von `PChar(Ptr(0, …))` dürfen auf die neue
-  Arithmetik umgestellt werden.
-
-#### Tests
-
-- `testdata/etappe19/pchar.pas`: Literale, typisierte Konstante, null-basiertes
-  Array als Puffer, `P[I]` lesen und schreiben, `P + N`, `P - Q`, `Inc`/`Dec`,
-  `Write` mit und ohne Breite, `nil`, ein Text über 255 Bytes auf dem Heap
-  (zusammengesetzt mit `StrCat`, Länge mit `StrLen`).
-- `testdata/etappe19/strings.pas`: alle 21 Routinen mit Grenzfällen (leere
-  Strings, `MaxLen` 0, Überlappung bei `StrMove`, nicht gefunden → `nil`,
-  `StrNew('')` → `nil`, `StrPas` über 255 Bytes).
-- `testdata/etappe19/initvar.pas`: globale Anfangswerte aller Arten
-  (einfach, String, Record, Array, Menge, `PChar`, Prozedurvariable),
-  Änderung und erneutes Lesen, Units mit initialisierten Variablen und
-  Initialisierungsteil (Wert schon vorher gesetzt); lokale Anfangswerte bei
-  zwei Aufrufen (jedes Mal neu), Rekursion, verschachtelte Routine,
-  anhaltefähige Routine mit `ReadLn` (`.in`).
-- `testdata/etappe19/schreibschutz.pas` (mehrere kleine Programme mit `*.out`):
-  `T[0] := 'h'` auf ein Literal aus einer globalen, einer lokalen Variable
-  und einer typisierten Konstante, `StrCopy` auf ein Literal, `Move` und
-  `FillChar` auf ein Literal ergeben je Runtime error 216 mit Zeile; Lesen
-  über dieselben Zeiger und Schreiben in ein `Char`-Array mit Anfangswert
-  gehen; `Move` mit Länge 0 auf ein Literal geht.
-- `testdata/etappe19/freigabe.pas`: `StrDispose` auf ein Literal, `FreeMem` auf
-  eine globale Variable und `Dispose` auf die Adresse eines lokalen Arrays
-  ergeben je Runtime error 204 (drei kleine Programme mit `*.out`);
-  `StrDispose(nil)` geht.
-- Fehlertests: mehrere Namen (911), Laufzeitausdruck als Anfangswert,
-  Literal mit falscher Länge für ein `Char`-Array (26),
-  Datei mit Anfangswert, Arithmetik mit `^Integer`, `P[I]` auf anderem
-  Zeigertyp, Array mit Untergrenze 1 an `PChar`, `string`-Variable an
-  `PChar`.
-- Alle neuen Programme auch unter `gojs` und mit dem Browser-Compiler
-  (byte-gleich).
-
-#### Doku
-
-- `PLAN.md`: Tabelle der Erweiterungen (`PChar` und `Strings` aus TP 7,
-  initialisierte globale Variablen aus Delphi, lokale als eigene
-  Erweiterung); Abschnitt zu Strings im Zeichensatz-Teil um `PChar`
-  ergänzen; die Etappe mit Erledigt-Notiz nach `docs/etappen.md`
-  verschieben und in der Übersichtstabelle eine Zeile ergänzen.
-- `docs/units.md`: Unit `Strings` vollständig, `PChar` in den Grundlagen,
-  initialisierte Variablen.
-- `docs/abweichungen.md`: Zeilen für Etappe 19 (`P - Q` als `LongInt`,
-  Längen als `Integer` (32 Bit) statt `Word`, Runtime error 204, Schreibschutz für Literale und seine Lücken, `Write(nil)`, lokale
-  Anfangswerte je Aufruf, keine Umwandlung `string` ↔ `PChar`).
-- `README.md` (Umfang), `CLAUDE.md` (Erweiterungsliste), `CHANGELOG.md`.
-
-**Fertig, wenn:** Programme mit `PChar` und der Unit `Strings` Texte über
-255 Bytes aufbauen, durchsuchen und ausgeben können; globale und lokale
-Variablen mit Anfangswert verhalten sich wie festgelegt; alle bisherigen
-Tests sind unter WASI, `gojs` und mit dem Browser-Compiler grün.
+| 19 | `PChar`, Unit `Strings` und initialisierte Variablen | unveröffentlicht |
 
 ### Etappe 20: Bibliotheken mit `library` und `exports`
 

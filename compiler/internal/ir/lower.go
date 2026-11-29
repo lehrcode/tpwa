@@ -48,6 +48,7 @@ func Lower(prog *ast.Program, system *ast.Unit, info *check.Info, opts Options) 
 		externs: map[*types.Proc]*Host{},
 		table:   map[*types.Proc]int32{},
 		pending: map[*Func]bodyJob{},
+		pchars:  map[string]int64{},
 		done:    map[*Func]bool{},
 		queued:  map[*Func]bool{},
 	}
@@ -60,6 +61,12 @@ func Lower(prog *ast.Program, system *ast.Unit, info *check.Info, opts Options) 
 			m, err = nil, b.err
 		}
 	}()
+	// PChar-Literale zuerst, damit ihr schreibgeschützter Bereich
+	// [DataBase, RoEnd) feststeht, bevor Rümpfe übersetzt werden (Etappe 19)
+	for _, lit := range info.PCharOrder {
+		l.pchars[lit] = l.alloc(int64(len(lit))+1, 1, []byte(lit+"\x00"))
+	}
+	l.roEnd = DataBase + int64(len(l.m.Data))
 	name := "main"
 	if prog.Name != nil {
 		name = prog.Name.Text
@@ -152,6 +159,10 @@ type lowerer struct {
 	// pending sind die noch nicht übersetzten Rümpfe; queue/done/queued
 	// steuern die Arbeitsliste von drain (Etappe 18: nur erreichbare Rümpfe
 	// werden übersetzt, damit tote Routinen nicht ins Modul gelangen).
+	// pchars sind die Adressen der PChar-Literale; roEnd ist das Ende ihres
+	// schreibgeschützten Bereichs ab DataBase (Etappe 19).
+	pchars  map[string]int64
+	roEnd   int64
 	pending map[*Func]bodyJob
 	queue   []*Func
 	done    map[*Func]bool
@@ -400,6 +411,10 @@ func (l *lowerer) put(b []byte, t types.Type, v *types.Value) {
 		binary.LittleEndian.PutUint32(b, uint32(l.tableIndex(v.Proc)))
 		return
 	}
+	if _, ptr := t.(*types.Pointer); ptr && v.Kind == types.VString {
+		binary.LittleEndian.PutUint32(b, uint32(l.pchars[v.Str])) // PChar-Literal
+		return
+	}
 	switch t := t.(type) {
 	case *types.Array:
 		es := t.Elem.Size()
@@ -464,8 +479,13 @@ func (l *lowerer) declare(s *types.Scope, parent *Func, prefix string) {
 				checkSupported(sym.Type, sym.Pos())
 				v := newVar(sym.Text(), sym.Type)
 				v.Storage = Global
-				v.Offset = l.allocBSS(sym.Type.Size(), sym.Type.Align())
-				l.bss = append(l.bss, v)
+				if sym.Val != nil {
+					// mit Anfangswert im Datensegment, beschreibbar (Etappe 19)
+					v.Offset = l.alloc(sym.Type.Size(), sym.Type.Align(), l.encode(sym.Type, sym.Val))
+				} else {
+					v.Offset = l.allocBSS(sym.Type.Size(), sym.Type.Align())
+					l.bss = append(l.bss, v)
+				}
 				l.vars[sym] = v
 				l.m.Globals = append(l.m.Globals, v)
 			case types.TypedConst:
@@ -602,10 +622,35 @@ func (l *lowerer) body(f *Func, p *types.Proc, stmts []ast.Stmt) {
 			s.emit(Copy{Dst: Addr{Var: ci.dst}, Src: Get{Var: ci.src}, N: IntConst{V: int32(ci.dst.Type.Size())}})
 		}
 	}
+	s.localInits(p)
 	for _, st := range stmts {
 		s.stmt(st)
 	}
 	s.jump(s.exit)
+}
+
+// localInits setzt die Anfangswerte lokaler Variablen (eigene Erweiterung,
+// Etappe 19) bei jedem Aufruf, vor dem ersten Befehl, in der Reihenfolge der
+// Deklaration: aus einer Vorlage im Datensegment, einfache Typen geladen,
+// strukturierte kopiert. In anhaltefähigen Routinen liegt das im ersten
+// Segment und läuft beim Fortsetzen nicht erneut.
+func (s *fnState) localInits(p *types.Proc) {
+	if p == nil || p.Scope == nil {
+		return
+	}
+	for _, sym := range p.Scope.Order {
+		tv, ok := sym.(*types.Var)
+		if !ok || tv.Kind != types.LocalVar || tv.Val == nil {
+			continue
+		}
+		v := s.l.vars[tv]
+		tmpl := IntConst{V: int32(s.l.alloc(tv.Type.Size(), tv.Type.Align(), s.l.encode(tv.Type, tv.Val)))}
+		if v.Scalar {
+			s.emit(Set{Var: v, Val: Load{Addr: tmpl, Mem: v.Mem}})
+		} else {
+			s.emit(Copy{Dst: Addr{Var: v}, Src: tmpl, N: IntConst{V: int32(tv.Type.Size())}})
+		}
+	}
 }
 
 func (s *fnState) emit(in Instr) {
@@ -841,7 +886,7 @@ func (s *fnState) assign(st *ast.AssignStmt) {
 	t := s.typeOf(st.Lhs)
 	if types.Is(t, types.Comp) && types.IsInt64(s.typeOf(st.Rhs)) {
 		// Int64 → Comp ohne Umweg über f64 (exakt, Etappe 17)
-		s.emit(Store{Addr: s.designator(st.Lhs), Mem: MemI64, Val: s.value(st.Rhs, types.Int64)})
+		s.emit(Store{Addr: s.target(st.Lhs), Mem: MemI64, Val: s.value(st.Rhs, types.Int64)})
 		return
 	}
 	if v, ok := s.directVar(st.Lhs); ok && v.Scalar {
@@ -850,10 +895,10 @@ func (s *fnState) assign(st *ast.AssignStmt) {
 	}
 	if _, mem, ok := scalar(t); ok {
 		val := s.value(st.Rhs, t)
-		s.emit(Store{Addr: s.designator(st.Lhs), Mem: mem, Val: val})
+		s.emit(Store{Addr: s.target(st.Lhs), Mem: mem, Val: val})
 		return
 	}
-	s.assignTo(t, s.designator(st.Lhs), nil, st.Rhs)
+	s.assignTo(t, s.target(st.Lhs), nil, st.Rhs)
 }
 
 // assignTo weist rhs an ein Ziel vom Typ t zu: skalar über v (falls gesetzt)

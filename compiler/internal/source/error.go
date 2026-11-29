@@ -123,6 +123,7 @@ const (
 	ErrBidiChar          = 908
 	ErrExternalType      = 909
 	ErrExternalConflict  = 910
+	ErrOneVarInit        = 911
 )
 
 var messages = map[int]string{
@@ -213,6 +214,7 @@ var messages = map[int]string{
 	ErrBidiChar:            "Bidirectional control character",
 	ErrExternalType:        "Type not allowed in external or exported routine",
 	ErrExternalConflict:    "Conflicting external declaration",
+	ErrOneVarInit:          "Only one variable can be initialized",
 	ErrUnexpectedEOF:       "Unexpected end of file",
 	ErrInvalidFileName:     "Invalid file name",
 	ErrFileNotFound:        "File not found",

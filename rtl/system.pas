@@ -21,6 +21,11 @@ unit System;
 
 interface
 
+type
+  { Nullterminierter String wie in TP 7 (Etappe 19): Literale, null-basierte
+    Char-Arrays, P[I] und Zeigerarithmetik; Routinen in der Unit Strings. }
+  PChar = ^Char;
+
 var
   Input, Output: Text;
   RandSeed: LongInt;
@@ -118,7 +123,6 @@ procedure _GoValueLoadString(SP: LongInt); external 'gojs' name 'syscall/js.valu
 {$ENDIF}
 
 type
-  PChar = ^Char;
   PLongInt = ^LongInt;
   PFreeBlock = ^TFreeBlock;
   TFreeBlock = record
@@ -260,8 +264,13 @@ var
   B, Prev, Cur: PFreeBlock;
   A: LongInt;
 begin
-  Size := _Round8(Size);
   A := LongInt(P);
+  { Nur Bloecke des Heaps duerfen zurueck (Runtime error 204 wie TP, Etappe 19):
+    nicht unter dem Heap-Anfang (Literale, globale und lokale Variablen) und
+    nicht ab HeapPtr. }
+  if (A < _HeapBase) or (A >= HeapPtr) then
+    _RunError(204);
+  Size := _Round8(Size);
   B := PFreeBlock(P);
   B^.Size := Size;
   { sortiert einfuegen }
@@ -1815,6 +1824,24 @@ begin
     PutChar(F, ' ');
   for I := 1 to Length(S) do
     PutChar(F, S[I])
+end;
+
+{ Write fuer PChar (Etappe 19): Bytes bis #0, Breite in Bytes; nil schreibt
+  nur die Auffuellung (TP-ANNAHME). }
+procedure _WritePChar(var F: TTextRec; P: PChar; Width: LongInt);
+var
+  I, N: LongInt;
+begin
+  if not CheckMode(F.Mode, fmOutput) then
+    Exit;
+  N := 0;
+  if P <> nil then
+    while P[N] <> #0 do
+      Inc(N);
+  for I := N + 1 to Width do
+    PutChar(F, ' ');
+  for I := 0 to N - 1 do
+    PutChar(F, P[I])
 end;
 
 procedure _WriteChar(var F: TTextRec; C: Char; Width: LongInt);

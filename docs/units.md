@@ -2,13 +2,14 @@
 
 Diese Referenz listet alles, was ein Programm aus den mitgelieferten Units
 benutzen kann: Typen, Konstanten, Variablen, Prozeduren und Funktionen. Es
-gibt drei Units:
+gibt vier Units:
 
 | Unit | Einbinden | Inhalt |
 | --- | --- | --- |
 | [System](#system) | immer da, ohne `uses` | Standardtypen, Ein- und Ausgabe, Dateien, Strings, Mathematik, Speicher, Programmablauf |
 | [Crt](#crt) | `uses Crt;` | Farben, Bildschirm löschen, `Delay`, `ReadKey` |
-| [Dos](#dos) | `uses Dos;` | Datum und Uhrzeit |
+| [Dos](#dos) | `uses Dos;` | Datum und Uhrzeit, Dateiattribute, Suche, Pfade, Umgebung |
+| [Strings](#strings) | `uses Strings;` | Routinen für nullterminierte Strings (`PChar`) wie in TP 7 |
 
 Eigene Units sucht der Compiler im Verzeichnis des Programms und in den
 `-I`-Pfaden; eine eigene `crt.pas` dort verdeckt die eingebaute Unit.
@@ -40,6 +41,7 @@ begründet.
 | `Comp` | Real-Typ, gespeichert als 64-Bit-Ganzzahl wie in TP (siehe unten) | 8 Byte |
 | `Single` | Gleitkomma einfacher Genauigkeit | 4 Byte |
 | `Pointer` | untypisierter Zeiger, `nil` | 4 Byte |
+| `PChar` | `^Char`: nullterminierter String wie in TP 7 (siehe unten) | 4 Byte |
 | `Text` | Textdatei | 528 Byte |
 
 Dazu die Typkonstruktoren der Sprache: `string` und `string[n]` (immer
@@ -339,7 +341,7 @@ Mit einer `Char`-Laufvariable läuft `for c in s` weiter über die Bytes.
 | `New(var P)` | Legt eine neue dynamische Variable an; `P` zeigt darauf. Ist der Heap erschöpft: Laufzeitfehler 203. |
 | `Dispose(var P)` | Gibt die Variable wieder frei; `Dispose` mit `nil` ergibt Laufzeitfehler 204. |
 | `GetMem(var P: Pointer; Size: LongInt)` | Reserviert `Size` Bytes. |
-| `FreeMem(var P: Pointer; Size: LongInt)` | Gibt `Size` Bytes frei. |
+| `FreeMem(var P: Pointer; Size: LongInt)` | Gibt `Size` Bytes frei. Eine Adresse außerhalb des Heaps (globale oder lokale Variable, Literal) ergibt Laufzeitfehler 204, wie bei `Dispose`. |
 | `Mark(var P: Pointer)` | Merkt sich den aktuellen Stand des Heaps. |
 | `Release(var P: Pointer)` | Gibt alles frei, was nach dem zugehörigen `Mark` angelegt wurde. |
 | `MemAvail: LongInt` | Freier Heap-Speicher insgesamt in Byte. |
@@ -352,7 +354,74 @@ Mit einer `Char`-Laufvariable läuft `for c in s` weiter über die Bytes.
 | `Seg(X): Word` | Immer 0 (es gibt keine Segmente). |
 | `Ptr(Seg, Ofs): Pointer` | Zeiger auf die Adresse `Ofs`; `Seg` wird ignoriert. |
 
-Jeder Zugriff über einen `nil`-Zeiger ergibt Laufzeitfehler 216.
+Jeder Zugriff über einen `nil`-Zeiger ergibt Laufzeitfehler 216, ebenso
+jedes Schreiben über einen Zeiger in ein `PChar`-Literal (siehe unten).
+
+#### PChar
+
+Ein `PChar` zeigt auf Bytes, die mit `#0` enden (TP 7, erweiterte Syntax
+immer an). Damit lassen sich Texte über 255 Bytes verarbeiten; die
+Routinen dazu stehen in der Unit [Strings](#strings).
+
+```pascal
+uses Strings;
+var
+  Buf: array[0..79] of Char;
+  P: PChar;
+begin
+  P := 'Hallo';             { Literal: liegt nullterminiert im Speicher }
+  StrCopy(Buf, P);          { null-basiertes Char-Array als PChar }
+  StrCat(Buf, ', Welt');
+  WriteLn(Buf, ' ', StrLen(Buf));   { Hallo, Welt 11 }
+  P := Buf + 7;             { Zeigerarithmetik in Bytes }
+  WriteLn(P, ' ', P - Buf, ' ', P[0])   { Welt 7 W }
+end.
+```
+
+- **Verträglich mit `PChar`:** konstante Strings (Literale, `#`-Folgen,
+  `Char`-Konstanten, benannte String-Konstanten; eine `WideChar`-Konstante
+  als UTF-8) und null-basierte `Char`-Arrays (`array[0..N] of Char`). Ein
+  `string` nicht: dafür `StrPCopy` und `StrPas`.
+- **`P[I]`** ist das Byte an Versatz `I` (lesen und schreiben, ohne
+  Bereichsprüfung). `P + N`, `N + P`, `P - N` ergeben `PChar`, `P - Q` den
+  Abstand in Bytes (**Abweichung:** `LongInt` statt `Word`), `Inc(P[, N])`
+  und `Dec(P[, N])` verschieben. Das gilt für jeden Zeiger auf `Char`, nicht
+  für andere Zeigertypen.
+- **`Write`** schreibt bis `#0`, Breite in Bytes; `nil` schreibt nichts.
+  `Read` in ein `PChar` gibt es nicht.
+- **Literale sind schreibgeschützt:** `P := 'abc'; P[0] := 'x'` ergibt
+  Laufzeitfehler 216, ebenso `StrCopy`, `Move` oder `FillChar` auf ein
+  Literal. Für veränderbare Texte ein `Char`-Array oder Speicher vom Heap
+  nehmen. (**Abweichung:** Schreiben über einen `var`-Parameter, dem `P^`
+  übergeben wurde, über untypisierte Parameter wie bei `BlockRead` und über
+  Felder in `with P^ do` wird nicht geprüft.)
+
+#### Initialisierte Variablen
+
+Variablen dürfen wie typisierte Konstanten einen Anfangswert haben (je
+Deklaration ein Name, sonst Error 911):
+
+```pascal
+var
+  Zaehler: Integer = 5;                     { global: wie Delphi }
+  Punkt: record X, Y: Integer end = (X: 1; Y: 2);
+  Puffer: array[0..5] of Char = 'Hallo'#0;  { Länge muss genau passen }
+
+procedure P;
+var
+  I: Integer = 10;                          { lokal: bei jedem Aufruf neu }
+begin
+  Inc(I);
+  WriteLn(I)                                { immer 11 }
+end;
+```
+
+Globale Variablen stehen mit ihrem Wert schon vor allen
+Initialisierungsteilen der Units fest und sind normal beschreibbar. Lokale
+Variablen bekommen ihren Wert bei **jedem** Aufruf, auch bei Rekursion und
+in verschachtelten Routinen (eigene Erweiterung). Werte müssen konstant
+sein; Dateivariablen haben keinen Anfangswert. Ein lokales `PChar` mit
+Literal setzt nur den Zeiger; der Text bleibt schreibgeschützt.
 
 ### Programmablauf
 
@@ -574,6 +643,36 @@ Umgebung dürfen zusammen höchstens etwa 8 KB lang sein (Grenze von
 
 Alle anderen Routinen der Unit Dos (z. B. `Exec`, `SetDate`, `SetFAttr`,
 `DiskFree`, `GetCBreak`, `SetVerify`, `SwapVectors`) gibt es nicht.
+
+## Strings
+
+`uses Strings;` – Routinen für nullterminierte Strings wie in TP 7.
+**Abweichung:** Längen und Größen sind `Integer` (32 Bit) statt `Word`.
+Alle Routinen arbeiten mit Bytes; sie kennen keine UTF-8-Zeichen.
+
+| Signatur | Beschreibung |
+| --- | --- |
+| `StrLen(Str: PChar): Integer` | Anzahl Bytes bis `#0` |
+| `StrEnd(Str: PChar): PChar` | Zeiger auf das abschließende `#0` |
+| `StrMove(Dest, Source: PChar; Count: Integer): PChar` | `Count` Bytes kopieren, Überlappung erlaubt; liefert `Dest` |
+| `StrCopy(Dest, Source: PChar): PChar` | kopieren samt `#0`; liefert `Dest` |
+| `StrECopy(Dest, Source: PChar): PChar` | wie `StrCopy`, liefert das neue Ende von `Dest` |
+| `StrLCopy(Dest, Source: PChar; MaxLen: Integer): PChar` | höchstens `MaxLen` Bytes, immer mit `#0` |
+| `StrPCopy(Dest: PChar; Source: string): PChar` | `string` → `PChar` |
+| `StrCat(Dest, Source: PChar): PChar` | `Source` an `Dest` anhängen |
+| `StrLCat(Dest, Source: PChar; MaxLen: Integer): PChar` | anhängen, `Dest` danach höchstens `MaxLen` Bytes |
+| `StrComp(Str1, Str2: PChar): Integer` | byteweiser Vergleich: < 0, 0, > 0 |
+| `StrIComp(Str1, Str2: PChar): Integer` | ohne Groß-/Kleinschreibung (ASCII) |
+| `StrLComp(Str1, Str2: PChar; MaxLen: Integer): Integer` | höchstens `MaxLen` Bytes |
+| `StrLIComp(Str1, Str2: PChar; MaxLen: Integer): Integer` | beides |
+| `StrScan(Str: PChar; Chr: Char): PChar` | erstes Vorkommen von `Chr` (auch `#0`) oder `nil` |
+| `StrRScan(Str: PChar; Chr: Char): PChar` | letztes Vorkommen oder `nil` |
+| `StrPos(Str1, Str2: PChar): PChar` | erstes Vorkommen von `Str2` oder `nil`; ein leeres `Str2` ergibt `nil` |
+| `StrUpper(Str: PChar): PChar` | an Ort und Stelle groß (ASCII) |
+| `StrLower(Str: PChar): PChar` | an Ort und Stelle klein (ASCII) |
+| `StrPas(Str: PChar): string` | `PChar` → `string`, nach 255 Bytes abgeschnitten |
+| `StrNew(Str: PChar): PChar` | Kopie auf dem Heap; `nil` und `''` ergeben `nil` |
+| `StrDispose(Str: PChar)` | gibt eine Kopie aus `StrNew` frei; `nil` geht, alles außerhalb des Heaps ergibt Laufzeitfehler 204 |
 
 ## Laufzeitfehler
 

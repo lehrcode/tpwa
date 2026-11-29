@@ -40,7 +40,9 @@ end.
   Real): Real`, Funktionsparameter, Tabellen von Routinen); Exit-Prozeduren
   über `ExitProc`, auch nach Laufzeitfehlern, und `RunError`. `Comp` ist wie
   in TP eine 64-Bit-Ganzzahl im Speicher. Dazu `Int64`, Host-Funktionen
-  über `external 'modul'` (aus Go mit `runner.Options.Imports`),
+  über `external 'modul'` (aus Go mit `runner.Options.Imports`), `PChar` mit
+  der Unit `Strings` wie in TP 7 für Texte über 255 Bytes (Literale
+  schreibgeschützt), initialisierte Variablen (`var A: Integer = 5;`),
   `Result`, `Break`/`Continue`, `Low`/`High`,
   `const`-Parameter, `for … in`, Funktionen mit Record- oder
   Array-Ergebnis, `SmallInt` und `WideChar`. `Integer` hat 32 Bit, `Word`

@@ -261,7 +261,7 @@ func (s *fnState) builtin(at ast.Node, b *types.Builtin, args []ast.Expr) Expr {
 			s.emit(Set{Var: v, Val: narrow(Bin{Op: op, X: Get{Var: v}, Y: n}, t)})
 			return nil
 		}
-		a := s.keep(s.designator(args[0]))
+		a := s.keep(s.target(args[0]))
 		s.emit(Store{Addr: a, Mem: memOf(t), Val: Bin{Op: op, X: Load{Addr: a, Mem: memOf(t)}, Y: n}})
 		return nil
 	case check.BHalt:
@@ -355,10 +355,15 @@ func (s *fnState) builtin(at ast.Node, b *types.Builtin, args []ast.Expr) Expr {
 
 	// ------------------------------------------------------------ Speicher
 	case check.BFillChar:
-		s.emit(Fill{Dst: s.designator(args[0]), Val: arg(2), N: arg(1)})
+		dst, n := s.keep(s.designator(args[0])), s.keep(arg(1))
+		s.checkRange(dst, n)
+		s.emit(Fill{Dst: dst, Val: arg(2), N: n})
 		return nil
 	case check.BMove:
-		s.emit(Copy{Dst: s.designator(args[1]), Src: s.designator(args[0]), N: arg(2)})
+		src := s.keep(s.designator(args[0]))
+		dst, n := s.keep(s.designator(args[1])), s.keep(arg(2))
+		s.checkRange(dst, n)
+		s.emit(Copy{Dst: dst, Src: src, N: n})
 		return nil
 	case check.BAddr, check.BOfs:
 		if p := s.l.info.ProcRefs[args[0]]; p != nil {
@@ -388,11 +393,11 @@ func (s *fnState) builtin(at ast.Node, b *types.Builtin, args []ast.Expr) Expr {
 	case check.BPos:
 		return s.rtlValue("_StrPos", types.Integer, s.strAddr(args[0]), s.strAddr(args[1]))
 	case check.BDelete:
-		s.callRtl("_StrDelete", nil, s.designator(args[0]), arg(1), arg(2))
+		s.callRtl("_StrDelete", nil, s.target(args[0]), arg(1), arg(2))
 		return nil
 	case check.BInsert:
 		limit := s.typeOf(args[1]).(*types.String).Max
-		s.callRtl("_StrInsert", nil, s.strAddr(args[0]), s.designator(args[1]), arg(2), IntConst{V: int32(limit)})
+		s.callRtl("_StrInsert", nil, s.strAddr(args[0]), s.target(args[1]), arg(2), IntConst{V: int32(limit)})
 		return nil
 	case check.BUpCase:
 		return s.rtlValue("_UpCase", types.Char, arg(0))
@@ -491,10 +496,18 @@ func (s *fnState) builtin(at ast.Node, b *types.Builtin, args []ast.Expr) Expr {
 	panic("ir: Standardroutine " + b.Text() + " nicht übersetzt")
 }
 
+// checkRange prüft das Ziel von FillChar und Move: Bei Länge > 0 darf es
+// nicht unter RoEnd liegen (PChar-Literale, Etappe 19; Runtime error 216).
+func (s *fnState) checkRange(dst, n Expr) {
+	s.check(Bin{Op: AndI,
+		X: Bin{Op: GtI, X: n, Y: IntConst{V: 0}},
+		Y: Bin{Op: LtI, X: dst, Y: IntConst{V: int32(s.l.roEnd)}}}, ErrNilPointer)
+}
+
 // assignString weist die String-Adresse src der String-Variable dst zu.
 func (s *fnState) assignString(dst ast.Expr, src Expr) {
 	limit := s.typeOf(dst).(*types.String).Max
-	s.callRtl("_StrAssign", nil, s.designator(dst), src, IntConst{V: int32(limit)})
+	s.callRtl("_StrAssign", nil, s.target(dst), src, IntConst{V: int32(limit)})
 }
 
 // storeTo schreibt einen skalaren Wert in die Variable oder das Element e.
@@ -503,7 +516,7 @@ func (s *fnState) storeTo(e ast.Expr, val Expr) {
 		s.emit(Set{Var: v, Val: val})
 		return
 	}
-	s.emit(Store{Addr: s.designator(e), Mem: memOf(s.typeOf(e)), Val: val})
+	s.emit(Store{Addr: s.target(e), Mem: memOf(s.typeOf(e)), Val: val})
 }
 
 // write übersetzt Write/WriteLn auf Text- oder typisierte Dateien.
@@ -536,6 +549,8 @@ func (s *fnState) write(args []ast.Expr, ln bool) {
 				width = IntConst{V: -1}
 			}
 			s.callRtl("_WriteReal", nil, f, s.value(x, types.Real), width, prec)
+		case types.IsPChar(t), types.IsZeroCharArray(t):
+			s.callRtl("_WritePChar", nil, f, s.pcharOperand(x), width)
 		case types.Is(t, types.Char):
 			s.callRtl("_WriteChar", nil, f, s.expr(x), width)
 		case types.Is(t, types.WideChar):
@@ -567,7 +582,7 @@ func (s *fnState) read(args []ast.Expr, ln bool) {
 		t := s.typeOf(a)
 		switch {
 		case types.IsString(t):
-			s.callRtl("_ReadStr", nil, f, s.designator(a), IntConst{V: int32(t.(*types.String).Max)})
+			s.callRtl("_ReadStr", nil, f, s.target(a), IntConst{V: int32(t.(*types.String).Max)})
 		case types.IsReal(t):
 			s.storeTo(a, s.rtlValue("_ReadReal", types.Real, f))
 		case types.Is(t, types.Char):

@@ -72,6 +72,12 @@ type Info struct {
 	Uses   map[*ast.Ident]types.Symbol
 	Fields map[*ast.Ident]*types.Field // Feldzugriffe (auch implizit über with)
 	Calls  map[ast.Expr]*Call
+	// PCharLits sind konstante String-Ausdrücke, die als PChar dienen
+	// (Etappe 19), mit ihren Bytes ohne #0; PCharOrder nennt die
+	// verschiedenen Bytefolgen in der Reihenfolge der Prüfung (für die Ablage
+	// im schreibgeschützten Anfang des Datensegments).
+	PCharLits  map[ast.Expr]string
+	PCharOrder []string
 	// ProcRefs sind Bezeichner, die eine Routine als Wert bezeichnen (@P,
 	// Zuweisung an eine Prozedurvariable, typisierte Konstanten).
 	ProcRefs map[ast.Expr]*types.Proc
@@ -129,15 +135,16 @@ const DefaultMaxStaticData = 256 << 20
 func Check(file ast.File, conf Config) (info *Info, err error) {
 	c := &checker{
 		info: &Info{
-			Types:    map[ast.Expr]TypeAndValue{},
-			Defs:     map[*ast.Ident]types.Symbol{},
-			Uses:     map[*ast.Ident]types.Symbol{},
-			Fields:   map[*ast.Ident]*types.Field{},
-			Calls:    map[ast.Expr]*Call{},
-			ProcRefs: map[ast.Expr]*types.Proc{},
-			WithRecs: map[*ast.Ident]ast.Expr{},
-			Procs:    map[*ast.ProcDecl]*types.Proc{},
-			Scopes:   map[ast.Node]*types.Scope{},
+			Types:     map[ast.Expr]TypeAndValue{},
+			Defs:      map[*ast.Ident]types.Symbol{},
+			Uses:      map[*ast.Ident]types.Symbol{},
+			Fields:    map[*ast.Ident]*types.Field{},
+			Calls:     map[ast.Expr]*Call{},
+			ProcRefs:  map[ast.Expr]*types.Proc{},
+			PCharLits: map[ast.Expr]string{},
+			WithRecs:  map[*ast.Ident]ast.Expr{},
+			Procs:     map[*ast.ProcDecl]*types.Proc{},
+			Scopes:    map[ast.Node]*types.Scope{},
 		},
 		maxStaticData: conf.MaxStaticData,
 		ctx:           conf.Ctx,
