@@ -262,7 +262,7 @@ Das Programm kann an festgelegten Punkten anhalten und die Kontrolle an den Host
 - Beim Fortsetzen (`rewinding`) ruft der Einstiegspunkt die Kette erneut auf. Jede Prozedur lädt ihren Zustand aus dem Frame und springt per `br_table` direkt an den gespeicherten Punkt, bis der Anhaltepunkt selbst erreicht ist und das Ergebnis (zum Beispiel die gelesene Taste) übernimmt.
 - Der Frame-Zeiger jeder Ebene muss beim Fortsetzen wiederhergestellt werden; dazu werden die Frames als verkettete Liste mit gespeichertem Zustand geführt.
 
-**Host-Seite:** Der Einstiegspunkt `_start` läuft in einer Schleife, bis das Programm endet. Eingabe geht direkt und blockierend über `fd_read`; das Terminal bleibt im normalen Zeilenmodus. Ob der Scheduler künftig ganz entfallen kann, prüft eine spätere Etappe.
+**Host-Seite:** Der Einstiegspunkt `_start` läuft in einer Schleife, bis das Programm endet. Eingabe geht direkt und blockierend über `fd_read`; das Terminal bleibt im normalen Zeilenmodus. Mit Etappe 21 entfällt der Scheduler.
 
 **`goto` und `label`:** Eine Prozedur mit `goto` wird ebenfalls als Dispatch-Schleife übersetzt. Jedes Label beginnt einen eigenen Basisblock, `goto` setzt die Zustandsvariable und springt an den Schleifenkopf. Damit funktionieren auch Sprünge aus verschachtelten Schleifen und nicht reduzierbarer Kontrollfluss.
 
@@ -273,7 +273,7 @@ Das Programm kann an festgelegten Punkten anhalten und die Kontrolle an den Host
 
 ## Etappen mit Akzeptanzkriterien
 
-Einundzwanzig Etappen (0 bis 20). Jede endet mit grünen Tests und einem Commit; die nächste beginnt erst danach. Nach jeder Etappe kurz berichten und auf Freigabe warten.
+Zweiundzwanzig Etappen (0 bis 21). Jede endet mit grünen Tests und einem Commit; die nächste beginnt erst danach. Nach jeder Etappe kurz berichten und auf Freigabe warten.
 
 Erledigte Etappen stehen mit allen Entscheidungen, Umsetzungsnotizen und Tests in
 [docs/etappen.md](docs/etappen.md); hier bleibt nur die Übersicht. Was dort
@@ -305,6 +305,130 @@ festgelegt wurde, gilt weiter, soweit die Abschnitte oben oder
 | 20 | Nur noch das Ziel `wasip1` | 0.5.0 |
 
 ### Etappe 20: Nur noch das Ziel `wasip1` (erledigt, siehe [docs/etappen.md](docs/etappen.md))
+
+### Etappe 21: Scheduler entfernen
+
+**Ziel:** Ohne `gojs` (Etappe 20) hat das Anhalten und Fortsetzen keinen
+Zweck mehr: Unter WASI setzt `_start` nach jedem Anhaltepunkt sofort fort,
+und `fd_read` und `poll_oneoff` blockieren ohnehin. Der Scheduler kostet aber
+viel: Das Hauptprogramm und alles, was schreibt, liest, `Delay` oder `Halt`
+erreicht, ist anhaltefähig. Solche Routinen werden als Dispatch-Schleife
+übersetzt, legen alle Variablen im Frame ab und prüfen nach jedem Aufruf das
+Global `globalState`. Zudem liest jedes `Write` auf die Konsole die Uhr.
+Nach der Etappe sind die Anhaltepunkte gewöhnliche Aufrufe. Die
+Dispatch-Schleife bleibt nur für Routinen mit `goto`. Das Verhalten der
+Programme ändert sich nicht. Gehört noch zu Version 0.5.0 (unveröffentlicht).
+
+**Entscheidungen:**
+
+- **Anhaltepunkte werden direkte Aufrufe:**
+  - `Delay` wartet über `poll_oneoff`, mit einer neuen Routine `_Sleep(MS)`
+    im Interface von `rtl/system.pas` (Name mit `_`, RTL ohne Dopplungen).
+    `rtl/crt.pas` ruft sie auf.
+  - `Read` auf `Input` liest direkt über `fd_read`.
+  - `Terminate` ruft `_ProcExit(Code)` direkt.
+  - Die Zeitscheibe bei Ausgaben fällt weg (`YieldMs`, `LastYield`, `NowMs`
+    in `_WriteEnd`). Die Konsole wird weiterhin nach jedem `Write`/`WriteLn`
+    geleert.
+- **`_start`** ist das Hauptprogramm selbst, ohne Treiberschleife. Schon heute
+  gilt das ohne System-Unit.
+- **`_exit(code, line)`** bleibt als Export, denn `runner` ruft ihn nach einem
+  Trap. Er setzt den Schatten-Stack zurück und ruft `_ErrorExit` direkt.
+  Exit-Prozeduren dürfen danach weiterhin `ReadLn` und `Delay` benutzen; sie
+  blockieren dann einfach (`testdata/etappe16/exitdelay.pas` bleibt grün).
+- **Abbruch über `ctx`** hängt nicht am Scheduler. `runner` nutzt
+  `WithCloseOnContextDone` von wazero, das auch in Schleifen ohne
+  Anhaltepunkt greift. Ein Test bestätigt das: eine Endlosschleife ohne
+  Ausgabe, mit Abbruch über `ctx`.
+- **Auswertungsreihenfolge bleibt:** Aufrufe stehen in der IR weiter nur auf
+  Anweisungsebene. Die Abweichung „Funktionsaufrufe vor dem übrigen Ausdruck“
+  (`docs/abweichungen.md`, Etappe 4) bleibt bestehen; nur ihre Begründung
+  ändert sich. Eine Rückkehr zur TP-Reihenfolge wäre ein eigener Umbau in
+  `ir.Lower` und ist nicht Teil dieser Etappe.
+- **`ForceFrame` bleibt** als Testhilfe (`TestForceFrame`): Jede Variable
+  muss sich weiter in den Frame legen lassen. Die Arbeitsregel
+  „Codegenerator auf den Scheduler auslegen“ wird dazu umformuliert und
+  begründet das mit `goto` und Static Links statt mit dem Scheduler.
+
+#### Was entfällt
+
+| Bereich | Entfällt |
+| --- | --- |
+| `check` | Intrinsic `_Suspend` (`BSuspend` in `universe.go`, `builtin.go`) |
+| `ir` | `Suspend`, `Func.Suspendable`, `FuncSig.Suspendable`, `Module.SuspendAction` und die Suche danach in `lower.go`; Kommentare zu „anhaltefähig“ (`lower.go`, `localInits`; Entwurfsregeln im Kopf von `ir.go` ohne Scheduler) |
+| `analysis` | `MarkSuspendable`, `hasSuspend`, die Wurzel `SuspendAction` in `Prune`; `TestMarkSuspendable*`. Paketkommentar ohne Anhaltefähigkeit |
+| `codegen` | in `dispatch.go`: Zustände `stateNormal`/`stateUnwinding`/`stateRewinding`, `resumePoint`, Segmente vor Aufrufen, `unwind`, `suspend`, `driver`, `driverFor`, `suspendHalt`. `exitDriver` wird zu einer kleinen Hülle ohne Schleife. In `codegen.go`: `stateSlot`, der Fall `f.Suspendable` in `layout`, die Prüfung auf `stateRewinding` im Prolog, `analysis.MarkSuspendable`. Die Globalen `globalState` bis `globalResume` und ihre Exporte `__sched_*` |
+| `rtl/system.pas` | `_Suspend`, `Suspend`, `_SuspendAction`, die Konstanten `Suspend*`, `YieldMs`, `LastYield`; `NowMs`, falls nichts anderes es braucht. Kopfkommentar (Intrinsics, unterste Schicht) und Abschnitt „Scheduler“ |
+| `rtl/crt.pas` | `_Suspend(2, MS)` in `Delay`, Kopfkommentar zu Anhaltepunkten |
+
+`dispatch.go` behält nur die Dispatch-Schleife für `goto`.
+`isDispatch(f)` ist dann `f.HasGoto`. Segmente gibt es nur noch an
+Blockgrenzen; Locals bleiben WASM-Locals.
+
+#### Tests
+
+- Alle bisherigen Testprogramme laufen mit unveränderter Ausgabe. Dazu
+  gehören die Programme, die früher den Scheduler prüften:
+  `etappe8/anhalten`, `etappe8/zeitscheiben`, `etappe8/readkey`,
+  `etappe16/anhalten` und `etappe16/exitdelay`. Sie bleiben als
+  Regressionstests für Rekursion mit Eingabe, lange Ausgaben, indirekte
+  Aufrufe und Exit-Prozeduren.
+- `TestDelayWaits` bleibt (Kommentar: wartet über `poll_oneoff`).
+- Neu in `compiler`: Ein übersetztes Programm mit `ReadLn`, `Delay` und
+  `Halt` exportiert nur noch `memory`, `_start`, `_exit` und `__rt_*`,
+  keine `__sched_*`.
+- Neu in `runner`: Eine Endlosschleife ohne Ausgabe endet bei Abbruch von
+  `ctx` mit einem Fehler, nach kurzer Zeit.
+- Neu in `codegen` oder `compiler`: Ein Programm ohne `goto`, das
+  `WriteLn` und `ReadLn` benutzt, enthält keine Dispatch-Schleife
+  (kein `br_table` im Hauptprogramm).
+- `TestForceFrame` bleibt grün.
+- Im Bericht stehen Modulgröße und Laufzeit vorher und nachher für einige
+  Testprogramme, zum Beispiel `etappe8/zeitscheiben` und eines mit viel
+  Rechenarbeit. Das ist eine Messung, kein Akzeptanzkriterium.
+- Prüfung am Ende: `grep -rn 'Suspend\|unwind\|rewind\|__sched'` in
+  `compiler/`, `rtl/` und `runner/` findet nichts mehr.
+
+#### Doku
+
+- `PLAN.md`:
+  - Abschnitt „Scheduler und anhaltefähige Prozeduren“ wird zu „`goto` und
+    `label`“, mit kurzem Hinweis, dass es bis Etappe 20 einen Scheduler gab.
+  - Vereinfachungen: `goto` „über eine Dispatch-Schleife“ (ohne Verweis auf
+    den Scheduler).
+  - Speicheraufteilung: Schatten-Stack ohne „Frames anhaltefähiger
+    Prozeduren“.
+  - Repo-Struktur: `analysis/` ohne Anhaltefähigkeit.
+  - Arbeitsregel zum Codegenerator, wie unter Entscheidungen.
+  - Die Etappe mit Erledigt-Notiz nach `docs/etappen.md`, Zeile in der
+    Übersichtstabelle, „Zweiundzwanzig Etappen (0 bis 21)“.
+- `CLAUDE.md`:
+  - Arbeitsregel zum Codegenerator.
+  - Pipeline: `analysis` ohne `MarkSuspendable`, `codegen` mit
+    Dispatch-Schleife nur für `goto`.
+  - Liste der Intrinsics ohne `_Suspend`.
+  - Prozedurale Typen ohne „anhaltefähig“.
+  - Unterste RTL-Schicht ohne „Anhaltepunkte“.
+- `docs/abweichungen.md`:
+  - Zeilen 8 „Anhaltepunkte“, „Fortsetzen“ und „WASI-Treiber“ als
+    „überholt durch Etappe 21“.
+  - Zeile 4 „Auswertungsreihenfolge“: neue Begründung.
+  - Zeile 16 „Exit-Prozeduren“: „dürfen anhalten“ wird „dürfen `ReadLn`
+    und `Delay` benutzen“.
+- `docs/units.md`: Stellen, die bei `Delay`, `ReadKey`, `Write` oder `Halt`
+  vom Anhalten sprechen.
+- `README.md`, falls dort der Scheduler erwähnt ist.
+- `CHANGELOG.md` unter 0.5.0:
+  - Scheduler entfernt.
+  - Keine `__sched_*`-Exporte mehr.
+  - Kleinere und schnellere Module.
+  - Keine Änderung der Sprache.
+
+**Fertig, wenn:** es keine anhaltefähigen Funktionen, keinen Intrinsic
+`_Suspend` und keine `__sched_*`-Globalen mehr gibt; die Dispatch-Schleife
+nur noch Routinen mit `goto` betrifft; alle Testprogramme mit unveränderter
+Ausgabe grün sind; `Delay` wartet und Abbruch über `ctx` weiter
+funktioniert.
 
 ## Arbeitsregeln für Claude Code
 
