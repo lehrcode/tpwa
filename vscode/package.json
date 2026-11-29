@@ -1,0 +1,57 @@
+{
+  "name": "tpwa",
+  "displayName": "Turbo Pascal WebAssembly",
+  "description": "Syntax-Highlighting für den Pascal-Dialekt von Turbo Pascal WebAssembly (TPWA): Turbo Pascal 5.0 mit Units, Direktiven und den Erweiterungen des Projekts",
+  "version": "0.1.0",
+  "publisher": "lehrcode",
+  "license": "MIT",
+  "author": "Christian Winkler",
+  "contributors": [
+    {
+      "name": "Mistral Vibe",
+      "email": "vibe@mistral.ai"
+    }
+  ],
+  "homepage": "https://github.com/lehrcode/tpwa/tree/main/vscode#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lehrcode/tpwa.git",
+    "directory": "vscode"
+  },
+  "bugs": "https://github.com/lehrcode/tpwa/issues",
+  "engines": {
+    "vscode": "^1.75.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "tpwa-pascal",
+        "aliases": [
+          "Turbo Pascal",
+          "Pascal"
+        ],
+        "extensions": [
+          ".pas"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "tpwa-pascal",
+        "scopeName": "source.pascal.tpwa",
+        "path": "./syntaxes/tpwa-pascal.tmLanguage.json"
+      }
+    ]
+  },
+  "scripts": {
+    "package": "vsce package"
+  },
+  "devDependencies": {
+    "@vscode/vsce": "^3.6.0",
+    "vscode-textmate": "^9.2.0"
+  }
+}

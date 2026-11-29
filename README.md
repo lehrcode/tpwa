@@ -278,6 +278,7 @@ mit Speichergrenze und automatischem Neustart betreiben.
 | [PLAN.md](PLAN.md) | Sprachumfang, Erweiterungen, Typabbildung, Speichermodell, Architektur, offene Etappen |
 | [docs/etappen.md](docs/etappen.md) | Erledigte Etappen mit allen Entscheidungen |
 | [testdata/README.md](testdata/README.md) | Aufbau der Testprogramme, Fuzzing |
+| [vscode/README.md](vscode/README.md) | VS-Code-Extension mit Syntax-Highlighting für TPWA-Pascal |
 | [CLAUDE.md](CLAUDE.md) | Arbeitsregeln für die Weiterentwicklung |
 
 Die Go-Pakete sind mit Doku-Kommentaren und Beispielen versehen

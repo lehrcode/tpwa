@@ -34,6 +34,11 @@ Verzeichnis `web/` und den Node-Werkzeugen; der Scheduler bleibt.
   `TestGoJSWithoutFiles` und `TestWebCompiler`, die Markierung `name.wasi`
   in `testdata/`. `pascal build -target gojs` endet mit Exit-Code 2.
 
+### Hinzugefügt
+
+- VS-Code-Extension mit Syntax-Highlighting für den TPWA-Dialekt
+  (`vscode/`, Sprache `tpwa-pascal` für `.pas`/`.inc`).
+
 ## [0.4.0] - 2026-11-29
 
 Das Projekt heißt jetzt Turbo Pascal WebAssembly (TPWA). Etappe 17:
