@@ -145,8 +145,8 @@ func TestIncludeLimitAcrossUnits(t *testing.T) {
 	}
 }
 
-// external (Etappe 17): unter gojs nur in der System-Unit; derselbe Import
-// aus mehreren Deklarationen steht einmal im Modul.
+// external (Etappe 17): derselbe Import aus mehreren Deklarationen steht
+// einmal im Modul.
 func TestExternal(t *testing.T) {
 	const src = `program P;
 function A(X: LongInt): LongInt; external 'host' name 'f';
@@ -163,6 +163,26 @@ end.
 	if n := bytes.Count(res.Wasm, []byte("\x04host\x01f")); n != 1 {
 		t.Errorf("Import host.f %d-mal im Modul", n)
 	}
-	_, err = Compile(context.Background(), "p.pas", Options{FS: fsys, Target: TargetGoJS})
-	wantDiag(t, err, 902)
+}
+
+// Etappe 20: TargetWASIP1 ist das einzige Ziel; TargetWASI ist ein veraltetes
+// Alias und liefert byte-gleiche Module, jeder andere Wert ist ein Fehler
+// „unbekanntes Ziel“.
+func TestTarget(t *testing.T) {
+	fsys := fstest.MapFS{"p.pas": {Data: []byte("program P; begin end.\n")}}
+	want, err := Compile(context.Background(), "p.pas", Options{FS: fsys, Target: TargetWASIP1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := Compile(context.Background(), "p.pas", Options{FS: fsys, Target: TargetWASI})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got.Wasm, want.Wasm) {
+		t.Error("TargetWASI liefert ein anderes Modul als TargetWASIP1")
+	}
+	if _, err := Compile(context.Background(), "p.pas", Options{FS: fsys, Target: Target(1)}); err == nil ||
+		!strings.Contains(err.Error(), "unbekanntes Ziel") {
+		t.Errorf("Target(1): err = %v, want Fehler „unbekanntes Ziel“", err)
+	}
 }

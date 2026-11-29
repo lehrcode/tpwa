@@ -16,7 +16,7 @@ func ExampleCompile() {
 		"hallo.pas": {Data: []byte("program Hallo;\nbegin\n  WriteLn('Hallo, Welt!')\nend.\n")},
 	}
 	res, err := compiler.Compile(context.Background(), "hallo.pas", compiler.Options{
-		Target: compiler.TargetWASI,
+		Target: compiler.TargetWASIP1,
 		FS:     src,
 	})
 	if err != nil {

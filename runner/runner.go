@@ -1,4 +1,4 @@
-// Package runner führt mit compiler.TargetWASI erzeugte Module in wazero aus.
+// Package runner führt mit compiler.TargetWASIP1 erzeugte Module in wazero aus.
 package runner
 
 import (
@@ -41,8 +41,8 @@ type Options struct {
 	// int32, uint32, int64, uint64, float32 und float64 (höchstens ein
 	// Ergebnis), davor optional context.Context und Memory. Pascal-Typen an
 	// der Grenze: Ordinaltypen, Zeiger und var-Parameter als 32 Bit, Int64
-	// und Comp als 64 Bit, Single als float32, Real als float64. Die Module
-	// wasi_snapshot_preview1 und gojs sind reserviert. Fehlt ein Import des
+	// und Comp als 64 Bit, Single als float32, Real als float64. Das Modul
+	// wasi_snapshot_preview1 ist reserviert. Fehlt ein Import des
 	// Programms, liefert Run vor dem Start einen Fehler.
 	Imports map[string]map[string]any
 
@@ -79,7 +79,7 @@ func (e *RuntimeError) Error() string {
 	return s
 }
 
-// Run führt ein mit compiler.TargetWASI erzeugtes Modul aus und liefert den
+// Run führt ein mit compiler.TargetWASIP1 erzeugtes Modul aus und liefert den
 // Exit-Code (Halt). Ein Laufzeitfehler kommt als *RuntimeError zurück; der
 // Exit-Code ist dann die Fehlernummer, wie in TP. Nach einem Laufzeitfehler
 // laufen wie in TP die Exit-Prozeduren des Programms (ExitProc); sie dürfen

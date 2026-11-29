@@ -529,8 +529,7 @@ func (c *checker) procDecl(d *ast.ProcDecl, intf bool) {
 
 // external prüft eine external-Routine (Etappe 17): oberste Ebene, nur
 // einfache Typen an der Grenze (909), ein Import mit gleicher Signatur
-// (910), Modul gojs nur in der System-Unit (910), unter gojs nur in der
-// System-Unit (902).
+// (910).
 func (c *checker) external(d *ast.ProcDecl, p *types.Proc) {
 	e := d.External
 	if c.proc != nil {
@@ -556,17 +555,11 @@ func (c *checker) external(d *ast.ProcDecl, p *types.Proc) {
 		}
 		sig = append(sig, k)
 	}
-	if e.Module == "gojs" && !c.inSystem {
-		c.fail(e.Pos(), source.ErrExternalConflict, "module gojs is reserved")
-	}
 	key := e.Module + "\x00" + name
 	if old, ok := c.imports[key]; ok && old != string(sig) {
 		c.fail(e.Pos(), source.ErrExternalConflict, "%s.%s", e.Module, name)
 	}
 	c.imports[key] = string(sig)
-	if c.goJS && !c.inSystem {
-		c.fail(e.Pos(), source.ErrNotSupported, "external with target gojs")
-	}
 	p.External = &types.External{Module: e.Module, Name: name}
 	p.Defined = true
 }

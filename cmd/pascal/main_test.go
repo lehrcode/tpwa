@@ -29,12 +29,14 @@ func TestCLI(t *testing.T) {
 		{[]string{"tanzen"}, 2, "unbekannter Befehl"},
 		{[]string{"build"}, 2, "genau eine Quelldatei"},
 		{[]string{"build", "-target", "dos", prog}, 2, "unbekanntes Ziel"},
+		{[]string{"build", "-target", "gojs", prog}, 2, "unbekanntes Ziel"},
+		{[]string{"run", "-target", "gojs", prog}, 2, "unbekanntes Ziel"},
 		{[]string{"check", missing}, 1, missing + ": Error 15: File not found"},
 		{[]string{"build", missing}, 1, "Error 15"},
 		{[]string{"run", missing, "a", "b"}, 1, "Error 15"},
 		{[]string{"check", prog}, 0, ""},
-		{[]string{"build", "-target", "gojs", "-o", filepath.Join(dir, "p.wasm"), prog}, 0, ""},
-		{[]string{"run", "-target", "gojs", prog}, 2, "-target"},
+		{[]string{"check", "-target", "wasip1", prog}, 0, ""},
+		{[]string{"check", "-target", "wasi", prog}, 0, ""},
 		{[]string{"run", "-I", dir, "-D", "X", "-stack", "65536", "-nolines", prog}, 0, ""},
 	}
 	for _, tt := range tests {
@@ -91,6 +93,18 @@ func TestCLIRunAndBuild(t *testing.T) {
 	wasm, err := os.ReadFile(filepath.Join(dir, "gruss.wasm"))
 	if err != nil || len(wasm) < 8 || string(wasm[:4]) != "\x00asm" {
 		t.Errorf("gruss.wasm: %v, %d Bytes", err, len(wasm))
+	}
+	// Standard, -target wasip1 und -target wasi erzeugen dasselbe Modul (Etappe 20).
+	for _, target := range []string{"wasip1", "wasi"} {
+		out := filepath.Join(dir, "gruss"+target+".wasm")
+		if code := run(context.Background(), []string{"build", "-target", target, "-o", out, prog},
+			strings.NewReader(""), &stdout, &stderr); code != 0 {
+			t.Fatalf("build -target %s = %d: %s", target, code, stderr.String())
+		}
+		got, err := os.ReadFile(out)
+		if err != nil || !slices.Equal(got, wasm) {
+			t.Errorf("build -target %s: Modul weicht ab (%v, %d vs %d Bytes)", target, err, len(got), len(wasm))
+		}
 	}
 }
 

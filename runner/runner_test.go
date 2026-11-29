@@ -97,8 +97,9 @@ func TestRuntimeErrorMessage(t *testing.T) {
 	}
 }
 
-// external-Routinen: Imports stellt sie bereit; ein fehlender Import oder ein
-// reserviertes Modul ergibt einen Fehler vor dem Start (Etappe 17).
+// external-Routinen: Imports stellt sie bereit; ein fehlender Import oder das
+// reservierte Modul wasi_snapshot_preview1 ergibt einen Fehler vor dem Start
+// (Etappe 17; seit Etappe 20 ist gojs ein normales Modul).
 func TestRunImports(t *testing.T) {
 	const src = `program P;
 function Twice(X: LongInt): LongInt; external 'host' name 'twice';
@@ -118,6 +119,18 @@ end.
 	if out.String() != "42\n" {
 		t.Errorf("Ausgabe %q", out.String())
 	}
+	// Das Modul gojs darf belegt werden (seit Etappe 20 nicht mehr reserviert).
+	out.Reset()
+	if _, err := runner.Run(t.Context(), res.Wasm, runner.Options{Stdout: &out,
+		Imports: map[string]map[string]any{
+			"host": {"twice": func(x int32) int32 { return 2 * x }},
+			"gojs": {"x": func() {}},
+		}}); err != nil {
+		t.Errorf("Modul gojs: err = %v", err)
+	}
+	if out.String() != "42\n" {
+		t.Errorf("Ausgabe mit gojs-Import %q", out.String())
+	}
 	for _, c := range []struct {
 		name    string
 		imports map[string]map[string]any
@@ -125,7 +138,7 @@ end.
 	}{
 		{"fehlt", nil, "host.twice (i32) -> (i32) fehlt"},
 		{"signatur", map[string]map[string]any{"host": {"twice": func(x float64) float64 { return x }}}, "Programm erwartet"},
-		{"reserviert", map[string]map[string]any{"gojs": {"x": func() {}}}, "reserviert"},
+		{"reserviert", map[string]map[string]any{"wasi_snapshot_preview1": {"x": func() {}}}, "reserviert"},
 		{"kein func", map[string]map[string]any{"host": {"twice": 42}}, "keine Funktion"},
 	} {
 		_, err := runner.Run(t.Context(), res.Wasm, runner.Options{Imports: c.imports})

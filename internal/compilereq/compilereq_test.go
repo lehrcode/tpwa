@@ -25,18 +25,14 @@ func decodeHandle(t *testing.T, line string) Response {
 }
 
 func TestSuccessByteEqual(t *testing.T) {
-	for _, target := range []string{"", "wasi", "gojs"} {
+	for _, target := range []string{"", "wasip1", "wasi"} {
 		line := fmt.Sprintf(`{"id": "a1", "files": {"hallo.pas": %q}, "target": %q}`, hallo, target)
 		resp := decodeHandle(t, line)
 		if resp.Kind != "" || resp.Error != "" {
 			t.Fatalf("%s: %+v", target, resp)
 		}
-		want := compiler.TargetWASI
-		if target == "gojs" {
-			want = compiler.TargetGoJS
-		}
 		res, err := compiler.Compile(context.Background(), "hallo.pas", compiler.Options{
-			Target: want, FS: fstest.MapFS{"hallo.pas": {Data: []byte(hallo)}},
+			Target: compiler.TargetWASIP1, FS: fstest.MapFS{"hallo.pas": {Data: []byte(hallo)}},
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -76,6 +72,7 @@ func TestBadRequests(t *testing.T) {
 		{"name mit ..", `{"files": {"../x.pas": "x"}}`, "../x.pas"},
 		{"name absolut", `{"files": {"/x.pas": "x"}}`, "/x.pas"},
 		{"ziel", `{"files": {"p.pas": "x"}, "target": "dos"}`, "dos"},
+		{"ziel gojs", `{"files": {"p.pas": "x"}, "target": "gojs"}`, "unbekanntes target"},
 		{"stack negativ", `{"files": {"p.pas": "x"}, "stack": -1}`, "Stack"},
 	}
 	for _, tt := range tests {

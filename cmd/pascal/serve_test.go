@@ -49,9 +49,10 @@ func TestServe(t *testing.T) {
 		"kaputt\n" +
 		"\n" + // Leerzeilen werden übersprungen
 		long +
-		req(5, okProg, `, "target": "gojs"`) +
+		req(5, okProg, `, "target": "wasip1"`) +
 		req(6, okProg, `, "limits": {"maxDepht": 1}`) +
-		req(7, okProg, "")
+		req(7, okProg, "") +
+		req(8, okProg, `, "target": "gojs"`)
 	resps, code, stderr := serveLines(t, []string{"-maxrequest", "1"}, input)
 	if code != 0 {
 		t.Fatalf("Exit-Code %d, stderr %q", code, stderr)
@@ -61,7 +62,7 @@ func TestServe(t *testing.T) {
 		code     int
 	}{
 		{"1", "", 0}, {"2", "source", 3}, {"", "request", 0}, {"", "request", 0},
-		{"5", "", 0}, {"6", "request", 0}, {"7", "", 0},
+		{"5", "", 0}, {"6", "request", 0}, {"7", "", 0}, {"8", "request", 0},
 	}
 	if len(resps) != len(want) {
 		t.Fatalf("%d Antworten, erwartet %d: %+v", len(resps), len(want), resps)

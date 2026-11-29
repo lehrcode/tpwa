@@ -31,7 +31,7 @@ func serve(ctx context.Context, args []string, stdin io.Reader, stdout, stderr i
 
 Liest je Zeile eine JSON-Anfrage von stdin und schreibt je Anfrage eine
 JSON-Zeile nach stdout, z. B.
-  {"id": 1, "files": {"p.pas": "program P; begin end."}, "target": "gojs"}
+  {"id": 1, "files": {"p.pas": "program P; begin end."}, "target": "wasip1"}
   {"id": 1, "wasm": "AGFzbQ…"}
 Fehler stehen in der Antwort ("kind": source, request, internal, timeout);
 der Server läuft danach weiter und endet am Ende der Eingabe.

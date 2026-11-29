@@ -2,9 +2,9 @@
 
 Ein Compiler für Turbo Pascal 5.0 (mit einigen Erweiterungen aus TP 7 und
 Delphi) nach WebAssembly, geschrieben in Go. Die Laufzeit ist
-selbst in Pascal geschrieben. Übersetzte Programme laufen unter WASI (z. B.
-mit wazero oder Node.js) oder im Browser; der Compiler selbst läuft auch als
-WebAssembly im Browser. Bis Version 0.3 hieß das Projekt WasmPascal.
+selbst in Pascal geschrieben. Übersetzte Programme laufen als WASI-Preview-1-
+Modul (Ziel `wasip1`, z. B. mit wazero oder Node.js). Bis Version 0.3 hieß das
+Projekt WasmPascal.
 
 ```pascal
 program Mittelwert;
@@ -65,10 +65,9 @@ end.
   (`StrLen`, `StrCopy`, `StrCat`, `StrPos`, `StrNew`, … wie in TP 7). Alles Nutzbare beschreibt
   [docs/units.md](docs/units.md); `WhereX`, `WhereY`, `Window` und
   `KeyPressed` fehlen.
-- **Ziele:** WASI (CLI mit wazero, `node:wasi`, …) und `gojs` für Browser und
-  Node.js. Eingaben, `Delay` und lange Ausgaben halten das Programm an, statt
-  den Browser zu blockieren. Dateien gibt es unter beiden Zielen, unter `gojs`
-  über einen Datei-Host des Loaders.
+- **Ziel:** `wasip1` (WASI Preview 1; CLI mit wazero, `node:wasi`, …; der alte
+  Name `wasi` gilt als Alias). Eingaben, `Delay` und lange Ausgaben halten das
+  Programm an.
 - **Kleine Module:** Ins Modul kommt nur, was das Programm erreicht; „Hallo
   Welt“ ist rund 4,6 KB groß, mit `uses Crt, Dos` rund 9 KB.
 - **Robust für fremde Quelltexte:** einstellbare Grenzen für Quelltextmenge,
@@ -99,8 +98,8 @@ pascal run mittel.pas
 
 | Befehl | Wirkung |
 | --- | --- |
-| `pascal run datei.pas [arg …]` | übersetzt und führt aus (WASI mit wazero, Dateizugriff im Arbeitsverzeichnis) |
-| `pascal build datei.pas` | erzeugt `datei.wasm`; `-target gojs` für den Browser, `-o` für den Namen |
+| `pascal run datei.pas [arg …]` | übersetzt und führt aus (Ziel wasip1 mit wazero, Dateizugriff im Arbeitsverzeichnis) |
+| `pascal build datei.pas` | erzeugt `datei.wasm`; `-target wasip1` (Standard) oder `wasi` (Alias), `-o` für den Namen |
 | `pascal check datei.pas` | prüft nur |
 | `pascal serve` | Compiler-Server: JSON-Anfragen zeilenweise auf stdin, Antworten auf stdout (siehe unten) |
 
@@ -167,8 +166,8 @@ code, err := runner.Run(ctx, res.Wasm, runner.Options{
 
 Das Modul aus `compiler.Compile` (Standardziel WASI Preview 1) läuft auch
 ohne `runner`, z. B. mit `node:wasi`. Nur Exit-Prozeduren nach einem
-Laufzeitfehler brauchen `runner` oder den Loader: Sie rufen nach dem Trap den
-Export `_exit` des Moduls.
+Laufzeitfehler brauchen `runner`: Sie rufen nach dem Trap den Export `_exit`
+des Moduls.
 
 Quelltexte aus fremder Hand darf `compiler.Compile` direkt übersetzen. Arbeit
 und Speicher begrenzt `compiler.Options.Limits`; der Nullwert sind sichere
@@ -217,7 +216,7 @@ echo '{"id": 1, "files": {"p.pas": "program P; begin WriteLn(6 * 7) end."}}' | p
 ```
 
 Anfrage: `files` (Dateiname → Quelltext, Pflicht), `main` (nötig bei mehreren
-Dateien), `target` (`"wasi"` oder `"gojs"`), `defines`, `stack`, `limits` (die
+Dateien), `target` (`"wasip1"` oder `"wasi"`), `defines`, `stack`, `limits` (die
 Felder von `compiler.Limits` in camelCase, etwa `{"maxDepth": 100}`) und
 optional `id`, die die Antwort unverändert enthält. Antwort: `wasm`
 (base64) oder `kind` mit `error`; bei `"kind": "source"` zusätzlich `file`,
@@ -248,7 +247,7 @@ quellen := []string{
 	"program P; begin x := 1 end.",
 }
 for i, src := range quellen {
-	enc.Encode(map[string]any{"id": i, "target": "gojs", "files": map[string]string{"p.pas": src}})
+	enc.Encode(map[string]any{"id": i, "target": "wasip1", "files": map[string]string{"p.pas": src}})
 	var r response
 	if err := dec.Decode(&r); err != nil {
 		log.Fatal(err)
@@ -269,59 +268,6 @@ aber nicht, und ein Absturz der Go-Laufzeit (etwa Speichermangel) beendet den
 Server. Für Quelltexte aus fremder Hand den Server deshalb in einem Container
 mit Speichergrenze und automatischem Neustart betreiben.
 
-### Browser und Node.js
-
-Mit `-target gojs` erzeugte Module nutzen die Schnittstelle von
-`GOOS=js GOARCH=wasm` und laufen mit `web/wasm_exec.js` und `web/loader.js`.
-Der Compiler selbst wird für den Browser so gebaut:
-
-```bash
-GOOS=js GOARCH=wasm go build -ldflags=-s -trimpath -o web/compiler.wasm ./cmd/pascaljs
-```
-
-```html
-<script src="wasm_exec.js"></script>
-<script src="loader.js"></script>
-<script>
-(async () => {
-  const go = new Go();
-  const { instance } = await WebAssembly.instantiateStreaming(fetch("compiler.wasm"), go.importObject);
-  go.run(instance);                       // legt pascalCompile an
-
-  const r = pascalCompile({ "hallo.pas": "program Hallo; begin WriteLn('Hallo!') end." });
-  if (r.error) {
-    console.log(r.error);                 // mit r.file, r.line, r.column, r.code
-    return;
-  }
-  const result = await Tpwa.run(r.wasm, {
-    args: ["hallo"],
-    write: (fd, bytes) => console.log(new TextDecoder().decode(bytes)),
-    readLine: async () => prompt("Eingabe:"),   // "" oder null = Ende der Eingabe
-  });
-  console.log("Exit-Code:", result.exitCode);
-})();
-</script>
-```
-
-Dateizugriffe des Programms gehen unter `gojs` an die Option `files` von
-`Tpwa.run`: einen synchronen Host mit einer Teilmenge der Node-API `fs`
-(`openSync`, `readSync`, `writeSync`, `statSync`, `mkdirSync`, …; Vertrag im
-Kopf von `web/loader.js`). Ohne `files` ergibt jeder Dateizugriff E/A-Fehler 5.
-In Node.js genügt:
-
-```bash
-pascal build -target gojs -o datei.wasm datei.pas
-```
-
-```bash
-node web/node-run.js --dir daten datei.wasm
-```
-
-`web/index.html` ist eine fertige Demo mit Editor und Terminal (xterm.js),
-`web/run.html` startet ein fertiges Modul; beide haben keinen Datei-Host.
-`web/node-compile.js` übersetzt in Node.js mit dem Browser-Compiler. Bau,
-Start und Schnittstellen beschreibt [web/README.md](web/README.md).
-
 ## Dokumentation
 
 | Datei | Inhalt |
@@ -331,7 +277,6 @@ Start und Schnittstellen beschreibt [web/README.md](web/README.md).
 | [CHANGELOG.md](CHANGELOG.md) | Änderungen je Version |
 | [PLAN.md](PLAN.md) | Sprachumfang, Erweiterungen, Typabbildung, Speichermodell, Architektur, offene Etappen |
 | [docs/etappen.md](docs/etappen.md) | Erledigte Etappen mit allen Entscheidungen |
-| [web/README.md](web/README.md) | Browser-Demo, Loader mit Datei-Host, `pascalCompile`, Node-Werkzeuge |
 | [testdata/README.md](testdata/README.md) | Aufbau der Testprogramme, Fuzzing |
 | [CLAUDE.md](CLAUDE.md) | Arbeitsregeln für die Weiterentwicklung |
 
@@ -345,9 +290,7 @@ go test ./...
 ```
 
 Jedes Programm unter `testdata/` wird übersetzt, ausgeführt und mit der
-erwarteten Ausgabe verglichen. Ist `node` installiert, laufen die Programme
-zusätzlich mit dem Ziel `gojs` (auch die Programme mit Dateien), und der
-Browser-Compiler muss byte-gleiche Module liefern. `compiler/limits_test.go`
+erwarteten Ausgabe verglichen. `compiler/limits_test.go`
 prüft die Grenzen mit Extremfällen (tiefe Schachtelung, riesige Arrays, lange
 Zeilen, Abbruch über `ctx`). Fuzzing des Compilers:
 
@@ -357,6 +300,4 @@ go test ./compiler -run '^$' -fuzz=FuzzCompile -fuzztime=10m
 
 ## Lizenz
 
-MIT, siehe [LICENSE](LICENSE). Ausgenommen ist `web/wasm_exec.js`: Die Datei
-stammt unverändert aus der Go-Distribution und steht unter der BSD-Lizenz der
-Go-Autoren.
+MIT, siehe [LICENSE](LICENSE).

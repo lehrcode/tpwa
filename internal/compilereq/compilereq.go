@@ -28,7 +28,7 @@ type Request struct {
 	Files map[string]string `json:"files"`
 	// Main ist das Hauptprogramm; ohne Angabe die einzige Datei.
 	Main string `json:"main,omitempty"`
-	// Target ist "wasi" (Standard) oder "gojs".
+	// Target ist "wasip1" (Standard) oder "wasi" (Alias).
 	Target string `json:"target,omitempty"`
 	// Defines sind Symbole wie bei -D.
 	Defines []string `json:"defines,omitempty"`
@@ -118,9 +118,9 @@ func validate(req *Request) error {
 		return fmt.Errorf("main %q steht nicht in files %q", req.Main, names)
 	}
 	switch req.Target {
-	case "", "wasi", "gojs":
+	case "", "wasip1", "wasi":
 	default:
-		return fmt.Errorf("unbekanntes target %q (wasi oder gojs)", req.Target)
+		return fmt.Errorf("unbekanntes target %q (wasip1 oder wasi)", req.Target)
 	}
 	return nil
 }
@@ -156,9 +156,6 @@ func handle(ctx context.Context, req Request, compile compileFunc) (resp Respons
 		Defines:   req.Defines,
 		StackSize: req.Stack,
 		Limits:    compiler.Limits(req.Limits),
-	}
-	if req.Target == "gojs" {
-		opts.Target = compiler.TargetGoJS
 	}
 	res, err := compile(ctx, req.Main, opts)
 	if err == nil {

@@ -12,6 +12,28 @@ ausdrücklich genannt. Einzelheiten zu jeder Änderung stehen in
 
 ## [Unreleased]
 
+Etappe 20: Nur noch das Ziel `wasip1` (WASI Preview 1, wie `GOOS=wasip1`).
+Das Ziel `gojs` entfällt samt Browser-Demo, Browser-Compiler (`cmd/pascaljs`),
+Verzeichnis `web/` und den Node-Werkzeugen; der Scheduler bleibt.
+
+### Geändert
+
+- **Inkompatibel:** Das Ziel heißt `wasip1`. Der alte Name `wasi` bleibt als
+  Alias: CLI `-target wasi`, `"target": "wasi"` bei `pascal serve`,
+  `compiler.TargetWASI` als veraltetes Alias von `TargetWASIP1` in der
+  Go-API. `gojs` ist ein unbekanntes Ziel (CLI Exit-Code 2 mit „unbekanntes
+  Ziel“, `serve` antwortet „unbekanntes target“).
+- **Inkompatibel:** Das vordefinierte bedingte Symbol heißt `WASIP1`;
+  `WASI` und `GOJS` werden nicht mehr definiert, `{$IFDEF WASI}` in
+  vorhandenen Programmen greift also nicht mehr.
+- **Inkompatibel:** Das Importmodul `gojs` ist nicht mehr reserviert;
+  `external 'gojs' name 'x'` ist ein normaler Host-Import wie jedes andere
+  Modul (`runner.Options.Imports`).
+- Entfernt: `web/` (Demo, `loader.js`, `wasm_exec.js`, `terminal.js`,
+  Node-Werkzeuge, Beispiele), `cmd/pascaljs`, die Tests `TestProgramsGoJS`,
+  `TestGoJSWithoutFiles` und `TestWebCompiler`, die Markierung `name.wasi`
+  in `testdata/`. `pascal build -target gojs` endet mit Exit-Code 2.
+
 ## [0.4.0] - 2026-11-29
 
 Das Projekt heißt jetzt Turbo Pascal WebAssembly (TPWA). Etappe 17:

@@ -14,18 +14,10 @@ Pascal-Testprogramme für den Test-Harness (`harness_test.go` im Wurzelverzeichn
 - `name.in` (optional): Eingabe auf stdin.
 - `name.args` (optional): weitere Kommandozeilenargumente (`ParamStr(1)` …).
 - `name.env` (optional): Umgebung des Programms, je Zeile `NAME=WERT`
-  (ohne Datei ist sie leer; unter `gojs` nach Namen sortiert, daher in der
-  Datei am besten schon sortiert).
-- `name.wasi` (optional, leer): Das Programm läuft nur unter WASI;
-  `TestProgramsGoJS` lässt es aus (eigene `external`-Routinen). Die
-  Test-Importe (Modul `test`) liefert `internal/wasmtest.Imports`.
+  (ohne Datei ist sie leer).
 - Jeder Testfall bekommt ein eigenes leeres Verzeichnis als Wurzel `/` für
-  Dateizugriffe.
-
-Zusätzlich führt `TestProgramsGoJS` jeden Testfall mit dem Ziel `gojs` in
-Node.js aus (`web/node-run.js --dir`) und erwartet dieselbe Ausgabe; auch dort
-bekommt jeder Testfall ein eigenes Verzeichnis als Wurzel. Ohne `node` wird
-der Test übersprungen.
+  Dateizugriffe. Eigene `external`-Routinen bekommen ihre Test-Importe
+  (Module `test` und `gojs`) von `internal/wasmtest.Imports`.
 
 Fuzzing: `FuzzCompile` (in `compiler/fuzz_test.go`) nimmt alle Programme
 unter `testdata/` als Startkorpus und übersetzt veränderte Quelltexte mit den

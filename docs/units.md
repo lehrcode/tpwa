@@ -201,13 +201,10 @@ Enter abgeschlossene Zeile. Vor dem Lesen wird `Output` geleert.
 ### Dateien
 
 Dateinamen sind relativ zum aktuellen Verzeichnis des Programms (siehe
-`ChDir`) innerhalb einer Wurzel: in der CLI das Arbeitsverzeichnis, unter
-dem Ziel `gojs` das Verzeichnis, das der Host bereitstellt (z. B.
-`node web/node-run.js --dir verz`). `\` gilt als `/`, ein führendes `/`
+`ChDir`) innerhalb einer Wurzel: in der CLI das Arbeitsverzeichnis, in Go
+ein Verzeichnis aus `runner.Options.Dirs`. `\` gilt als `/`, ein führendes `/`
 meint die Wurzel, `.` und `..` werden aufgelöst; Laufwerksbuchstaben gibt
-es nicht. Pfade, die die Wurzel verlassen, ergeben E/A-Fehler 5. Stellt
-der Host unter `gojs` kein Dateisystem bereit (so in der Browser-Demo),
-ergibt jeder Dateizugriff E/A-Fehler 5.
+es nicht. Pfade, die die Wurzel verlassen, ergeben E/A-Fehler 5.
 
 **Groß-/Kleinschreibung** in Datei- und Verzeichnisnamen bestimmt das
 Dateisystem des Rechners, auf dem das Programm läuft (**Abweichung:** TP
@@ -459,13 +456,13 @@ end.
 Exit-Prozeduren dürfen schreiben, lesen und `Delay` benutzen. Ein
 Laufzeitfehler darin beendet nur diese Prozedur; die Kette läuft weiter,
 gemeldet wird der letzte Fehler. **Abweichung:** Nach einem Laufzeitfehler
-laufen Exit-Prozeduren nur mit `pascal run`, dem Go-Paket `runner` und dem
-Loader für Browser und Node.js, nicht in anderen WASI-Laufzeiten.
+laufen Exit-Prozeduren nur mit `pascal run` bzw. dem Go-Paket `runner`,
+nicht in anderen WASI-Laufzeiten.
 
 ### Externe Routinen
 
 Eine Prozedur oder Funktion auf oberster Ebene kann eine Funktion des Hosts
-sein (wie in BP 7, nur für das Ziel WASI):
+sein (wie in BP 7):
 
 ```pascal
 function Quadrat(X: Int64): Int64; external 'host' name 'square';
@@ -494,8 +491,7 @@ runner.Run(ctx, wasm, runner.Options{Imports: map[string]map[string]any{"host": 
 
 Fehlt ein Import, beginnt das Programm gar nicht erst. `pascal run` stellt
 keine eigenen Importe bereit. Fehler: 909 bei einem nicht erlaubten Typ,
-910 bei zwei Deklarationen desselben Imports mit verschiedenen Typen,
-902 unter dem Ziel `gojs`.
+910 bei zwei Deklarationen desselben Imports mit verschiedenen Typen.
 
 ### Nicht vorhanden
 
@@ -586,7 +582,7 @@ Umgebungsvariablen. Fehler melden die Routinen in `DosError`, nicht über
 **Ortszeit:** Datum, Uhrzeit und Dateizeiten gelten in Ortszeit. Den Versatz
 zu UTC liest die Unit beim Programmstart aus der Umgebungsvariable
 `UTC_OFFSET_MIN` (Minuten östlich von UTC, z. B. `60` für MEZ);
-`pascal run` und der Browser setzen sie selbst. Fehlt sie, gilt UTC.
+`pascal run` setzt sie selbst. Fehlt sie, gilt UTC.
 **Abweichung:** Der Versatz bleibt für den ganzen Lauf gleich – ein Wechsel
 der Sommerzeit während des Laufs und Dateizeiten aus der anderen
 Jahreshälfte sind um eine Stunde verschoben.
@@ -635,11 +631,7 @@ end.
 | `DosVersion: Word` | Immer 5: `Lo(DosVersion)` = 5, `Hi(DosVersion)` = 0. |
 
 Woher die Umgebung kommt: `pascal run` gibt die Umgebung des Rechners weiter,
-`runner.Options.Env` und die Option `env` des Loaders genau die angegebenen
-Variablen. Im Browser ohne `env` enthält sie nur `UTC_OFFSET_MIN`.
-Unter `gojs` sind die Variablen nach Namen sortiert, und Argumente plus
-Umgebung dürfen zusammen höchstens etwa 8 KB lang sein (Grenze von
-`wasm_exec.js`).
+`runner.Options.Env` genau die angegebenen Variablen.
 
 Alle anderen Routinen der Unit Dos (z. B. `Exec`, `SetDate`, `SetFAttr`,
 `DiskFree`, `GetCBreak`, `SetVerify`, `SwapVectors`) gibt es nicht.
@@ -686,7 +678,7 @@ können die Meldung unterdrücken und den Exit-Code ändern.
 | 2 | Datei nicht gefunden |
 | 3 | Pfad nicht gefunden |
 | 4 | Zu viele offene Dateien |
-| 5 | Zugriff verweigert (schreibgeschützt, gegen `FileMode`, Pfad außerhalb der Wurzel, Verzeichnis nicht leer oder schon vorhanden; unter `gojs` ohne Datei-Host jeder Dateizugriff) |
+| 5 | Zugriff verweigert (schreibgeschützt, gegen `FileMode`, Pfad außerhalb der Wurzel, Verzeichnis nicht leer oder schon vorhanden) |
 | 100 | Lesefehler (z. B. Lesen hinter dem Dateiende) |
 | 101 | Schreibfehler |
 | 102 | Datei nicht mit `Assign` zugewiesen |

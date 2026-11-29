@@ -26,7 +26,7 @@ Standardroutinen oder `rtl/*.pas` mitpflegen.
 - **Unklares TP-Verhalten:** plausible Annahme treffen, im Code mit `// TP-ANNAHME:` markieren, im Bericht nennen.
 - **Laufzeit in Pascal bevorzugen** (`rtl/*.pas`); Intrinsics in Go/WASM nur, wenn es nicht anders geht.
 - **Sprache im Code:** Bezeichner englisch (Go-Code und `rtl/*.pas`), Kommentare und Doku deutsch. Ausgenommen sind
-  die Pascal-Testprogramme in `testdata/` und die Beispiele unter `web/beispiele/`.
+  die Pascal-Testprogramme in `testdata/`.
 - **RTL ohne Dopplungen:** Hilfsroutinen, die mehrere Units brauchen, stehen einmal in `rtl/system.pas` (Interface,
   Name mit `_`), nicht per `{$I}` in jeder Unit: eingebundener Code würde je Unit erneut übersetzt.
 - **PLAN.md, `docs/etappen.md` und `docs/abweichungen.md` pflegen:** Entscheidungen festhalten; erledigte Etappen nach `docs/etappen.md` verschieben, in PLAN.md nur die Übersichtstabelle.
@@ -87,34 +87,26 @@ Parser-Golden-Tests: `compiler/internal/parser/testdata/*.pas` → `*.ast`, neu 
 Symbol-Golden-Tests der Typprüfung: `compiler/internal/check/testdata/*.pas` → `*.sym`, neu schreiben mit
 `go test ./compiler/internal/check -update`.
 
-## Pipeline (Stand Etappe 17)
+## Pipeline (Stand Etappe 20)
 
 `source` → `lexer` → `parser` (AST) → `check` (Typprüfung, `check.Info`) → `ir.Lower` (CFG; Rümpfe lazy über Arbeitsliste, nur erreichbare) → `analysis.Prune` (erreichbare Funktionen, Etappe 18; `MarkSuspendable` für anhaltefähige) →
 `codegen.Generate` (Ablage, Frames, Static Links; strukturierter Kontrollfluss oder Dispatch-Schleife für
 anhaltefähige Funktionen und `goto`, siehe `codegen/dispatch.go`) → `wasm` (Encoder). Die System-Unit
 `rtl/system.pas` (eingebettet über `rtl.FS`) wird immer mitgeprüft und mitübersetzt; sie enthält die gesamte
-Laufzeit in Pascal; `crt.pas` und `dos.pas` liegen daneben und werden per `uses` gefunden (nach Programmverzeichnis und `-I`). Routinen mit `_` am Anfang ruft der Compiler direkt auf; WASI und `gojs` erreicht die Laufzeit über
-eigene `external`-Deklarationen am Anfang des Implementation-Teils (Etappe 17; Modul `gojs` nur dort). Echte Intrinsics
-bleiben nur `_MemGrow`, `_MemSize`, `_HeapBase`, `_RunError`, `_Suspend` und `_GoSetSP`/`_GoArgc`/`_GoArgv`.
+Laufzeit in Pascal; `crt.pas`, `dos.pas` und `strings.pas` liegen daneben und werden per `uses` gefunden (nach Programmverzeichnis und `-I`). Routinen mit `_` am Anfang ruft der Compiler direkt auf; WASI erreicht die Laufzeit über
+eigene `external`-Deklarationen am Anfang des Implementation-Teils (Etappe 17). Echte Intrinsics
+bleiben nur `_MemGrow`, `_MemSize`, `_HeapBase`, `_RunError` und `_Suspend`.
 `external`: Aufrufe als `ir.HostCall`, Importe in Reihenfolge der ersten Verwendung; in der Funktionstabelle steht
 der Import selbst, mit Single/Comp an der Grenze eine Hüllfunktion. Host-Funktionen in Go: `runner.Options.Imports`
 (Adapter per Reflection, Speicher über `runner.Memory`). Laufzeitroutinen (`Func.RTL`) pflegen die Fehlerstelle nicht.
 Laufzeitfehler: exportierte Globale `__rt_*` plus Custom Section `tpwa.lines`, ausgewertet in
-`runner/rterror.go` bzw. `web/loader.js`; danach Export `_exit` (WASI mit eigener Treiberschleife wie `_start`,
-gojs über `resume` mit Global `globalRoot`).
+`runner/rterror.go`; danach Export `_exit` (eigene Treiberschleife wie `_start`).
 
-Ziele: Nur die unterste Schicht von `rtl/system.pas` unterscheidet sich, per `{$IFDEF GOJS}`; ohne Symbol gilt WASI.
-Je Ziel getrennt sind Konsole, Eingabe, Uhr, Argumente und Anhaltepunkte (`SysWrite`, `SysRead`, `_Clock`, `SysArgs`,
-`_SuspendAction`); Dateien und Verzeichnisse laufen unter beiden Zielen über WASI-Aufrufe, unter gojs stellt
-`web/loader.js` sie bereit (Option `files`, synchroner Host nach der Node-API `fs`). `gojs` läuft mit
-`web/wasm_exec.js` (Go 1.27.4) und `web/loader.js`; `TestProgramsGoJS` führt alle Testprogramme mit Node aus
-(`web/node-run.js --dir`, übersprungen ohne `node`).
-Umgebung: WASI `environ_get`, unter gojs hinter `argv` (von `wasm_exec.js`); `runner.Options.Env`, Loader-Option `env`,
-Harness `name.env`; `name.wasi` (leer) lässt `TestProgramsGoJS` ein Programm auslassen (eigene `external`-Routinen,
-deren Test-Importe `internal/wasmtest.Imports` liefert). Die Unit Dos nimmt die Ortszeit aus `UTC_OFFSET_MIN` (Minuten, beim Start gelesen).
-
-Browser: `cmd/pascaljs` (nur `GOOS=js GOARCH=wasm`) legt `pascalCompile` an; `web/index.html` ist die Demo
-(Bau und Start in `web/README.md`). `TestWebCompiler` verlangt byte-gleiche Module wie der native Compiler.
+Ziel: `wasip1` (WASI Preview 1, seit Etappe 20; `wasi` als Alias in CLI, `serve` und `compiler.TargetWASI`).
+Die unterste Schicht von `rtl/system.pas` (Konsole, Eingabe, Uhr, Argumente, Anhaltepunkte: `SysWrite`, `SysRead`,
+`_Clock`, `SysArgs`, `_SuspendAction`) sowie Dateien und Verzeichnisse laufen über WASI-Aufrufe.
+Umgebung: WASI `environ_get`; `runner.Options.Env`, Harness `name.env` (eigene `external`-Routinen bekommen ihre
+Test-Importe von `internal/wasmtest.Imports`). Die Unit Dos nimmt die Ortszeit aus `UTC_OFFSET_MIN` (Minuten, beim Start gelesen).
 
 Server: `pascal serve` (`cmd/pascal/serve.go`) liest JSON-Anfragen zeilenweise und antwortet je Zeile; Prüfen,
 Übersetzen und Antworten liegen in `internal/compilereq`. Der Compiler läuft nativ im Prozess, geschützt durch

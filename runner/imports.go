@@ -35,7 +35,7 @@ type Memory interface {
 }
 
 // reservedModules lassen sich in Options.Imports nicht belegen.
-var reservedModules = map[string]bool{"wasi_snapshot_preview1": true, "gojs": true}
+var reservedModules = map[string]bool{"wasi_snapshot_preview1": true}
 
 type memory struct{ m api.Memory }
 

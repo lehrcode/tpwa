@@ -417,13 +417,6 @@ func (c *checker) builtin(id *ast.Ident, b *types.Builtin, args []ast.Expr, rpar
 			c.assignable(types.Word, c.intExpr(args[0]), args[0])
 		}
 		return none
-	case BGoSetSP:
-		count(1, 1)
-		c.intExpr(args[0])
-		return none
-	case BGoArgc, BGoArgv:
-		count(0, 0)
-		return val(types.LongInt)
 	case BSuspend:
 		count(2, 2)
 		c.intExpr(args[0])

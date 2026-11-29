@@ -3,7 +3,7 @@
   Datum und Uhrzeit kommen aus der Uhr des Ziels (System._Clock) und gelten
   in Ortszeit: Den Versatz zu UTC liest die Unit beim Start aus der
   Umgebungsvariable UTC_OFFSET_MIN (Minuten oestlich von UTC; pascal
-  run und web/loader.js setzen sie). Fehlt sie, gilt UTC. Der Versatz bleibt
+  run setzt sie). Fehlt sie, gilt UTC. Der Versatz bleibt
   fuer den ganzen Lauf gleich.
 
   Dateiattribute: Nur Directory und Hidden (Name beginnt mit einem Punkt)

@@ -4,7 +4,7 @@ Nov 24, 2026 · @Christian Winkler
 
 ## Ziel und Rahmenbedingungen
 
-Wir bauen in Go **Turbo Pascal WebAssembly** (kurz **TPWA**; bis Version 0.3 hieß das Projekt WasmPascal, Modul `github.com/lehrcode/wasmpascal`), einen Compiler, der Turbo-Pascal-5.0-Quelltext in WebAssembly übersetzt (bis Etappe 15: Turbo Pascal 4.0). Modulpfad: `github.com/lehrcode/tpwa`; die CLI heißt `pascal`. Der Compiler läuft nativ und lässt sich selbst nach WASM kompilieren. Einen eigenen Interpreter gibt es nicht: `pascal run` kompiliert und führt das Modul sofort in wazero aus, im Browser übernimmt die Engine des Browsers.
+Wir bauen in Go **Turbo Pascal WebAssembly** (kurz **TPWA**; bis Version 0.3 hieß das Projekt WasmPascal, Modul `github.com/lehrcode/wasmpascal`), einen Compiler, der Turbo-Pascal-5.0-Quelltext in WebAssembly übersetzt (bis Etappe 15: Turbo Pascal 4.0). Modulpfad: `github.com/lehrcode/tpwa`; die CLI heißt `pascal`. Der Compiler läuft nativ; das Paket `compiler` lässt sich auch selbst nach WASM kompilieren (`GOOS=js`/`GOOS=wasip1`). Einen eigenen Interpreter gibt es nicht: `pascal run` kompiliert und führt das Modul sofort in wazero aus.
 
 **Sprachumfang:** Turbo Pascal 5.0, plus die unten genannten Erweiterungen aus TP 7 und Delphi. Das umfasst Units, Records (auch variante), Aufzählungen, Teilbereiche, Mengen, Zeiger, ShortStrings, typisierte und untypisierte Dateien, verschachtelte Prozeduren, `var`-Parameter, prozedurale Typen und Exit-Prozeduren (seit Etappe 16). Ziel ist weitgehende Quelltext-Kompatibilität, aber keine Binär- und keine Layout-Kompatibilität.
 
@@ -68,12 +68,11 @@ Bewusst nicht aufgenommen: offene Array-Parameter (`array of T`) und Standardwer
 
 Eine Pipeline mit einem einzigen Backend: Quelltext → Lexer → Parser → AST → Typprüfung → IR als Kontrollflussgraph → WASM-Codegenerator → eigener Binär-Encoder → `.wasm`. Die Laufzeitbibliothek ist zum größten Teil in Pascal geschrieben und wird wie eine normale Unit mitübersetzt.
 
-**Zwei Ziel-ABIs mit gemeinsamer Laufzeit:**
+**Ziel-ABI `wasip1` (seit Etappe 20):**
 
-- `wasi`: WASI Preview 1 (`fd_write`, `fd_read`, `poll_oneoff`, `clock_time_get`, `random_get`, `path_open` usw.). Läuft in wazero, wasmtime und Node.
-- `gojs`: dieselbe Import- und Exportschnittstelle wie `GOOS=js GOARCH=wasm` (Importmodul `gojs`, Exporte `run`, `resume`, `getsp`, `mem`). Läuft mit `wasm_exec.js` im Browser. Die Go-Version, deren `wasm_exec.js` wir unterstützen, wird festgelegt und die Datei mitgeliefert (festgelegt: Go 1.27.4, `web/wasm_exec.js`).
+- WASI Preview 1 (`fd_write`, `fd_read`, `poll_oneoff`, `clock_time_get`, `random_get`, `path_open` usw.), wie `GOOS=wasip1`. Läuft in wazero, wasmtime und Node. Der alte Name `wasi` wird als Alias weiter angenommen (CLI `-target wasi`, `"target": "wasi"` bei `serve`, `compiler.TargetWASI` in der Go-API).
 
-Nur die unterste Schicht der Laufzeit (I/O, Zeit, Zufall, Anhalten/Fortsetzen) unterscheidet sich zwischen den beiden Zielen.
+Die gesamte Laufzeit (I/O, Zeit, Zufall, Anhalten/Fortsetzen, Dateien) läuft über WASI-Aufrufe.
 
 **Abhängigkeiten:** Das Paket `compiler` nutzt nur die Go-Standardbibliothek, damit es mit `GOOS=js` und `GOOS=wasip1` baut und sich ohne Ballast einbetten lässt. `runner` und `cmd/pascal` hängen zusätzlich nur von wazero ab. Ein Raw-Mode-Terminal und `golang.org/x/term` werden nicht gebraucht.
 
@@ -85,13 +84,15 @@ package compiler // import "github.com/lehrcode/tpwa/compiler"
 type Target int
 
 const (
-    TargetWASI Target = iota // WASI Preview 1
-    TargetGoJS               // GOOS=js-kompatibel
+    TargetWASIP1 Target = iota // WASI Preview 1
+
+    // Deprecated: TargetWASI ist der alte Name von TargetWASIP1.
+    TargetWASI = TargetWASIP1
 )
 
 type Options struct {
     Target       Target
-    FS           fs.FS    // Quelltexte; im Browser z. B. ein fstest.MapFS
+    FS           fs.FS    // Quelltexte; z. B. ein fstest.MapFS
     IncludePaths []string // Suchpfade für Units und {$I}
     Defines      []string // wie {$DEFINE}
     StackSize    int      // 0 = {$M} oder 1 MB
@@ -136,7 +137,7 @@ type RuntimeError struct {
 
 func (e *RuntimeError) Error() string
 
-// Run führt ein mit TargetWASI erzeugtes Modul aus und liefert den Exit-Code (Halt).
+// Run führt ein mit TargetWASIP1 erzeugtes Modul aus und liefert den Exit-Code (Halt).
 func Run(ctx context.Context, wasm []byte, opts Options) (exitCode int, err error)
 ```
 
@@ -152,8 +153,7 @@ func Run(ctx context.Context, wasm []byte, opts Options) (exitCode int, err erro
 **Repo-Struktur:**
 
 ```
-cmd/pascal/         CLI: pascal build | run | check; nur über die öffentliche API
-cmd/pascaljs/       Compiler für den Browser (GOOS=js): JS-Funktion pascalCompile
+cmd/pascal/         CLI: pascal build | run | check | serve; nur über die öffentliche API
 compiler/           Öffentliche API: Compile, Check, Options, Result, Diagnostic
   internal/
     source/         Dateien, Positionen, {$I}-Includes, bedingte Kompilierung
@@ -166,16 +166,14 @@ compiler/           Öffentliche API: Compile, Check, Options, Result, Diagnosti
     analysis/       Aufrufgraph, Anhaltefähigkeit, adressierte Variablen
     codegen/        IR → WASM-Funktionen (strukturiert oder Zustandsmaschine)
     wasm/           Binär-Encoder (Module, Sections, LEB128, Instruktionen)
-    abi/            Ziele wasi und gojs (entfällt mit Etappe 17)
-rtl/                Laufzeit in Pascal: system.pas, crt.pas, dos.pas; rtl.go exportiert rtl.FS (go:embed)
+rtl/                Laufzeit in Pascal: system.pas, crt.pas, dos.pas, strings.pas; rtl.go exportiert rtl.FS (go:embed)
 runner/             Öffentliche API: Run, Options; wazero-Host, Dateisystem
-web/                Browser-Demo: index.html, Loader, xterm.js-Anbindung, Node-Werkzeuge
 testdata/           Pascal-Testprogramme mit erwarteter Ausgabe (*.pas + *.out)
 ```
 
-&#91;embedded content: Compiler-Pipeline · 8 Stufen, 2 Ziele\]
+&#91;embedded content: Compiler-Pipeline · 8 Stufen, Ziel wasip1\]
 
-Die Laufzeit-Units aus `rtl/` laufen durch dieselbe Pipeline wie das Anwenderprogramm; erst die letzte Schicht der Laufzeit unterscheidet zwischen `wasi` und `gojs`.
+Die Laufzeit-Units aus `rtl/` laufen durch dieselbe Pipeline wie das Anwenderprogramm und erreichen den Host ausschließlich über WASI-Aufrufe.
 
 ## Typabbildung und Speichermodell
 
@@ -232,7 +230,7 @@ Alle skalaren Typen werden auf WASM-Werttypen abgebildet. Aggregate liegen im li
 **Laufzeitfehler mit Zeilennummern:** Jeder Laufzeitfehler nennt Fehlernummer, Datei, Zeile und Prozedur, zum Beispiel `Runtime error 200 at zahlen.pas(42) in Auswerten`.
 
 - **Geprüfte Fehler** (Division durch 0, I/O-Fehler bei `{$I+}`, Heap voll, Stack-Überlauf, `nil`-Dereferenzierung als Runtime error 216): Der Compiler übergibt Datei-Index, Zeile und Prozedur-Index als Konstanten an die Fehlerroutine der Laufzeit.
-- **WASM-Traps** (Speicherzugriff außerhalb des gültigen Bereichs, `unreachable`): Der Compiler schreibt die standardisierte Name Section (Funktionsnamen) und eine eigene Custom Section `tpwa.lines`, die Byte-Offsets im Code auf Datei und Zeile abbildet. Der Go-Runner und der Browser-Loader übersetzen einen Trap damit in dieselbe Meldung.
+- **WASM-Traps** (Speicherzugriff außerhalb des gültigen Bereichs, `unreachable`): Der Compiler schreibt die standardisierte Name Section (Funktionsnamen) und eine eigene Custom Section `tpwa.lines`, die Byte-Offsets im Code auf Datei und Zeile abbildet. Der Go-Runner übersetzt einen Trap damit in dieselbe Meldung.
 - Die Option `-nolines` (API: `Options.NoLines`) lässt Zeilentabelle und Name Section weg; geprüfte Fehler nennen dann nur die Fehlernummer.
 - In der Go-API kommt ein Laufzeitfehler als `*runner.RuntimeError` mit `Code`, `File`, `Line` und `Proc` zurück (per `errors.As`).
 
@@ -246,7 +244,7 @@ Alle skalaren Typen werden auf WASM-Werttypen abgebildet. Aggregate liegen im li
 
 ## Scheduler und anhaltefähige Prozeduren
 
-Das Programm kann an festgelegten Punkten anhalten und die Kontrolle an den Host zurückgeben. Das ist für das `gojs`-Ziel zwingend (`run` muss zurückkehren, `resume` setzt fort) und hält im Browser die Seite bedienbar. Unter WASI wird derselbe Mechanismus verwendet, der Host setzt dort einfach sofort fort.
+Das Programm kann an festgelegten Punkten anhalten und die Kontrolle an den Host zurückgeben. Der Host (WASI) setzt nach dem Anhalten sofort fort.
 
 **Anhaltepunkte:** `ReadLn`/`Read` auf Text-Eingabe, `ReadKey`, `Delay`, `Halt` sowie `Write`/`WriteLn`, wenn seit dem letzten Anhalten mehr als 30 ms vergangen sind. Ausgaben werden gepuffert und bei jedem Anhalten geleert.
 
@@ -264,10 +262,7 @@ Das Programm kann an festgelegten Punkten anhalten und die Kontrolle an den Host
 - Beim Fortsetzen (`rewinding`) ruft der Einstiegspunkt die Kette erneut auf. Jede Prozedur lädt ihren Zustand aus dem Frame und springt per `br_table` direkt an den gespeicherten Punkt, bis der Anhaltepunkt selbst erreicht ist und das Ergebnis (zum Beispiel die gelesene Taste) übernimmt.
 - Der Frame-Zeiger jeder Ebene muss beim Fortsetzen wiederhergestellt werden; dazu werden die Frames als verkettete Liste mit gespeichertem Zustand geführt.
 
-**Host-Seite:**
-
-- `wasi`: Der Einstiegspunkt `_start` läuft in einer Schleife, bis das Programm endet. Eingabe geht direkt und blockierend über `fd_read`; das Terminal bleibt im normalen Zeilenmodus.
-- `gojs`: `run` kehrt beim Anhalten zurück. Für `Delay` wird `runtime.scheduleTimeoutEvent` genutzt. Eingaben kommen zeilenweise über einen per `syscall/js`-Importen registrierten Callback: Der Loader sammelt die Zeile in einem einfachen Zeileneditor (Echo, Backspace, Enter) und setzt das Programm danach über `resume` fort.
+**Host-Seite:** Der Einstiegspunkt `_start` läuft in einer Schleife, bis das Programm endet. Eingabe geht direkt und blockierend über `fd_read`; das Terminal bleibt im normalen Zeilenmodus. Ob der Scheduler künftig ganz entfallen kann, prüft eine spätere Etappe.
 
 **`goto` und `label`:** Eine Prozedur mit `goto` wird ebenfalls als Dispatch-Schleife übersetzt. Jedes Label beginnt einen eigenen Basisblock, `goto` setzt die Zustandsvariable und springt an den Schleifenkopf. Damit funktionieren auch Sprünge aus verschachtelten Schleifen und nicht reduzierbarer Kontrollfluss.
 
@@ -307,138 +302,21 @@ festgelegt wurde, gilt weiter, soweit die Abschnitte oben oder
 | 17 | `Int64`, `external` und Laufzeit ohne Intrinsics | 0.4.0 |
 | 18 | Ungenutzten Code entfernen | 0.4.0 |
 | 19 | `PChar`, Unit `Strings` und initialisierte Variablen | 0.4.0 |
+| 20 | Nur noch das Ziel `wasip1` | 0.5.0 |
 
-### Etappe 20: Nur noch das Ziel `wasip1`
-
-**Ziel:** Das Ziel `gojs` fällt weg, mit Browser-Demo, Browser-Compiler und
-allem, was nur dafür da war. Übrig bleibt ein Ziel, das künftig `wasip1`
-heißt (WASI Preview 1, wie `GOOS=wasip1`). Alle Programme laufen danach wie
-bisher unter WASI; der Sprachumfang ändert sich nicht. Version 0.5.0.
-
-**Entscheidungen (nach Rückfrage):**
-
-- **Name:** Das Ziel heißt `wasip1`. Der alte Name `wasi` wird als Alias
-  weiter angenommen: in der CLI (`-target wasi`), in `pascal serve`
-  (`"target": "wasi"`) und in der Go-API (`compiler.TargetWASI` als
-  veraltetes Alias). `gojs` ist danach ein unbekanntes Ziel.
-- **CLI:** Der Parameter `-target` bleibt, obwohl es nur noch eine
-  Auswahl gibt. Standard ist `wasip1`.
-- **Bedingtes Symbol:** Nur noch `WASIP1` wird definiert, auch bei
-  `-target wasi`. `WASI` und `GOJS` gibt es nicht mehr, `{$IFDEF WASI}` in
-  vorhandenen Programmen greift also nicht mehr. Das ist eine Abweichung und
-  steht in `docs/abweichungen.md` und `CHANGELOG.md`.
-- **Scheduler bleibt:** Anhaltepunkte, anhaltefähige Funktionen,
-  Dispatch-Schleife und Treiberschleife in `_start` bzw. `_exit` bleiben
-  unverändert. Es fallen nur die Teile weg, die allein `gojs` braucht
-  (`resume`, `globalRoot`, `ResumeAction`). Ob der Scheduler ohne `gojs`
-  ganz entfallen kann, prüft eine spätere Etappe.
-- **`web/` entfällt ganz**, ebenso `cmd/pascaljs`, die Node-Werkzeuge und
-  die Beispiele unter `web/beispiele/`.
-- Der Compiler bleibt WASM-tauglich: Die Builds von `./compiler/...` mit
-  `GOOS=js` und `GOOS=wasip1` werden weiter geprüft, damit sich das Paket
-  `compiler` einbetten lässt (Arbeitsregel unverändert).
-
-#### Go-API
-
-```go
-type Target int
-
-const (
-    // TargetWASIP1 erzeugt ein Modul für WASI Preview 1.
-    TargetWASIP1 Target = iota
-
-    // Deprecated: TargetWASI ist der alte Name von TargetWASIP1.
-    TargetWASI = TargetWASIP1
-)
-```
-
-- `Options.Target` bleibt. Der Wert 1 (bisher `TargetGoJS`) und alle
-  anderen sind ein Fehler „unbekanntes Ziel“.
-- `runner`: Doku-Kommentare nennen `TargetWASIP1`; das Modul `gojs` ist
-  für `Options.Imports` nicht mehr reserviert.
-- `internal/compilereq`: `target` ist `"wasip1"` (Standard), `"wasi"`
-  (Alias) oder leer; alles andere, auch `"gojs"`, ergibt die Antwort
-  „unbekanntes target“.
-
-#### Was entfällt
-
-| Bereich | Entfällt |
-| --- | --- |
-| Verzeichnisse | `web/` (Demo, `loader.js`, `terminal.js`, `wasm_exec.js`, `node-run.js`, `node-compile.js`, `beispiele/`), `cmd/pascaljs/` |
-| `compiler` | `TargetGoJS`, Zielsymbol `GOJS` (`targetSymbol` liefert `WASIP1`), Feld `GoJS` an `check` und `codegen` |
-| `check` | Regeln „`external` unter `gojs` nur in der System-Unit“ (902) und „Modul `gojs` reserviert“ (910); Intrinsics `_GoSetSP`, `_GoArgc`, `_GoArgv` (`universe.go`, `builtin.go`) |
-| `ir`, `analysis` | `HostGlobal` mit `GlobalGoSP`/`GlobalArgc`/`GlobalArgv`, `Module.ResumeAction` und ihre Wurzel in `analysis` |
-| `codegen` | `gojsExports` (`run`, `resume`, `getsp`, `mem`), die Globalen `globalGoSP` bis `globalRoot` (die übrigen rücken nach, falls das ohne Umbau geht; `__rt_*` werden über den Namen gefunden) |
-| `rtl/system.pas` | Importe aus `gojs`, der ganze `{$IFDEF GOJS}`-Teil (Konsole, Zeileneingabe, Uhr, Argumente, `_GoResumeAction`), die `{$IFNDEF GOJS}`-Klammer um den WASI-Teil, der `GOJS`-Zweig bei Zeile 3045. Was nur wegen zweier Ziele da war, wird vereinfacht: `ArgStride`/`EnvStride` (immer 4), `InputPending` (immer `False`, Aufruf bei `Read` entfällt), `MemGrown` (leer). Kommentare über „beide Ziele“ anpassen |
-| `rtl/dos.pas` | Hinweis auf `web/loader.js` im Kopf |
-| `runner` | `"gojs"` in `reservedModules` |
-| Tests | `harness_gojs_test.go` (`TestProgramsGoJS`, `TestGoJSWithoutFiles`), `webcompiler_test.go`, der `gojs`-Teil von `filemode_test.go`, Feld `node` im Harness, die Markierung `name.wasi` (`testdata/etappe17/extern.wasi`) samt Auswertung, `testdata/etappe17/fehler/gojsmodul.*`, der `gojs`-Fall in `compiler_test.go` (external unter gojs) |
-| Sonstiges | `web/*.wasm` in `.gitignore` |
-
-#### Tests
-
-- `testdata/etappe20/zielsymbol.pas`: gibt aus, welche der Symbole
-  `WASIP1`, `WASI` und `GOJS` definiert sind (nur `WASIP1`).
-- `compiler`: `TargetWASI` und `TargetWASIP1` erzeugen byte-gleiche Module;
-  `Target(1)` ergibt „unbekanntes Ziel“. `Example` mit `TargetWASIP1`.
-- `cmd/pascal`: `build` ohne `-target`, mit `-target wasip1` und mit
-  `-target wasi` gelingen und erzeugen dasselbe Modul; `-target gojs`
-  endet mit Exit-Code 2 und „unbekanntes Ziel“, ebenso bei `run`.
-- `compilereq` und `serve`: `""`, `"wasi"` und `"wasip1"` liefern dasselbe
-  Modul wie `compiler.Compile`; `"gojs"` ergibt eine Fehlerantwort.
-- `runner`: Imports im Modul `gojs` sind erlaubt (früher „reserviert“);
-  `wasi_snapshot_preview1` bleibt reserviert.
-- Eine eigene Routine `external 'gojs' name 'x'` ist jetzt ein normaler
-  Import (Test mit `internal/wasmtest.Imports` ersetzt `gojsmodul.err`).
-- Alle bisherigen Testprogramme laufen unverändert; ihre `*.out` ändern sich
-  nicht.
-- Prüfung am Ende: `grep -rni 'gojs\|wasm_exec\|loader\.js\|pascaljs'`
-  findet nur noch geschichtliche Stellen in `docs/etappen.md`,
-  `CHANGELOG.md` und als „überholt“ markierte Zeilen in
-  `docs/abweichungen.md`.
-
-#### Doku
-
-- `PLAN.md`: Ziel und Rahmenbedingungen (kein Browser mehr), Abschnitt
-  „Zwei Ziel-ABIs“ wird „Ziel-ABI `wasip1`“, Go-API-Block, Repo-Struktur
-  (ohne `cmd/pascaljs`, `web/`, die veraltete Zeile `abi/`), Pipeline-Grafik
-  (ein Ziel), Scheduler (Begründung ohne `gojs`, Host-Seite nur noch
-  `wasip1`, Hinweis auf die spätere Prüfung), Laufzeitfehler (ohne
-  Browser-Loader), Arbeitsregel „Sprache im Code“ ohne `web/beispiele/`.
-  Die Etappe mit Erledigt-Notiz nach `docs/etappen.md`, Zeile in der
-  Übersichtstabelle.
-- `CLAUDE.md`: Pipeline-Absätze zu Zielen, `gojs`, Browser und `name.wasi`;
-  Ausnahme `web/beispiele/` bei der Sprache im Code.
-- `README.md`: Ziele, Tabelle der Befehle (`-target`), `serve`
-  (`target`), Abschnitt Browser streichen, Abschnitt Tests, Lizenzhinweis
-  zu `wasm_exec.js`.
-- `docs/units.md`: Stellen zu `gojs` (Dateien, `external`, Umgebung,
-  E/A-Fehler 5).
-- `docs/abweichungen.md`: Zeilen zu Etappe 9, 10, 11, 15 (Teil `gojs`),
-  16 (`web/loader.js`) und 17 (`external` unter `gojs`) als „überholt durch
-  Etappe 20“ markieren; neue Zeilen für Etappe 20: Ziel `wasip1` mit Alias
-  `wasi`, nur noch Symbol `WASIP1`.
-- `testdata/README.md` (`.wasi`, `TestProgramsGoJS`, Sortierung der
-  Umgebung), `cmd/pascal/serve.go` (Beispiel im Doku-Kommentar),
-  `CHANGELOG.md` (0.5.0, mit den entfernten Teilen und dem Symbolwechsel).
-
-**Fertig, wenn:** es kein Ziel `gojs` und kein `web/` mehr gibt;
-`pascal build`/`run`/`check`/`serve` mit `wasip1` (Standard) und dem Alias
-`wasi` funktionieren; nur `WASIP1` definiert ist; alle bisherigen
-Testprogramme mit unveränderter Ausgabe grün sind und die Cross-Builds von
-`./compiler/...` weiter gelingen.
+### Etappe 20: Nur noch das Ziel `wasip1` (erledigt, siehe [docs/etappen.md](docs/etappen.md))
 
 ## Arbeitsregeln für Claude Code
 
 - **Eine Etappe nach der anderen.** Am Ende jeder Etappe: Tests grün, `go vet` sauber, `gofmt` angewendet, Commit mit aussagekräftiger Nachricht, kurzer Bericht (was geht, was fehlt, offene Fragen). Dann auf Freigabe warten.
 - **Tests zuerst denken.** Jede neue Sprachfunktion bekommt mindestens ein Pascal-Testprogramm in `testdata/` mit erwarteter Ausgabe. Golden-Files nur mit `-update` neu schreiben und die Diffs prüfen.
 - **Abhängigkeiten:** nur Go-Standardbibliothek im Paket `compiler`; wazero nur in `runner` und `cmd`. Nichts weiteres ohne Rückfrage.
-- **WASM-Tauglichkeit des Compilers:** kein `os/exec`, keine cgo-Abhängigkeiten, Dateizugriff im Compiler nur über ein `fs.FS`-artiges Interface, damit der Browser Quelltexte aus dem Speicher liefern kann. Beide `GOOS=js`- und `GOOS=wasip1`-Builds in jedem Test-Lauf prüfen.
+- **WASM-Tauglichkeit des Compilers:** kein `os/exec`, keine cgo-Abhängigkeiten, Dateizugriff im Compiler nur über ein `fs.FS`-artiges Interface, damit Quelltexte aus dem Speicher kommen können. Beide `GOOS=js`- und `GOOS=wasip1`-Builds in jedem Test-Lauf prüfen.
 - **Fehlermeldungen:** Format `datei.pas(zeile,spalte): Error NN: Text`, angelehnt an TP. Abbruch beim ersten Fehler.
 - **Codegenerator von Anfang an auf den Scheduler auslegen:** IR immer als CFG; jede Variable muss sich wahlweise in den Frame auslagern lassen. Auch wenn die Zustandsmaschinen erst in Etappe 8 kommen.
 - **Keine eigenmächtigen Erweiterungen** des Sprachumfangs. Im Zweifel das Verhalten von TP 5.0 nachbilden und Abweichungen in `docs/abweichungen.md` festhalten.
 - **Keine Raterei bei TP-Verhalten:** Wenn das genaue Verhalten unklar ist (Ausgabeformat, Randfälle), eine plausible Annahme treffen, im Code mit `// TP-ANNAHME:` markieren und im Bericht nennen.
 - **Laufzeit in Pascal bevorzugen.** Neue Laufzeitfunktionen zuerst in `rtl/*.pas` schreiben; nur wenn das nicht geht, als Intrinsic in Go/WASM.
-- **Sprache im Code** (seit Nov 28, 2026): Bezeichner englisch, im Go-Code wie in `rtl/*.pas`; Kommentare und Doku bleiben deutsch. Ausgenommen sind die Pascal-Testprogramme in `testdata/` und die Beispiele unter `web/beispiele/`; öffentliche Namen der Units sind ohnehin die englischen TP-Namen.
+- **Sprache im Code** (seit Nov 28, 2026): Bezeichner englisch, im Go-Code wie in `rtl/*.pas`; Kommentare und Doku bleiben deutsch. Ausgenommen sind die Pascal-Testprogramme in `testdata/`; öffentliche Namen der Units sind ohnehin die englischen TP-Namen.
 - **RTL ohne Dopplungen:** Was mehrere Units brauchen, steht einmal in `rtl/system.pas` im Interface (Name mit `_`, für Programme nicht gedacht). Kein `{$I}` für gemeinsamen Code: Eingebundener Code wird je Unit erneut übersetzt; werden mehrere Kopien benutzt, stehen sie alle im Modul.
 - **`PLAN.md`, `docs/etappen.md` und `docs/abweichungen.md` pflegen:** Entscheidungen kurz festhalten; eine erledigte Etappe mit ✅ und Erledigt-Notiz nach `docs/etappen.md` verschieben und in `PLAN.md` nur eine Zeile in die Übersichtstabelle setzen. Verweise im Code lauten dann `docs/etappen.md, Etappe N`.

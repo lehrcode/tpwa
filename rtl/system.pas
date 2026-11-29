@@ -11,9 +11,8 @@
     _RunError(n)    Laufzeitfehler n an der Stelle des Aufrufers (auch RunError)
     _Suspend(g, a)  Anhaltepunkt des Schedulers
 
-  Nur die "unterste Schicht" unterscheidet sich zwischen den Zielen; sie ist
-  per bedingter Uebersetzung (Symbole WASI bzw. GOJS) getrennt. Dateien und
-  Verzeichnisse nutzen unter beiden Zielen WASI-Aufrufe.
+  Die "unterste Schicht" (Konsole, Eingabe, Uhr, Argumente, Anhaltepunkte)
+  sowie Dateien und Verzeichnisse laufen ueber WASI-Aufrufe.
 
   Laufzeitroutinen setzen die vorgemerkte Quelltextstelle nicht; Fehler darin
   nennen die Anweisung des Anwenderprogramms. }
@@ -76,9 +75,7 @@ implementation
 { ------------------------------------------------------------ Importe
 
   Die Laufzeit erreicht den Host ueber external-Routinen (Etappe 17).
-  Ergebnisse der WASI-Aufrufe sind Fehlernummern (errno, 0 = Erfolg). Die
-  WASI-Aufrufe gelten unter beiden Zielen (unter gojs stellt web/loader.js
-  Dateien und Verzeichnisse bereit). }
+  Ergebnisse der WASI-Aufrufe sind Fehlernummern (errno, 0 = Erfolg). }
 
 function _FdWrite(Fd, Iovs, IovsLen, NWritten: LongInt): LongInt; external 'wasi_snapshot_preview1' name 'fd_write';
 function _FdRead(Fd, Iovs, IovsLen, NRead: LongInt): LongInt; external 'wasi_snapshot_preview1' name 'fd_read';
@@ -102,25 +99,6 @@ function _PollOneoff(InPtr, OutPtr, NSubs, NEvents: LongInt): LongInt; external 
 function _FdReaddir(Fd, Buf, BufLen: LongInt; Cookie: Int64; BufUsed: LongInt): LongInt; external 'wasi_snapshot_preview1' name 'fd_readdir';
 procedure _ProcExit(Code: LongInt); external 'wasi_snapshot_preview1' name 'proc_exit';
 
-{$IFDEF GOJS}
-{ Importe aus wasm_exec.js (Modul gojs): Jede Funktion nimmt den
-  Go-Stackzeiger SP; Argumente und Ergebnisse liegen ab SP+8 in
-  8-Byte-Faechern. }
-procedure _GoWasmExit(SP: LongInt); external 'gojs' name 'runtime.wasmExit';
-procedure _GoWasmWrite(SP: LongInt); external 'gojs' name 'runtime.wasmWrite';
-procedure _GoResetMemory(SP: LongInt); external 'gojs' name 'runtime.resetMemoryDataView';
-procedure _GoNanotime(SP: LongInt); external 'gojs' name 'runtime.nanotime1';
-procedure _GoWalltime(SP: LongInt); external 'gojs' name 'runtime.walltime';
-procedure _GoScheduleTimeout(SP: LongInt); external 'gojs' name 'runtime.scheduleTimeoutEvent';
-procedure _GoClearTimeout(SP: LongInt); external 'gojs' name 'runtime.clearTimeoutEvent';
-procedure _GoFinalizeRef(SP: LongInt); external 'gojs' name 'syscall/js.finalizeRef';
-procedure _GoValueGet(SP: LongInt); external 'gojs' name 'syscall/js.valueGet';
-procedure _GoValueSet(SP: LongInt); external 'gojs' name 'syscall/js.valueSet';
-procedure _GoValueIndex(SP: LongInt); external 'gojs' name 'syscall/js.valueIndex';
-procedure _GoValueCall(SP: LongInt); external 'gojs' name 'syscall/js.valueCall';
-procedure _GoValuePrepareString(SP: LongInt); external 'gojs' name 'syscall/js.valuePrepareString';
-procedure _GoValueLoadString(SP: LongInt); external 'gojs' name 'syscall/js.valueLoadString';
-{$ENDIF}
 
 type
   PLongInt = ^LongInt;
@@ -167,6 +145,10 @@ const
   BufSize = 256;
   RootFd = 3;  { erstes vorgeoeffnetes Verzeichnis (der Runner bindet es ein) }
 
+  { Abstand der argv- bzw. environ-Zeiger im Speicher (WASI: 4 Byte) }
+  ArgStride = 4;
+  EnvStride = 4;
+
   { WASI-Rechte: fd_read, fd_seek, fd_tell, fd_filestat_get; zum Schreiben
     zusaetzlich fd_datasync, fd_sync, fd_write, fd_filestat_set_size }
   RightsRead = $200026;
@@ -188,9 +170,7 @@ var
   end;
   IoCount: LongInt;
   ArgCount, ArgPtrs, ArgBuf: LongInt;
-  ArgStride: LongInt;    { Abstand der argv-Eintraege: 4 (WASI) bzw. 8 (gojs) }
   EnvN, EnvPtrs: LongInt;
-  EnvStride: LongInt;    { wie ArgStride; 0 = Umgebung noch nicht gelesen }
   LastYield: Real;       { Zeitpunkt des letzten Anhaltens in ms }
   HeapPtr: LongInt;      { erste Adresse oberhalb aller vergebenen Bloecke }
   HeapEnd: LongInt;      { Ende des vorhandenen Speichers }
@@ -209,7 +189,7 @@ begin
   _Round8 := (Size + 7) and not 7
 end;
 
-{ meldet dem Host vergroesserten Speicher (unterste Schicht) }
+{ leer; nach memory.grow hat der Host nichts mehr zu tun }
 procedure MemGrown; forward;
 
 function _GetMem(Size: LongInt): Pointer;
@@ -963,12 +943,8 @@ begin
 end;
 
 { ======================================================= unterste Schicht
-  Nur dieser Teil unterscheidet sich zwischen den Zielen. Ergebnisse sind
-  WASI-Fehlernummern (0 = Erfolg); Pfade sind schon aufgeloest.
-
-  Dateien und Verzeichnisse laufen unter beiden Zielen ueber WASI-Aufrufe
-  (unter gojs stellt sie web/loader.js bereit); je Ziel getrennt sind nur
-  Konsole, Eingabe, Uhr, Argumente und Anhaltepunkte. }
+  Konsole, Eingabe, Uhr, Argumente und Anhaltepunkte ueber WASI. Ergebnisse
+  sind WASI-Fehlernummern (0 = Erfolg); Pfade sind schon aufgeloest. }
 
 const
   ENOTCAPABLE = 76;
@@ -1070,7 +1046,7 @@ end;
 
 { liest den Verzeichniseintrag ab Cookie; Next ist das Cookie des folgenden.
   Ergebnis 0 mit Eintrag, -1 am Ende, sonst errno. TP-ANNAHME: Cookies
-  passen in 31 Bit (wazero und web/loader.js zaehlen sie hoch). }
+  passen in 31 Bit (wazero zaehlt sie hoch). }
 function SysReadDir(Fd, Cookie: LongInt; var Next: LongInt; var Name: string; var Kind: LongInt): LongInt;
 var
   Buf: array[0..79] of LongInt;   { 320 Byte: Kopf 24 + Name bis 255 }
@@ -1129,7 +1105,6 @@ begin
   SysRmDir := _PathRemoveDirectory(RootFd, LongInt(@P[1]), Length(P))
 end;
 
-{$IFNDEF GOJS}   { WASI (auch ohne Zielsymbol) }
 
 function SysWrite(Fd, Buf, Len: LongInt; var Done: LongInt): LongInt;
 begin
@@ -1139,12 +1114,6 @@ end;
 function SysRead(Fd, Buf, Len: LongInt; var Done: LongInt): LongInt;
 begin
   SysRead := WasiRead(Fd, Buf, Len, Done)
-end;
-
-{ Unter WASI liest fd_read blockierend; es liegt nie etwas bereit. }
-function InputPending: Boolean;
-begin
-  InputPending := False
 end;
 
 procedure MemGrown;
@@ -1170,7 +1139,6 @@ procedure SysEnv;
 var
   Sizes: array[0..1] of LongInt;
 begin
-  EnvStride := 4;
   if _EnvironSizesGet(LongInt(@Sizes[0]), LongInt(@Sizes[1])) <> 0 then
     Exit;
   EnvN := Sizes[0];
@@ -1183,7 +1151,6 @@ procedure SysArgs;
 var
   Sizes: array[0..1] of LongInt;
 begin
-  ArgStride := 4;
   if _ArgsSizesGet(LongInt(@Sizes[0]), LongInt(@Sizes[1])) <> 0 then
     Exit;
   ArgCount := Sizes[0];
@@ -1220,312 +1187,7 @@ begin
   end
 end;
 
-{$ENDIF}
 
-{$IFDEF GOJS}
-
-{ Ziel gojs: Schnittstelle von GOOS=js GOARCH=wasm zu wasm_exec.js. Jeder
-  Import nimmt den Go-Stackzeiger sp (Adresse von GoSP, Export getsp);
-  Argumente und Ergebnisse liegen ab sp+8 in 8-Byte-Faechern. JS-Werte sind
-  8-Byte-Referenzen (NaN-Boxing, siehe wasm_exec.js). Eingaben liefert der
-  Loader (web/loader.js) zeilenweise: Das Programm ruft
-  go.tpwaReadLine(f) am Go-Objekt auf; der Loader ruft die
-  Callback-Funktion f spaeter (nie innerhalb dieses Aufrufs) mit dem
-  naechsten Stueck Eingabe auf, ein leerer String bedeutet Dateiende. }
-
-type
-  TRef = record
-    Lo, Hi: LongInt
-  end;
-
-const
-  GoObjRef: TRef = (Lo: 6; Hi: $7FF80001);    { das Go-Objekt aus wasm_exec.js }
-  NullRef: TRef = (Lo: 2; Hi: $7FF80000);     { null }
-
-var
-  GoSP: array[0..23] of LongInt;
-  CallArgs: TRef;
-  InputFn: TRef;
-  HasInputFn: Boolean;
-  PendingTimeout: LongInt;
-  WaitingInput: Boolean;
-  LineBuf: PChar;                 { Eingabezeile auf dem Heap }
-  LineCap, LineLen, LinePos: LongInt;
-  NameBuf: string;
-
-function SP: LongInt;
-begin
-  SP := LongInt(@GoSP)
-end;
-
-procedure GoSet(Off, V: LongInt);
-begin
-  GoSP[Off div 4] := V;
-  GoSP[Off div 4 + 1] := 0
-end;
-
-procedure GoPutRef(Off: LongInt; const R: TRef);
-begin
-  GoSP[Off div 4] := R.Lo;
-  GoSP[Off div 4 + 1] := R.Hi
-end;
-
-function GoGetRef(Off: LongInt): TRef;
-begin
-  Result.Lo := GoSP[Off div 4];
-  Result.Hi := GoSP[Off div 4 + 1]
-end;
-
-{ legt einen Go-String (Zeiger, Laenge) ab; der Text liegt in NameBuf }
-procedure GoString(Off: LongInt; const S: string);
-begin
-  NameBuf := S;
-  GoSet(Off, LongInt(@NameBuf[1]));
-  GoSet(Off + 8, Length(NameBuf))
-end;
-
-{ ruft V.Name(A) auf; liefert False, wenn JS eine Ausnahme warf }
-function GoCall(const V: TRef; const Name: string; const A: TRef; var R: TRef): Boolean;
-begin
-  CallArgs := A;
-  GoPutRef(8, V);
-  GoString(16, Name);
-  GoSet(32, LongInt(@CallArgs));
-  GoSet(40, 1);
-  GoSet(48, 1);
-  GoSet(64, 0);
-  _GoValueCall(SP);
-  R := GoGetRef(56);
-  GoCall := (GoSP[16] and 255) <> 0
-end;
-
-function GoGet(const V: TRef; const Name: string): TRef;
-begin
-  GoPutRef(8, V);
-  GoString(16, Name);
-  _GoValueGet(SP);
-  GoGet := GoGetRef(32)
-end;
-
-procedure GoFinalize(const R: TRef);
-begin
-  if (R.Hi and $FFFFFFF8) = $7FF80000 then
-  begin
-    GoSet(8, R.Lo);
-    _GoFinalizeRef(SP)
-  end
-end;
-
-{ Konsole ueber wasm_exec.js, Dateien ueber WASI }
-function SysWrite(Fd, Buf, Len: LongInt; var Done: LongInt): LongInt;
-begin
-  Done := 0;
-  if Fd > 2 then
-  begin
-    SysWrite := WasiWrite(Fd, Buf, Len, Done);
-    Exit
-  end;
-  if Fd = 0 then
-  begin
-    SysWrite := 8;   { EBADF }
-    Exit
-  end;
-  GoSet(8, Fd);
-  GoSet(16, Buf);
-  GoSet(24, Len);
-  _GoWasmWrite(SP);
-  Done := Len;
-  SysWrite := 0
-end;
-
-function SysRead(Fd, Buf, Len: LongInt; var Done: LongInt): LongInt;
-var
-  N: LongInt;
-begin
-  Done := 0;
-  if Fd > 2 then
-  begin
-    SysRead := WasiRead(Fd, Buf, Len, Done);
-    Exit
-  end;
-  if Fd <> 0 then
-  begin
-    SysRead := 8;   { EBADF }
-    Exit
-  end;
-  N := LineLen - LinePos;
-  if N > Len then
-    N := Len;
-  if N > 0 then
-    Move(PChar(Ptr(0, LongInt(LineBuf) + LinePos))^, PChar(Ptr(0, Buf))^, N);
-  LinePos := LinePos + N;
-  Done := N;
-  SysRead := 0
-end;
-
-function InputPending: Boolean;
-begin
-  InputPending := LinePos < LineLen
-end;
-
-{ wasm_exec.js haelt eine DataView auf den Speicher, die nach memory.grow
-  erneuert werden muss. }
-procedure MemGrown;
-begin
-  _GoResetMemory(SP)
-end;
-
-function Int64At(Off: LongInt): Real;
-var
-  Lo: Real;
-begin
-  Lo := GoSP[Off div 4];
-  if Lo < 0 then
-    Lo := Lo + 4294967296.0;
-  Int64At := GoSP[Off div 4 + 1] * 4294967296.0 + Lo
-end;
-
-function _Clock(Id: LongInt): Real;
-begin
-  if Id = 1 then
-  begin
-    _GoNanotime(SP);
-    _Clock := Int64At(8)
-  end
-  else
-  begin
-    _GoWalltime(SP);
-    _Clock := Int64At(8) * 1E9 + GoSP[4]
-  end
-end;
-
-procedure SysArgs;
-begin
-  ArgStride := 8;
-  ArgCount := _GoArgc;
-  ArgPtrs := _GoArgv
-end;
-
-{ wasm_exec.js legt die Umgebung hinter argv ab: nach dem Null-Zeiger von
-  argv je 8 Byte ein Zeiger auf "NAME=WERT", am Ende wieder ein Null-Zeiger. }
-procedure SysEnv;
-begin
-  EnvStride := 8;
-  EnvPtrs := _GoArgv + (_GoArgc + 1) * 8;
-  EnvN := 0;
-  while PLongInt(Ptr(0, EnvPtrs + EnvN * 8))^ <> 0 do
-    Inc(EnvN)
-end;
-
-procedure ScheduleTimeout(Ms: LongInt);
-begin
-  GoSet(8, Ms);
-  _GoScheduleTimeout(SP);
-  PendingTimeout := GoSP[4]   { id bei sp+16 }
-end;
-
-{ Fordert beim Loader eine Eingabezeile an. Ohne Loader-Funktion gilt die
-  Eingabe als beendet, und das Programm wird sofort fortgesetzt. }
-procedure RequestInput;
-var
-  R, Num: TRef;
-begin
-  if not HasInputFn then
-  begin
-    Num.Lo := 0;
-    Num.Hi := $3FF00000;   { die Zahl 1.0 als Kennung der Callback-Funktion }
-    if GoCall(GoObjRef, '_makeFuncWrapper', Num, InputFn) then
-      HasInputFn := True
-  end;
-  if HasInputFn and GoCall(GoObjRef, 'tpwaReadLine', InputFn, R) then
-    WaitingInput := True
-  else
-  begin
-    LineLen := 0;
-    LinePos := 0;
-    ScheduleTimeout(0)
-  end
-end;
-
-{ Liest die Zeile aus go._pendingEvent.args[0] in den Zeilenpuffer. }
-procedure ReadPendingEvent;
-var
-  Ev, Args, Str, Bytes: TRef;
-  N: LongInt;
-begin
-  Ev := GoGet(GoObjRef, '_pendingEvent');
-  Args := GoGet(Ev, 'args');
-  GoPutRef(8, Args);
-  GoSet(16, 0);
-  _GoValueIndex(SP);
-  Str := GoGetRef(24);
-  GoPutRef(8, Str);
-  _GoValuePrepareString(SP);
-  Bytes := GoGetRef(16);
-  N := GoSP[6];
-  if N > LineCap then
-  begin
-    if LineCap > 0 then
-      _FreeMem(LineBuf, LineCap);
-    LineCap := N;
-    LineBuf := _GetMem(LineCap)
-  end;
-  GoPutRef(8, Bytes);
-  GoSet(16, LongInt(LineBuf));
-  GoSet(24, N);
-  GoSet(32, N);
-  if N > 0 then
-    _GoValueLoadString(SP);
-  LineLen := N;
-  LinePos := 0;
-  { go._pendingEvent := null }
-  GoPutRef(8, GoObjRef);
-  GoString(16, '_pendingEvent');
-  GoPutRef(32, NullRef);
-  _GoValueSet(SP);
-  GoFinalize(Ev);
-  GoFinalize(Args);
-  GoFinalize(Str);
-  GoFinalize(Bytes)
-end;
-
-{ Laeuft vor dem Fortsetzen (Export resume): Timer abmelden, damit
-  wasm_exec.js ihn nicht erneut ausloest, und eine gelieferte Zeile
-  uebernehmen. }
-function _GoResumeAction: LongInt;
-begin
-  if PendingTimeout <> 0 then
-  begin
-    GoSet(8, PendingTimeout);
-    _GoClearTimeout(SP);
-    PendingTimeout := 0
-  end;
-  if WaitingInput then
-  begin
-    WaitingInput := False;
-    ReadPendingEvent
-  end;
-  _GoResumeAction := 0
-end;
-
-{ Aktion eines Anhaltepunkts: Timer setzen, Eingabe anfordern oder beenden.
-  Danach kehren run bzw. resume zu wasm_exec.js zurueck. }
-function _SuspendAction(Reason, Arg: LongInt): LongInt;
-begin
-  _SuspendAction := 0;
-  case Reason of
-    SuspendDelay: ScheduleTimeout(Arg);
-    SuspendYield: ScheduleTimeout(0);
-    SuspendInput: RequestInput;
-    SuspendHalt:
-      begin
-        GoSet(8, Arg);
-        _GoWasmExit(SP)
-      end;
-  end
-end;
-
-{$ENDIF}
 
 { ------------------------------------------------------------- Dateien }
 
@@ -1898,7 +1560,7 @@ var
 begin
   if F.BufPos >= F.BufEnd then
   begin
-    if (F.Handle = 0) and not InputPending then
+    if F.Handle = 0 then
       Suspend(SuspendInput, 0);   { Anhaltepunkt: Eingabe gebraucht }
     if SysRead(F.Handle, LongInt(@F.Buffer), BufSize, N) <> 0 then
     begin
@@ -2792,7 +2454,7 @@ end;
 
 procedure LoadArgs;
 begin
-  if ArgStride <> 0 then
+  if ArgPtrs <> 0 then
     Exit;
   SysArgs
 end;
@@ -2833,7 +2495,7 @@ end;
 
 procedure LoadEnv;
 begin
-  if EnvStride = 0 then
+  if EnvPtrs = 0 then
     SysEnv
 end;
 
@@ -2983,7 +2645,7 @@ begin
 end;
 
 { Beendet das Programm: Exit-Prozeduren, Ausgabe leeren, dann der
-  Anhaltepunkt SuspendHalt (WASI: proc_exit, gojs: wasmExit). Nach einem
+  Anhaltepunkt SuspendHalt (proc_exit). Nach einem
   Laufzeitfehler meldet der Exit-Code dem Host zusaetzlich, ob ErrorAddr
   noch gesetzt ist: ExitCode * 2 + 1 mit Meldung, ExitCode * 2 ohne. }
 procedure Terminate;
@@ -3039,18 +2701,8 @@ begin
   InOutRes := 0;
   CurDir := '';
   ArgPtrs := 0;
-  ArgStride := 0;
-  EnvStride := 0;
+  EnvPtrs := 0;
   EnvN := 0;
-  {$IFDEF GOJS}
-  _GoSetSP(SP);
-  HasInputFn := False;
-  PendingTimeout := 0;
-  WaitingInput := False;
-  LineCap := 0;
-  LineLen := 0;
-  LinePos := 0;
-  {$ENDIF}
   RandSeed := 0;
   FileMode := 2;
   ExitCode := 0;

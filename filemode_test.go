@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/binary"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"testing"
@@ -15,9 +14,8 @@ import (
 )
 
 // TestReadOnlyFile prüft FileMode mit einer schreibgeschützten Datei auf dem
-// Host, unter WASI (wazero) und gojs (Node): Mit dem Standardwert 2 scheitert
-// Reset wie in TP mit E/A-Fehler 5, mit FileMode := 0 lässt sich die Datei
-// lesen.
+// Host (WASI mit wazero): Mit dem Standardwert 2 scheitert Reset wie in TP
+// mit E/A-Fehler 5, mit FileMode := 0 lässt sich die Datei lesen.
 func TestReadOnlyFile(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Schreibschutz über Dateirechte nur unter Unix")
@@ -62,7 +60,7 @@ end.
 	}
 	src := fstest.MapFS{"fest.pas": {Data: []byte(prog)}}
 
-	t.Run("wasi", func(t *testing.T) {
+	t.Run("wasip1", func(t *testing.T) {
 		root := newRoot(t)
 		res, err := compiler.Compile(t.Context(), "fest.pas", compiler.Options{FS: src})
 		if err != nil {
@@ -78,26 +76,6 @@ end.
 		}
 		if out.String() != want {
 			t.Errorf("Ausgabe %q, erwartet %q", out.String(), want)
-		}
-	})
-
-	t.Run("gojs", func(t *testing.T) {
-		node, err := exec.LookPath("node")
-		if err != nil {
-			t.Skip("node nicht gefunden")
-		}
-		root := newRoot(t)
-		res, err := compiler.Compile(t.Context(), "fest.pas", compiler.Options{Target: compiler.TargetGoJS, FS: src})
-		if err != nil {
-			t.Fatal(err)
-		}
-		h := harness{node: node}
-		got, _, err := h.runNode(t.Context(), res.Wasm, []string{"fest"}, nil, root, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got != want {
-			t.Errorf("Ausgabe %q, erwartet %q", got, want)
 		}
 	})
 }

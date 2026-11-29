@@ -48,7 +48,7 @@ const resetColors = "\x1b[0m\n"
 
 const usage = `Aufruf:
   pascal build [Optionen] datei.pas          übersetzt nach WebAssembly
-  pascal run   [Optionen] datei.pas [arg...] übersetzt und führt aus (Ziel wasi)
+  pascal run   [Optionen] datei.pas [arg...] übersetzt und führt aus (Ziel wasip1)
   pascal check [Optionen] datei.pas          prüft nur, erzeugt nichts
   pascal serve [Optionen]                    Compiler-Server: JSON-Zeilen auf stdin/stdout
 
@@ -78,15 +78,15 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	fl.SetOutput(stderr)
 	var (
 		includes, defines stringList
-		target            = "wasi"
+		target            = "wasip1"
 		out               string
 		stack             int
 		noLines           bool
 	)
 	fl.Var(&includes, "I", "Suchpfad für Units und {$I} (mehrfach möglich)")
 	fl.Var(&defines, "D", "Symbol wie {$DEFINE} setzen (mehrfach möglich)")
+	fl.StringVar(&target, "target", target, "Ziel-ABI: wasip1 oder wasi (Alias)")
 	if cmd == "build" {
-		fl.StringVar(&target, "target", target, "Ziel-ABI: wasi oder gojs")
 		fl.StringVar(&out, "o", "", "Ausgabedatei (Standard: datei.wasm)")
 	}
 	if cmd != "check" {
@@ -107,12 +107,10 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 
 	opts := compiler.Options{Defines: defines, StackSize: stack, NoLines: noLines}
 	switch target {
-	case "wasi":
-		opts.Target = compiler.TargetWASI
-	case "gojs":
-		opts.Target = compiler.TargetGoJS
+	case "wasip1", "wasi":
+		opts.Target = compiler.TargetWASIP1
 	default:
-		fmt.Fprintf(stderr, "pascal: unbekanntes Ziel %q (wasi oder gojs)\n", target)
+		fmt.Fprintf(stderr, "pascal: unbekanntes Ziel %q (wasip1 oder wasi)\n", target)
 		return 2
 	}
 	root, fsMain, fsIncludes, err := hostFS(mainFile, includes)

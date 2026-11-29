@@ -1588,3 +1588,120 @@ Variablen mit Anfangswert verhalten sich wie festgelegt; alle bisherigen
 Tests sind unter WASI, `gojs` und mit dem Browser-Compiler grün.
 
 - *Erledigt (Nov 29, 2026).* `PChar` im Interface der System-Unit; die erweiterte Syntax gilt für jeden Zeiger auf `Char` (`types.IsPChar`) und null-basierte `Char`-Arrays (`types.IsZeroCharArray`). Typprüfung: konstante String-Ausdrücke und Arrays an `PChar`, `P[I]`, `P ± N`, `N + P`, `P - Q` (auch gegen ein Array), Vergleiche, `Inc`/`Dec`, `Write`; `check.Info.PCharLits`/`PCharOrder` sammeln die Literale. IR: Vorlauf legt die Literale ab `DataBase` an (`roEnd`), `designatorW`/`target` für Schreibziele, `checkPtr` (lesend `= 0`, schreibend `< RoEnd`), `checkRange` für `FillChar`/`Move`; `_WritePChar`; `_FreeMem` prüft den Heap-Bereich (204). `rtl/strings.pas` mit allen 21 Routinen. Initialisierte Variablen: `ast.VarDecl.Value`, Error 911 im Parser, Werte über `typedConst`; global im Datensegment (beschreibbar), lokal je Aufruf aus einer Vorlage (`localInits`). Abweichungen von den Hinweisen: Die Schreibprüfung gilt auch ohne `PChar`-Literale (`RoEnd` = `DataBase`), Schreiben in die freie Seite 0 ergibt also immer 216. `Write` mit null-basierten `Char`-Arrays ist erlaubt, ohne dass ich das gegen das Handbuch von TP 7 prüfen konnte (`// TP-ANNAHME`). Klammerausdrücke mit Selektoren wie `(P + 2)^` gehen nicht (der Parser erlaubt Selektoren nur hinter Bezeichnern, wie bisher). Tests: `testdata/etappe19/` (`pchar`, `strtest`, `initvar` mit `initeinheit` und `.in`, sechs Schreibschutz- und drei Freigabe-Programme, acht Fehlerfälle), Parser-Golden-Test `39_initvar`; die Programme laufen unter WASI, `gojs` und mit Frame-Ablage.
+
+## Etappe 20: Nur noch das Ziel `wasip1` ✅
+
+**Ziel:** Das Ziel `gojs` fällt weg, mit Browser-Demo, Browser-Compiler und
+allem, was nur dafür da war. Übrig bleibt ein Ziel, das `wasip1` heißt
+(WASI Preview 1, wie `GOOS=wasip1`). Alle Programme laufen danach wie
+bisher unter WASI; der Sprachumfang ändert sich nicht. Version 0.5.0.
+
+**Entscheidungen:**
+
+- **Name:** Das Ziel heißt `wasip1`. Der alte Name `wasi` wird als Alias
+  weiter angenommen: in der CLI (`-target wasi`), in `pascal serve`
+  (`"target": "wasi"`) und in der Go-API (`compiler.TargetWASI` als
+  veraltetes Alias). `gojs` ist danach ein unbekanntes Ziel.
+- **CLI:** Der Parameter `-target` bleibt, obwohl es nur noch eine
+  Auswahl gibt. Standard ist `wasip1`.
+- **Bedingtes Symbol:** Nur noch `WASIP1` wird definiert, auch bei
+  `-target wasi`. `WASI` und `GOJS` gibt es nicht mehr, `{$IFDEF WASI}` in
+  vorhandenen Programmen greift also nicht mehr. Das ist eine Abweichung
+  und steht in `docs/abweichungen.md` und `CHANGELOG.md`.
+- **Scheduler bleibt:** Anhaltepunkte, anhaltefähige Funktionen,
+  Dispatch-Schleife und Treiberschleife in `_start` bzw. `_exit` bleiben
+  unverändert. Es fallen nur die Teile weg, die allein `gojs` brauchte
+  (`resume`, `globalRoot`, `ResumeAction`). Ob der Scheduler ohne `gojs`
+  ganz entfallen kann, prüft eine spätere Etappe.
+- **`web/` entfällt ganz**, ebenso `cmd/pascaljs`, die Node-Werkzeuge und
+  die Beispiele unter `web/beispiele/`.
+- Der Compiler bleibt WASM-tauglich: Die Builds von `./compiler/...` mit
+  `GOOS=js` und `GOOS=wasip1` werden weiter geprüft, damit sich das Paket
+  `compiler` einbetten lässt (Arbeitsregel unverändert).
+
+### Go-API
+
+```go
+type Target int
+
+const (
+    // TargetWASIP1 erzeugt ein Modul für WASI Preview 1.
+    TargetWASIP1 Target = iota
+
+    // Deprecated: TargetWASI ist der alte Name von TargetWASIP1.
+    TargetWASI = TargetWASIP1
+)
+```
+
+- `Options.Target` bleibt. Der Wert 1 (bisher `TargetGoJS`) und alle
+  anderen sind ein Fehler „unbekanntes Ziel“.
+- `runner`: Doku-Kommentare nennen `TargetWASIP1`; das Modul `gojs` ist
+  für `Options.Imports` nicht mehr reserviert.
+- `internal/compilereq`: `target` ist `"wasip1"` (Standard), `"wasi"`
+  (Alias) oder leer; alles andere, auch `"gojs"`, ergibt die Antwort
+  „unbekanntes target“.
+
+### Was entfallen ist
+
+| Bereich | Entfällt |
+| --- | --- |
+| Verzeichnisse | `web/` (Demo, `loader.js`, `terminal.js`, `wasm_exec.js`, `node-run.js`, `node-compile.js`, `beispiele/`), `cmd/pascaljs/` |
+| `compiler` | `TargetGoJS`, Zielsymbol `GOJS` (`targetSymbol` liefert `WASIP1`), Feld `GoJS` an `check` und `codegen` |
+| `check` | Regeln „`external` unter `gojs` nur in der System-Unit“ (902) und „Modul `gojs` reserviert“ (910); Intrinsics `_GoSetSP`, `_GoArgc`, `_GoArgv` (`universe.go`, `builtin.go`) |
+| `ir`, `analysis` | `HostGlobal` mit `GlobalGoSP`/`GlobalArgc`/`GlobalArgv`, `Module.ResumeAction` und ihre Wurzel in `analysis` |
+| `codegen` | `gojsExports` (`run`, `resume`, `getsp`, `mem`), die Globalen `globalGoSP` bis `globalRoot` (die übrigen rücken nach; `__rt_*` werden über den Namen gefunden) |
+| `rtl/system.pas` | Importe aus `gojs`, der ganze `{$IFDEF GOJS}`-Teil (Konsole, Zeileneingabe, Uhr, Argumente, `_GoResumeAction`), die `{$IFNDEF GOJS}`-Klammer um den WASI-Teil, der `GOJS`-Zweig im Initialisierungsteil. Was nur wegen zweier Ziele da war, ist vereinfacht: `ArgStride`/`EnvStride` sind Konstanten (immer 4), `InputPending` entfällt (Aufruf bei `Read` entfällt), `MemGrown` ist leer. Kommentare über „beide Ziele“ angepasst |
+| `rtl/dos.pas` | Hinweis auf `web/loader.js` im Kopf |
+| `runner` | `"gojs"` in `reservedModules` |
+| Tests | `harness_gojs_test.go` (`TestProgramsGoJS`, `TestGoJSWithoutFiles`), `webcompiler_test.go`, der `gojs`-Teil von `filemode_test.go`, Feld `node` im Harness, die Markierung `name.wasi` (`testdata/etappe17/extern.wasi`, `fehler/widerspruch.wasi`) samt Auswertung, `testdata/etappe17/fehler/gojsmodul.*`, der `gojs`-Fall in `compiler_test.go` (external unter gojs) |
+| Sonstiges | `web/*.wasm` in `.gitignore` |
+
+### Tests
+
+- `testdata/etappe20/zielsymbol.pas`: gibt aus, welche der Symbole
+  `WASIP1`, `WASI` und `GOJS` definiert sind (nur `WASIP1`).
+- `testdata/etappe20/gojsimport.pas`: `external 'gojs' name 'x'` ist ein
+  normaler Import (Test-Importe aus `internal/wasmtest.Imports`).
+- `compiler`: `TestTarget` – `TargetWASI` und `TargetWASIP1` erzeugen
+  byte-gleiche Module; `Target(1)` ergibt „unbekanntes Ziel“. `Example`
+  mit `TargetWASIP1`.
+- `cmd/pascal`: `build`/`check` ohne `-target`, mit `-target wasip1` und
+  mit `-target wasi` gelingen und erzeugen dasselbe Modul; `-target gojs`
+  endet mit Exit-Code 2 und „unbekanntes Ziel“, ebenso bei `run`.
+- `compilereq` und `serve`: `""`, `"wasi"` und `"wasip1"` liefern dasselbe
+  Modul wie `compiler.Compile`; `"gojs"` ergibt eine Fehlerantwort.
+- `runner`: Imports im Modul `gojs` sind erlaubt (früher „reserviert“);
+  `wasi_snapshot_preview1` bleibt reserviert.
+- Alle bisherigen Testprogramme laufen unverändert; ihre `*.out` ändern
+  sich nicht.
+- Prüfung am Ende: `grep -rni 'gojs\|wasm_exec\|loader\.js\|pascaljs'`
+  findet nur noch geschichtliche Stellen in `docs/etappen.md`,
+  `CHANGELOG.md`, als „überholt“ markierte Zeilen in
+  `docs/abweichungen.md` und die neuen Tests (gojs als unbekanntes Ziel
+  bzw. normales Importmodul).
+
+**Fertig, wenn:** es kein Ziel `gojs` und kein `web/` mehr gibt;
+`pascal build`/`run`/`check`/`serve` mit `wasip1` (Standard) und dem Alias
+`wasi` funktionieren; nur `WASIP1` definiert ist; alle bisherigen
+Testprogramme mit unveränderter Ausgabe grün sind und die Cross-Builds von
+`./compiler/...` weiter gelingen.
+
+- *Erledigt (Nov 29, 2026).* Umsetzung wie geplant: `compiler.TargetWASIP1`
+  mit `TargetWASI` als deprecated Alias, `targetSymbol()` liefert `WASIP1`,
+  jeder andere `Target`-Wert ist „unbekanntes Ziel“. `check` ohne
+  `GoJS`-Feld und ohne die gojs-Regeln für `external` (902/910) sowie ohne
+  die Intrinsics `_GoSetSP`/`_GoArgc`/`_GoArgv`; `ir`/`analysis` ohne
+  `HostGlobal`/`SetHostGlobal` und `ResumeAction`; `codegen` ohne
+  `gojsExports` und die Globalen 9–12 (die übrigen sind nachgerückt,
+  `__rt_*` werden über den Namen gefunden). `rtl/system.pas` ohne
+  `{$IFDEF GOJS}`-Teile; `ArgStride`/`EnvStride` sind Konstanten 4
+  (Lazy-Marker jetzt über `ArgPtrs`/`EnvPtrs`), `InputPending` und der
+  Aufruf bei `Read` entfallen, `MemGrown` bleibt leer. `web/` und
+  `cmd/pascaljs` gelöscht, ebenso die gojs-Tests; `runner` ohne reserviertes
+  Modul `gojs`; `compilereq` akzeptiert `""`/`"wasip1"`/`"wasi"`. CLI:
+  `-target` mit Standard `wasip1`, `wasi` als Alias, alles andere Exit-Code 2
+  mit „unbekanntes Ziel“. Neue Tests: `testdata/etappe20/zielsymbol.pas` und
+  `gojsimport.pas`, `TestTarget` im Paket `compiler`, Target-Fälle in
+  `cmd/pascal` und `compilereq`, gojs-Import in `runner_test.go`. Alle Tests
+  grün (`go test ./...`), `go vet` sauber, beide Cross-Builds von
+  `./compiler/...` gelingen; alle bisherigen `*.out` unverändert.

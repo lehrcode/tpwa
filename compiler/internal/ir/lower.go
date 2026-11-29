@@ -104,9 +104,6 @@ func Lower(prog *ast.Program, system *ast.Unit, info *check.Info, opts Options) 
 
 	if system != nil {
 		l.m.SuspendAction = l.rtl("_SuspendAction")
-		if p, ok := info.SystemImpl.Syms["_goresumeaction"].(*types.Proc); ok {
-			l.m.ResumeAction = l.funcs[p]
-		}
 		l.m.ErrorExit = l.rtl("_ErrorExit")
 	}
 	// Hauptprogramm: erst die Initialisierungen, am Ende _Halt(0) (im exit-Block)
@@ -117,7 +114,6 @@ func Lower(prog *ast.Program, system *ast.Unit, info *check.Info, opts Options) 
 	// in der Deklarationsphase).
 	l.enqueue(main)
 	l.enqueue(l.m.SuspendAction)
-	l.enqueue(l.m.ResumeAction)
 	l.enqueue(l.m.ErrorExit)
 	for _, p := range l.tableProcs {
 		l.enqueue(l.funcs[p])

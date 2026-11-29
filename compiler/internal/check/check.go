@@ -123,9 +123,6 @@ type Config struct {
 	MaxStaticData int64
 	// Ctx bricht die Prüfung ab (geprüft je Routine); nil = nie.
 	Ctx context.Context
-	// GoJS: Ziel gojs; dort sind external-Routinen nur in der System-Unit
-	// erlaubt (Etappe 17).
-	GoJS bool
 }
 
 // DefaultMaxStaticData ist die Voreinstellung für Config.MaxStaticData.
@@ -148,7 +145,6 @@ func Check(file ast.File, conf Config) (info *Info, err error) {
 		},
 		maxStaticData: conf.MaxStaticData,
 		ctx:           conf.Ctx,
-		goJS:          conf.GoJS,
 		imports:       map[string]string{},
 	}
 	if c.maxStaticData == 0 {
@@ -223,7 +219,6 @@ type checker struct {
 	staticData, maxStaticData int64 // statische Daten bisher und Grenze (<0: keine)
 	ctx                       context.Context
 
-	goJS     bool              // Ziel gojs
 	inSystem bool              // die System-Unit wird geprüft
 	imports  map[string]string // Modul + "\x00" + Name → WASM-Signatur der external-Routinen
 }

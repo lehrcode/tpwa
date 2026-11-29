@@ -2,7 +2,7 @@
 //
 // Das Paket nutzt nur die Go-Standardbibliothek und baut auch mit GOOS=js und
 // GOOS=wasip1. Quelltexte werden ausschließlich über Options.FS gelesen, damit
-// sie im Browser aus dem Speicher kommen können.
+// sie etwa in einem Server aus dem Speicher kommen können.
 //
 // Die System-Unit (rtl/system.pas, eingebettet über das Paket rtl) wird
 // implizit mitgeprüft und mitübersetzt. Noch nicht übersetzbare Sprachmittel
@@ -57,13 +57,11 @@ import (
 type Target int
 
 const (
-	// TargetWASI erzeugt ein Modul für WASI Preview 1 (wazero, wasmtime, Node).
-	TargetWASI Target = iota
-	// TargetGoJS erzeugt ein Modul mit der Schnittstelle von GOOS=js GOARCH=wasm
-	// (Exporte run, resume, getsp, mem), lauffähig mit wasm_exec.js und
-	// web/loader.js im Browser oder in Node.js. Dateizugriffe gehen über
-	// WASI-Importe, die web/loader.js bereitstellt.
-	TargetGoJS
+	// TargetWASIP1 erzeugt ein Modul für WASI Preview 1 (wazero, wasmtime, Node).
+	TargetWASIP1 Target = iota
+
+	// Deprecated: TargetWASI ist der alte Name von TargetWASIP1.
+	TargetWASI = TargetWASIP1
 )
 
 // Options steuert die Übersetzung.
@@ -180,7 +178,7 @@ func compile(ctx context.Context, mainFile string, opts Options, emit bool) (res
 	if opts.FS == nil {
 		return nil, errors.New("compiler: Options.FS ist nil")
 	}
-	if opts.Target != TargetWASI && opts.Target != TargetGoJS {
+	if opts.Target != TargetWASIP1 {
 		return nil, fmt.Errorf("compiler: unbekanntes Ziel %d", opts.Target)
 	}
 	if opts.StackSize < 0 {
@@ -195,8 +193,8 @@ func compile(ctx context.Context, mainFile string, opts Options, emit bool) (res
 			return nil, fmt.Errorf("compiler: Stackgröße %d über der Grenze %d", opts.StackSize, max)
 		}
 	}
-	// Das Ziel ist als bedingtes Symbol WASI bzw. GOJS definiert.
-	opts.Defines = append(append([]string{}, opts.Defines...), targetSymbol(opts.Target))
+	// Das Ziel ist als bedingtes Symbol WASIP1 definiert.
+	opts.Defines = append(append([]string{}, opts.Defines...), targetSymbol())
 	loader := source.NewLoader(opts.FS, opts.IncludePaths)
 	loader.MaxIncludes, loader.MaxSourceBytes = lim.MaxIncludes, lim.MaxSourceBytes
 	loader.MaxTokens, loader.MaxStackSize = lim.MaxTokens, lim.MaxStackSize
@@ -218,7 +216,7 @@ func compile(ctx context.Context, mainFile string, opts Options, emit bool) (res
 		return nil, diagnostic(err)
 	}
 	info, err := check.Check(file, check.Config{System: system, Units: units, Embedded: embedded,
-		MaxStaticData: lim.MaxStaticData, Ctx: ctx, GoJS: opts.Target == TargetGoJS})
+		MaxStaticData: lim.MaxStaticData, Ctx: ctx})
 	if err != nil {
 		return nil, diagnostic(err)
 	}
@@ -245,8 +243,7 @@ func compile(ctx context.Context, mainFile string, opts Options, emit bool) (res
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	return &Result{Wasm: codegen.Generate(m, codegen.Options{ForceFrame: opts.forceFrame, NoLines: opts.NoLines,
-		GoJS: opts.Target == TargetGoJS})}, nil
+	return &Result{Wasm: codegen.Generate(m, codegen.Options{ForceFrame: opts.forceFrame, NoLines: opts.NoLines})}, nil
 }
 
 // loadUnits sucht und parst alle Units, die von file aus per uses erreichbar
@@ -316,11 +313,8 @@ func loadUnits(ctx context.Context, file ast.File, loader *source.Loader, dir st
 	return units, embedded, nil
 }
 
-func targetSymbol(t Target) string {
-	if t == TargetGoJS {
-		return "GOJS"
-	}
-	return "WASI"
+func targetSymbol() string {
+	return "WASIP1"
 }
 
 // parseSystem liest die System-Unit aus rtl.FS. Fehler darin sind Fehler des
