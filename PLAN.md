@@ -308,179 +308,125 @@ festgelegt wurde, gilt weiter, soweit die Abschnitte oben oder
 | 18 | Ungenutzten Code entfernen | 0.4.0 |
 | 19 | `PChar`, Unit `Strings` und initialisierte Variablen | 0.4.0 |
 
-### Etappe 20: Bibliotheken mit `library` und `exports`
+### Etappe 20: Nur noch das Ziel `wasip1`
 
-**Ziel:** Aus Pascal-Quelltext entsteht ein WASM-Modul, dessen Routinen ein
-Host (Go, `node:wasi`, wasmtime …) aufrufen kann. Baut auf `Int64` und den
-Typregeln für `external` (Etappe 17) und auf der Erreichbarkeit (Etappe 18)
-auf: Exportierte Routinen sind zusätzliche Wurzeln.
+**Ziel:** Das Ziel `gojs` fällt weg, mit Browser-Demo, Browser-Compiler und
+allem, was nur dafür da war. Übrig bleibt ein Ziel, das künftig `wasip1`
+heißt (WASI Preview 1, wie `GOOS=wasip1`). Alle Programme laufen danach wie
+bisher unter WASI; der Sprachumfang ändert sich nicht. Version 0.5.0.
 
 **Entscheidungen (nach Rückfrage):**
 
-- Exporte gibt es nur in Bibliotheken (`library`), nicht in Programmen:
-  Ein Programm endet nach dem Hauptprogramm über `proc_exit`, danach ließe
-  sich nichts mehr aufrufen.
-- Nur das Ziel WASI. `library` mit `-target gojs` ist Error 902.
-- Nur einfache Typen an der Grenze, dieselben wie bei `external`
-  (Etappe 17, Error 909); keine strukturierten Funktionsergebnisse.
-
-#### Sprache
-
-```pascal
-library Mathe;
-
-type
-  PLongInt = ^LongInt;
-
-function Quadrat(X: LongInt): LongInt;
-begin
-  Quadrat := X * X
-end;
-
-function Summe(P: Pointer; N: LongInt): Int64;
-var
-  I: LongInt;
-begin
-  Result := 0;
-  for I := 0 to N - 1 do
-    Result := Result + PLongInt(LongInt(P) + 4 * I)^
-end;
-
-exports
-  Quadrat,
-  Quadrat name 'square',
-  Summe;
-
-begin
-  { Initialisierung, läuft einmal in _initialize }
-end.
-```
-
-| Thema | Festlegung |
-| --- | --- |
-| Kopf | `library Name;` statt `program Name;`. `library` und `exports` bleiben normale Bezeichner; der Parser erkennt sie nur am Anfang der Datei bzw. als Abschnitt im Hauptblock, wie Standarddirektiven. |
-| `exports` | Ein oder mehrere Abschnitte im Deklarationsteil der Bibliothek (nach den Routinen, die sie nennen), wie in BP 7/Delphi. Einträge `Routine [name 'exportname']`, durch Komma getrennt; dieselbe Routine darf unter mehreren Namen exportiert werden. Ohne `name` ist der Exportname der Pascal-Name in der deklarierten Schreibweise. Routinen aus Units dürfen exportiert werden (`Dos.GetEnv` geht nicht: Strings, Error 909). |
-| Erlaubt | Routinen auf oberster Ebene einer Bibliothek oder Unit, auch `external` (dann wird der Import weitergereicht). Verschachtelte Routinen → Error 143. |
-| Namen | Exportnamen sind eindeutig und dürfen nicht mit den internen Exporten kollidieren (`memory`, `_initialize`, `_exit`, `__rt_*`, alles mit `_` am Anfang); sonst neue Nummer 912 „Duplicate or reserved export name“. |
-| Typen | wie bei `external` (Etappe 17); `var`/`const`-Parameter mit strukturiertem Typ als Adresse im dokumentierten Layout (z. B. String: Längenbyte + Bytes). Speicher für den Host stellt die Bibliothek bei Bedarf selbst bereit (eigene exportierte Routinen mit `GetMem`/`FreeMem`). |
-| Hauptblock | `begin … end.` der Bibliothek läuft in `_initialize`, nach den Initialisierungsteilen der Units, genau einmal. |
-
-#### Modul (WASI Reactor)
-
-- Exporte: `memory`, `_initialize` statt `_start`, `_exit` und die
-  `__rt_*`-Globalen wie bisher, dazu je Exporteintrag eine Funktion.
-- `_initialize` führt Laufzeit- und Unit-Initialisierung und den Hauptblock
-  aus und kehrt zurück (kein `proc_exit`). Der Host ruft es einmal vor allen
-  anderen Exporten (WASI-Reactor-Konvention).
-- **Anhalten:** Erreicht eine exportierte Routine einen Anhaltepunkt
-  (`ReadLn`, `Delay`, lange Ausgabe), bekommt sie eine Hülle, die wie heute
-  `_start` die Fortsetzung in einer Schleife ausführt; für den Host bleibt
-  der Aufruf synchron. Dasselbe gilt für `_initialize`.
-- **Programmende:** In einer Bibliothek endet der Hauptblock nicht mit
-  `_Halt(0)` wie bei Programmen (Etappe 16); `_initialize` kehrt nach dem
-  Hauptblock zurück.
-- **Ausgabe:** `Output` ist gepuffert und wird bei Programmen erst am Ende
-  geschrieben (`_Done`). Die Hülle jedes Exports und `_initialize` leeren
-  `Output` vor der Rückkehr zum Host, sonst sähe der Host die Ausgabe nicht.
-- **Aufrufe zurück in Pascal:** Ruft eine Host-Funktion (`external`)
-  während eines Exports wieder einen Export auf, darf die Hülle den
-  Schatten-Stack nicht auf den Anfang zurücksetzen (wie `_start` es beim
-  Fortsetzen tut), sonst überschreibt sie die Frames des äußeren Aufrufs.
-  Die Hülle merkt sich den Schatten-Stack und den Zustand des Schedulers
-  beim Eintritt und setzt beim Fortsetzen darauf zurück; beim Verlassen
-  stellt sie beides wieder her. Ein innerer Export, der anhält, während der
-  äußere noch läuft, wird so von der eigenen Hülle fortgesetzt. Test dazu.
-- **Exit-Prozeduren:** Sie laufen nur nach `Halt` und nach Laufzeitfehlern,
-  nicht bei `Library.Close` (eine Reactor-Instanz wird nicht „entladen“).
-  In BP 7 liefen sie beim Entladen der DLL; Abweichung, in
-  `docs/abweichungen.md`.
-- **`Halt` und Laufzeitfehler** in einer exportierten Routine oder in
-  `_initialize`: Die Exit-Prozeduren laufen wie bei Programmen, die Meldung
-  „Runtime error …“ geht an stderr, dann endet die Instanz über
-  `proc_exit`. Danach ist sie unbrauchbar; der Host bekommt einen Fehler
-  (in Go: `*runner.RuntimeError` bzw. ein Fehler mit Exit-Code).
-  `// TP-ANNAHME`: In BP 7 beendete `Halt` in einer DLL den ganzen Prozess.
+- **Name:** Das Ziel heißt `wasip1`. Der alte Name `wasi` wird als Alias
+  weiter angenommen: in der CLI (`-target wasi`), in `pascal serve`
+  (`"target": "wasi"`) und in der Go-API (`compiler.TargetWASI` als
+  veraltetes Alias). `gojs` ist danach ein unbekanntes Ziel.
+- **CLI:** Der Parameter `-target` bleibt, obwohl es nur noch eine
+  Auswahl gibt. Standard ist `wasip1`.
+- **Bedingtes Symbol:** Nur noch `WASIP1` wird definiert, auch bei
+  `-target wasi`. `WASI` und `GOJS` gibt es nicht mehr, `{$IFDEF WASI}` in
+  vorhandenen Programmen greift also nicht mehr. Das ist eine Abweichung und
+  steht in `docs/abweichungen.md` und `CHANGELOG.md`.
+- **Scheduler bleibt:** Anhaltepunkte, anhaltefähige Funktionen,
+  Dispatch-Schleife und Treiberschleife in `_start` bzw. `_exit` bleiben
+  unverändert. Es fallen nur die Teile weg, die allein `gojs` braucht
+  (`resume`, `globalRoot`, `ResumeAction`). Ob der Scheduler ohne `gojs`
+  ganz entfallen kann, prüft eine spätere Etappe.
+- **`web/` entfällt ganz**, ebenso `cmd/pascaljs`, die Node-Werkzeuge und
+  die Beispiele unter `web/beispiele/`.
+- Der Compiler bleibt WASM-tauglich: Die Builds von `./compiler/...` mit
+  `GOOS=js` und `GOOS=wasip1` werden weiter geprüft, damit sich das Paket
+  `compiler` einbetten lässt (Arbeitsregel unverändert).
 
 #### Go-API
 
 ```go
-lib, err := runner.Load(ctx, res.Wasm, runner.Options{Stdout: os.Stdout})
-if err != nil { … }            // auch Fehler aus _initialize
-defer lib.Close(ctx)
+type Target int
 
-r, err := lib.Call(ctx, "square", 7)   // []uint64 wie die WASM-Werte
-fmt.Println(int32(r[0]))               // 49
+const (
+    // TargetWASIP1 erzeugt ein Modul für WASI Preview 1.
+    TargetWASIP1 Target = iota
+
+    // Deprecated: TargetWASI ist der alte Name von TargetWASIP1.
+    TargetWASI = TargetWASIP1
+)
 ```
 
-- `runner.Load(ctx, wasm, opts) (*Library, error)`: instanziiert, ruft
-  `_initialize`; `Options` wie bei `Run` (Stdin/Stdout/Stderr, Dirs, Env,
-  Imports aus Etappe 17). Ein Modul ohne `_initialize` (also ein Programm)
-  ist ein Fehler, ebenso `runner.Run` mit einer Bibliothek.
-- `(*Library).Call(ctx, name string, args ...uint64) ([]uint64, error)`:
-  Werte wie in wazero (`api.EncodeI32`, `EncodeF64` …) — beim Umsetzen
-  prüfen, ob kleine Hilfsfunktionen in `runner` (`runner.I32(x)`,
-  `runner.F64(x)`) ohne wazero-Typen in der API besser sind.
-- `(*Library).Memory() []byte` (Sicht auf den linearen Speicher, gültig bis
-  zum nächsten Aufruf), `Exports() []string`, `Close(ctx)`.
-- Nebenläufigkeit: Eine `Library` ist nicht für gleichzeitige Aufrufe
-  gedacht (eine Instanz, ein Speicher); dokumentieren, ein Mutex schützt
-  vor Datenrennen.
+- `Options.Target` bleibt. Der Wert 1 (bisher `TargetGoJS`) und alle
+  anderen sind ein Fehler „unbekanntes Ziel“.
+- `runner`: Doku-Kommentare nennen `TargetWASIP1`; das Modul `gojs` ist
+  für `Options.Imports` nicht mehr reserviert.
+- `internal/compilereq`: `target` ist `"wasip1"` (Standard), `"wasi"`
+  (Alias) oder leer; alles andere, auch `"gojs"`, ergibt die Antwort
+  „unbekanntes target“.
 
-#### CLI
+#### Was entfällt
 
-- `pascal build mathe.pas` erzeugt bei einer Bibliothek `mathe.wasm` wie
-  gewohnt; `-target gojs` → Error 902.
-- `pascal run` mit einer Bibliothek: Fehler „mathe.pas is a library; use
-  pascal build“. Kein eigener Befehl zum Aufrufen einzelner Exporte in
-  dieser Etappe.
+| Bereich | Entfällt |
+| --- | --- |
+| Verzeichnisse | `web/` (Demo, `loader.js`, `terminal.js`, `wasm_exec.js`, `node-run.js`, `node-compile.js`, `beispiele/`), `cmd/pascaljs/` |
+| `compiler` | `TargetGoJS`, Zielsymbol `GOJS` (`targetSymbol` liefert `WASIP1`), Feld `GoJS` an `check` und `codegen` |
+| `check` | Regeln „`external` unter `gojs` nur in der System-Unit“ (902) und „Modul `gojs` reserviert“ (910); Intrinsics `_GoSetSP`, `_GoArgc`, `_GoArgv` (`universe.go`, `builtin.go`) |
+| `ir`, `analysis` | `HostGlobal` mit `GlobalGoSP`/`GlobalArgc`/`GlobalArgv`, `Module.ResumeAction` und ihre Wurzel in `analysis` |
+| `codegen` | `gojsExports` (`run`, `resume`, `getsp`, `mem`), die Globalen `globalGoSP` bis `globalRoot` (die übrigen rücken nach, falls das ohne Umbau geht; `__rt_*` werden über den Namen gefunden) |
+| `rtl/system.pas` | Importe aus `gojs`, der ganze `{$IFDEF GOJS}`-Teil (Konsole, Zeileneingabe, Uhr, Argumente, `_GoResumeAction`), die `{$IFNDEF GOJS}`-Klammer um den WASI-Teil, der `GOJS`-Zweig bei Zeile 3045. Was nur wegen zweier Ziele da war, wird vereinfacht: `ArgStride`/`EnvStride` (immer 4), `InputPending` (immer `False`, Aufruf bei `Read` entfällt), `MemGrown` (leer). Kommentare über „beide Ziele“ anpassen |
+| `rtl/dos.pas` | Hinweis auf `web/loader.js` im Kopf |
+| `runner` | `"gojs"` in `reservedModules` |
+| Tests | `harness_gojs_test.go` (`TestProgramsGoJS`, `TestGoJSWithoutFiles`), `webcompiler_test.go`, der `gojs`-Teil von `filemode_test.go`, Feld `node` im Harness, die Markierung `name.wasi` (`testdata/etappe17/extern.wasi`) samt Auswertung, `testdata/etappe17/fehler/gojsmodul.*`, der `gojs`-Fall in `compiler_test.go` (external unter gojs) |
+| Sonstiges | `web/*.wasm` in `.gitignore` |
 
 #### Tests
 
-- `testdata/etappe20/`: Bibliothek mit Exporten aller erlaubten Typen
-  (`LongInt`, `Int64`, `Real`, `Single`, `Boolean`, `Char`, `Pointer`,
-  `var`-Parameter), Umbenennung mit `name`, doppelter Export derselben
-  Routine, Export aus einer Unit, Initialisierung mit Ausgabe, Export, der
-  `Delay` benutzt, Export mit Laufzeitfehler (Exit-Prozedur läuft, danach
-  Fehler beim Host). Neuer Harness-Zweig: Bibliotheken werden über
-  `runner.Load` geladen und nach einer Aufrufliste (`*.calls`) aufgerufen,
-  Ergebnisse und Ausgaben gegen `*.out` verglichen. Format von `*.calls`:
-  je Zeile ein Aufruf `exportname arg …`, Argumente als Pascal-Literale
-  passend zur Signatur des Exports (Ganzzahlen dezimal oder `$hex`, Real
-  mit Punkt, `True`/`False`, `'c'` für `Char`); leere Zeilen und Zeilen mit
-  `#` am Anfang zählen nicht. Der Harness schreibt nach den Ausgaben des
-  Aufrufs eine Zeile `= ergebnis` (nach Ergebnistyp formatiert, bei
-  Prozeduren `=`) bzw. bei einem Fehler die Meldung, und bricht danach ab.
-  Ein Export mit `var`-Parameter bekommt im Test eine Adresse aus einem
-  eigenen Export der Bibliothek (`GetMem`).
-- Fehlertests: `exports` in einem Programm, verschachtelte Routine (143),
-  String-Parameter (909), Record-Ergebnis (909), doppelter und reservierter
-  Exportname (912), `library` mit `-target gojs` (902).
-- Ist `node` installiert: dieselbe Bibliothek mit `node:wasi` als Reactor
-  laden (`wasi.initialize(instance)`), einen Export aufrufen.
-- Erreichbarkeit (Etappe 18): eine nicht exportierte, ungenutzte Routine
-  fehlt im Modul, eine exportierte ist da.
-- `runner`: `Load` mit Programm → Fehler, `Run` mit Bibliothek → Fehler,
-  `Call` mit unbekanntem Namen und falscher Argumentzahl → Fehler.
+- `testdata/etappe20/zielsymbol.pas`: gibt aus, welche der Symbole
+  `WASIP1`, `WASI` und `GOJS` definiert sind (nur `WASIP1`).
+- `compiler`: `TargetWASI` und `TargetWASIP1` erzeugen byte-gleiche Module;
+  `Target(1)` ergibt „unbekanntes Ziel“. `Example` mit `TargetWASIP1`.
+- `cmd/pascal`: `build` ohne `-target`, mit `-target wasip1` und mit
+  `-target wasi` gelingen und erzeugen dasselbe Modul; `-target gojs`
+  endet mit Exit-Code 2 und „unbekanntes Ziel“, ebenso bei `run`.
+- `compilereq` und `serve`: `""`, `"wasi"` und `"wasip1"` liefern dasselbe
+  Modul wie `compiler.Compile`; `"gojs"` ergibt eine Fehlerantwort.
+- `runner`: Imports im Modul `gojs` sind erlaubt (früher „reserviert“);
+  `wasi_snapshot_preview1` bleibt reserviert.
+- Eine eigene Routine `external 'gojs' name 'x'` ist jetzt ein normaler
+  Import (Test mit `internal/wasmtest.Imports` ersetzt `gojsmodul.err`).
+- Alle bisherigen Testprogramme laufen unverändert; ihre `*.out` ändern sich
+  nicht.
+- Prüfung am Ende: `grep -rni 'gojs\|wasm_exec\|loader\.js\|pascaljs'`
+  findet nur noch geschichtliche Stellen in `docs/etappen.md`,
+  `CHANGELOG.md` und als „überholt“ markierte Zeilen in
+  `docs/abweichungen.md`.
 
 #### Doku
 
-- `PLAN.md`: Tabelle der Erweiterungen (`library`/`exports` aus BP 7/
-  Delphi); die Etappe mit Erledigt-Notiz nach `docs/etappen.md`
-  verschieben und in der Übersichtstabelle eine Zeile ergänzen.
-- `README.md`: Abschnitt „Bibliotheken“ mit dem Pascal-Beispiel oben und
-  dem Go-Aufruf; Hinweis auf `node:wasi` als Reactor.
-- `docs/units.md` oder neues `docs/bibliotheken.md`: Aufrufkonvention,
-  Typen, Layout von Strings und Records, Initialisierung, Fehlerverhalten;
-  `PChar` (Etappe 19) als bequemer Weg für Texte über die Grenze, in beide
-  Richtungen (auch für `external`).
-- `docs/abweichungen.md`: Zeilen für Etappe 20 (nur WASI, Verhalten von
-  `Halt` und Laufzeitfehlern, Exportnamen).
-- `CLAUDE.md`, `CHANGELOG.md`.
+- `PLAN.md`: Ziel und Rahmenbedingungen (kein Browser mehr), Abschnitt
+  „Zwei Ziel-ABIs“ wird „Ziel-ABI `wasip1`“, Go-API-Block, Repo-Struktur
+  (ohne `cmd/pascaljs`, `web/`, die veraltete Zeile `abi/`), Pipeline-Grafik
+  (ein Ziel), Scheduler (Begründung ohne `gojs`, Host-Seite nur noch
+  `wasip1`, Hinweis auf die spätere Prüfung), Laufzeitfehler (ohne
+  Browser-Loader), Arbeitsregel „Sprache im Code“ ohne `web/beispiele/`.
+  Die Etappe mit Erledigt-Notiz nach `docs/etappen.md`, Zeile in der
+  Übersichtstabelle.
+- `CLAUDE.md`: Pipeline-Absätze zu Zielen, `gojs`, Browser und `name.wasi`;
+  Ausnahme `web/beispiele/` bei der Sprache im Code.
+- `README.md`: Ziele, Tabelle der Befehle (`-target`), `serve`
+  (`target`), Abschnitt Browser streichen, Abschnitt Tests, Lizenzhinweis
+  zu `wasm_exec.js`.
+- `docs/units.md`: Stellen zu `gojs` (Dateien, `external`, Umgebung,
+  E/A-Fehler 5).
+- `docs/abweichungen.md`: Zeilen zu Etappe 9, 10, 11, 15 (Teil `gojs`),
+  16 (`web/loader.js`) und 17 (`external` unter `gojs`) als „überholt durch
+  Etappe 20“ markieren; neue Zeilen für Etappe 20: Ziel `wasip1` mit Alias
+  `wasi`, nur noch Symbol `WASIP1`.
+- `testdata/README.md` (`.wasi`, `TestProgramsGoJS`, Sortierung der
+  Umgebung), `cmd/pascal/serve.go` (Beispiel im Doku-Kommentar),
+  `CHANGELOG.md` (0.5.0, mit den entfernten Teilen und dem Symbolwechsel).
 
-**Fertig, wenn:** eine Bibliothek lässt sich übersetzen, über
-`runner.Load` laden und ihre Exporte aus Go aufrufen (auch solche, die
-anhalten); Laufzeitfehler kommen als Fehler beim Host an; die Bibliothek
-läuft auch mit `node:wasi`; alle bisherigen Tests sind grün.
+**Fertig, wenn:** es kein Ziel `gojs` und kein `web/` mehr gibt;
+`pascal build`/`run`/`check`/`serve` mit `wasip1` (Standard) und dem Alias
+`wasi` funktionieren; nur `WASIP1` definiert ist; alle bisherigen
+Testprogramme mit unveränderter Ausgabe grün sind und die Cross-Builds von
+`./compiler/...` weiter gelingen.
 
 ## Arbeitsregeln für Claude Code
 
