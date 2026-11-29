@@ -12,6 +12,8 @@ ausdrücklich genannt. Einzelheiten zu jeder Änderung stehen in
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-11-29
+
 Etappe 20: Nur noch das Ziel `wasip1` (WASI Preview 1, wie `GOOS=wasip1`).
 Das Ziel `gojs` entfällt samt Browser-Demo, Browser-Compiler (`cmd/pascaljs`),
 Verzeichnis `web/` und den Node-Werkzeugen. Etappe 21: Der Scheduler
@@ -255,7 +257,8 @@ Erste Version: Etappen 0 bis 13.
 - Dokumentation: README, Referenz der Units (`docs/units.md`), Abweichungen
   von TP (`docs/abweichungen.md`), MIT-Lizenz.
 
-[Unreleased]: https://github.com/lehrcode/tpwa/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/lehrcode/tpwa/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/lehrcode/tpwa/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/lehrcode/tpwa/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/lehrcode/tpwa/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/lehrcode/tpwa/compare/v0.1.0...v0.2.0
