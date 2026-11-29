@@ -105,7 +105,7 @@ func TestUnitsInIncludePaths(t *testing.T) {
 	}
 }
 
-// TestDelayWaits prüft, dass Delay über den Scheduler wirklich wartet.
+// TestDelayWaits prüft, dass Delay wirklich wartet (poll_oneoff in _Sleep).
 func TestDelayWaits(t *testing.T) {
 	src := fstest.MapFS{"p.pas": {Data: []byte("program P;\nuses Crt;\nbegin\n  Write('a');\n  Delay(200);\n  WriteLn('b')\nend.\n")}}
 	res, err := Compile(context.Background(), "p.pas", Options{FS: src})

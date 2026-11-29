@@ -21,7 +21,8 @@ Standardroutinen oder `rtl/*.pas` mitpflegen.
   außerhalb von `cmd/pascal`; Panics abfangen und als Fehler liefern; `ctx` respektieren.
   Jede exportierte API hat Doku-Kommentar und mindestens ein `Example`-Test. `cmd/pascal` nutzt nur die öffentliche API (für `serve` zusätzlich `internal/compilereq`).
 - **Fehlermeldungen:** `datei.pas(zeile,spalte): Error NN: Text`, Abbruch beim ersten Fehler.
-- **Codegenerator auf den Scheduler auslegen:** IR immer als CFG; jede Variable muss sich in den Frame auslagern lassen.
+- **Codegenerator mit CFG und auslagerbaren Variablen:** IR immer als CFG; jede Variable muss sich in den Frame auslagern lassen
+  (`TestForceFrame`).
 - **Keine eigenmächtigen Spracherweiterungen.** Im Zweifel TP 5.0 nachbilden, Abweichungen in `docs/abweichungen.md`.
 - **Unklares TP-Verhalten:** plausible Annahme treffen, im Code mit `// TP-ANNAHME:` markieren, im Bericht nennen.
 - **Laufzeit in Pascal bevorzugen** (`rtl/*.pas`); Intrinsics in Go/WASM nur, wenn es nicht anders geht.
@@ -65,8 +66,8 @@ Standardroutinen oder `rtl/*.pas` mitpflegen.
 - **`PChar` (Etappe 19):** jeder Zeiger auf `Char` (`types.IsPChar`); Literale sammelt `check.Info.PCharLits`, `ir.Lower`
   legt sie zuerst ab (`roEnd`); Schreibziele gehen über `fnState.target` (`designatorW`), `FillChar`/`Move` über `checkRange`.
 - **Prozedurale Typen (TP 5.0):** nur Routinen der obersten Ebene zuweisbar (sonst 143); der Tabellenindex steht
-  schon in `ir` fest (`lowerer.tableIndex`), auch in typisierten Konstanten; indirekte Aufrufe sind anhaltefähig,
-  wenn eine Routine der Tabelle mit gleicher WASM-Signatur es ist (`analysis`).
+  schon in `ir` fest (`lowerer.tableIndex`), auch in typisierten Konstanten; Routinen der Tabelle sind Wurzeln der
+  Erreichbarkeit (`analysis`).
 - **Adressfunktionen:** `@x`/`Addr` = lineare Adresse (bei Routinen und Prozedurvariablen der Tabellenindex), `Ofs` als LongInt, `Seg` = 0, `Ptr(seg,ofs)` ignoriert `seg`,
   `CSeg`/`DSeg`/`SSeg`/`SPtr`/`PrefixSeg`/`FreePtr`/`FreeMin` sind Compilerfehler.
 - **Laufzeitfehler:** `Runtime error NNN at datei.pas(zeile) in Prozedur` (nur Dateiname, ohne Verzeichnis); Traps über Name Section und Custom Section
@@ -87,24 +88,25 @@ Parser-Golden-Tests: `compiler/internal/parser/testdata/*.pas` → `*.ast`, neu 
 Symbol-Golden-Tests der Typprüfung: `compiler/internal/check/testdata/*.pas` → `*.sym`, neu schreiben mit
 `go test ./compiler/internal/check -update`.
 
-## Pipeline (Stand Etappe 20)
+## Pipeline (Stand Etappe 21)
 
-`source` → `lexer` → `parser` (AST) → `check` (Typprüfung, `check.Info`) → `ir.Lower` (CFG; Rümpfe lazy über Arbeitsliste, nur erreichbare) → `analysis.Prune` (erreichbare Funktionen, Etappe 18; `MarkSuspendable` für anhaltefähige) →
+`source` → `lexer` → `parser` (AST) → `check` (Typprüfung, `check.Info`) → `ir.Lower` (CFG; Rümpfe lazy über Arbeitsliste, nur erreichbare) → `analysis.Prune` (erreichbare Funktionen, Etappe 18) →
 `codegen.Generate` (Ablage, Frames, Static Links; strukturierter Kontrollfluss oder Dispatch-Schleife für
-anhaltefähige Funktionen und `goto`, siehe `codegen/dispatch.go`) → `wasm` (Encoder). Die System-Unit
+`goto`, siehe `codegen/dispatch.go`; einen Scheduler gibt es seit Etappe 21 nicht mehr) → `wasm` (Encoder). Die System-Unit
 `rtl/system.pas` (eingebettet über `rtl.FS`) wird immer mitgeprüft und mitübersetzt; sie enthält die gesamte
 Laufzeit in Pascal; `crt.pas`, `dos.pas` und `strings.pas` liegen daneben und werden per `uses` gefunden (nach Programmverzeichnis und `-I`). Routinen mit `_` am Anfang ruft der Compiler direkt auf; WASI erreicht die Laufzeit über
 eigene `external`-Deklarationen am Anfang des Implementation-Teils (Etappe 17). Echte Intrinsics
-bleiben nur `_MemGrow`, `_MemSize`, `_HeapBase`, `_RunError` und `_Suspend`.
+bleiben nur `_MemGrow`, `_MemSize`, `_HeapBase` und `_RunError`.
 `external`: Aufrufe als `ir.HostCall`, Importe in Reihenfolge der ersten Verwendung; in der Funktionstabelle steht
 der Import selbst, mit Single/Comp an der Grenze eine Hüllfunktion. Host-Funktionen in Go: `runner.Options.Imports`
 (Adapter per Reflection, Speicher über `runner.Memory`). Laufzeitroutinen (`Func.RTL`) pflegen die Fehlerstelle nicht.
 Laufzeitfehler: exportierte Globale `__rt_*` plus Custom Section `tpwa.lines`, ausgewertet in
-`runner/rterror.go`; danach Export `_exit` (eigene Treiberschleife wie `_start`).
+`runner/rterror.go`; danach Export `_exit` (Schatten-Stack zurücksetzen, `_ErrorExit`). `_start` ist das Hauptprogramm.
 
 Ziel: `wasip1` (WASI Preview 1, seit Etappe 20; `wasi` als Alias in CLI, `serve` und `compiler.TargetWASI`).
-Die unterste Schicht von `rtl/system.pas` (Konsole, Eingabe, Uhr, Argumente, Anhaltepunkte: `SysWrite`, `SysRead`,
-`_Clock`, `SysArgs`, `_SuspendAction`) sowie Dateien und Verzeichnisse laufen über WASI-Aufrufe.
+Die unterste Schicht von `rtl/system.pas` (Konsole, Eingabe, Uhr, Argumente, Warten: `SysWrite`, `SysRead`,
+`_Clock`, `SysArgs`, `_Sleep`) sowie Dateien und Verzeichnisse laufen über WASI-Aufrufe; Eingabe und `Delay`
+blockieren in `fd_read` bzw. `poll_oneoff`.
 Umgebung: WASI `environ_get`; `runner.Options.Env`, Harness `name.env` (eigene `external`-Routinen bekommen ihre
 Test-Importe von `internal/wasmtest.Imports`). Die Unit Dos nimmt die Ortszeit aus `UTC_OFFSET_MIN` (Minuten, beim Start gelesen).
 

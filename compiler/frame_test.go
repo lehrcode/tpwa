@@ -22,10 +22,11 @@ import (
 // TestForceFrame übersetzt die Testprogramme der Etappen 4 bis 7 so, dass
 // alle Variablen im Frame auf dem Schatten-Stack statt in WASM-Locals liegen,
 // und erwartet dieselbe Ausgabe. Das sichert die Planregel ab, dass sich jede
-// Variable auslagern lässt (Voraussetzung für Etappe 8).
+// Variable auslagern lässt (Static Links, @x, var-Parameter; bis Etappe 20
+// auch der Scheduler).
 func TestForceFrame(t *testing.T) {
 	var files []string
-	for _, dir := range []string{"etappe4", "etappe5", "etappe6", "etappe7", "etappe8", "etappe11", "etappe14", "etappe15", "etappe16", "etappe17", "etappe19"} {
+	for _, dir := range []string{"etappe4", "etappe5", "etappe6", "etappe7", "etappe8", "etappe11", "etappe14", "etappe15", "etappe16", "etappe17", "etappe19", "etappe20", "etappe21"} {
 		_ = filepath.WalkDir(filepath.Join("..", "testdata", dir), func(p string, d fs.DirEntry, err error) error {
 			if err == nil && strings.HasSuffix(p, ".pas") {
 				if _, err := os.Stat(strings.TrimSuffix(p, ".pas") + ".out"); err == nil {

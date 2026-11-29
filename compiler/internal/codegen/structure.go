@@ -11,8 +11,8 @@ import (
 // Strukturierter Kontrollfluss nach N. Ramsey, "Beyond Relooper: Recursive
 // Translation of Unstructured Control Flow to Structured Control Flow"
 // (ICFP 2022). Voraussetzung ist ein reduzierbarer Graph; das gilt für alle
-// Prozeduren ohne goto. Prozeduren mit goto und anhaltefähige Prozeduren
-// bekommen ab Etappe 8 eine Dispatch-Schleife.
+// Prozeduren ohne goto. Prozeduren mit goto bekommen eine Dispatch-Schleife
+// (dispatch.go).
 
 type cfg struct {
 	order    []*ir.Block       // umgekehrte Postordnung der erreichbaren Blöcke

@@ -96,7 +96,6 @@ const (
 	BMemSize
 	BHeapBase
 	BRunError
-	BSuspend
 	BRunErrorTP // RunError[(Code)] aus TP 5.0
 	bUnsupported
 )
@@ -130,7 +129,7 @@ var builtinProcs = []struct {
 	{"ParamStr", BParamStr, true}, {"Random", BRandom, true}, {"Pi", BPi, true},
 	{"Ptr", BPtr, true}, {"Addr", BAddr, true}, {"Ofs", BOfs, true}, {"Seg", BSeg, true},
 	{"_MemGrow", BMemGrow, true}, {"_MemSize", BMemSize, true}, {"_HeapBase", BHeapBase, true},
-	{"_RunError", BRunError, false}, {"_Suspend", BSuspend, true}, {"RunError", BRunErrorTP, false},
+	{"_RunError", BRunError, false}, {"RunError", BRunErrorTP, false},
 }
 
 // unsupported sind Bezeichner der System-Unit von TP 4.0, die es wegen des

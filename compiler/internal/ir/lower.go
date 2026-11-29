@@ -103,7 +103,6 @@ func Lower(prog *ast.Program, system *ast.Unit, info *check.Info, opts Options) 
 	}
 
 	if system != nil {
-		l.m.SuspendAction = l.rtl("_SuspendAction")
 		l.m.ErrorExit = l.rtl("_ErrorExit")
 	}
 	// Hauptprogramm: erst die Initialisierungen, am Ende _Halt(0) (im exit-Block)
@@ -113,7 +112,6 @@ func Lower(prog *ast.Program, system *ast.Unit, info *check.Info, opts Options) 
 	// und jede Routine der Funktionstabelle (auch aus typisierten Konstanten
 	// in der Deklarationsphase).
 	l.enqueue(main)
-	l.enqueue(l.m.SuspendAction)
 	l.enqueue(l.m.ErrorExit)
 	for _, p := range l.tableProcs {
 		l.enqueue(l.funcs[p])
@@ -628,8 +626,7 @@ func (l *lowerer) body(f *Func, p *types.Proc, stmts []ast.Stmt) {
 // localInits setzt die Anfangswerte lokaler Variablen (eigene Erweiterung,
 // Etappe 19) bei jedem Aufruf, vor dem ersten Befehl, in der Reihenfolge der
 // Deklaration: aus einer Vorlage im Datensegment, einfache Typen geladen,
-// strukturierte kopiert. In anhaltefähigen Routinen liegt das im ersten
-// Segment und läuft beim Fortsetzen nicht erneut.
+// strukturierte kopiert.
 func (s *fnState) localInits(p *types.Proc) {
 	if p == nil || p.Scope == nil {
 		return

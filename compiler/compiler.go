@@ -85,6 +85,9 @@ type Options struct {
 
 	// forceFrame legt alle Variablen in den Frame (nur für Tests im Paket).
 	forceFrame bool
+	// inspect bekommt die IR nach der Codegenerierung, mit der Ablage der
+	// Variablen (nur für Tests im Paket).
+	inspect func(*ir.Module)
 }
 
 // Limits begrenzt, wie viel Arbeit und Speicher eine Übersetzung kostet. In
@@ -243,7 +246,11 @@ func compile(ctx context.Context, mainFile string, opts Options, emit bool) (res
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	return &Result{Wasm: codegen.Generate(m, codegen.Options{ForceFrame: opts.forceFrame, NoLines: opts.NoLines})}, nil
+	wasm := codegen.Generate(m, codegen.Options{ForceFrame: opts.forceFrame, NoLines: opts.NoLines})
+	if opts.inspect != nil {
+		opts.inspect(m)
+	}
+	return &Result{Wasm: wasm}, nil
 }
 
 // loadUnits sucht und parst alle Units, die von file aus per uses erreichbar

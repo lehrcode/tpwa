@@ -14,7 +14,9 @@ ausdrücklich genannt. Einzelheiten zu jeder Änderung stehen in
 
 Etappe 20: Nur noch das Ziel `wasip1` (WASI Preview 1, wie `GOOS=wasip1`).
 Das Ziel `gojs` entfällt samt Browser-Demo, Browser-Compiler (`cmd/pascaljs`),
-Verzeichnis `web/` und den Node-Werkzeugen; der Scheduler bleibt.
+Verzeichnis `web/` und den Node-Werkzeugen. Etappe 21: Der Scheduler
+entfällt; Eingabe, `Delay` und `Halt` sind gewöhnliche Aufrufe, die Module
+werden kleiner und Ausgaben schneller. Die Sprache ändert sich nicht.
 
 ### Geändert
 
@@ -33,6 +35,26 @@ Verzeichnis `web/` und den Node-Werkzeugen; der Scheduler bleibt.
   Node-Werkzeuge, Beispiele), `cmd/pascaljs`, die Tests `TestProgramsGoJS`,
   `TestGoJSWithoutFiles` und `TestWebCompiler`, die Markierung `name.wasi`
   in `testdata/`. `pascal build -target gojs` endet mit Exit-Code 2.
+- **Inkompatibel (Modul-Schnittstelle):** Der Scheduler ist entfernt
+  (Etappe 21). `_start` ist das Hauptprogramm ohne Treiberschleife, `_exit`
+  ruft die Exit-Prozeduren direkt auf; die Exporte `__sched_state`,
+  `__sched_reason`, `__sched_arg` und `__sched_resume` gibt es nicht mehr.
+  `Read` und `Delay` blockieren in `fd_read` bzw. `poll_oneoff`, `Halt`
+  endet über `proc_exit`; es gibt keine neuen WASI-Importe. Ein Host, der
+  beim Warten weiterarbeiten will, hält das Programm selbst an (z. B. mit
+  JSPI). `_exit`, `__rt_*`, `tpwa.lines` und die Kodierung des Exit-Codes
+  bleiben gleich.
+- Module sind ohne Scheduler etwa 28 % kleiner (Testprogramme, Hallo-Welt
+  4,5 → 2,6 KB); Programme mit viel Konsolenausgabe laufen etwa 19 %
+  schneller, weil `Write` nicht mehr die Uhr liest und keine Routine mehr
+  als Dispatch-Schleife mit allen Variablen im Frame übersetzt wird.
+
+### Behoben
+
+- `for C in S` mit `WideChar`-Laufvariable in einer Routine ohne Ein- und
+  Ausgabe ergab den internen Fehler „Variable … liegt nicht im Speicher“
+  (seit Etappe 14): Ein Hilfswert, dessen Adresse genommen wird, liegt
+  jetzt im Frame.
 
 ### Hinzugefügt
 

@@ -3,8 +3,8 @@
   Bildschirmsteuerung ueber ANSI-Sequenzen, ohne Schatten-Bildschirm und
   ohne Cursor-Verfolgung: Die Ausgabe geht als Text an das Terminal, Umbruch
   und Rollen uebernimmt das Terminal (PLAN.md). GotoXY setzt den Cursor per
-  ANSI; nicht enthalten sind WhereX, WhereY, Window und KeyPressed. Delay und ReadKey sind
-  Anhaltepunkte des Schedulers. }
+  ANSI; nicht enthalten sind WhereX, WhereY, Window und KeyPressed. Delay wartet
+  ueber poll_oneoff, ReadKey liest eine Zeile. }
 unit Crt;
 
 interface
@@ -144,7 +144,7 @@ end;
 procedure Delay(MS: Word);
 begin
   Flush(Output);
-  if _Suspend(2, MS) <> 0 then;
+  _Sleep(MS)
 end;
 
 { Zeilenmodus: wartet, bis eine Zeile mit Enter abgeschlossen ist, liefert

@@ -9,9 +9,8 @@
     _MemSize        Speichergroesse in Seiten zu 64 KB
     _MemGrow(n)     memory.grow, liefert -1 bei Fehlschlag
     _RunError(n)    Laufzeitfehler n an der Stelle des Aufrufers (auch RunError)
-    _Suspend(g, a)  Anhaltepunkt des Schedulers
 
-  Die "unterste Schicht" (Konsole, Eingabe, Uhr, Argumente, Anhaltepunkte)
+  Die "unterste Schicht" (Konsole, Eingabe, Uhr, Argumente, Warten)
   sowie Dateien und Verzeichnisse laufen ueber WASI-Aufrufe.
 
   Laufzeitroutinen setzen die vorgemerkte Quelltextstelle nicht; Fehler darin
@@ -40,6 +39,9 @@ var
 
 { Uhr in Nanosekunden: Id 0 = Echtzeit seit 1. 1. 1970 (UTC), 1 = monoton. }
 function _Clock(Id: LongInt): Real;
+
+{ Wartet MS Millisekunden ueber poll_oneoff (Delay der Unit Crt). }
+procedure _Sleep(MS: LongInt);
 
 { UTF-8-Hilfsfunktionen (docs/etappen.md, Etappe 14). "Zeichen" heisst Unicode-
   Codepoint; ungueltige Bytefolgen zaehlen nach der Unicode-Empfehlung
@@ -155,13 +157,6 @@ const
   RightsWrite = $600077;
   RightsWriteOnly = $600075;   { RightsWrite ohne fd_read }
 
-  { Gruende fuer _Suspend (Scheduler, PLAN.md) }
-  SuspendYield = 1;   { Zeitscheibe bei Ausgaben abgelaufen }
-  SuspendDelay = 2;   { Delay, Argument in Millisekunden }
-  SuspendInput = 3;   { Eingabe gebraucht }
-  SuspendHalt = 4;    { Programmende, Argument: Exit-Code }
-  YieldMs = 30;
-
 var
   InOutRes: Integer;     { Fehler der letzten E/A, bis IOResult }
   CurDir: string;        { aktuelles Verzeichnis relativ zur Wurzel, ohne / }
@@ -171,7 +166,6 @@ var
   IoCount: LongInt;
   ArgCount, ArgPtrs, ArgBuf: LongInt;
   EnvN, EnvPtrs: LongInt;
-  LastYield: Real;       { Zeitpunkt des letzten Anhaltens in ms }
   HeapPtr: LongInt;      { erste Adresse oberhalb aller vergebenen Bloecke }
   HeapEnd: LongInt;      { Ende des vorhandenen Speichers }
   FreeList: PFreeBlock;  { freie Bloecke unterhalb von HeapPtr, nach Adresse sortiert }
@@ -943,7 +937,7 @@ begin
 end;
 
 { ======================================================= unterste Schicht
-  Konsole, Eingabe, Uhr, Argumente und Anhaltepunkte ueber WASI. Ergebnisse
+  Konsole, Eingabe, Uhr, Argumente und Warten ueber WASI. Ergebnisse
   sind WASI-Fehlernummern (0 = Erfolg); Pfade sind schon aufgeloest. }
 
 const
@@ -1160,31 +1154,26 @@ begin
     ArgCount := 0
 end;
 
-{ Fuehrt die Aktion eines Anhaltepunkts aus (der Treiber in _start ruft sie
-  zwischen Abwickeln und Fortsetzen). Eingaben liest WASI danach
-  blockierend; Delay wartet ueber poll_oneoff. }
-function _SuspendAction(Reason, Arg: LongInt): LongInt;
+{ Wartet MS Millisekunden: ein Abo auf die monotone Uhr mit relativer
+  Frist, poll_oneoff blockiert bis dahin. }
+procedure _Sleep(MS: LongInt);
 var
   Sub: array[0..11] of LongInt;   { subscription, 48 Byte }
   Ev: array[0..7] of LongInt;     { event, 32 Byte }
   N: LongInt;
   T: Real;
 begin
-  _SuspendAction := 0;
-  if Reason = SuspendHalt then
-    _ProcExit(Arg);
-  if (Reason = SuspendDelay) and (Arg > 0) then
-  begin
-    FillChar(Sub, SizeOf(Sub), 0);
-    Sub[4] := 1;                      { clock_id: monotonic }
-    T := Arg * 1E6;                   { Nanosekunden }
-    Sub[7] := Trunc(T / 4294967296.0);
-    T := T - Sub[7] * 4294967296.0;
-    if T >= 2147483648.0 then
-      T := T - 4294967296.0;
-    Sub[6] := Trunc(T);
-    if _PollOneoff(LongInt(@Sub), LongInt(@Ev), 1, LongInt(@N)) <> 0 then;
-  end
+  if MS <= 0 then
+    Exit;
+  FillChar(Sub, SizeOf(Sub), 0);
+  Sub[4] := 1;                      { clock_id: monotonic }
+  T := MS * 1E6;                    { Nanosekunden }
+  Sub[7] := Trunc(T / 4294967296.0);
+  T := T - Sub[7] * 4294967296.0;
+  if T >= 2147483648.0 then
+    T := T - 4294967296.0;
+  Sub[6] := Trunc(T);
+  if _PollOneoff(LongInt(@Sub), LongInt(@Ev), 1, LongInt(@N)) <> 0 then;
 end;
 
 
@@ -1370,23 +1359,7 @@ begin
   InOutRes := 0
 end;
 
-{ ------------------------------------------------------------ Scheduler }
-
-{ Monotone Uhr in Millisekunden. }
-function NowMs: Real;
-begin
-  NowMs := _Clock(1) / 1E6
-end;
-
 procedure FlushText(var F: TTextRec); forward;
-
-{ Haelt an: Ausgaben leeren, Kontrolle an den Host, danach weiter. }
-procedure Suspend(Reason, Arg: LongInt);
-begin
-  FlushText(TTextRec(Output));
-  if _Suspend(Reason, Arg) <> 0 then;
-  LastYield := NowMs
-end;
 
 procedure _Assign(var F: TFileRec; const Name: string);
 begin
@@ -1541,16 +1514,11 @@ begin
     PutChar(F, #10)
 end;
 
-{ Nach jedem Write/WriteLn: Konsolenausgaben sofort weitergeben; nach mehr
-  als 30 ms seit dem letzten Anhalten ist Write ein Anhaltepunkt. }
+{ Nach jedem Write/WriteLn: Konsolenausgaben sofort weitergeben. }
 procedure _WriteEnd(var F: TTextRec);
 begin
   if (F.Mode = fmOutput) and (F.Handle <= 2) then
-  begin
-    FlushText(F);
-    if NowMs - LastYield > YieldMs then
-      Suspend(SuspendYield, 0)
-  end
+    FlushText(F)
 end;
 
 { Liefert False am Dateiende; liest bei Bedarf nach. }
@@ -1561,7 +1529,7 @@ begin
   if F.BufPos >= F.BufEnd then
   begin
     if F.Handle = 0 then
-      Suspend(SuspendInput, 0);   { Anhaltepunkt: Eingabe gebraucht }
+      FlushText(TTextRec(Output));   { vor dem Warten auf Eingabe }
     if SysRead(F.Handle, LongInt(@F.Buffer), BufSize, N) <> 0 then
     begin
       if InOutRes = 0 then
@@ -2644,10 +2612,10 @@ begin
   end
 end;
 
-{ Beendet das Programm: Exit-Prozeduren, Ausgabe leeren, dann der
-  Anhaltepunkt SuspendHalt (proc_exit). Nach einem
-  Laufzeitfehler meldet der Exit-Code dem Host zusaetzlich, ob ErrorAddr
-  noch gesetzt ist: ExitCode * 2 + 1 mit Meldung, ExitCode * 2 ohne. }
+{ Beendet das Programm: Exit-Prozeduren, Ausgabe leeren, dann proc_exit.
+  Nach einem Laufzeitfehler meldet der Exit-Code dem Host zusaetzlich, ob
+  ErrorAddr noch gesetzt ist: ExitCode * 2 + 1 mit Meldung, ExitCode * 2
+  ohne. }
 procedure Terminate;
 var
   Code: LongInt;
@@ -2661,7 +2629,7 @@ begin
     if ErrorAddr <> nil then
       Code := Code + 1
   end;
-  Suspend(SuspendHalt, Code)
+  _ProcExit(Code)
 end;
 
 { Halt und das Programmende (Halt(0)). }
@@ -2709,7 +2677,6 @@ begin
   ExitProc := nil;
   ErrorAddr := nil;
   ErrorExiting := False;
-  LastYield := NowMs;
   InitText(TTextRec(Input), 0, fmInput);
   InitText(TTextRec(Output), 1, fmOutput)
 end.

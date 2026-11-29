@@ -1,9 +1,12 @@
 // Package ir definiert die Zwischendarstellung: je Prozedur ein
 // Kontrollflussgraph aus Basisblöcken mit Anweisungen über Ausdrucksbäumen.
 //
-// Entwurfsregeln (PLAN.md, Scheduler):
+// Entwurfsregeln:
 //   - Aufrufe stehen nur auf Anweisungsebene (Call, HostCall), nie in
-//     Ausdrücken. So kann eine Prozedur später nach jedem Aufruf anhalten.
+//     Ausdrücken; ihre Ergebnisse landen in Hilfsvariablen. Deshalb werden
+//     Funktionsaufrufe vor dem übrigen Ausdruck ausgewertet
+//     (docs/abweichungen.md, Etappe 4). Bis Etappe 20 konnte eine Prozedur so
+//     nach jedem Aufruf anhalten (Scheduler, docs/etappen.md, Etappe 8).
 //   - Variablen werden abstrakt angesprochen (Get, Set, Addr). Wo sie liegen
 //     (WASM-Local, Frame auf dem Schatten-Stack, Datensegment), entscheidet
 //     erst die Codegenerierung; jede Variable lässt sich in den Frame legen.
@@ -372,18 +375,6 @@ type Grow struct {
 	Dst   *Var
 }
 
-// Suspend ist ein Anhaltepunkt: Die Prozedur gibt die Kontrolle an den Host
-// ab (Grund und Argument in Globalen) und setzt danach mit Dst = Ergebnis
-// des Hosts fort. Nur in anhaltefähigen Funktionen.
-type Suspend struct {
-	Reason, Arg Expr
-	Dst         *Var
-}
-
-func (s Suspend) String() string {
-	return fmt.Sprintf("%s := suspend(%s, %s)", s.Dst.Name, s.Reason, s.Arg)
-}
-
 // Pos ist eine Quelltextstelle: Index in Module.Files und Zeile.
 type Pos struct{ File, Line int }
 
@@ -403,15 +394,11 @@ type Call struct {
 // Typen, TP 5.0). Gleiche Signaturen teilen sich ein Objekt (Module.Sig).
 type FuncSig struct {
 	Params, Results []ValType
-	// Suspendable: Eine Routine der Funktionstabelle mit dieser Signatur
-	// kann anhalten (gesetzt von analysis); der Aufruf ist dann ein
-	// Fortsetzungspunkt wie ein direkter Aufruf einer anhaltefähigen Funktion.
-	Suspendable bool
 }
 
 // CallIndirect ruft die Routine mit dem Tabellenindex Index auf
-// (call_indirect). Index ist ein Wert, der beim Fortsetzen nicht neu
-// berechnet wird (in anhaltefähigen Funktionen ein Hilfswert im Frame).
+// (call_indirect). Index ist ein Hilfswert, der vor den Argumenten
+// berechnet wird.
 type CallIndirect struct {
 	Sig   *FuncSig
 	Index Expr
@@ -545,11 +532,7 @@ type Func struct {
 	// HasGoto: Der Kontrollfluss kann irreduzibel sein; die Funktion wird als
 	// Dispatch-Schleife übersetzt.
 	HasGoto bool
-	// Suspendable: Die Funktion erreicht einen Anhaltepunkt (gesetzt von
-	// analysis). Ihre Variablen liegen alle im Frame, sie wird als
-	// Dispatch-Schleife übersetzt.
-	Suspendable bool
-	Params      []*Var // WASM-Parameter in Reihenfolge
+	Params  []*Var // WASM-Parameter in Reihenfolge
 	// Result ist die Ergebnisvariable: skalar → Rückgabewert; Aggregat →
 	// Indirect über den versteckten ersten Parameter.
 	Result *Var
@@ -618,9 +601,6 @@ type Module struct {
 	// WASM-Speicher ist ohnehin 0.
 	BSSBase, BSSSize int64
 	StackSize        int64
-	// SuspendAction führt die Aktion eines Anhaltepunkts aus (rtl:
-	// _SuspendAction); nil ohne System-Unit.
-	SuspendAction *Func
 	// ErrorExit (rtl: _ErrorExit) beendet das Programm nach einem
 	// Laufzeitfehler über die Exit-Prozeduren; der Host ruft sie über den
 	// Export _exit. nil ohne System-Unit.

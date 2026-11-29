@@ -10,7 +10,7 @@ Wir bauen in Go **Turbo Pascal WebAssembly** (kurz **TPWA**; bis Version 0.3 hie
 
 **Bewusste Vereinfachungen:**
 
-- `goto` und `label` werden ab Etappe 8 unterstützt, über dieselbe Dispatch-Schleife wie der Scheduler (siehe dort). Nicht-lokale Sprünge aus einer Prozedur heraus erlaubt TP ohnehin nicht.
+- `goto` und `label` werden ab Etappe 8 unterstützt, über eine Dispatch-Schleife (siehe dort). Nicht-lokale Sprünge aus einer Prozedur heraus erlaubt TP ohnehin nicht.
 - Das Speicherlayout ist an WASM angepasst, nicht byte-genau wie unter DOS. `SizeOf` liefert die neuen Größen.
 - Die Datentypen sind auf WASM abgebildet (siehe Abschnitt Typabbildung). Es gibt keine 16-Bit-Überlaufsemantik.
 - Der Compiler bricht beim ersten Fehler ab, wie das Original. Es gibt keine Fehlerkorrektur im Parser.
@@ -72,7 +72,7 @@ Eine Pipeline mit einem einzigen Backend: Quelltext → Lexer → Parser → AST
 
 - WASI Preview 1 (`fd_write`, `fd_read`, `poll_oneoff`, `clock_time_get`, `random_get`, `path_open` usw.), wie `GOOS=wasip1`. Läuft in wazero, wasmtime und Node. Der alte Name `wasi` wird als Alias weiter angenommen (CLI `-target wasi`, `"target": "wasi"` bei `serve`, `compiler.TargetWASI` in der Go-API).
 
-Die gesamte Laufzeit (I/O, Zeit, Zufall, Anhalten/Fortsetzen, Dateien) läuft über WASI-Aufrufe.
+Die gesamte Laufzeit (I/O, Zeit, Zufall, Warten, Dateien) läuft über WASI-Aufrufe.
 
 **Abhängigkeiten:** Das Paket `compiler` nutzt nur die Go-Standardbibliothek, damit es mit `GOOS=js` und `GOOS=wasip1` baut und sich ohne Ballast einbetten lässt. `runner` und `cmd/pascal` hängen zusätzlich nur von wazero ab. Ein Raw-Mode-Terminal und `golang.org/x/term` werden nicht gebraucht.
 
@@ -163,7 +163,7 @@ compiler/           Öffentliche API: Compile, Check, Options, Result, Diagnosti
     types/          Typsystem, Scopes, Symboltabellen, Units
     check/          Typprüfung, Auflösung der Standardprozeduren
     ir/             IR als CFG, Lowering vom getypten AST
-    analysis/       Aufrufgraph, Anhaltefähigkeit, adressierte Variablen
+    analysis/       Erreichbarkeit der Funktionen
     codegen/        IR → WASM-Funktionen (strukturiert oder Zustandsmaschine)
     wasm/           Binär-Encoder (Module, Sections, LEB128, Instruktionen)
 rtl/                Laufzeit in Pascal: system.pas, crt.pas, dos.pas, strings.pas; rtl.go exportiert rtl.FS (go:embed)
@@ -207,7 +207,7 @@ Alle skalaren Typen werden auf WASM-Werttypen abgebildet. Aggregate liegen im li
 
 1. Ab Adresse 0 eine freie Seite, die nie belegt wird. WASM kennt keinen Speicherschutz; deshalb prüft jede Dereferenzierung `p^` den Zeiger und bricht bei `nil` mit `Runtime error 216` ab.
 2. Typisierte Konstanten, Konstanten des Compilers (Strings, Mengen) und initialisierte globale Variablen im Datensegment, das im Modul steht; an seinem Anfang (`DataBase` bis `RoEnd`) die `PChar`-Literale, schreibgeschützt: Jeder Schreibzugriff über einen Zeiger prüft `Adresse < RoEnd` statt `= 0` (Runtime error 216, seit Etappe 19); dahinter, auf 16 Byte ausgerichtet, die nicht initialisierten globalen Variablen (BSS). Das BSS steht nicht im Modul, weil frischer WASM-Speicher ohnehin 0 ist (seit Etappe 12).
-3. Schatten-Stack, wächst nach unten. Er nimmt Records, Arrays, Strings und Mengen als lokale Variablen auf, außerdem alle Locals, deren Adresse gebraucht wird (`var`-Argumente, `@x`), sowie die Frames anhaltefähiger Prozeduren.
+3. Schatten-Stack, wächst nach unten. Er nimmt Records, Arrays, Strings und Mengen als lokale Variablen auf, außerdem alle Locals, deren Adresse gebraucht wird (`var`-Argumente, `@x`) oder auf die innere Prozeduren zugreifen.
 4. Heap für `New`/`Dispose`/`GetMem`/`FreeMem`/`Mark`/`Release`: ein einfacher Free-List-Allocator, wächst bei Bedarf mit `memory.grow`. `MemAvail`/`MaxAvail` liefern plausible Werte.
 
 **Größengrenzen:** Die 64-KB-Grenze von TP 4.0 entfällt. Was dort mit „Structure too large“ abgelehnt wurde, ist hier erlaubt.
@@ -242,34 +242,17 @@ Alle skalaren Typen werden auf WASM-Werttypen abgebildet. Aggregate liegen im li
 - Verschachtelte Prozeduren bekommen einen Static Link als versteckten ersten Parameter: die Frame-Adresse der umschließenden Prozedur. Locals einer Prozedur, auf die eine innere Prozedur zugreift, liegen deshalb immer im Frame auf dem Schatten-Stack.
 - Funktionsergebnisse vom Typ String, Record, Array oder Menge werden über eine vom Aufrufer bereitgestellte Adresse zurückgegeben.
 
-## Scheduler und anhaltefähige Prozeduren
+## `goto` und `label`
 
-Das Programm kann an festgelegten Punkten anhalten und die Kontrolle an den Host zurückgeben. Der Host (WASI) setzt nach dem Anhalten sofort fort.
+Eine Prozedur mit `goto` wird als Dispatch-Schleife übersetzt (`loop` + `br_table` über eine Zustandsvariable, `codegen/dispatch.go`). Jeder Basisblock ist ein Segment, jedes Label beginnt einen eigenen Basisblock; `goto` setzt die Zustandsvariable und springt an den Schleifenkopf. Damit funktionieren auch Sprünge aus verschachtelten Schleifen und nicht reduzierbarer Kontrollfluss. Alle anderen Prozeduren werden strukturiert übersetzt.
 
-**Anhaltepunkte:** `ReadLn`/`Read` auf Text-Eingabe, `ReadKey`, `Delay`, `Halt` sowie `Write`/`WriteLn`, wenn seit dem letzten Anhalten mehr als 30 ms vergangen sind. Ausgaben werden gepuffert und bei jedem Anhalten geleert.
-
-**Analyse (Paket `analysis`):**
-
-1. Aufrufgraph über das ganze Programm aufbauen, einschließlich der Laufzeit-Units.
-2. Eine Prozedur ist anhaltefähig, wenn sie direkt oder transitiv einen Anhaltepunkt erreicht.
-3. Alle anderen Prozeduren werden normal und strukturiert übersetzt und kosten nichts extra.
-
-**Codegenerierung für anhaltefähige Prozeduren:**
-
-- Alle Locals liegen im Frame auf dem Schatten-Stack, nicht in WASM-Locals.
-- Der Rumpf wird aus dem CFG als Dispatch-Schleife über Basisblöcke erzeugt (`loop` + `br_table` über eine Zustandsvariable).
-- Nach jedem Aufruf einer anhaltefähigen Prozedur wird ein globales Flag `unwinding` geprüft. Ist es gesetzt, speichert die Prozedur ihren Wiederaufnahmezustand im Frame und kehrt sofort zurück.
-- Beim Fortsetzen (`rewinding`) ruft der Einstiegspunkt die Kette erneut auf. Jede Prozedur lädt ihren Zustand aus dem Frame und springt per `br_table` direkt an den gespeicherten Punkt, bis der Anhaltepunkt selbst erreicht ist und das Ergebnis (zum Beispiel die gelesene Taste) übernimmt.
-- Der Frame-Zeiger jeder Ebene muss beim Fortsetzen wiederhergestellt werden; dazu werden die Frames als verkettete Liste mit gespeichertem Zustand geführt.
-
-**Host-Seite:** Der Einstiegspunkt `_start` läuft in einer Schleife, bis das Programm endet. Eingabe geht direkt und blockierend über `fd_read`; das Terminal bleibt im normalen Zeilenmodus. Mit Etappe 21 entfällt der Scheduler.
-
-**`goto` und `label`:** Eine Prozedur mit `goto` wird ebenfalls als Dispatch-Schleife übersetzt. Jedes Label beginnt einen eigenen Basisblock, `goto` setzt die Zustandsvariable und springt an den Schleifenkopf. Damit funktionieren auch Sprünge aus verschachtelten Schleifen und nicht reduzierbarer Kontrollfluss.
-
-- Ist die Prozedur nicht zugleich anhaltefähig, bleiben ihre Locals in WASM-Locals; nur der Kontrollfluss läuft über die Schleife.
+- Die Locals bleiben, wo die Ablage sie hinlegt (meist WASM-Locals); nur der Kontrollfluss läuft über die Schleife.
 - TP erlaubt `goto` nur innerhalb desselben Blocks, nicht-lokale Sprünge entfallen also.
 - Sprünge in eine `for`-Schleife hinein werden wie im Original nicht geprüft; das Verhalten ist dann undefiniert.
-- Aufwand: etwa 200–400 Zeilen, weil CFG und Dispatch-Codegenerierung ohnehin vorhanden sind.
+
+**Eingabe, `Delay` und Programmende** sind gewöhnliche Aufrufe: `Read`/`ReadLn` lesen blockierend über `fd_read` (vorher wird `Output` geleert), `Delay` wartet über `poll_oneoff`, `Halt` endet über `proc_exit`. Das Terminal bleibt im normalen Zeilenmodus. Ein Host, der das Programm beim Warten anhalten will (etwa im Browser), macht das selbst, zum Beispiel mit JSPI um `fd_read` und `poll_oneoff`.
+
+*Bis Etappe 20* gab es einen Scheduler: Routinen, die einen Anhaltepunkt erreichten, wurden als Dispatch-Schleife mit allen Variablen im Frame übersetzt, wickelten sich beim Anhalten ab und wurden beim Fortsetzen neu durchlaufen. Er war für das Ziel `gojs` nötig und ist mit Etappe 21 entfallen (Einzelheiten in [docs/etappen.md](docs/etappen.md), Etappen 8 und 21).
 
 ## Etappen mit Akzeptanzkriterien
 
@@ -303,132 +286,9 @@ festgelegt wurde, gilt weiter, soweit die Abschnitte oben oder
 | 18 | Ungenutzten Code entfernen | 0.4.0 |
 | 19 | `PChar`, Unit `Strings` und initialisierte Variablen | 0.4.0 |
 | 20 | Nur noch das Ziel `wasip1` | 0.5.0 |
+| 21 | Scheduler entfernen | 0.5.0 |
 
 ### Etappe 20: Nur noch das Ziel `wasip1` (erledigt, siehe [docs/etappen.md](docs/etappen.md))
-
-### Etappe 21: Scheduler entfernen
-
-**Ziel:** Ohne `gojs` (Etappe 20) hat das Anhalten und Fortsetzen keinen
-Zweck mehr: Unter WASI setzt `_start` nach jedem Anhaltepunkt sofort fort,
-und `fd_read` und `poll_oneoff` blockieren ohnehin. Der Scheduler kostet aber
-viel: Das Hauptprogramm und alles, was schreibt, liest, `Delay` oder `Halt`
-erreicht, ist anhaltefähig. Solche Routinen werden als Dispatch-Schleife
-übersetzt, legen alle Variablen im Frame ab und prüfen nach jedem Aufruf das
-Global `globalState`. Zudem liest jedes `Write` auf die Konsole die Uhr.
-Nach der Etappe sind die Anhaltepunkte gewöhnliche Aufrufe. Die
-Dispatch-Schleife bleibt nur für Routinen mit `goto`. Das Verhalten der
-Programme ändert sich nicht. Gehört noch zu Version 0.5.0 (unveröffentlicht).
-
-**Entscheidungen:**
-
-- **Anhaltepunkte werden direkte Aufrufe:**
-  - `Delay` wartet über `poll_oneoff`, mit einer neuen Routine `_Sleep(MS)`
-    im Interface von `rtl/system.pas` (Name mit `_`, RTL ohne Dopplungen).
-    `rtl/crt.pas` ruft sie auf.
-  - `Read` auf `Input` liest direkt über `fd_read`.
-  - `Terminate` ruft `_ProcExit(Code)` direkt.
-  - Die Zeitscheibe bei Ausgaben fällt weg (`YieldMs`, `LastYield`, `NowMs`
-    in `_WriteEnd`). Die Konsole wird weiterhin nach jedem `Write`/`WriteLn`
-    geleert.
-- **`_start`** ist das Hauptprogramm selbst, ohne Treiberschleife. Schon heute
-  gilt das ohne System-Unit.
-- **`_exit(code, line)`** bleibt als Export, denn `runner` ruft ihn nach einem
-  Trap. Er setzt den Schatten-Stack zurück und ruft `_ErrorExit` direkt.
-  Exit-Prozeduren dürfen danach weiterhin `ReadLn` und `Delay` benutzen; sie
-  blockieren dann einfach (`testdata/etappe16/exitdelay.pas` bleibt grün).
-- **Abbruch über `ctx`** hängt nicht am Scheduler. `runner` nutzt
-  `WithCloseOnContextDone` von wazero, das auch in Schleifen ohne
-  Anhaltepunkt greift. Ein Test bestätigt das: eine Endlosschleife ohne
-  Ausgabe, mit Abbruch über `ctx`.
-- **Auswertungsreihenfolge bleibt:** Aufrufe stehen in der IR weiter nur auf
-  Anweisungsebene. Die Abweichung „Funktionsaufrufe vor dem übrigen Ausdruck“
-  (`docs/abweichungen.md`, Etappe 4) bleibt bestehen; nur ihre Begründung
-  ändert sich. Eine Rückkehr zur TP-Reihenfolge wäre ein eigener Umbau in
-  `ir.Lower` und ist nicht Teil dieser Etappe.
-- **`ForceFrame` bleibt** als Testhilfe (`TestForceFrame`): Jede Variable
-  muss sich weiter in den Frame legen lassen. Die Arbeitsregel
-  „Codegenerator auf den Scheduler auslegen“ wird dazu umformuliert und
-  begründet das mit `goto` und Static Links statt mit dem Scheduler.
-
-#### Was entfällt
-
-| Bereich | Entfällt |
-| --- | --- |
-| `check` | Intrinsic `_Suspend` (`BSuspend` in `universe.go`, `builtin.go`) |
-| `ir` | `Suspend`, `Func.Suspendable`, `FuncSig.Suspendable`, `Module.SuspendAction` und die Suche danach in `lower.go`; Kommentare zu „anhaltefähig“ (`lower.go`, `localInits`; Entwurfsregeln im Kopf von `ir.go` ohne Scheduler) |
-| `analysis` | `MarkSuspendable`, `hasSuspend`, die Wurzel `SuspendAction` in `Prune`; `TestMarkSuspendable*`. Paketkommentar ohne Anhaltefähigkeit |
-| `codegen` | in `dispatch.go`: Zustände `stateNormal`/`stateUnwinding`/`stateRewinding`, `resumePoint`, Segmente vor Aufrufen, `unwind`, `suspend`, `driver`, `driverFor`, `suspendHalt`. `exitDriver` wird zu einer kleinen Hülle ohne Schleife. In `codegen.go`: `stateSlot`, der Fall `f.Suspendable` in `layout`, die Prüfung auf `stateRewinding` im Prolog, `analysis.MarkSuspendable`. Die Globalen `globalState` bis `globalResume` und ihre Exporte `__sched_*` |
-| `rtl/system.pas` | `_Suspend`, `Suspend`, `_SuspendAction`, die Konstanten `Suspend*`, `YieldMs`, `LastYield`; `NowMs`, falls nichts anderes es braucht. Kopfkommentar (Intrinsics, unterste Schicht) und Abschnitt „Scheduler“ |
-| `rtl/crt.pas` | `_Suspend(2, MS)` in `Delay`, Kopfkommentar zu Anhaltepunkten |
-
-`dispatch.go` behält nur die Dispatch-Schleife für `goto`.
-`isDispatch(f)` ist dann `f.HasGoto`. Segmente gibt es nur noch an
-Blockgrenzen; Locals bleiben WASM-Locals.
-
-#### Tests
-
-- Alle bisherigen Testprogramme laufen mit unveränderter Ausgabe. Dazu
-  gehören die Programme, die früher den Scheduler prüften:
-  `etappe8/anhalten`, `etappe8/zeitscheiben`, `etappe8/readkey`,
-  `etappe16/anhalten` und `etappe16/exitdelay`. Sie bleiben als
-  Regressionstests für Rekursion mit Eingabe, lange Ausgaben, indirekte
-  Aufrufe und Exit-Prozeduren.
-- `TestDelayWaits` bleibt (Kommentar: wartet über `poll_oneoff`).
-- Neu in `compiler`: Ein übersetztes Programm mit `ReadLn`, `Delay` und
-  `Halt` exportiert nur noch `memory`, `_start`, `_exit` und `__rt_*`,
-  keine `__sched_*`.
-- Neu in `runner`: Eine Endlosschleife ohne Ausgabe endet bei Abbruch von
-  `ctx` mit einem Fehler, nach kurzer Zeit.
-- Neu in `codegen` oder `compiler`: Ein Programm ohne `goto`, das
-  `WriteLn` und `ReadLn` benutzt, enthält keine Dispatch-Schleife
-  (kein `br_table` im Hauptprogramm).
-- `TestForceFrame` bleibt grün.
-- Im Bericht stehen Modulgröße und Laufzeit vorher und nachher für einige
-  Testprogramme, zum Beispiel `etappe8/zeitscheiben` und eines mit viel
-  Rechenarbeit. Das ist eine Messung, kein Akzeptanzkriterium.
-- Prüfung am Ende: `grep -rn 'Suspend\|unwind\|rewind\|__sched'` in
-  `compiler/`, `rtl/` und `runner/` findet nichts mehr.
-
-#### Doku
-
-- `PLAN.md`:
-  - Abschnitt „Scheduler und anhaltefähige Prozeduren“ wird zu „`goto` und
-    `label`“, mit kurzem Hinweis, dass es bis Etappe 20 einen Scheduler gab.
-  - Vereinfachungen: `goto` „über eine Dispatch-Schleife“ (ohne Verweis auf
-    den Scheduler).
-  - Speicheraufteilung: Schatten-Stack ohne „Frames anhaltefähiger
-    Prozeduren“.
-  - Repo-Struktur: `analysis/` ohne Anhaltefähigkeit.
-  - Arbeitsregel zum Codegenerator, wie unter Entscheidungen.
-  - Die Etappe mit Erledigt-Notiz nach `docs/etappen.md`, Zeile in der
-    Übersichtstabelle, „Zweiundzwanzig Etappen (0 bis 21)“.
-- `CLAUDE.md`:
-  - Arbeitsregel zum Codegenerator.
-  - Pipeline: `analysis` ohne `MarkSuspendable`, `codegen` mit
-    Dispatch-Schleife nur für `goto`.
-  - Liste der Intrinsics ohne `_Suspend`.
-  - Prozedurale Typen ohne „anhaltefähig“.
-  - Unterste RTL-Schicht ohne „Anhaltepunkte“.
-- `docs/abweichungen.md`:
-  - Zeilen 8 „Anhaltepunkte“, „Fortsetzen“ und „WASI-Treiber“ als
-    „überholt durch Etappe 21“.
-  - Zeile 4 „Auswertungsreihenfolge“: neue Begründung.
-  - Zeile 16 „Exit-Prozeduren“: „dürfen anhalten“ wird „dürfen `ReadLn`
-    und `Delay` benutzen“.
-- `docs/units.md`: Stellen, die bei `Delay`, `ReadKey`, `Write` oder `Halt`
-  vom Anhalten sprechen.
-- `README.md`, falls dort der Scheduler erwähnt ist.
-- `CHANGELOG.md` unter 0.5.0:
-  - Scheduler entfernt.
-  - Keine `__sched_*`-Exporte mehr.
-  - Kleinere und schnellere Module.
-  - Keine Änderung der Sprache.
-
-**Fertig, wenn:** es keine anhaltefähigen Funktionen, keinen Intrinsic
-`_Suspend` und keine `__sched_*`-Globalen mehr gibt; die Dispatch-Schleife
-nur noch Routinen mit `goto` betrifft; alle Testprogramme mit unveränderter
-Ausgabe grün sind; `Delay` wartet und Abbruch über `ctx` weiter
-funktioniert.
 
 ## Arbeitsregeln für Claude Code
 
@@ -437,7 +297,7 @@ funktioniert.
 - **Abhängigkeiten:** nur Go-Standardbibliothek im Paket `compiler`; wazero nur in `runner` und `cmd`. Nichts weiteres ohne Rückfrage.
 - **WASM-Tauglichkeit des Compilers:** kein `os/exec`, keine cgo-Abhängigkeiten, Dateizugriff im Compiler nur über ein `fs.FS`-artiges Interface, damit Quelltexte aus dem Speicher kommen können. Beide `GOOS=js`- und `GOOS=wasip1`-Builds in jedem Test-Lauf prüfen.
 - **Fehlermeldungen:** Format `datei.pas(zeile,spalte): Error NN: Text`, angelehnt an TP. Abbruch beim ersten Fehler.
-- **Codegenerator von Anfang an auf den Scheduler auslegen:** IR immer als CFG; jede Variable muss sich wahlweise in den Frame auslagern lassen. Auch wenn die Zustandsmaschinen erst in Etappe 8 kommen.
+- **Codegenerator mit CFG und auslagerbaren Variablen:** IR immer als CFG (Dispatch-Schleife für `goto`); jede Variable muss sich wahlweise in den Frame auslagern lassen (Static Links, `@x`, `var`-Parameter; geprüft mit `TestForceFrame`). Bis Etappe 20 verlangte das auch der Scheduler.
 - **Keine eigenmächtigen Erweiterungen** des Sprachumfangs. Im Zweifel das Verhalten von TP 5.0 nachbilden und Abweichungen in `docs/abweichungen.md` festhalten.
 - **Keine Raterei bei TP-Verhalten:** Wenn das genaue Verhalten unklar ist (Ausgabeformat, Randfälle), eine plausible Annahme treffen, im Code mit `// TP-ANNAHME:` markieren und im Bericht nennen.
 - **Laufzeit in Pascal bevorzugen.** Neue Laufzeitfunktionen zuerst in `rtl/*.pas` schreiben; nur wenn das nicht geht, als Intrinsic in Go/WASM.

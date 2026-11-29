@@ -1,5 +1,5 @@
 // Package codegen übersetzt die IR in ein WebAssembly-Modul für das Ziel
-// Ablage der Variablen, Frames auf dem Schatten-Stack, Static Links,
+// wasip1: Ablage der Variablen, Frames auf dem Schatten-Stack, Static Links,
 // strukturierter Kontrollfluss, Speicheraufteilung und Laufzeitfehler.
 package codegen
 
@@ -7,7 +7,6 @@ import (
 	"math"
 	"path"
 
-	"github.com/lehrcode/tpwa/compiler/internal/analysis"
 	"github.com/lehrcode/tpwa/compiler/internal/ir"
 	"github.com/lehrcode/tpwa/compiler/internal/types"
 	"github.com/lehrcode/tpwa/compiler/internal/wasm"
@@ -16,8 +15,8 @@ import (
 // Options steuert die Codegenerierung.
 type Options struct {
 	// ForceFrame legt alle Pascal-Variablen in den Frame statt in WASM-Locals.
-	// Das prüft, dass jede Variable auslagerbar ist (Voraussetzung für die
-	// anhaltefähigen Prozeduren aus Etappe 8).
+	// Das prüft, dass jede Variable auslagerbar ist (Static Links, @x, var-
+	// Parameter); bis Etappe 20 brauchte das auch der Scheduler.
 	ForceFrame bool
 	// NoLines lässt Name Section und tpwa.lines weg.
 	NoLines bool
@@ -31,17 +30,10 @@ const (
 	globalFile = 2 // Datei der aktuellen Anweisung (Index in tpwa.lines)
 	globalLine = 3 // Zeile der aktuellen Anweisung
 	globalFunc = 4 // Funktionsindex der aktuellen Prozedur
-
-	// Scheduler (dispatch.go)
-	globalState  = 5 // 0 normal, 1 unwinding, 2 rewinding
-	globalReason = 6 // Grund des Anhaltens
-	globalArg    = 7 // Argument des Anhaltens
-	globalResume = 8 // Ergebnis des Hosts beim Fortsetzen
 )
 
 // GlobalExports sind die Namen der exportierten Globalen.
-var GlobalExports = [...]string{"", "__rt_code", "__rt_file", "__rt_line", "__rt_func",
-	"__sched_state", "__sched_reason", "__sched_arg", "__sched_resume"}
+var GlobalExports = [...]string{"", "__rt_code", "__rt_file", "__rt_line", "__rt_func"}
 
 // Generate erzeugt das Binärmodul.
 //
@@ -51,10 +43,9 @@ var GlobalExports = [...]string{"", "__rt_code", "__rt_file", "__rt_line", "__rt
 // Schatten-Stack, der von seinem Ende nach unten wächst, dahinter der Heap
 // (rtl/system.pas, wächst mit memory.grow).
 func Generate(m *ir.Module, opts Options) []byte {
-	analysis.MarkSuspendable(m)
 	mod := &wasm.Module{}
 	g := &generator{m: m, mod: mod, opts: opts, funcIndex: map[*ir.Func]uint32{}, hostIndex: map[*ir.Host]uint32{},
-		spill: map[*ir.Var]int64{}, frameSize: map[*ir.Func]int64{}, stateSlot: map[*ir.Func]int64{}}
+		spill: map[*ir.Var]int64{}, frameSize: map[*ir.Func]int64{}}
 
 	// Importe in Reihenfolge der ersten Verwendung: Aufrufe, dann Einträge
 	// der Funktionstabelle (external-Routinen, Etappe 17)
@@ -99,7 +90,7 @@ func Generate(m *ir.Module, opts Options) []byte {
 	i32 := func(v int64) wasm.Global {
 		return wasm.Global{Type: wasm.I32, Mutable: true, Init: wasm.AppendS32([]byte{wasm.OpI32Const}, int32(v))}
 	}
-	mod.Globals = []wasm.Global{i32(g.stackTop), i32(0), i32(0), i32(0), i32(0), i32(0), i32(0), i32(0), i32(0)}
+	mod.Globals = []wasm.Global{i32(g.stackTop), i32(0), i32(0), i32(0), i32(0)}
 	if len(m.Data) > 0 {
 		mod.Data = []wasm.Data{{Offset: ir.DataBase, Bytes: m.Data}}
 	}
@@ -112,27 +103,36 @@ func Generate(m *ir.Module, opts Options) []byte {
 	for _, f := range m.Funcs {
 		mod.Funcs = append(mod.Funcs, g.function(f))
 	}
-	start := g.funcIndex[m.Main]
-	if m.SuspendAction != nil {
-		start = uint32(len(mod.Imports) + len(mod.Funcs))
-		mod.Funcs = append(mod.Funcs, g.driver())
-	}
 	mod.Exports = []wasm.Export{
 		{Name: "memory", Kind: wasm.ExportMemory, Index: 0},
-		{Name: "_start", Kind: wasm.ExportFunc, Index: start},
+		{Name: "_start", Kind: wasm.ExportFunc, Index: g.funcIndex[m.Main]},
 	}
 	if m.ErrorExit != nil {
 		mod.Exports = append(mod.Exports, wasm.Export{Name: "_exit", Kind: wasm.ExportFunc,
 			Index: uint32(len(mod.Imports) + len(mod.Funcs))})
-		mod.Funcs = append(mod.Funcs, g.exitDriver())
+		mod.Funcs = append(mod.Funcs, g.exitFunc())
 	}
-	for i := globalCode; i <= globalResume; i++ {
+	for i := globalCode; i <= globalFunc; i++ {
 		mod.Exports = append(mod.Exports, wasm.Export{Name: GlobalExports[i], Kind: wasm.ExportGlobal, Index: uint32(i)})
 	}
 	if !opts.NoLines {
 		mod.Customs = append(mod.Customs, g.nameSection(), g.linesSection())
 	}
 	return mod.Encode()
+}
+
+// exitFunc erzeugt den Export _exit(code, line): Nach einem Laufzeitfehler
+// (Trap) ruft der Host ihn auf. Er setzt den Schatten-Stack zurück und ruft
+// die Laufzeit _ErrorExit (Exit-Prozeduren, Programmende über proc_exit).
+func (g *generator) exitFunc() *wasm.Func {
+	var c wasm.Code
+	c.I32Const(int32(g.stackTop))
+	c.Index(wasm.OpGlobalSet, globalSP)
+	c.Index(wasm.OpLocalGet, 0)
+	c.Index(wasm.OpLocalGet, 1)
+	c.Index(wasm.OpCall, g.funcIndex[g.m.ErrorExit])
+	c.Op(wasm.OpEnd)
+	return &wasm.Func{Type: g.mod.TypeIndex(wasm.FuncType{Params: []wasm.ValType{wasm.I32, wasm.I32}}), Code: c.B}
 }
 
 type generator struct {
@@ -146,8 +146,6 @@ type generator struct {
 	// spill: Indirect-Variablen, auf die innere Prozeduren zugreifen; ihre
 	// Adresse liegt zusätzlich an diesem Offset im Frame.
 	spill map[*ir.Var]int64
-	// stateSlot: Offset des gesicherten Segments anhaltefähiger Funktionen.
-	stateSlot map[*ir.Func]int64
 }
 
 func valType(t ir.ValType) wasm.ValType {
@@ -182,10 +180,11 @@ func (g *generator) layout(f *ir.Func) {
 		switch v.Storage {
 		case ir.Undecided:
 			switch {
-			case f.Suspendable:
-				// alle Variablen überdauern das Anhalten im Frame
-				v.Storage = ir.Frame
-			case v.Temp:
+			case v.Temp && !v.Addressed:
+				// Ein Hilfswert, dessen Adresse genommen wird (z. B. über
+				// fnState.addressed), muss in den Frame. Bis Etappe 20 fiel
+				// das nicht auf, weil fast alle Routinen anhaltefähig waren
+				// und ohnehin alles im Frame ablegten.
 				v.Storage = ir.Local
 			case !v.Scalar || v.Addressed || g.opts.ForceFrame || v.Mem == ir.MemComp:
 				// Comp-Variablen liegen im Speicher, damit Int64 ↔ Comp
@@ -206,9 +205,6 @@ func (g *generator) layout(f *ir.Func) {
 				g.spill[v] = place(4, 4)
 			}
 		}
-	}
-	if f.Suspendable {
-		g.stateSlot[f] = place(4, 4)
 	}
 	if size == 0 && f.HasNested {
 		size = 16 // innere Prozeduren brauchen eine Frame-Adresse
@@ -288,13 +284,6 @@ func (g *generator) function(f *ir.Func) *wasm.Func {
 		c.Op(wasm.OpEnd)
 		c.Index(wasm.OpLocalGet, fg.fp)
 		c.Index(wasm.OpGlobalSet, globalSP)
-		if f.Suspendable {
-			// Beim Fortsetzen stehen die Parameter schon (womöglich verändert) im Frame.
-			c.Index(wasm.OpGlobalGet, globalState)
-			c.I32Const(stateRewinding)
-			c.Op(wasm.OpI32Ne)
-			c.Block(wasm.OpIf, wasm.BlockEmpty)
-		}
 		for _, v := range f.Vars {
 			switch {
 			case v.Param >= 0 && v.Storage == ir.Frame:
@@ -306,9 +295,6 @@ func (g *generator) function(f *ir.Func) *wasm.Func {
 				c.Index(wasm.OpLocalGet, uint32(v.Param))
 				c.Mem(wasm.OpI32Store, 2, uint32(g.spill[v]))
 			}
-		}
-		if f.Suspendable {
-			c.Op(wasm.OpEnd)
 		}
 	}
 
