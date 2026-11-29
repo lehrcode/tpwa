@@ -768,7 +768,7 @@ func (c *checker) binary(e *ast.BinaryExpr) TypeAndValue {
 	case lexer.Eq, lexer.Ne, lexer.Lt, lexer.Le, lexer.Gt, lexer.Ge:
 		res.Type = types.Boolean
 		// Ein Literal mit einem Zeichen gegenüber einem WideChar wird selbst
-		// WideChar; verglichen wird dann ordinal (PLAN.md, Etappe 14).
+		// WideChar; verglichen wird dann ordinal (docs/etappen.md, Etappe 14).
 		if isWide(x.Type) {
 			y = c.wideLiteral(y, e.Y)
 		} else if isWide(y.Type) {

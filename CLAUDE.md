@@ -29,7 +29,7 @@ Standardroutinen oder `rtl/*.pas` mitpflegen.
   die Pascal-Testprogramme in `testdata/` und die Beispiele unter `web/beispiele/`.
 - **RTL ohne Dopplungen:** Hilfsroutinen, die mehrere Units brauchen, stehen einmal in `rtl/system.pas` (Interface,
   Name mit `_`), nicht per `{$I}` in jeder Unit: eingebundener Code würde je Unit erneut übersetzt.
-- **PLAN.md und `docs/abweichungen.md` pflegen:** erledigte Etappen abhaken, Entscheidungen festhalten.
+- **PLAN.md, `docs/etappen.md` und `docs/abweichungen.md` pflegen:** Entscheidungen festhalten; erledigte Etappen nach `docs/etappen.md` verschieben, in PLAN.md nur die Übersichtstabelle.
 
 ## Typabbildung und Speichermodell (Kurzfassung)
 
@@ -114,4 +114,4 @@ Browser: `cmd/pascaljs` (nur `GOOS=js GOARCH=wasm`) legt `pascalCompile` an; `we
 
 Server: `pascal serve` (`cmd/pascal/serve.go`) liest JSON-Anfragen zeilenweise und antwortet je Zeile; Prüfen,
 Übersetzen und Antworten liegen in `internal/compilereq`. Der Compiler läuft nativ im Prozess, geschützt durch
-`compiler.Limits` und ein Zeitlimit je Anfrage (PLAN.md, Etappe 13).
+`compiler.Limits` und ein Zeitlimit je Anfrage (docs/etappen.md, Etappe 13).

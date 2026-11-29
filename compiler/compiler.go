@@ -240,7 +240,7 @@ func compile(ctx context.Context, mainFile string, opts Options, emit bool) (res
 	if err != nil {
 		return nil, diagnostic(err)
 	}
-	// Nur erreichbare Routinen ins Modul (PLAN.md, Etappe 18)
+	// Nur erreichbare Routinen ins Modul (docs/etappen.md, Etappe 18)
 	analysis.Prune(m)
 	if err := ctx.Err(); err != nil {
 		return nil, err

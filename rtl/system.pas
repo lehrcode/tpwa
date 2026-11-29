@@ -37,7 +37,7 @@ var
 { Uhr in Nanosekunden: Id 0 = Echtzeit seit 1. 1. 1970 (UTC), 1 = monoton. }
 function _Clock(Id: LongInt): Real;
 
-{ UTF-8-Hilfsfunktionen (PLAN.md, Etappe 14). "Zeichen" heisst Unicode-
+{ UTF-8-Hilfsfunktionen (docs/etappen.md, Etappe 14). "Zeichen" heisst Unicode-
   Codepoint; ungueltige Bytefolgen zaehlen nach der Unicode-Empfehlung
   (maximal subpart) je Abschnitt als ein Zeichen #$FFFD, ebenso Zeichen ab
   U+10000. Indizes sind wie bei Copy 1-basiert. }

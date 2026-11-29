@@ -1,4 +1,4 @@
-{ Unit Dos von WasmPascal (PLAN.md, Etappen 7 und 15).
+{ Unit Dos von WasmPascal (docs/etappen.md, Etappen 7 und 15).
 
   Datum und Uhrzeit kommen aus der Uhr des Ziels (System._Clock) und gelten
   in Ortszeit: Den Versatz zu UTC liest die Unit beim Start aus der

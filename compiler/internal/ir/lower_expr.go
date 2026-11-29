@@ -615,7 +615,7 @@ func (s *fnState) emitCallOf(call *check.Call, args []ast.Expr, dst *Var) {
 
 // emitIndirect erzeugt einen Aufruf über eine Prozedurvariable. Der
 // Tabellenindex kommt in einen Hilfswert, damit ein Fortsetzen nach dem
-// Anhalten dieselbe Routine trifft (PLAN.md, Etappe 16); nil ist
+// Anhalten dieselbe Routine trifft (docs/etappen.md, Etappe 16); nil ist
 // Runtime error 216.
 func (s *fnState) emitIndirect(call *check.Call, args []ast.Expr, dst *Var) {
 	idx := s.temp(types.LongInt)

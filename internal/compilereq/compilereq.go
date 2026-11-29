@@ -1,5 +1,5 @@
 // Package compilereq setzt das JSON-Protokoll des Compiler-Servers um
-// (pascal serve, PLAN.md Etappe 13): eine Anfrage mit Quelltexten lesen und
+// (pascal serve, docs/etappen.md, Etappe 13): eine Anfrage mit Quelltexten lesen und
 // prüfen, mit compiler.Compile übersetzen und die Antwort bauen.
 //
 // Quelltexte kommen ausschließlich aus der Anfrage (Feld files, als

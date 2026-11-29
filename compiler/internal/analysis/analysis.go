@@ -90,7 +90,7 @@ func hasSuspend(f *ir.Func) bool {
 }
 
 // Reachable bestimmt die von den Wurzeln aus über ir.Call erreichbaren
-// Funktionen (PLAN.md, Etappe 18). Wurzeln sind das Hauptprogramm, die vom
+// Funktionen (docs/etappen.md, Etappe 18). Wurzeln sind das Hauptprogramm, die vom
 // Codegenerator selbst aufgerufenen Laufzeitroutinen (SuspendAction,
 // ResumeAction, ErrorExit) und jede Routine der Funktionstabelle (ihre
 // Adresse wird genommen; indirekte Aufrufe brauchen deshalb keine eigene
@@ -128,7 +128,7 @@ func Reachable(m *ir.Module) map[*ir.Func]bool {
 
 // Prune kürzt Module.Funcs auf die erreichbaren Funktionen; die Reihenfolge
 // der Deklaration bleibt. Nicht erreichbare Routinen landen nicht im Modul
-// (PLAN.md, Etappe 18). Die Typprüfung ist davon nicht betroffen: Sie lief
+// (docs/etappen.md, Etappe 18). Die Typprüfung ist davon nicht betroffen: Sie lief
 // vor dem Lowering und meldet Fehler auch in ungenutzten Routinen.
 func Prune(m *ir.Module) {
 	reach := Reachable(m)

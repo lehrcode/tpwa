@@ -1,6 +1,6 @@
 program TotFehler;
 { Die Routine wird nie aufgerufen; der Typfehler in ihr muss trotzdem
-  gemeldet werden (Typprüfung bleibt vollständig, PLAN.md Etappe 18). }
+  gemeldet werden (Typprüfung bleibt vollständig, docs/etappen.md, Etappe 18). }
 procedure WirdNieGerufen;
 var X: Integer;
 begin

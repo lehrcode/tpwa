@@ -104,7 +104,7 @@ func Lower(prog *ast.Program, system *ast.Unit, info *check.Info, opts Options) 
 	}
 	// Hauptprogramm: erst die Initialisierungen, am Ende _Halt(0) (im exit-Block)
 	l.mainInits = inits
-	// Rümpfe erst übersetzen, wenn sie erreicht werden (PLAN.md, Etappe 18):
+	// Rümpfe erst übersetzen, wenn sie erreicht werden (docs/etappen.md, Etappe 18):
 	// Wurzeln sind das Hauptprogramm, die Laufzeitroutinen des Codegenerators
 	// und jede Routine der Funktionstabelle (auch aus typisierten Konstanten
 	// in der Deklarationsphase).

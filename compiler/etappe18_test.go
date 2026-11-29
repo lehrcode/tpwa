@@ -8,7 +8,7 @@ import (
 	"testing/fstest"
 )
 
-// etappe18: Nur erreichbare Routinen landen im Modul (PLAN.md, Etappe 18).
+// etappe18: Nur erreichbare Routinen landen im Modul (docs/etappen.md, Etappe 18).
 
 // modSections liest Import- und Funktionsnamen-Section eines WASM-Moduls.
 func modSections(t *testing.T, wasm []byte) (imports []string, funcNames []string) {
