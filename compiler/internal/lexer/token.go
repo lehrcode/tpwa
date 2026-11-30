@@ -221,4 +221,6 @@ type Token struct {
 	CodePoint rune
 	// IOChecks ist der Zustand des Schalters {$I+}/{$I-} an dieser Stelle.
 	IOChecks bool
+	// StrictVarStrings ist der Zustand von {$V+}/{$V-} (Etappe 22a).
+	StrictVarStrings bool
 }

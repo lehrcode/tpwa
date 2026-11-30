@@ -84,7 +84,7 @@ func TestFilePosition(t *testing.T) {
 
 func TestDefines(t *testing.T) {
 	d := NewDefines("Debug")
-	if !d.Defined("DEBUG") || !d.Defined("ver50") || !d.Defined("TPWA") || d.Defined("MSDOS") {
+	if !d.Defined("DEBUG") || !d.Defined("ver60") || !d.Defined("TPWA") || d.Defined("MSDOS") {
 		t.Errorf("Defines = %v", d)
 	}
 	c := d.Clone()

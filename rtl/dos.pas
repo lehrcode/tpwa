@@ -25,7 +25,20 @@ const
   Archive = $20;
   AnyFile = $3F;
 
+  { Dateimodi in FileRec.Mode und TextRec.Mode }
+  fmClosed = _fmClosed;
+  fmInput = _fmInput;
+  fmOutput = _fmOutput;
+  fmInOut = _fmInOut;
+
 type
+  { Die Laufzeit-Records der Dateien (Etappe 22a), fuer TextRec(F).Mode und
+    aehnliche Zugriffe. Anders als in TP ist Name ein string, und es gibt
+    keine Zeiger auf Treiberroutinen (OpenFunc usw.) und kein UserData. }
+  TextBuf = _TTextBuf;
+  FileRec = _TFileRec;
+  TextRec = _TTextRec;
+
   PathStr = string;
   DirStr = string;
   NameStr = string;

@@ -165,6 +165,7 @@ func Check(file ast.File, conf Config) (info *Info, err error) {
 			Scopes:    map[ast.Node]*types.Scope{},
 		},
 		maxStaticData: conf.MaxStaticData,
+		strictVar:     true,
 		ctx:           conf.Ctx,
 		imports:       map[string]string{},
 	}
@@ -266,6 +267,9 @@ type checker struct {
 	self    *selfCtx
 	module  any
 	methods []*types.Method
+
+	// strictVar ist {$V+} an der aktuellen Anweisung (Etappe 22a).
+	strictVar bool
 }
 
 // canceled bricht die Prüfung ab, wenn ctx abgelaufen ist; Check liefert

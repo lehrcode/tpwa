@@ -1,12 +1,11 @@
 # CLAUDE.md – Turbo Pascal WebAssembly (TPWA)
 
-Turbo-Pascal-5.0-Compiler mit den Objekten aus TP 5.5 (plus einige TP-6.0-/TP-7-/Delphi-Erweiterungen) nach
-WebAssembly, geschrieben in Go.
+Turbo-Pascal-6.0-Compiler (plus einige TP-7-/Delphi-Erweiterungen) nach WebAssembly, geschrieben in Go.
 Modul `github.com/lehrcode/tpwa`, CLI `pascal` (`build` | `run` | `check` | `serve`).
 
 **Verbindlich ist [PLAN.md](PLAN.md).** Diese Datei fasst nur die Arbeitsregeln und die Typabbildung zusammen;
-bei Widerspruch gilt PLAN.md. Abweichungen von TP 5.0 stehen in `docs/abweichungen.md`.
-`docs/units.md` ist die Referenz der Units System, Crt und Dos für Programmierer; bei Änderungen an
+bei Widerspruch gilt PLAN.md. Abweichungen von TP 6.0 stehen in `docs/abweichungen.md` (nach Themen, ohne Verlauf).
+`docs/units.md` ist die Referenz der Units System, Crt, Dos und Strings für Programmierer; bei Änderungen an
 Standardroutinen oder `rtl/*.pas` mitpflegen. `docs/objekte.md` beschreibt die Objekte (Etappe 22).
 
 ## Arbeitsregeln
@@ -24,7 +23,7 @@ Standardroutinen oder `rtl/*.pas` mitpflegen. `docs/objekte.md` beschreibt die O
 - **Fehlermeldungen:** `datei.pas(zeile,spalte): Error NN: Text`, Abbruch beim ersten Fehler.
 - **Codegenerator mit CFG und auslagerbaren Variablen:** IR immer als CFG; jede Variable muss sich in den Frame auslagern lassen
   (`TestForceFrame`).
-- **Keine eigenmächtigen Spracherweiterungen.** Im Zweifel TP 5.0 nachbilden, Abweichungen in `docs/abweichungen.md`.
+- **Keine eigenmächtigen Spracherweiterungen.** Im Zweifel TP 6.0 nachbilden, Abweichungen in `docs/abweichungen.md`.
 - **Unklares TP-Verhalten:** plausible Annahme treffen, im Code mit `// TP-ANNAHME:` markieren, im Bericht nennen.
 - **Laufzeit in Pascal bevorzugen** (`rtl/*.pas`); Intrinsics in Go/WASM nur, wenn es nicht anders geht.
 - **Sprache im Code:** Bezeichner englisch (Go-Code und `rtl/*.pas`), Kommentare und Doku deutsch. Ausgenommen sind
@@ -65,7 +64,8 @@ Standardroutinen oder `rtl/*.pas` mitpflegen. `docs/objekte.md` beschreibt die O
   `Low`/`High`, `const`-Parameter, `for … in` (mit `WideChar` zeichenweise), Funktionsaufrufe als Anweisung (immer), strukturierte
   Funktionsergebnisse wie Delphi 1.0, `WideChar` (Delphi 2.0), `SmallInt`, `Int64`, `external`, `PChar` mit erweiterter Syntax
   und Unit `Strings` (TP 7), initialisierte Variablen (global wie Delphi, lokal je Aufruf als eigene Erweiterung),
-  `inherited`/`private`/`Fail` (TP 6.0) und `public` (TP 7) bei Objekten.
+  `public` (TP 7) bei Objekten. `{$V-}` (lockere String-`var`-Parameter) und `SetTextBuf` wirken seit Etappe 22a;
+  `TextRec`/`FileRec` der Unit Dos sind die Laufzeit-Records `_TTextRec`/`_TFileRec` aus dem Interface von `rtl/system.pas`.
 - **Objekte (Etappe 22, TP 5.5):** `types.Object`/`types.Method`, Methoden stehen in keinem Scope (`Proc.Method`,
   `Proc.Self`). `check/object.go`: Auflösung ohne Präfix with → lokale Bezeichner → Felder/Methoden über Self →
   übrige (`memberLookup`), Felder über Self laufen über `Info.WithRecs`/`Info.Self`; Methodenaufrufe sind `Call`

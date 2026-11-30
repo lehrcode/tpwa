@@ -54,8 +54,9 @@ type Lexer struct {
 }
 
 // defaultSwitches sind die Voreinstellungen der Schalter von TP 5.0 (A kam
-// mit 5.0 dazu). Außer I haben sie keine Wirkung, werden aber für {$IFOPT}
-// mitgeführt; {$A-} ändert die Ausrichtung nicht (docs/abweichungen.md).
+// mit 5.0 dazu). Außer I und V (Etappe 22a) haben sie keine Wirkung, werden
+// aber für {$IFOPT} mitgeführt; {$A-} ändert die Ausrichtung nicht
+// (docs/abweichungen.md).
 var defaultSwitches = map[byte]bool{
 	'A': true, 'B': false, 'D': true, 'E': true, 'F': false, 'I': true, 'L': true,
 	'N': false, 'R': false, 'S': true, 'T': false, 'V': true,
@@ -127,6 +128,7 @@ func (l *Lexer) Next() (Token, error) {
 		return Token{}, err
 	}
 	tok.IOChecks = l.switches['I']
+	tok.StrictVarStrings = l.switches['V']
 	l.prev = tok.Kind
 	return tok, nil
 }

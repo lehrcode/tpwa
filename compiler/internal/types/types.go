@@ -462,7 +462,7 @@ var Nil Type = NilType{}
 // TTextRec in rtl/system.pas passen (geprüft in den Tests des Compilers).
 const (
 	FileRecSize = 272 // Handle, Mode, RecSize, Reserve, Name
-	TextRecSize = 528 // Handle, Mode, BufPos, BufEnd, Name, Puffer mit 256 Byte
+	TextRecSize = 536 // Handle, Mode, BufPos, BufEnd, Name, BufSize, BufPtr, Puffer mit 256 Byte
 )
 
 // File ist file, file of Elem oder Text.

@@ -96,7 +96,20 @@ func (s *fnState) builtin(at ast.Node, b *types.Builtin, args []ast.Expr) Expr {
 		s.read(args, b.ID == check.BReadLn)
 		return nil
 	case check.BAssign:
-		s.callRtl("_Assign", nil, s.designator(args[0]), s.strAddr(args[1]))
+		name := "_Assign"
+		if s.typeOf(args[0]).(*types.File).Text {
+			name = "_AssignText" // mit eingebautem Puffer (Etappe 22a)
+		}
+		s.callRtl(name, nil, s.designator(args[0]), s.strAddr(args[1]))
+		return nil
+	case check.BSetTextBuf:
+		var size Expr
+		if len(args) == 3 {
+			size = arg(2)
+		} else {
+			size = IntConst{V: int32(s.typeOf(args[1]).Size())}
+		}
+		s.callRtl("_SetTextBuf", nil, s.designator(args[0]), s.place(args[1]), size)
 		return nil
 	case check.BReset, check.BRewrite:
 		f := s.typeOf(args[0]).(*types.File)

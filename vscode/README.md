@@ -1,7 +1,7 @@
 # TPWA Pascal – VS-Code-Extension
 
 Syntax-Highlighting für den Pascal-Dialekt von Turbo Pascal WebAssembly
-(TPWA): Turbo Pascal 5.0 mit Units, Direktiven (`{$DEFINE …}`, `{$I …}`),
+(TPWA): Turbo Pascal 6.0 mit Units, Direktiven (`{$DEFINE …}`, `{$I …}`),
 Kommentaren (`{ … }`, `(* … *)`), Strings mit `''`, Zeichenkonstanten
 (`#13`, `#$FF`, `^M`), Hexzahlen (`$FF`), reservierten Wörtern samt
 `object`/`constructor`/`destructor`/`inherited` und den Direktiven

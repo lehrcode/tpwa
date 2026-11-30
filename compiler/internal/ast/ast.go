@@ -28,10 +28,12 @@ func (b Base) Pos() source.Pos { return b.At }
 func At(pos source.Pos) Base { return Base{At: pos} }
 
 // StmtBase ist die Basis aller Anweisungen. IOChecks ist der Zustand von
-// {$I+}/{$I-} am Beginn der Anweisung.
+// {$I+}/{$I-} am Beginn der Anweisung, StrictVarStrings der von {$V+}/{$V-}
+// (Etappe 22a).
 type StmtBase struct {
 	Base
-	IOChecks bool
+	IOChecks         bool
+	StrictVarStrings bool
 }
 
 // ---------------------------------------------------------------------------

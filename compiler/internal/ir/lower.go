@@ -895,31 +895,8 @@ func (s *fnState) stmt(st ast.Stmt) {
 
 // ioChecks liefert den Zustand von {$I+}/{$I-} am Beginn einer Anweisung.
 func ioChecks(st ast.Stmt) bool {
-	switch st := st.(type) {
-	case *ast.EmptyStmt:
-		return st.IOChecks
-	case *ast.AssignStmt:
-		return st.IOChecks
-	case *ast.CallStmt:
-		return st.IOChecks
-	case *ast.IfStmt:
-		return st.IOChecks
-	case *ast.CaseStmt:
-		return st.IOChecks
-	case *ast.WhileStmt:
-		return st.IOChecks
-	case *ast.RepeatStmt:
-		return st.IOChecks
-	case *ast.ForStmt:
-		return st.IOChecks
-	case *ast.ForInStmt:
-		return st.IOChecks
-	case *ast.WithStmt:
-		return st.IOChecks
-	case *ast.GotoStmt:
-		return st.IOChecks
-	case *ast.LabeledStmt:
-		return st.IOChecks
+	if b, ok := ast.StmtBaseOf(st); ok {
+		return b.IOChecks
 	}
 	return true
 }

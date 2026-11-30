@@ -20,7 +20,7 @@ Objekttypen (`object`, Methoden, `virtual`, `inherited`) beschreibt
 [objekte.md](objekte.md).
 
 Zum Lesen der Signaturen: `var` heißt, dass eine Variable übergeben werden
-muss; Teile in `[ ]` sind optional. Abweichungen von Turbo Pascal 5.0 sind
+muss; Teile in `[ ]` sind optional. Abweichungen von Turbo Pascal 6.0 sind
 mit **Abweichung** markiert und in [abweichungen.md](abweichungen.md)
 begründet.
 
@@ -45,7 +45,7 @@ begründet.
 | `Single` | Gleitkomma einfacher Genauigkeit | 4 Byte |
 | `Pointer` | untypisierter Zeiger, `nil` | 4 Byte |
 | `PChar` | `^Char`: nullterminierter String wie in TP 7 (siehe unten) | 4 Byte |
-| `Text` | Textdatei | 528 Byte |
+| `Text` | Textdatei (Aufbau: `TextRec` in der Unit Dos) | 536 Byte |
 
 Dazu die Typkonstruktoren der Sprache: `string` und `string[n]` (immer
 256 Byte, höchstens 255 Bytes Text), `array`, `record`, `set of`, `file`,
@@ -121,7 +121,7 @@ end.
 
 #### Prozedurale Typen
 
-Wie in TP 5.0 kann eine Variable eine Prozedur oder Funktion aufnehmen:
+Wie in TP kann eine Variable eine Prozedur oder Funktion aufnehmen:
 
 ```pascal
 type
@@ -226,6 +226,7 @@ Schreibweise.
 | `Append(var F: Text)` | Öffnet eine Textdatei zum Anhängen. |
 | `Close(var F)` | Schreibt den Puffer und schließt die Datei. Nicht geschlossene Dateien verlieren ihren Puffer. |
 | `Flush(var F: Text)` | Schreibt den Puffer einer Textdatei. |
+| `SetTextBuf(var F: Text; var Buf [; Size: Word])` | `Buf` wird der Puffer von `F` (`Size` Byte, sonst `SizeOf(Buf)`; eingebaut sind 256 Byte). Am besten nach `Assign` und vor `Reset`/`Rewrite` aufrufen; noch nicht geschriebene Ausgabe wird vorher geleert, gelesene Eingabe verfällt. |
 | `Erase(var F)` | Löscht die Datei. |
 | `Rename(var F; NeuerName: string)` | Benennt die Datei um. |
 | `Seek(var F; N: LongInt)` | Setzt die Position auf Datensatz `N` (ab 0); nicht für Textdateien. |
@@ -433,7 +434,7 @@ Literal setzt nur den Zeiger; der Text bleibt schreibgeschützt.
 | Signatur | Beschreibung |
 | --- | --- |
 | `Halt[(Code: Word)]` | Beendet das Programm: setzt `ExitCode` auf `Code` (Standard 0), ruft die Exit-Prozeduren, schreibt `Output` und gibt `ExitCode` als Exit-Code zurück. |
-| `RunError[(Code: Word)]` | Beendet das Programm mit Laufzeitfehler `Code` (Standard 0) an der Stelle des Aufrufs (aus TP 5.0). |
+| `RunError[(Code: Word)]` | Beendet das Programm mit Laufzeitfehler `Code` (Standard 0) an der Stelle des Aufrufs. |
 | `Exit` | Verlässt die aktuelle Prozedur oder Funktion; im Hauptprogramm endet das Programm. |
 | `Break` | Verlässt die innerste Schleife (Erweiterung aus TP 7). |
 | `Continue` | Springt zum nächsten Durchlauf der innersten Schleife (Erweiterung aus TP 7). |
@@ -481,8 +482,8 @@ An der Grenze sind nur einfache Typen erlaubt: Ordinaltypen, `Boolean`,
 Zeiger (32 Bit), `Int64` und `Comp` (64 Bit), `Single` (`f32`) und die
 übrigen Real-Typen (`f64`). Strings, Records, Arrays und Mengen gehen nur als
 `var`- oder `const`-Parameter; der Host bekommt dann ihre Adresse (ein
-String ist ein Längenbyte, gefolgt von den Bytes). Externe Routinen halten
-nie an und lassen sich wie andere Routinen Prozedurvariablen zuweisen.
+String ist ein Längenbyte, gefolgt von den Bytes). Externe Routinen lassen
+sich wie andere Routinen Prozedurvariablen zuweisen.
 
 In Go stellt `runner.Options.Imports` die Funktionen bereit; über
 `runner.Memory` lesen und schreiben sie den Speicher des Programms:
@@ -503,7 +504,7 @@ keine eigenen Importe bereit. Fehler: 909 bei einem nicht erlaubten Typ,
 
 ### Nicht vorhanden
 
-Diese Bezeichner der System-Unit von TP 4.0 und 5.0 setzen das Speichermodell von
+Diese Bezeichner der System-Unit von TP setzen das Speichermodell von
 DOS voraus. Ihre Verwendung ergibt Error 902 (Not supported by TPWA):
 
 `CSeg`, `DSeg`, `SSeg`, `SPtr`, `PrefixSeg`, `FreePtr`, `FreeMin`,
@@ -577,6 +578,9 @@ Umgebungsvariablen. Fehler melden die Routinen in `DosError`, nicht über
 | `DateTime = record Year, Month, Day, Hour, Min, Sec: Word end` | Zerlegte Zeit für `PackTime`/`UnpackTime`. |
 | `SearchRec = record Fill; Attr: Byte; Time, Size: LongInt; Name: string end` | Ergebnis von `FindFirst`/`FindNext`; `Fill` ist intern. **Abweichung:** `Name` mit 255 Bytes (TP: 12). |
 | `DosError: Integer` | Fehler der letzten Routine: 0 ok, 2 Datei fehlt, 3 Pfad fehlt, 6 Datei nicht geöffnet, 18 keine weiteren Dateien. |
+| `fmClosed = $D7B0`, `fmInput = $D7B1`, `fmOutput = $D7B2`, `fmInOut = $D7B3` | Zustand einer Datei in `FileRec.Mode` bzw. `TextRec.Mode`. |
+| `FileRec = record Handle, Mode, RecSize, Access: LongInt; Name: string end` | Aufbau einer typisierten oder untypisierten Dateivariable: `FileRec(F).Name`. `Access` ist die Zugriffsart aus `FileMode`. |
+| `TextRec = record Handle, Mode, BufPos, BufEnd: LongInt; Name: string; BufSize: LongInt; BufPtr: ^TextBuf; Buffer: TextBuf end` | Aufbau einer Textdatei: `TextRec(F).Mode = fmInput`. `BufPtr` zeigt auf `Buffer` oder den Puffer aus `SetTextBuf`. **Abweichung:** `Name` ist ein `string`, `TextBuf` hat 256 Byte, Treiberzeiger (`OpenFunc` usw.) und `UserData` gibt es nicht. |
 
 ### Datum und Uhrzeit
 
@@ -623,10 +627,10 @@ end.
 - **Suche (Abweichung):** `.` und `..` werden nie geliefert; die Reihenfolge
   bestimmt der Rechner (nicht sortiert). Den Suchzustand gibt `FindNext` am
   Ende frei; bricht ein Programm eine Suche vorher ab, bleibt er bis
-  Programmende belegt (TP 4.0 kennt kein `FindClose`). `?` steht für ein
+  Programmende belegt (TP kennt kein `FindClose`). `?` steht für ein
   Byte, ein Umlaut braucht also `??`.
 
-### Pfade und Umgebung (aus TP 5.0)
+### Pfade und Umgebung
 
 | Signatur | Beschreibung |
 | --- | --- |

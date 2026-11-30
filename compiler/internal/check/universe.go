@@ -100,6 +100,7 @@ const (
 	// Objekte (Etappe 22)
 	BTypeOf
 	BFail
+	BSetTextBuf // Etappe 22a
 	bUnsupported
 )
 
@@ -133,7 +134,7 @@ var builtinProcs = []struct {
 	{"Ptr", BPtr, true}, {"Addr", BAddr, true}, {"Ofs", BOfs, true}, {"Seg", BSeg, true},
 	{"_MemGrow", BMemGrow, true}, {"_MemSize", BMemSize, true}, {"_HeapBase", BHeapBase, true},
 	{"_RunError", BRunError, false}, {"RunError", BRunErrorTP, false},
-	{"TypeOf", BTypeOf, true}, {"Fail", BFail, false},
+	{"TypeOf", BTypeOf, true}, {"Fail", BFail, false}, {"SetTextBuf", BSetTextBuf, false},
 }
 
 // unsupported sind Bezeichner der System-Unit von TP 4.0, die es wegen des

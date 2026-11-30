@@ -1,8 +1,8 @@
 # Objekte in TPWA
 
-Seit Etappe 22 kennt TPWA objektorientierte Programmierung
-wie Turbo Pascal 5.5, ergänzt um `inherited`, `private` und `Fail` aus
-TP 6.0 und `public` aus TP 7. Objekte sind Werttypen wie Records: Sie
+TPWA kennt die objektorientierte Programmierung von Turbo Pascal 6.0: die
+Objekte aus TP 5.5 mit `inherited`, `private` und `Fail` aus TP 6.0, dazu
+`public` aus TP 7. Objekte sind Werttypen wie Records: Sie
 liegen als Variable im Speicher oder über einen Zeiger auf dem Heap. Es
 gibt keine Klassen im Stil von Delphi.
 

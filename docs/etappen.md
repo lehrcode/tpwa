@@ -8,7 +8,7 @@ Namen (`WasmPascal`, Modul `github.com/lehrcode/wasmpascal`, Symbol
 `WasmPascal`). Heute heißen sie `TPWA`, `github.com/lehrcode/tpwa`, `TPWA`,
 `UTC_OFFSET_MIN`, `tpwa.lines` und `Tpwa`. Die
 allgemeinen Abschnitte von `PLAN.md` (Rahmenbedingungen, Architektur,
-Typabbildung, Scheduler) und [abweichungen.md](abweichungen.md) beschreiben den
+Typabbildung) und [abweichungen.md](abweichungen.md) beschreiben den
 aktuellen Stand; spätere Etappen können frühere Festlegungen ändern.
 
 ## Etappe 0: Gerüst ✅
@@ -2065,3 +2065,75 @@ läuft; die Zusätze aus TP 6.0 und 7 funktionieren; alle bisherigen Tests sind 
     `inherited Init` und Aufrufe über Self lassen das VMT-Feld unverändert;
     ein scheiternder geerbter Konstruktor meldet nur `False`; Zuweisung und
     Wertparameter kopieren die Größe des Zieltyps samt VMT-Feld.
+
+## Etappe 22a: Kompatibilität mit Turbo Pascal 6.0 ✅
+
+**Ziel:** Die kleinen Lücken zu Turbo Pascal 6.0 schließen. Danach
+sprechen README und `docs/` von einem Turbo-Pascal-6.0-Compiler.
+
+**Entscheidungen (nach Rückfrage, Nov 30, 2026):**
+
+- **`SetTextBuf(var F: Text; var Buf [; Size: Word])`** wie in TP: Die
+  Textdatei benutzt danach `Buf` als Puffer (Größe `Size`, sonst
+  `SizeOf(Buf)`). Das Laufzeit-Record bekommt dafür `BufSize` und
+  `BufPtr`; `Assign` stellt den eingebauten Puffer (256 Byte) ein.
+- **`TextRec` und `FileRec`** in der Unit Dos, dazu `TextBuf` und die
+  Konstanten `fmClosed`, `fmInput`, `fmOutput`, `fmInOut`. Es sind die
+  Laufzeit-Records selbst (`_TTextRec`, `_TFileRec` im Interface der
+  System-Unit); Felder wie in TP, soweit TPWA sie hat (`Handle`, `Mode`,
+  `BufSize`, `BufPos`, `BufEnd`, `BufPtr`, `Name`, `Buffer` bzw. `RecSize`).
+  `Name` ist ein `string` statt `array[0..79] of Char`; die Zeiger auf
+  Treiberroutinen (`OpenFunc` usw.) und `UserData` fehlen.
+- **`{$V-}`:** Ein `var`-Parameter vom Typ String nimmt jede
+  String-Variable, gleich welcher Maximallänge (wie TP). Mit `{$V+}`
+  (Voreinstellung) bleibt es bei Error 26.
+- **Bewusste Abweichungen** (in `docs/abweichungen.md`): die Direktiven
+  `far`, `near` und `assembler` sowie die `asm`-Anweisung (TP 6.0) ergeben
+  Error 902 statt eines Folgefehlers; Turbo Vision fehlt; dazu wie bisher
+  `KeyPressed`, `WhereX`/`WhereY`, `Window`, keine Bereichsprüfung mit
+  `{$R+}` und schreibgeschützte typisierte Konstanten.
+
+**Tests:** `testdata/etappe22a/` (eigener Puffer für Ein- und Ausgabe,
+`SetTextBuf` mit und ohne `Size`, `TextRec`/`FileRec` lesen,
+`{$V-}`/`{$V+}`, Error 902 für `far`, `near`, `assembler`, `asm`).
+
+**Doku:** README und `docs/` auf „Turbo Pascal 6.0“, `docs/units.md`
+(`SetTextBuf`, `TextRec`, `FileRec`), `docs/abweichungen.md`; dabei die
+Doku auf Redundanzen und veraltete Stellen prüfen.
+
+- *Erledigt (Nov 30, 2026).* Umsetzung wie geplant.
+  - Laufzeit: `_TTextRec`, `_TFileRec`, `_TTextBuf`, `_PTextBuf` und
+    `_fmClosed` … `_fmInOut` stehen im Interface von `rtl/system.pas`; die
+    Unit Dos nennt sie `TextRec`, `FileRec`, `TextBuf` und `fmClosed` usw.
+    Das Textrecord hat hinter `Name` die Felder `BufSize` und `BufPtr`
+    (536 statt 528 Byte, `types.TextRecSize`), damit liegen `Handle`,
+    `Mode` und `Name` weiter an denselben Offsets wie im Dateirecord.
+    Alle Pufferzugriffe gehen über `BufPtr`/`BufSize`; `Assign` auf eine
+    Textdatei ruft `_AssignText` (eingebauter Puffer), `SetTextBuf`
+    `_SetTextBuf`, das noch nicht geschriebene Ausgabe vorher leert
+    (`// TP-ANNAHME`).
+  - `SetTextBuf` ist eine Standardprozedur des Compilers (zwei oder drei
+    Argumente; bei einem untypisierten Puffer ist `Size` Pflicht,
+    `// TP-ANNAHME`).
+  - `{$V}`: Der Lexer gibt den Schalter wie `{$I}` an jedes Token, der
+    Parser an jede Anweisung (`StmtBase.StrictVarStrings`); die Typprüfung
+    erlaubt bei `{$V-}` jede String-Variable für einen String-`var`-
+    Parameter. `ast.StmtBaseOf` ersetzt die gleichartigen Fallunterscheidungen
+    in `ast` und `ir`.
+  - `far`, `near` und `assembler` ergeben Error 902 an der Direktive; eine
+    `asm`-Anweisung ebenfalls, wenn auf `asm` nichts folgt, was eine
+    Anweisung mit einem Bezeichner `asm` fortsetzt (`asm` bleibt ein
+    normaler Bezeichner).
+  - Vordefiniertes Symbol `VER60` statt `VER50` (wie in Etappe 16 von
+    `VER40` auf `VER50`).
+  - Doku: README und `docs/` sprechen von Turbo Pascal 6.0.
+    `docs/abweichungen.md` ist nach Themen statt nach Etappen gegliedert und
+    enthält nur noch den aktuellen Stand; überholte Zeilen (gojs, Browser,
+    Scheduler, Zwischenstände) und rein interne Notizen stehen nur noch
+    hier in den Etappen. Veraltete Angaben korrigiert: Größe von `Text`,
+    Modulgrößen im README, „halten das Programm an“, Herkunftsangaben
+    „aus TP 4.0/5.0“.
+  - Tests: `testdata/etappe22a/` (`textbuf`, `varstr`, `asmname`, Fehler
+    `varstreng`, `far`, `near`, `assembler`, `asm`), `TestForceFrame` auch
+    über `etappe22a`; `etappe16/direktiven` prüft jetzt `VER60`. In den
+    Symbol-Golden-Dateien ändert sich nur `SizeOf(Text)`.

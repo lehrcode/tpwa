@@ -24,6 +24,37 @@ type
     Char-Arrays, P[I] und Zeigerarithmetik; Routinen in der Unit Strings. }
   PChar = ^Char;
 
+  { Laufzeit-Records der Dateien; die Unit Dos stellt sie als FileRec und
+    TextRec bereit (Etappe 22a). Handle, Mode und Name liegen in beiden an
+    denselben Offsets. Die Groessen muessen zu types.FileRecSize und
+    types.TextRecSize im Compiler passen. }
+  _TTextBuf = array[0..255] of Char;
+  _PTextBuf = ^_TTextBuf;
+  _TFileRec = record
+    Handle: LongInt;   { WASI-Dateideskriptor }
+    Mode: LongInt;     { _fmClosed, _fmInput, _fmOutput, _fmInOut }
+    RecSize: LongInt;  { Satzgroesse typisierter und untypisierter Dateien }
+    Access: LongInt;   { 0 nur lesen, 1 nur schreiben, 2 beides (FileMode) }
+    Name: string
+  end;
+  _TTextRec = record
+    Handle: LongInt;
+    Mode: LongInt;
+    BufPos: LongInt;   { naechstes Zeichen im Puffer }
+    BufEnd: LongInt;   { Ende der gelesenen Zeichen }
+    Name: string;
+    BufSize: LongInt;  { Groesse des Puffers (SetTextBuf) }
+    BufPtr: _PTextBuf; { Puffer: Buffer oder der von SetTextBuf }
+    Buffer: _TTextBuf
+  end;
+
+const
+  { Dateimodi wie in TP (in der Unit Dos als fmClosed usw.) }
+  _fmClosed = $D7B0;
+  _fmInput = $D7B1;
+  _fmOutput = $D7B2;
+  _fmInOut = $D7B3;
+
 var
   Input, Output: Text;
   RandSeed: LongInt;
@@ -111,24 +142,8 @@ type
   end;
   TSetBytes = array[0..31] of Byte;
 
-  { Laufzeit-Records der Dateien. Handle, Mode und Name liegen in beiden an
-    denselben Offsets. Die Groessen muessen zu types.FileRecSize und
-    types.TextRecSize im Compiler passen. }
-  TFileRec = record
-    Handle: LongInt;   { WASI-Dateideskriptor }
-    Mode: LongInt;     { fmClosed, fmInput, fmOutput, fmInOut }
-    RecSize: LongInt;  { Satzgroesse typisierter und untypisierter Dateien }
-    Access: LongInt;   { 0 nur lesen, 1 nur schreiben, 2 beides (FileMode) }
-    Name: string
-  end;
-  TTextRec = record
-    Handle: LongInt;
-    Mode: LongInt;
-    BufPos: LongInt;   { naechstes Zeichen im Puffer }
-    BufEnd: LongInt;   { Ende der gelesenen Zeichen }
-    Name: string;
-    Buffer: array[0..255] of Char
-  end;
+  TFileRec = _TFileRec;
+  TTextRec = _TTextRec;
 
 const
   { Obergrenze des Heaps, damit Adressen als LongInt positiv bleiben. }
@@ -138,13 +153,10 @@ const
   _FileRecSize = SizeOf(TFileRec);
   _TextRecSize = SizeOf(TTextRec);
 
-  { Dateimodi wie in TP }
-  fmClosed = $D7B0;
-  fmInput = $D7B1;
-  fmOutput = $D7B2;
-  fmInOut = $D7B3;
-
-  BufSize = 256;
+  fmClosed = _fmClosed;
+  fmInput = _fmInput;
+  fmOutput = _fmOutput;
+  fmInOut = _fmInOut;
   RootFd = 3;  { erstes vorgeoeffnetes Verzeichnis (der Runner bindet es ein) }
 
   { Abstand der argv- bzw. environ-Zeiger im Speicher (WASI: 4 Byte) }
@@ -1370,13 +1382,40 @@ begin
   F.Name := Name
 end;
 
+{ Assign fuer Textdateien: zusaetzlich der eingebaute Puffer (Etappe 22a). }
+procedure _AssignText(var F: TTextRec; const Name: string);
+begin
+  F.Handle := -1;
+  F.Mode := fmClosed;
+  F.BufPos := 0;
+  F.BufEnd := 0;
+  F.Name := Name;
+  F.BufSize := SizeOf(F.Buffer);
+  F.BufPtr := @F.Buffer
+end;
+
+{ SetTextBuf(F, Buf, Size): Buf wird der Puffer von F (Etappe 22a).
+  TP-ANNAHME: Noch nicht geschriebene Ausgabe wird vorher geleert, statt
+  verloren zu gehen; gelesene, noch nicht verarbeitete Eingabe verfaellt
+  wie in TP. }
+procedure _SetTextBuf(var F: TTextRec; Buf: Pointer; Size: LongInt);
+begin
+  FlushText(F);
+  if Size < 1 then
+    Size := 1;
+  F.BufPtr := Buf;
+  F.BufSize := Size;
+  F.BufPos := 0;
+  F.BufEnd := 0
+end;
+
 { --------------------------------------------------------- Textdateien }
 
 procedure FlushText(var F: TTextRec);
 begin
   if (F.Mode = fmOutput) and (F.BufPos > 0) then
   begin
-    if not WriteBytes(F.Handle, LongInt(@F.Buffer), F.BufPos) and (InOutRes = 0) then
+    if not WriteBytes(F.Handle, LongInt(F.BufPtr), F.BufPos) and (InOutRes = 0) then
       InOutRes := 101;
     F.BufPos := 0
   end
@@ -1443,9 +1482,9 @@ end;
 
 procedure PutChar(var F: TTextRec; C: Char);
 begin
-  if F.BufPos >= BufSize then
+  if F.BufPos >= F.BufSize then
     FlushText(F);
-  F.Buffer[F.BufPos] := C;
+  F.BufPtr^[F.BufPos] := C;
   Inc(F.BufPos)
 end;
 
@@ -1530,7 +1569,7 @@ begin
   begin
     if F.Handle = 0 then
       FlushText(TTextRec(Output));   { vor dem Warten auf Eingabe }
-    if SysRead(F.Handle, LongInt(@F.Buffer), BufSize, N) <> 0 then
+    if SysRead(F.Handle, LongInt(F.BufPtr), F.BufSize, N) <> 0 then
     begin
       if InOutRes = 0 then
         InOutRes := 100;
@@ -1541,7 +1580,7 @@ begin
   end;
   if F.BufPos < F.BufEnd then
   begin
-    C := F.Buffer[F.BufPos];
+    C := F.BufPtr^[F.BufPos];
     PeekChar := True
   end
   else
@@ -2659,7 +2698,9 @@ begin
   F.Mode := Mode;
   F.BufPos := 0;
   F.BufEnd := 0;
-  F.Name := ''
+  F.Name := '';
+  F.BufSize := SizeOf(F.Buffer);
+  F.BufPtr := @F.Buffer
 end;
 
 begin

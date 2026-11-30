@@ -12,9 +12,18 @@ ausdrücklich genannt. Einzelheiten zu jeder Änderung stehen in
 
 ## [Unreleased]
 
-Etappe 22: Objekte im Stil von Turbo Pascal 5.5/6.0.
+Etappe 22: Objekte im Stil von Turbo Pascal 5.5/6.0. Etappe 22a:
+Kompatibilität mit Turbo Pascal 6.0; TPWA ist jetzt ein Compiler für
+Turbo Pascal 6.0.
 
 ### Hinzugefügt
+
+- `SetTextBuf(F, Puffer [, Größe])` für einen eigenen Puffer einer
+  Textdatei; `TextRec`, `FileRec`, `TextBuf` und `fmClosed`, `fmInput`,
+  `fmOutput`, `fmInOut` in der Unit Dos.
+- `{$V-}`: Ein `var`-Parameter vom Typ String nimmt jede String-Variable.
+- Error 902 statt eines Folgefehlers für `far`, `near`, `assembler` und die
+  `asm`-Anweisung (bewusst nicht unterstützt).
 
 - Objekte wie in Turbo Pascal 5.5 ([docs/objekte.md](docs/objekte.md)):
   `object`-Typen mit Einfachvererbung, statischen und virtuellen Methoden,
@@ -32,7 +41,12 @@ Etappe 22: Objekte im Stil von Turbo Pascal 5.5/6.0.
 
 ### Geändert
 
-- `Fail` und `TypeOf` sind vordefinierte Bezeichner der System-Unit.
+- `Fail`, `TypeOf` und `SetTextBuf` sind vordefinierte Bezeichner der
+  System-Unit.
+- **Inkompatibel:** Das vordefinierte Symbol heißt `VER60` statt `VER50`.
+- `SizeOf(Text)` ist 536 statt 528 Byte.
+- `docs/abweichungen.md` ist nach Themen gegliedert und beschreibt nur
+  noch den aktuellen Stand gegenüber Turbo Pascal 6.0.
 
 ## [0.5.0] - 2026-11-29
 

@@ -177,7 +177,8 @@ func (p *parser) unsupported() {
 	if p.tok.Kind == lexer.Inline {
 		p.fail(p.tok.Pos, source.ErrNotSupported, "inline")
 	}
-	for _, d := range []string{"absolute", "external", "interrupt"} {
+	// far, near und assembler (TP 6.0): bewusste Abweichung (Etappe 22a)
+	for _, d := range []string{"absolute", "external", "interrupt", "far", "near", "assembler"} {
 		if p.isDirective(d) {
 			p.fail(p.tok.Pos, source.ErrNotSupported, "%s", d)
 		}
@@ -745,7 +746,7 @@ func (p *parser) typedConst() ast.Expr {
 // Anweisungen
 
 func (p *parser) stmtBase() ast.StmtBase {
-	return ast.StmtBase{Base: ast.At(p.tok.Pos), IOChecks: p.tok.IOChecks}
+	return ast.StmtBase{Base: ast.At(p.tok.Pos), IOChecks: p.tok.IOChecks, StrictVarStrings: p.tok.StrictVarStrings}
 }
 
 func (p *parser) compound() *ast.CompoundStmt {
@@ -849,6 +850,16 @@ func (p *parser) stmt() ast.Stmt {
 		p.next()
 		return &ast.GotoStmt{StmtBase: base, Label: p.label()}
 	case lexer.Ident, lexer.Inherited:
+		if p.isDirective("asm") {
+			// asm ist in TPWA ein normaler Bezeichner; folgt nichts, was
+			// eine Anweisung fortsetzt, ist es eine asm-Anweisung (TP 6.0)
+			switch p.peek().Kind {
+			case lexer.Assign, lexer.Dot, lexer.LBrack, lexer.Caret, lexer.LParen,
+				lexer.Semicolon, lexer.End, lexer.Else, lexer.Until:
+			default:
+				p.fail(p.tok.Pos, source.ErrNotSupported, "asm")
+			}
+		}
 		x := p.designator()
 		if p.got(lexer.Assign) {
 			return &ast.AssignStmt{StmtBase: base, Lhs: x, Rhs: p.expr()}

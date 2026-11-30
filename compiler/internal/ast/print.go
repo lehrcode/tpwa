@@ -375,13 +375,14 @@ func paramsSx(gs []*ParamGroup) sx {
 
 func stmtSx(s Stmt) sx {
 	x := stmtSx0(s)
-	if base, ok := stmtBase(s); ok && !base.IOChecks {
+	if base, ok := StmtBaseOf(s); ok && !base.IOChecks {
 		return l("io-off", x)
 	}
 	return x
 }
 
-func stmtBase(s Stmt) (StmtBase, bool) {
+// StmtBaseOf liefert die Basis einer Anweisung.
+func StmtBaseOf(s Stmt) (StmtBase, bool) {
 	switch s := s.(type) {
 	case *CompoundStmt:
 		return s.StmtBase, true

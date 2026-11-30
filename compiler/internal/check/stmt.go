@@ -81,7 +81,9 @@ func (c *checker) args(e *ast.CallExpr, params []*types.Param) {
 		switch {
 		case p.Mode == types.ByVar:
 			x := c.varArg(a)
-			if p.Type != nil && x.Type != p.Type && !objectAssignable(p.Type, x.Type) {
+			// {$V-}: jede String-Variable für einen String-Parameter (Etappe 22a)
+			relaxed := !c.strictVar && types.IsString(p.Type) && types.IsString(x.Type)
+			if p.Type != nil && x.Type != p.Type && !objectAssignable(p.Type, x.Type) && !relaxed {
 				c.fail(a.Pos(), source.ErrTypeMismatch, "")
 			}
 		case p.Type == nil: // untypisierter const-Parameter
@@ -188,6 +190,11 @@ func (c *checker) loopBody(s ast.Stmt) {
 }
 
 func (c *checker) stmt(s ast.Stmt) {
+	if b, ok := ast.StmtBaseOf(s); ok {
+		saved := c.strictVar
+		c.strictVar = b.StrictVarStrings
+		defer func() { c.strictVar = saved }()
+	}
 	switch s := s.(type) {
 	case *ast.EmptyStmt:
 	case *ast.CompoundStmt:

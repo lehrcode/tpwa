@@ -1,8 +1,8 @@
 # Turbo Pascal WebAssembly (TPWA)
 
-Ein Compiler für Turbo Pascal 5.0 mit den Objekten aus TP 5.5 (und einigen
-Erweiterungen aus TP 6.0, TP 7 und Delphi) nach WebAssembly, geschrieben in Go. Die Laufzeit ist
-selbst in Pascal geschrieben. Übersetzte Programme laufen als WASI-Preview-1-
+Ein Compiler für Turbo Pascal 6.0 (mit einigen Erweiterungen aus TP 7 und
+Delphi) nach WebAssembly, geschrieben in Go. Die Laufzeit ist selbst in
+Pascal geschrieben. Übersetzte Programme laufen als WASI-Preview-1-
 Modul (Ziel `wasip1`, z. B. mit wazero oder Node.js). Bis Version 0.3 hieß das
 Projekt WasmPascal.
 
@@ -35,17 +35,17 @@ end.
 
 ## Umfang
 
-- **Sprache:** Turbo Pascal 5.0 mit Units, `goto`, Mengen, Zeigern,
+- **Sprache:** Turbo Pascal 6.0 mit Units, `goto`, Mengen, Zeigern,
   typisierten Konstanten und prozeduralen Typen (`type TFunc = function(X:
   Real): Real`, Funktionsparameter, Tabellen von Routinen); Exit-Prozeduren
   über `ExitProc`, auch nach Laufzeitfehlern, und `RunError`. `Comp` ist wie
   in TP eine 64-Bit-Ganzzahl im Speicher. `Integer` hat 32 Bit, `Word` und
-  `SmallInt` 16 Bit wie in TP.
-- **Objekte** wie in Turbo Pascal 5.5 ([docs/objekte.md](docs/objekte.md)):
-  `object`-Typen mit Vererbung, statischen und virtuellen Methoden,
-  Konstruktoren und Destruktoren, `New(P, Init(…))`, `Dispose(P, Done)`,
-  `TypeOf`; dazu `inherited`, `private` und `Fail` aus TP 6.0 und `public`
-  aus TP 7.
+  `SmallInt` 16 Bit wie in TP. Nicht dabei sind `asm`, `far`/`near` und
+  Turbo Vision.
+- **Objekte** ([docs/objekte.md](docs/objekte.md)): `object`-Typen mit
+  Vererbung, statischen und virtuellen Methoden, Konstruktoren und
+  Destruktoren, `inherited`, `private`, `Fail`, `New(P, Init(…))`,
+  `Dispose(P, Done)` und `TypeOf`; dazu `public` aus TP 7.
 - **Erweiterungen:** `PChar` mit erweiterter Syntax und Unit `Strings` wie
   in TP 7 für Texte über 255 Bytes (Literale schreibgeschützt),
   initialisierte Variablen (`var A: Integer = 5;`), `Int64`,
@@ -62,19 +62,15 @@ end.
   `^X` (`'Zeile'#10`, `#27'[34m'`), nicht roh; Bidi-Steuerzeichen, mit denen
   ein Editor Code anders anzeigen kann, als er übersetzt wird („Trojan
   Source“), lehnt der Compiler überall ab.
-- **Units:** `System` (Ein- und Ausgabe, Text-, typisierte und untypisierte
-  Dateien samt `FileMode`, Verzeichnisse, Strings, Mathematik, Heap), `Crt`
-  (Farben, `ClrScr`, `GotoXY`, `Delay`, `ReadKey` zeilenweise) und `Dos`
-  (Datum und Uhrzeit in Ortszeit, `FindFirst`/`FindNext`, `GetFAttr`,
-  `GetFTime`, `FExpand`, `FSplit`, `FSearch`, `GetEnv`) sowie `Strings`
-  (`StrLen`, `StrCopy`, `StrCat`, `StrPos`, `StrNew`, … wie in TP 7). Alles Nutzbare beschreibt
-  [docs/units.md](docs/units.md); `WhereX`, `WhereY`, `Window` und
-  `KeyPressed` fehlen.
+- **Units:** `System`, `Crt` (Farben, `ClrScr`, `GotoXY`, `Delay`, `ReadKey`
+  zeilenweise), `Dos` (Datum und Uhrzeit in Ortszeit, Suche, Pfade,
+  Umgebung, `TextRec`/`FileRec`) und `Strings` (wie in TP 7). Alles
+  Nutzbare beschreibt [docs/units.md](docs/units.md); `WhereX`, `WhereY`,
+  `Window` und `KeyPressed` fehlen.
 - **Ziel:** `wasip1` (WASI Preview 1; CLI mit wazero, `node:wasi`, …; der alte
-  Name `wasi` gilt als Alias). Eingaben, `Delay` und lange Ausgaben halten das
-  Programm an.
+  Name `wasi` gilt als Alias).
 - **Kleine Module:** Ins Modul kommt nur, was das Programm erreicht; „Hallo
-  Welt“ ist rund 4,6 KB groß, mit `uses Crt, Dos` rund 9 KB.
+  Welt“ ist rund 2,7 KB groß, mit `uses Crt, Dos` rund 8 KB.
 - **Robust für fremde Quelltexte:** einstellbare Grenzen für Quelltextmenge,
   Schachtelung, Tokens, statische Daten und Stack, Abbruch über `ctx`,
   geprüft mit Extremfällen und Fuzzing.
@@ -156,8 +152,8 @@ default:
 }
 ```
 
-Programme können Funktionen des Hosts aufrufen (`external`, nur WASI); in Go
-stellt `runner.Options.Imports` sie bereit:
+Programme können Funktionen des Hosts aufrufen (`external`); in Go stellt
+`runner.Options.Imports` sie bereit:
 
 ```go
 // function Quadrat(X: Int64): Int64; external 'host' name 'square';
@@ -169,8 +165,8 @@ code, err := runner.Run(ctx, res.Wasm, runner.Options{
 })
 ```
 
-Das Modul aus `compiler.Compile` (Standardziel WASI Preview 1) läuft auch
-ohne `runner`, z. B. mit `node:wasi`. Nur Exit-Prozeduren nach einem
+Das Modul aus `compiler.Compile` läuft auch ohne `runner`, z. B. mit
+`node:wasi`. Nur Exit-Prozeduren nach einem
 Laufzeitfehler brauchen `runner`: Sie rufen nach dem Trap den Export `_exit`
 des Moduls.
 
@@ -279,7 +275,7 @@ mit Speichergrenze und automatischem Neustart betreiben.
 | --- | --- |
 | [docs/units.md](docs/units.md) | Referenz der Units System, Crt, Dos und Strings: Typen, Routinen, Laufzeitfehler |
 | [docs/objekte.md](docs/objekte.md) | Objekte: Vererbung, virtuelle Methoden, Konstruktoren, `New`/`Dispose`, Layout |
-| [docs/abweichungen.md](docs/abweichungen.md) | Wo und warum TPWA von Turbo Pascal 5.0 abweicht |
+| [docs/abweichungen.md](docs/abweichungen.md) | Wo und warum TPWA von Turbo Pascal 6.0 abweicht, nach Themen |
 | [CHANGELOG.md](CHANGELOG.md) | Änderungen je Version |
 | [PLAN.md](PLAN.md) | Sprachumfang, Erweiterungen, Typabbildung, Speichermodell, Architektur, offene Etappen |
 | [docs/etappen.md](docs/etappen.md) | Erledigte Etappen mit allen Entscheidungen |

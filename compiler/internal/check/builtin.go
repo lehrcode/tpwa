@@ -97,6 +97,17 @@ func (c *checker) builtin(id *ast.Ident, b *types.Builtin, args []ast.Expr, rpar
 		count(1, 1)
 		c.textVar(args[0])
 		return none
+	case BSetTextBuf:
+		count(2, 3)
+		c.textVar(args[0])
+		x := c.varArg(args[1])
+		if len(args) == 3 {
+			c.intExpr(args[2])
+		} else if x.Type == untyped {
+			// TP-ANNAHME: Ohne Typ ist die Größe unbekannt; Size ist dann Pflicht.
+			c.fail(rparen, source.ErrCommaExpected, "")
+		}
+		return none
 	case BClose, BErase:
 		count(1, 1)
 		c.fileVar(args[0])
