@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/lehrcode/tpwa/compiler/internal/ir"
+	"github.com/lehrcode/tpwa/compiler/internal/types"
 )
 
 func (g *gen) instr(in ir.Instr) {
@@ -51,20 +52,22 @@ func (g *gen) instr(in ir.Instr) {
 	case ir.SetOp:
 		g.setOp(in)
 	case ir.Call:
-		g.pushArgs(in.Args)
+		n := g.pushArgs(in.Args)
 		a.Call(g.funcs[in.Fn])
+		g.cleanup(in.Fn.Conv == types.ConvCdecl, n)
 		vt, ok := in.Fn.ResultVT()
 		g.result(in.Dst, vt, ok)
 	case ir.HostCall:
-		g.pushArgs(in.Args)
+		n := g.pushArgs(in.Args)
 		a.CallSym(g.importSym(in.Fn.Module, in.Fn.Name))
+		g.cleanup(in.Fn.Cdecl, n)
 		var vt ir.ValType
 		if len(in.Fn.Result) == 1 {
 			vt = in.Fn.Result[0]
 		}
 		g.result(in.Dst, vt, len(in.Fn.Result) == 1)
 	case ir.CallIndirect:
-		g.pushArgs(in.Args)
+		n := g.pushArgs(in.Args)
 		t := g.eval(in.Index)
 		if t.loc == lMem && t.mt == ir.MemI32 {
 			a.CallM(t.m)
@@ -72,6 +75,7 @@ func (g *gen) instr(in ir.Instr) {
 			a.CallR(g.toReg(t, maskAll))
 		}
 		g.release(t)
+		g.cleanup(in.Sig.Cdecl, n)
 		var vt ir.ValType
 		if len(in.Sig.Results) == 1 {
 			vt = in.Sig.Results[0]
@@ -122,10 +126,26 @@ func (g *gen) branch(cond ir.Expr, then, els Label, thenNext, elseNext bool) {
 	}
 }
 
-// pushArgs legt die Argumente von rechts nach links auf den Stack.
-func (g *gen) pushArgs(args []ir.Expr) {
+// pushArgs legt die Argumente von rechts nach links auf den Stack und
+// liefert ihre Größe in Byte.
+func (g *gen) pushArgs(args []ir.Expr) int32 {
+	n := int32(0)
 	for i := len(args) - 1; i >= 0; i-- {
+		switch args[i].VT() {
+		case ir.I64, ir.F64:
+			n += 8
+		default:
+			n += 4
+		}
 		g.pushVal(g.eval(args[i]))
+	}
+	return n
+}
+
+// cleanup räumt nach einem Aufruf mit cdecl n Byte Argumente ab.
+func (g *gen) cleanup(cdecl bool, n int32) {
+	if cdecl && n > 0 {
+		g.a.AluRI(ADD, ESP, n)
 	}
 }
 

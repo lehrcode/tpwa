@@ -35,7 +35,7 @@ func (c *checker) builtin(id *ast.Ident, b *types.Builtin, args []ast.Expr, rpar
 	case BInc, BDec:
 		count(1, 2)
 		x := c.varArg(args[0])
-		if !types.IsOrdinal(x.Type) && !types.IsPChar(x.Type) {
+		if !types.IsOrdinal(x.Type) && !types.IsCharPtr(x.Type) {
 			c.fail(args[0].Pos(), source.ErrOrdinalVarExpected, "")
 		}
 		if len(args) == 2 {
@@ -637,7 +637,7 @@ func (c *checker) write(args []ast.Expr, ln bool) {
 			c.formatted(a, func(x TypeAndValue, e ast.Expr) {
 				switch {
 				case types.IsInteger(x.Type), types.IsReal(x.Type), isStringish(x.Type), types.Is(x.Type, types.Boolean),
-					asPChar(x.Type): // PChar bis #0 (Etappe 19)
+					types.IsPChar(x.Type), types.IsZeroCharArray(x.Type): // PChar bis #0 (Etappe 19)
 				default:
 					c.fail(e.Pos(), source.ErrCannotReadWrite, "")
 				}

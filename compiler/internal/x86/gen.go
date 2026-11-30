@@ -9,6 +9,7 @@ import (
 	"github.com/lehrcode/tpwa/compiler/internal/ir"
 	"github.com/lehrcode/tpwa/compiler/internal/obj"
 	"github.com/lehrcode/tpwa/compiler/internal/source"
+	"github.com/lehrcode/tpwa/compiler/internal/types"
 )
 
 // Codegenerator (Etappe 23: Gerüst, Etappe 24: vollständig). Aufbau:
@@ -19,7 +20,8 @@ import (
 //     Frame darunter. Ausdrücke rechnen über einen Wertestapel mit
 //     Registerzuteilung (vstack.go); über eine Anweisung hinweg bleibt
 //     nichts in Registern.
-//   - Aufrufkonvention intern wie stdcall: Argumente von rechts nach links
+//   - Aufrufkonvention intern wie stdcall (Routinen mit cdecl: der Aufrufer
+//     räumt ab): Argumente von rechts nach links
 //     auf dem Stack, der Aufgerufene räumt sie ab (ret n); Ergebnis in eax,
 //     Int64 in edx:eax, Gleitkomma in ST0. ebx, esi, edi und ebp bleiben
 //     erhalten (der Prolog sichert die benutzten). So passen Importe aus der
@@ -125,9 +127,15 @@ func alignUp(v, a int64) int64 {
 	return (v + a - 1) / a * a
 }
 
-// argSize ist die Größe eines Parameters auf dem Stack.
-func argSize(v *ir.Var) int32 {
-	if v.Storage != ir.Indirect && (v.VT == ir.I64 || v.VT == ir.F64) {
+// argSize ist die Größe eines Parameters auf dem Stack; boundary: Routine
+// mit stdcall/cdecl, Single kommt dann mit 4 Byte.
+func argSize(v *ir.Var, boundary bool) int32 {
+	switch {
+	case v.Storage == ir.Indirect:
+		return 4
+	case boundary && v.Mem == ir.MemF32:
+		return 4
+	case v.VT == ir.I64 || v.VT == ir.F64:
 		return 8
 	}
 	return 4
@@ -136,10 +144,11 @@ func argSize(v *ir.Var) int32 {
 // layout legt die Plätze der Variablen fest.
 func (g *gen) layout(fn *ir.Func) *frame {
 	fr := &frame{off: map[*ir.Var]int32{}, argOff: map[*ir.Var]int32{}}
+	boundary := fn.Conv != types.ConvDefault
 	at := int32(8)
 	for _, p := range fn.Params {
 		fr.argOff[p] = at
-		at += argSize(p)
+		at += argSize(p, boundary)
 	}
 	fr.argBytes = at - 8
 	size := int64(0)
@@ -162,8 +171,9 @@ func (g *gen) layout(fn *ir.Func) *frame {
 		switch {
 		case v.Param >= 0:
 			// Single und Comp kommen als Double; der Prolog wandelt sie in
-			// ihr Speicherformat in einem eigenen Platz um.
-			if v.Storage != ir.Indirect && (v.Mem == ir.MemF32 || v.Mem == ir.MemComp) {
+			// ihr Speicherformat in einem eigenen Platz um. An der Grenze
+			// (stdcall/cdecl) kommen sie schon im Speicherformat.
+			if v.Storage != ir.Indirect && (v.Mem == ir.MemF32 || v.Mem == ir.MemComp) && !boundary {
 				local(v)
 				fr.conv = append(fr.conv, v)
 			} else {
@@ -323,7 +333,11 @@ func (g *gen) function(fn *ir.Func) {
 	}
 	a.MovRR(ESP, EBP)
 	a.PopR(EBP)
-	a.Ret(uint16(g.fr.argBytes))
+	if fn.Conv == types.ConvCdecl {
+		a.Ret(0) // cdecl: der Aufrufer räumt ab
+	} else {
+		a.Ret(uint16(g.fr.argBytes))
+	}
 
 	// Laufzeitfehler außerhalb der Reihe
 	for _, code := range sortedKeys(g.traps) {

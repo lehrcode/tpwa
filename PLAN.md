@@ -51,7 +51,9 @@ Wir bauen in Go **Turbo Pascal WebAssembly** (kurz **TPWA**; bis Version 0.3 hie
 | `WideChar` | Delphi 2.0 | Ein Unicode-Zeichen bis U+FFFF, 2 Byte; Ordinal- und Zeichentyp ohne Arithmetik; als String eingesetzt UTF-8 (Etappe 14). |
 | `SmallInt` | Delphi | 16 Bit mit Vorzeichen, 2 Byte; jede Zuweisung kürzt auf 16 Bit (Etappe 14). |
 | `Int64` | Delphi 4 | 64 Bit mit Vorzeichen, 8 Byte; 64-Bit-Arithmetik, sobald ein Operand `Int64` ist (Etappe 17). |
-| `external 'modul' [name 'x']` | BP 7, Delphi | Import einer Host-Funktion, nur einfache Typen an der Grenze, nur Ziel WASI (Etappe 17). |
+| `external 'modul' [name 'x']` | BP 7, Delphi | Import einer Host-Funktion (unter `win32` aus einer DLL), nur einfache Typen an der Grenze (Etappen 17, 25). |
+| `stdcall`, `cdecl` | Delphi | Aufrufkonvention hinter `external`, eigenen Routinen der obersten Ebene und prozeduralen Typen; Rückrufe an die Windows-API; unter `wasip1` ohne Wirkung (Etappe 25). |
+| `PWideChar`, `StringToWideChar`, `WideCharToString` | Delphi | Nullterminierte UTF-16-Strings für die Windows-API, erweiterte Syntax wie `PChar` in Elementen (Etappe 25). |
 | `PChar`, erweiterte Syntax, Unit `Strings` | TP 7 | Nullterminierte Strings: Literale und null-basierte `Char`-Arrays an `PChar`, `P[I]`, `P ± N`, `P - Q`, `Write`; Literale sind schreibgeschützt (Etappe 19). |
 | Initialisierte globale Variablen | Delphi | `var A: Integer = 5;` im Datensegment, beschreibbar (Etappe 19). |
 | Initialisierte lokale Variablen | eigene Erweiterung | wie global, aber bei jedem Aufruf neu gesetzt (Etappe 19). |
@@ -293,6 +295,7 @@ festgelegt wurde, gilt weiter, soweit die Abschnitte oben oder
 | 22a | Kompatibilität mit Turbo Pascal 6.0 | 0.6.0 |
 | 23 | Ziel `win32`: Backend-Gerüst, Encoder, PE – erstes `.exe` | 0.7.0 |
 | 24 | Ziel `win32`: vollständiger Codegenerator | 0.7.0 |
+| 25 | Ziel `win32`: Windows-Schicht der Laufzeit, DLLs, Rückrufe | 0.7.0 |
 
 ### Etappen 23–26: Natives Ziel `win32` (x86-32, PE)
 
@@ -393,58 +396,6 @@ ist der Prozess-Stack (Größe aus `{$M}` als `SizeOfStackReserve`).
 Prüfungen: `nil` und Schreiben in die ersten 64 KB wie bisher (Windows
 hält sie ohnehin frei); `PChar`-Literale und VMTs liegen in `.rdata`, ein
 Schreibversuch wird vom Betriebssystem abgefangen (216).
-
-#### Etappe 25: Windows-Schicht der Laufzeit und `external` für DLLs
-
-- Seit Etappe 24 ist die interne Aufrufkonvention mit `stdcall`
-  verträglich (Ergebnis in `eax`/`edx:eax`/`ST0`, `ebx`/`esi`/`edi`
-  gesichert) und prozedurale Werte sind Code-Adressen: Eigene Routinen der
-  obersten Ebene mit `stdcall` taugen ohne Hülle als Rückruf.
-- Die Testprogramme in `win32Skip` (`win32_test.go`) mit Dateien, Unit
-  `Dos`, `ParamStr` und Umgebung laufen danach auch unter `win32`.
-
-- `external` unter `win32`: `external 'kernel32.dll' name 'WriteFile'`
-  erzeugt einen Eintrag in der Importtabelle; der Modulname ist der
-  DLL-Name (ohne Endung wird `.dll` angehängt). Neue Standarddirektiven
-  `stdcall` und `cdecl` hinter dem Kopf; Vorgabe unter `win32` ist
-  `stdcall` (Windows-API). Typen an der Grenze wie in Etappe 17, dazu:
-  `Int64` als zwei Doppelworte, `Single`/`Double` als 4 bzw. 8 Byte auf dem
-  Stack, Gleitkomma-Ergebnis aus `ST0`. Ein Import aus
-  `wasi_snapshot_preview1` unter `win32` ist ein Fehler (902).
-- Die unterste Schicht der Laufzeit (die heutigen WASI-Deklarationen in
-  `system.pas`) bekommt unter `{$IFDEF WIN32}` eine Fassung in Pascal über
-  `kernel32.dll` (ab Windows 2000): `WriteFile`/`ReadFile` (Konsole und Dateien),
-  `CreateFileW` (Pfade UTF-8 → UTF-16 mit `MultiByteToWideChar`),
-  `SetFilePointer`, `SetEndOfFile`, `GetFileInformationByHandle`,
-  `FindFirstFileW`/`FindNextFileW`, `DeleteFileW`, `MoveFileW`,
-  `CreateDirectoryW`/`RemoveDirectoryW`/`SetCurrentDirectoryW`,
-  `GetCommandLineW` (Zerlegung in Argumente selbst, nach den Regeln von
-  `CommandLineToArgvW`), `GetEnvironmentStringsW`,
-  `GetSystemTimeAsFileTime`, `GetTimeZoneInformation` (Ortszeit statt
-  `UTC_OFFSET_MIN`), `Sleep`, `ExitProcess`, Zufall aus
-  `CryptAcquireContextW`/`CryptGenRandom` (`advapi32.dll`, ab Windows 2000;
-  `RtlGenRandom` gibt es erst ab XP). Die Schichten
-  darüber (`Assign`, `FindFirst`, `GetEnv` …) bleiben unverändert.
-- Pfade: relativ zum aktuellen Verzeichnis; `/` und `\` gelten beide.
-- Start: Konsole auf UTF-8 und VT-Verarbeitung schalten (siehe oben); bei
-  `{$APPTYPE GUI}` nicht, dann sind `Input` und `Output` nicht geöffnet
-  (E/A-Fehler 104/105).
-- `PWideChar` mit erweiterter Syntax, `StringToWideChar` und
-  `WideCharToString` (unter beiden Zielen; Tests auch unter `wasip1`).
-- `stdcall`/`cdecl` hinter eigenen Routinen und in prozeduralen Typen:
-  Prolog und Epilog nach der Konvention (`ret n` bei `stdcall`), Register
-  `ebx`, `esi`, `edi`, `ebp` sichern, Richtungsflag gelöscht.
-- **Fertig, wenn:** alle Testprogramme aus `testdata` (Dateien,
-  Verzeichnisse, `Dos`, `Crt`, `Strings`) unter `win32` dieselbe Ausgabe
-  liefern wie unter `wasip1`; ein Testprogramm ruft Funktionen aus einer Windows-DLL
-  (`kernel32.dll`, `GetTickCount`, `stdcall`) und aus einer DLL außerhalb
-  der Windows-API (`msvcrt.dll`, `strlen` und `abs`, `cdecl`) direkt auf;
-  ein Testprogramm übergibt einen Umlaut-String über `StringToWideChar` an
-  eine `…W`-Funktion (`SetEnvironmentVariableW`/`GetEnvironmentVariableW`)
-  und liest ihn mit `WideCharToString` zurück; ein Rückruf (`EnumWindows`
-  oder `qsort` aus `msvcrt.dll` mit `cdecl`-Vergleichsfunktion) läuft; ein
-  GUI-Programm schreibt in eine Datei und bekommt für `WriteLn` ohne Datei
-  `IOResult` = 105.
 
 #### Etappe 26: Laufzeitfehler, Exit-Prozeduren, Feinschliff
 

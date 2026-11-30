@@ -1,0 +1,12 @@
+MkDir: 0
+ChDir: 0 TRUE
+zurueck: TRUE
+Hallo aus a\b, äöü 0
+FExpand: TRUE TRUE TRUE TRUE
+FindFirst: 0 datei.txt 22
+ChDir fehlt: 3
+RmDir nicht leer: 5
+Rename: 0
+Erase: 0
+RmDir: 0
+weg: 3

@@ -18,6 +18,11 @@ type Options struct {
 	DataBase int64
 	// NoLines lässt die Vormerkung der Quelltextstellen weg (-nolines).
 	NoLines bool
+	// Win32: Ziel win32 (Etappe 25). Importe kommen aus DLLs (ohne Endung
+	// wird .dll angehängt, wasi_snapshot_preview1 ist Error 902), und
+	// Aufrufe von Routinen mit stdcall/cdecl übergeben Single und Comp im
+	// Format der Grenze (4 Byte Single, Comp als Int64).
+	Win32 bool
 }
 
 // Laufzeitfehler (TP-Nummern).
@@ -412,6 +417,22 @@ func (l *lowerer) tableIndex(p *types.Proc) int32 {
 // Regeln wie newFunc für Routinen der obersten Ebene.
 func (l *lowerer) funcSig(sig *types.Signature) *FuncSig {
 	var params, results []ValType
+	if l.opts.Win32 && sig.Conv != types.ConvDefault {
+		// Grenze zu fremdem Code (Etappe 25): wie bei external
+		for _, p := range sig.Params {
+			params = append(params, boundaryVT(p.Type, p.Mode))
+		}
+		if sig.Result != nil {
+			results = []ValType{boundaryVT(sig.Result, types.ByValue)}
+		}
+		key := SigKey(params, results) + map[types.CallConv]string{types.ConvStdcall: "s", types.ConvCdecl: "c"}[sig.Conv]
+		fs, ok := l.m.Sigs[key]
+		if !ok {
+			fs = &FuncSig{Params: params, Results: results, Cdecl: sig.Conv == types.ConvCdecl}
+			l.m.Sigs[key] = fs
+		}
+		return fs
+	}
 	if sig.Result != nil {
 		if vt, _, ok := scalar(sig.Result); ok {
 			results = []ValType{vt}
@@ -594,7 +615,8 @@ func (l *lowerer) declare(s *types.Scope, parent *Func, prefix string) {
 
 // newFunc legt die Func einer Prozedur mit Parametern und Locals an.
 func (l *lowerer) newFunc(p *types.Proc, parent *Func, name string) *Func {
-	f := &Func{Name: name, Display: p.Text(), Proc: p, Parent: parent, Pos: l.pos(p.Pos()), RTL: l.rtlMode}
+	f := &Func{Name: name, Display: p.Text(), Proc: p, Parent: parent, Pos: l.pos(p.Pos()), RTL: l.rtlMode,
+		Conv: p.Sig.Conv}
 	l.funcs[p] = f
 	l.m.Funcs = append(l.m.Funcs, f)
 	param := func(v *Var) *Var {
@@ -1249,10 +1271,19 @@ func (l *lowerer) externHost(p *types.Proc) *Host {
 	if h, ok := l.externs[p]; ok {
 		return h
 	}
-	key := p.External.Module + "\x00" + p.External.Name
+	mod := p.External.Module
+	if l.opts.Win32 {
+		if mod == "wasi_snapshot_preview1" {
+			unsupported(p.Pos(), "WASI import under win32")
+		}
+		if !strings.Contains(mod, ".") {
+			mod += ".dll"
+		}
+	}
+	key := mod + "\x00" + p.External.Name
 	h, ok := l.hosts[key]
 	if !ok {
-		h = &Host{Module: p.External.Module, Name: p.External.Name}
+		h = &Host{Module: mod, Name: p.External.Name, Cdecl: p.Sig.Conv == types.ConvCdecl}
 		for _, prm := range p.Sig.Params {
 			h.Params = append(h.Params, boundaryVT(prm.Type, prm.Mode))
 		}
@@ -1319,14 +1350,19 @@ func (l *lowerer) tableFunc(p *types.Proc) *Func {
 func (s *fnState) emitHostCall(p *types.Proc, h *Host, args []ast.Expr, dst *Var) {
 	var in []Expr
 	for i, prm := range p.Sig.Params {
-		a := s.arg(args[i], prm.Mode, prm.Type)
-		switch {
-		case h.Params[i] == F32:
-			a = Un{Op: ToF32, X: a}
-		case h.Params[i] == I64 && a.VT() == F64: // Comp
-			a = Un{Op: FToL, X: a}
-		}
-		in = append(in, a)
+		in = append(in, toBoundary(s.arg(args[i], prm.Mode, prm.Type), h.Params[i]))
 	}
 	s.emit(HostCall{Fn: h, Args: in, Dst: dst})
+}
+
+// toBoundary wandelt ein Argument in das Format der Grenze vt: Single als
+// f32, Comp als i64.
+func toBoundary(a Expr, vt ValType) Expr {
+	switch {
+	case vt == F32:
+		return Un{Op: ToF32, X: a}
+	case vt == I64 && a.VT() == F64: // Comp
+		return Un{Op: FToL, X: a}
+	}
+	return a
 }

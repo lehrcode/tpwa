@@ -12,7 +12,8 @@ ausdrücklich genannt. Einzelheiten zu jeder Änderung stehen in
 
 ## [Unreleased]
 
-Etappen 23 und 24: Ziel `win32` im Aufbau – `.exe` aus der ganzen Sprache.
+Etappen 23 bis 25: Ziel `win32` im Aufbau – `.exe` aus der ganzen Sprache
+mit Windows-Laufzeit, DLL-Aufrufen und Rückrufen.
 
 ### Hinzugefügt
 
@@ -20,9 +21,19 @@ Etappen 23 und 24: Ziel `win32` im Aufbau – `.exe` aus der ganzen Sprache.
   `"target": "win32"` bei `pascal serve` mit dem Feld `exe`): eigener
   x86-Codegenerator (Registerzuteilung über einen Wertestapel, `Int64` auf
   Registerpaaren, Gleitkomma und Mengen mit SSE2) und PE32-Schreiber ohne
-  externe Werkzeuge. Prozedurale Werte sind dort Code-Adressen. Dateien,
-  Uhr, Argumente und Umgebung fehlen noch; Laufzeitfehler enden vorerst
-  nur mit der Fehlernummer als Exit-Code.
+  externe Werkzeuge. Prozedurale Werte sind dort Code-Adressen. Die
+  Laufzeit geht über `kernel32.dll` (Dateien und Verzeichnisse mit
+  nativen Pfaden, Uhr und Zeitzone, Argumente, Umgebung, Konsole in UTF-8
+  mit VT-Sequenzen); Laufzeitfehler enden vorerst nur mit der Fehlernummer
+  als Exit-Code.
+- `stdcall` und `cdecl` (Delphi) hinter `external`-Routinen, eigenen
+  Routinen und prozeduralen Typen: unter `win32` Aufrufe in beliebige DLLs
+  und Rückrufe aus der Windows-API oder C-Bibliotheken; unter `wasip1` ohne
+  Wirkung.
+- `PWideChar` mit erweiterter Syntax, `StringToWideChar` und
+  `WideCharToString` (Delphi) unter beiden Zielen.
+- `{$APPTYPE GUI}`: `Input` und `Output` sind nicht geöffnet (E/A-Fehler
+  104/105) wie in Delphi.
 - `{$APPTYPE CONSOLE|GUI}` wie in Delphi (PE-Subsystem; unter `wasip1` ohne
   Wirkung).
 - Vordefiniertes Symbol `WIN32` beim Ziel `win32`.

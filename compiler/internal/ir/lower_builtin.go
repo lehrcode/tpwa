@@ -263,6 +263,9 @@ func (s *fnState) builtin(at ast.Node, b *types.Builtin, args []ast.Expr) Expr {
 			n = arg(1)
 		}
 		t := s.typeOf(args[0])
+		if types.IsPWideChar(t) {
+			n = Bin{Op: MulI, X: n, Y: IntConst{V: 2}} // Elemente zu 2 Byte (Etappe 25)
+		}
 		if types.IsInt64(t) {
 			op = Long(op)
 			n = Int64Const{V: 1}

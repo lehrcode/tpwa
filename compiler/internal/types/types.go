@@ -521,7 +521,20 @@ type Param struct {
 type Signature struct {
 	Params []*Param
 	Result Type
+	Conv   CallConv // Etappe 25
 }
+
+// CallConv ist die Aufrufkonvention (stdcall, cdecl, Etappe 25). Unter
+// wasip1 ohne Wirkung; prozedurale Werte sind nur bei gleicher Konvention
+// zuweisbar.
+type CallConv int
+
+// Aufrufkonventionen.
+const (
+	ConvDefault CallConv = iota
+	ConvStdcall
+	ConvCdecl
+)
 
 // String formatiert die Signatur wie im Quelltext.
 func (s *Signature) String() string {
@@ -576,7 +589,7 @@ func (p *ProcType) Align() int64 { return 4 }
 // sind: gleiche Zahl, Art und Typen der Parameter, gleicher Ergebnistyp;
 // Parameternamen zählen nicht.
 func SameProcSig(a, b *Signature) bool {
-	if len(a.Params) != len(b.Params) || a.Result != b.Result {
+	if len(a.Params) != len(b.Params) || a.Result != b.Result || a.Conv != b.Conv {
 		return false
 	}
 	for i := range a.Params {
@@ -622,6 +635,33 @@ func IsPChar(t Type) bool {
 	p, ok := t.(*Pointer)
 	return ok && p.Elem == Char
 }
+
+// IsPWideChar meldet PWideChar und gleichwertige Zeiger auf WideChar
+// (Etappe 25): erweiterte Syntax wie PChar, Elemente mit 2 Byte.
+func IsPWideChar(t Type) bool {
+	p, ok := t.(*Pointer)
+	return ok && p.Elem == WideChar
+}
+
+// CharPtrElem liefert für PChar, PWideChar und null-basierte Arrays aus
+// Char bzw. WideChar den Elementtyp (Char oder WideChar), sonst nil; ptr
+// meldet einen Zeiger.
+func CharPtrElem(t Type) (elem Type, ptr bool) {
+	switch t := t.(type) {
+	case *Pointer:
+		if t.Elem == Char || t.Elem == WideChar {
+			return t.Elem, true
+		}
+	case *Array:
+		if t.Lo == 0 && (t.Elem == Char || t.Elem == WideChar) {
+			return t.Elem, false
+		}
+	}
+	return nil, false
+}
+
+// IsCharPtr meldet PChar und PWideChar.
+func IsCharPtr(t Type) bool { return IsPChar(t) || IsPWideChar(t) }
 
 // IsZeroCharArray meldet null-basierte Char-Arrays (array[0..N] of Char); sie
 // sind mit PChar verträglich.

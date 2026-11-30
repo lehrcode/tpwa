@@ -24,6 +24,12 @@ type
     Char-Arrays, P[I] und Zeigerarithmetik; Routinen in der Unit Strings. }
   PChar = ^Char;
 
+  { Nullterminierter UTF-16-String fuer die Windows-API (Etappe 25):
+    erweiterte Syntax wie PChar (P[I], P +- N, P - Q in Elementen,
+    null-basierte WideChar-Arrays); Umwandlung mit StringToWideChar und
+    WideCharToString. }
+  PWideChar = ^WideChar;
+
   { Laufzeit-Records der Dateien; die Unit Dos stellt sie als FileRec und
     TextRec bereit (Etappe 22a). Handle, Mode und Name liegen in beiden an
     denselben Offsets. Die Groessen muessen zu types.FileRecSize und
@@ -83,6 +89,14 @@ function UTF8Next(const S: string; var Index: Integer): WideChar;
 function UTF8Index(const S: string; CharIndex: Integer): Integer;
 function UTF8Copy(const S: string; Index, Count: Integer): string;
 
+{ Wie in Delphi (Etappe 25): Source (UTF-8) als UTF-16 nach Dest mit #0,
+  hoechstens DestSize Elemente samt #0, Zeichen ab U+10000 als
+  Surrogatpaar; liefert Dest. WideCharToString liest UTF-16 bis #0 und
+  liefert UTF-8 (Surrogatpaare zusammengesetzt, einzelne als U+FFFD, nach
+  255 Bytes abgeschnitten). }
+function StringToWideChar(const Source: string; Dest: PWideChar; DestSize: Integer): PWideChar;
+function WideCharToString(Source: PWideChar): string;
+
 { Fuer die Unit Dos (Etappe 15). Kind ist eine der Arten _KindOther,
   _KindFile, _KindDir; Ergebnisse sind DOS-Fehlernummern (0, 2, 3, 6). MTime
   in Nanosekunden UTC. }
@@ -102,6 +116,10 @@ function _FileStatF(var F; var Kind, Size: LongInt; var MTime: Real): Integer;
 function _DirOpen(const Dir: string; var Handle: LongInt): Integer;
 function _DirNext(Handle: LongInt; var Cookie: LongInt; var Name: string; var Kind: LongInt): Boolean;
 procedure _DirClose(Handle: LongInt);
+{ Abstand der Ortszeit von UTC in Minuten; nur unter win32
+  (GetTimeZoneInformation, Etappe 25), unter wasip1 liest die Unit Dos
+  UTC_OFFSET_MIN }
+function _TzOffsetMin: LongInt;
 
 implementation
 
@@ -111,10 +129,8 @@ implementation
   Ergebnisse der WASI-Aufrufe sind Fehlernummern (errno, 0 = Erfolg). }
 
 {$IFDEF WIN32}
-{ Ziel win32 (Etappe 23): Windows-API aus kernel32.dll. Die WASI-Aufrufe
-  gibt es hier nur als Platzhalter mit ENOSYS (52), damit die Laufzeit
-  vollstaendig uebersetzt; unbenutzte entfallen (Etappe 18). Dateien,
-  Verzeichnisse, Uhr, Argumente und Umgebung folgen in Etappe 25. }
+{ Ziel win32 (Etappen 23 und 25): Windows-API aus kernel32.dll (ab Windows
+  2000), Strings an der Grenze als UTF-16. }
 function GetStdHandle(Kind: LongInt): LongInt; external 'kernel32.dll' name 'GetStdHandle';
 function WriteFile(Handle, Buf, Len, Done, Overlapped: LongInt): LongInt; external 'kernel32.dll' name 'WriteFile';
 function ReadFile(Handle, Buf, Len, Done, Overlapped: LongInt): LongInt; external 'kernel32.dll' name 'ReadFile';
@@ -122,9 +138,44 @@ function VirtualAlloc(Addr, Size, AllocType, Protect: LongInt): LongInt; externa
 procedure WinSleep(MS: LongInt); external 'kernel32.dll' name 'Sleep';
 function GetLastError: LongInt; external 'kernel32.dll' name 'GetLastError';
 procedure _ProcExit(Code: LongInt); external 'kernel32.dll' name 'ExitProcess';
+function CreateFileW(Name, Access, Share, Security, Disposition, Flags, Template: LongInt): LongInt;
+  external 'kernel32.dll' name 'CreateFileW';
+function CloseHandle(Handle: LongInt): LongInt; external 'kernel32.dll' name 'CloseHandle';
+function SetFilePointer(Handle, Distance, DistanceHigh, Method: LongInt): LongInt;
+  external 'kernel32.dll' name 'SetFilePointer';
+function SetEndOfFile(Handle: LongInt): LongInt; external 'kernel32.dll' name 'SetEndOfFile';
+function GetFileSize(Handle, SizeHigh: LongInt): LongInt; external 'kernel32.dll' name 'GetFileSize';
+function GetFileInformationByHandle(Handle, Info: LongInt): LongInt;
+  external 'kernel32.dll' name 'GetFileInformationByHandle';
+function GetFileAttributesExW(Name, Level, Info: LongInt): LongInt; external 'kernel32.dll' name 'GetFileAttributesExW';
+function FindFirstFileW(Name, Data: LongInt): LongInt; external 'kernel32.dll' name 'FindFirstFileW';
+function FindNextFileW(Handle, Data: LongInt): LongInt; external 'kernel32.dll' name 'FindNextFileW';
+function FindClose(Handle: LongInt): LongInt; external 'kernel32.dll' name 'FindClose';
+function DeleteFileW(Name: LongInt): LongInt; external 'kernel32.dll' name 'DeleteFileW';
+function MoveFileExW(Old, New, Flags: LongInt): LongInt; external 'kernel32.dll' name 'MoveFileExW';
+function CreateDirectoryW(Name, Security: LongInt): LongInt; external 'kernel32.dll' name 'CreateDirectoryW';
+function RemoveDirectoryW(Name: LongInt): LongInt; external 'kernel32.dll' name 'RemoveDirectoryW';
+function SetCurrentDirectoryW(Name: LongInt): LongInt; external 'kernel32.dll' name 'SetCurrentDirectoryW';
+function GetCurrentDirectoryW(Len, Buf: LongInt): LongInt; external 'kernel32.dll' name 'GetCurrentDirectoryW';
+function GetFullPathNameW(Name, Len, Buf, FilePart: LongInt): LongInt; external 'kernel32.dll' name 'GetFullPathNameW';
+function GetCommandLineW: LongInt; external 'kernel32.dll' name 'GetCommandLineW';
+function GetEnvironmentStringsW: LongInt; external 'kernel32.dll' name 'GetEnvironmentStringsW';
+function FreeEnvironmentStringsW(Block: LongInt): LongInt; external 'kernel32.dll' name 'FreeEnvironmentStringsW';
+procedure GetSystemTimeAsFileTime(Time: LongInt); external 'kernel32.dll' name 'GetSystemTimeAsFileTime';
+function GetTickCount: LongInt; external 'kernel32.dll' name 'GetTickCount';
+function GetTimeZoneInformation(Info: LongInt): LongInt; external 'kernel32.dll' name 'GetTimeZoneInformation';
+function MultiByteToWideChar(CodePage, Flags, Src, SrcLen, Dst, DstLen: LongInt): LongInt;
+  external 'kernel32.dll' name 'MultiByteToWideChar';
+function WideCharToMultiByte(CodePage, Flags, Src, SrcLen, Dst, DstLen, DefChar, UsedDef: LongInt): LongInt;
+  external 'kernel32.dll' name 'WideCharToMultiByte';
+function GetModuleHandleW(Name: LongInt): LongInt; external 'kernel32.dll' name 'GetModuleHandleW';
+function GetModuleFileNameW(Module, Buf, Len: LongInt): LongInt; external 'kernel32.dll' name 'GetModuleFileNameW';
+function SetConsoleOutputCP(CodePage: LongInt): LongInt; external 'kernel32.dll' name 'SetConsoleOutputCP';
+function SetConsoleCP(CodePage: LongInt): LongInt; external 'kernel32.dll' name 'SetConsoleCP';
+function GetConsoleMode(Handle, Mode: LongInt): LongInt; external 'kernel32.dll' name 'GetConsoleMode';
+function SetConsoleMode(Handle, Mode: LongInt): LongInt; external 'kernel32.dll' name 'SetConsoleMode';
 
 const
-  ENOSYS = 52;
   HeapReserve = $10000000;   { 256 MB Adressraum fuer den Heap }
   MEM_COMMIT = $1000;
   MEM_RESERVE = $2000;
@@ -159,26 +210,6 @@ begin
   HeapCommit := HeapCommit + N * 65536
 end;
 
-function _FdWrite(Fd, Iovs, IovsLen, NWritten: LongInt): LongInt; begin _FdWrite := ENOSYS end;
-function _FdRead(Fd, Iovs, IovsLen, NRead: LongInt): LongInt; begin _FdRead := ENOSYS end;
-function _FdClose(Fd: LongInt): LongInt; begin _FdClose := ENOSYS end;
-function _FdSeek(Fd: LongInt; Offset: Int64; Whence, NewOffset: LongInt): LongInt; begin _FdSeek := ENOSYS end;
-function _FdFilestatGet(Fd, Buf: LongInt): LongInt; begin _FdFilestatGet := ENOSYS end;
-function _FdFilestatSetSize(Fd: LongInt; Size: Int64): LongInt; begin _FdFilestatSetSize := ENOSYS end;
-function _PathOpen(Fd, DirFlags, Path, PathLen, OFlags: LongInt; RightsBase, RightsInheriting: Int64;
-  FdFlags, FdPtr: LongInt): LongInt; begin _PathOpen := ENOSYS end;
-function _PathUnlinkFile(Fd, Path, PathLen: LongInt): LongInt; begin _PathUnlinkFile := ENOSYS end;
-function _PathRename(Fd, OldPath, OldLen, NewFd, NewPath, NewLen: LongInt): LongInt; begin _PathRename := ENOSYS end;
-function _PathCreateDirectory(Fd, Path, PathLen: LongInt): LongInt; begin _PathCreateDirectory := ENOSYS end;
-function _PathRemoveDirectory(Fd, Path, PathLen: LongInt): LongInt; begin _PathRemoveDirectory := ENOSYS end;
-function _PathFilestatGet(Fd, Flags, Path, PathLen, Buf: LongInt): LongInt; begin _PathFilestatGet := ENOSYS end;
-function _ArgsSizesGet(Count, BufSize: LongInt): LongInt; begin _ArgsSizesGet := ENOSYS end;
-function _ArgsGet(Argv, ArgvBuf: LongInt): LongInt; begin _ArgsGet := ENOSYS end;
-function _EnvironSizesGet(Count, BufSize: LongInt): LongInt; begin _EnvironSizesGet := ENOSYS end;
-function _EnvironGet(Environ, EnvironBuf: LongInt): LongInt; begin _EnvironGet := ENOSYS end;
-function _ClockTimeGet(Id: LongInt; Precision: Int64; Time: LongInt): LongInt; begin _ClockTimeGet := ENOSYS end;
-function _PollOneoff(InPtr, OutPtr, NSubs, NEvents: LongInt): LongInt; begin _PollOneoff := ENOSYS end;
-function _FdReaddir(Fd, Buf, BufLen: LongInt; Cookie: Int64; BufUsed: LongInt): LongInt; begin _FdReaddir := ENOSYS end;
 {$ELSE}
 function _FdWrite(Fd, Iovs, IovsLen, NWritten: LongInt): LongInt; external 'wasi_snapshot_preview1' name 'fd_write';
 function _FdRead(Fd, Iovs, IovsLen, NRead: LongInt): LongInt; external 'wasi_snapshot_preview1' name 'fd_read';
@@ -1020,9 +1051,260 @@ begin
 end;
 
 { ======================================================= unterste Schicht
-  Konsole, Eingabe, Uhr, Argumente und Warten ueber WASI. Ergebnisse
+  Konsole, Eingabe, Uhr, Argumente und Warten ueber WASI bzw. unter win32
+  ueber die Windows-API (Etappe 25). Ergebnisse
   sind WASI-Fehlernummern (0 = Erfolg); Pfade sind schon aufgeloest. }
 
+{ u64 aus zwei LongInt als Real }
+function U64(Lo, Hi: LongInt): Real;
+var
+  L: Real;
+begin
+  L := Lo;
+  if L < 0 then
+    L := L + 4294967296.0;
+  U64 := Hi * 4294967296.0 + L
+end;
+
+{$IFDEF WIN32}
+{ Handle 0 bis 2 sind die Standard-Handles der Konsole (Etappe 23), alle
+  anderen Handles von Windows (Etappe 25). }
+function OsHandle(Fd: LongInt): LongInt;
+begin
+  if (Fd >= 0) and (Fd <= 2) then
+    OsHandle := GetStdHandle(-10 - Fd)
+  else
+    OsHandle := Fd
+end;
+
+function SysWrite(Fd, Buf, Len: LongInt; var Done: LongInt): LongInt;
+begin
+  SysWrite := 0;
+  if WriteFile(OsHandle(Fd), Buf, Len, LongInt(@Done), 0) = 0 then
+    SysWrite := 29   { EIO }
+end;
+
+function SysRead(Fd, Buf, Len: LongInt; var Done: LongInt): LongInt;
+begin
+  SysRead := 0;
+  Done := 0;
+  if ReadFile(OsHandle(Fd), Buf, Len, LongInt(@Done), 0) = 0 then
+    case GetLastError of
+      38, 109: ;      { ERROR_HANDLE_EOF, ERROR_BROKEN_PIPE: Ende der Eingabe }
+    else
+      SysRead := 29   { EIO }
+    end
+end;
+
+{ Fehlernummer von Windows (GetLastError) als WASI-Fehlernummer fuer
+  IoError (Etappe 25). }
+function WinErrno(E: LongInt): LongInt;
+begin
+  case E of
+    0: WinErrno := 0;
+    2, 123: WinErrno := 44;     { FILE_NOT_FOUND, INVALID_NAME }
+    3, 267: WinErrno := 54;     { PATH_NOT_FOUND, DIRECTORY }
+    4: WinErrno := 33;          { TOO_MANY_OPEN_FILES }
+    5, 32, 33: WinErrno := 2;   { ACCESS_DENIED, SHARING/LOCK_VIOLATION }
+    80, 183: WinErrno := 20;    { FILE_EXISTS, ALREADY_EXISTS }
+    145: WinErrno := 55;        { DIR_NOT_EMPTY }
+  else
+    WinErrno := 29              { EIO }
+  end
+end;
+
+function SysErr: LongInt;
+begin
+  SysErr := WinErrno(GetLastError)
+end;
+
+type
+  TWBuf = array[0..1023] of Word;   { UTF-16, nullterminiert }
+
+{ UTF-8 -> UTF-16 in W; liefert die Adresse von W. }
+function WStr(const S: string; var W: TWBuf): LongInt;
+var
+  N: LongInt;
+  T: string;
+begin
+  N := 0;
+  T := S;
+  if Length(T) > 0 then
+    N := MultiByteToWideChar(65001, 0, LongInt(@T[1]), Length(T), LongInt(@W), High(W));
+  W[N] := 0;
+  WStr := LongInt(@W)
+end;
+
+{ UTF-16 ab Adresse P (N Zeichen, -1 = bis #0) -> UTF-8, hoechstens 255 Bytes }
+function UStr(P, N: LongInt): string;
+var
+  Buf: array[0..1023] of Char;
+  L: LongInt;
+begin
+  L := WideCharToMultiByte(65001, 0, P, N, LongInt(@Buf), SizeOf(Buf), 0, 0);
+  if (N = -1) and (L > 0) then
+    Dec(L);   { ohne #0 }
+  if L > 255 then
+    L := 255;
+  if L < 0 then
+    L := 0;
+  Move(Buf, Result[1], L);
+  Result[0] := Chr(L)
+end;
+
+{ Konsole (Handle 0 bis 2) bleibt offen. }
+function SysClose(Fd: LongInt): LongInt;
+begin
+  SysClose := 0;
+  if Fd > 2 then
+    if CloseHandle(Fd) = 0 then
+      SysClose := SysErr
+end;
+
+function SysSeek(Fd, Offset, Whence: LongInt; var NewOffset: LongInt): LongInt;
+begin
+  SysSeek := 0;
+  NewOffset := SetFilePointer(OsHandle(Fd), Offset, 0, Whence);
+  if NewOffset = -1 then
+    SysSeek := SysErr
+end;
+
+function SysSize(Fd: LongInt; var Size: LongInt): LongInt;
+begin
+  SysSize := 0;
+  Size := GetFileSize(OsHandle(Fd), 0);
+  if Size = -1 then
+    SysSize := SysErr
+end;
+
+{ FILETIME (100 ns seit 1601) als Nanosekunden seit 1970 }
+function FileTimeNs(Lo, Hi: LongInt): Real;
+begin
+  FileTimeNs := (U64(Lo, Hi) - 116444736000000000.0) * 100
+end;
+
+{ Art, Groesse (ueber 2 GB als MaxLongInt) und Aenderungszeit aus den
+  Attributen und den beiden Haelften der Groesse }
+procedure WinInfo(Attr, SizeHi, SizeLo, TimeLo, TimeHi: LongInt; var Kind, Size: LongInt; var MTime: Real);
+begin
+  if Attr and $10 <> 0 then
+    Kind := _KindDir
+  else
+    Kind := _KindFile;
+  if (SizeHi <> 0) or (SizeLo < 0) then
+    Size := MaxLongInt
+  else
+    Size := SizeLo;
+  MTime := FileTimeNs(TimeLo, TimeHi)
+end;
+
+function SysStatFd(Fd: LongInt; var Kind, Size: LongInt; var MTime: Real): LongInt;
+var
+  I: array[0..12] of LongInt;   { BY_HANDLE_FILE_INFORMATION }
+begin
+  SysStatFd := 0;
+  if GetFileInformationByHandle(OsHandle(Fd), LongInt(@I)) = 0 then
+    SysStatFd := SysErr
+  else
+    WinInfo(I[0], I[8], I[9], I[5], I[6], Kind, Size, MTime)
+end;
+
+function SysStat(var P: string; var Kind, Size: LongInt; var MTime: Real): LongInt;
+var
+  W: TWBuf;
+  D: array[0..8] of LongInt;   { WIN32_FILE_ATTRIBUTE_DATA }
+begin
+  SysStat := 0;
+  if GetFileAttributesExW(WStr(P, W), 0, LongInt(@D)) = 0 then
+    SysStat := SysErr
+  else
+    WinInfo(D[0], D[7], D[8], D[5], D[6], Kind, Size, MTime)
+end;
+
+{ Laenge setzen, ohne die Position zu aendern }
+function SysSetSize(Fd, Size: LongInt): LongInt;
+var
+  H, Cur: LongInt;
+begin
+  H := OsHandle(Fd);
+  Cur := SetFilePointer(H, 0, 0, 1);
+  SysSetSize := 0;
+  if (SetFilePointer(H, Size, 0, 0) = -1) or (SetEndOfFile(H) = 0) then
+    SysSetSize := SysErr;
+  if SetFilePointer(H, Cur, 0, 0) = -1 then;
+end;
+
+{ OFlags und Rechte wie bei WASI (path_open): O_CREAT 1, O_EXCL 4, O_TRUNC 8;
+  fd_read 2, fd_write $40; FdFlags 1 = ans Ende. Geteilt zum Lesen,
+  Schreiben und Loeschen wie unter POSIX. }
+function SysOpen(var P: string; OFlags, Rights, FdFlags: LongInt; var Fd: LongInt): LongInt;
+var
+  W: TWBuf;
+  Access, Disp, H: LongInt;
+begin
+  Access := 0;
+  if Rights and 2 <> 0 then
+    Access := Access or $80000000;   { GENERIC_READ }
+  if Rights and $40 <> 0 then
+    Access := Access or $40000000;   { GENERIC_WRITE }
+  case OFlags and 13 of
+    1: Disp := 4;        { OPEN_ALWAYS }
+    5, 13: Disp := 1;    { CREATE_NEW }
+    9: Disp := 2;        { CREATE_ALWAYS }
+    8: Disp := 5;        { TRUNCATE_EXISTING }
+  else
+    Disp := 3            { OPEN_EXISTING }
+  end;
+  H := CreateFileW(WStr(P, W), Access, 7, 0, Disp, $80, 0);
+  if H = -1 then
+  begin
+    SysOpen := SysErr;
+    Exit
+  end;
+  if FdFlags and 1 <> 0 then
+    if SetFilePointer(H, 0, 0, 2) = -1 then;
+  Fd := H;
+  SysOpen := 0
+end;
+
+function SysUnlink(var P: string): LongInt;
+var
+  W: TWBuf;
+begin
+  SysUnlink := 0;
+  if DeleteFileW(WStr(P, W)) = 0 then
+    SysUnlink := SysErr
+end;
+
+{ wie rename unter POSIX: ein vorhandenes Ziel wird ersetzt }
+function SysRename(var P, Q: string): LongInt;
+var
+  W, V: TWBuf;
+begin
+  SysRename := 0;
+  if MoveFileExW(WStr(P, W), WStr(Q, V), 1) = 0 then   { MOVEFILE_REPLACE_EXISTING }
+    SysRename := SysErr
+end;
+
+function SysMkDir(var P: string): LongInt;
+var
+  W: TWBuf;
+begin
+  SysMkDir := 0;
+  if CreateDirectoryW(WStr(P, W), 0) = 0 then
+    SysMkDir := SysErr
+end;
+
+function SysRmDir(var P: string): LongInt;
+var
+  W: TWBuf;
+begin
+  SysRmDir := 0;
+  if RemoveDirectoryW(WStr(P, W)) = 0 then
+    SysRmDir := SysErr
+end;
+
+{$ELSE}
 const
   ENOTCAPABLE = 76;
 
@@ -1065,17 +1347,6 @@ var
 begin
   SysSize := _FdFilestatGet(Fd, LongInt(@Stat));
   Size := Stat[8]   { size liegt bei Offset 32 }
-end;
-
-{ u64 aus zwei LongInt als Real }
-function U64(Lo, Hi: LongInt): Real;
-var
-  L: Real;
-begin
-  L := Lo;
-  if L < 0 then
-    L := L + 4294967296.0;
-  U64 := Hi * 4294967296.0 + L
 end;
 
 type
@@ -1183,36 +1454,6 @@ begin
 end;
 
 
-{$IFDEF WIN32}
-{ Handle 0 bis 2 sind die Standard-Handles der Konsole (Etappe 23); andere
-  Handles folgen mit den Dateien in Etappe 25. }
-function OsHandle(Fd: LongInt): LongInt;
-begin
-  if (Fd >= 0) and (Fd <= 2) then
-    OsHandle := GetStdHandle(-10 - Fd)
-  else
-    OsHandle := Fd
-end;
-
-function SysWrite(Fd, Buf, Len: LongInt; var Done: LongInt): LongInt;
-begin
-  SysWrite := 0;
-  if WriteFile(OsHandle(Fd), Buf, Len, LongInt(@Done), 0) = 0 then
-    SysWrite := 29   { EIO }
-end;
-
-function SysRead(Fd, Buf, Len: LongInt; var Done: LongInt): LongInt;
-begin
-  SysRead := 0;
-  Done := 0;
-  if ReadFile(OsHandle(Fd), Buf, Len, LongInt(@Done), 0) = 0 then
-    case GetLastError of
-      38, 109: ;      { ERROR_HANDLE_EOF, ERROR_BROKEN_PIPE: Ende der Eingabe }
-    else
-      SysRead := 29   { EIO }
-    end
-end;
-{$ELSE}
 function SysWrite(Fd, Buf, Len: LongInt; var Done: LongInt): LongInt;
 begin
   SysWrite := WasiWrite(Fd, Buf, Len, Done)
@@ -1228,6 +1469,179 @@ procedure MemGrown;
 begin
 end;
 
+{$IFDEF WIN32}
+type
+  PWord16 = ^Word;
+
+function _Clock(Id: LongInt): Real;
+var
+  T: array[0..1] of LongInt;
+begin
+  if Id = 0 then
+  begin
+    GetSystemTimeAsFileTime(LongInt(@T));
+    _Clock := FileTimeNs(T[0], T[1])
+  end
+  else
+    _Clock := U64(GetTickCount, 0) * 1E6
+end;
+
+{ Zeichen eines UTF-16-Strings ab P bis #0 }
+function WLen(P: LongInt): LongInt;
+var
+  N: LongInt;
+begin
+  N := 0;
+  while PWord16(Ptr(0, P + 2 * N))^ <> 0 do
+    Inc(N);
+  WLen := N
+end;
+
+{ N UTF-16-Zeichen ab P als UTF-8 mit #0 in neuem Speicher; liefert die
+  Adresse }
+function UBlock(P, N: LongInt): LongInt;
+var
+  L, D: LongInt;
+begin
+  L := 0;
+  if N > 0 then
+    L := WideCharToMultiByte(65001, 0, P, N, 0, 0, 0, 0);
+  D := LongInt(_GetMem(L + 1));
+  if L > 0 then
+    L := WideCharToMultiByte(65001, 0, P, N, D, L, 0, 0);
+  PChar(Ptr(0, D + L))^ := #0;
+  UBlock := D
+end;
+
+{ Umgebung aus GetEnvironmentStringsW; Eintraege mit "=" am Anfang
+  (Verzeichnisse der Laufwerke) zaehlen nicht. }
+procedure SysEnv;
+var
+  B, P, N, Count: LongInt;
+begin
+  B := GetEnvironmentStringsW;
+  if B = 0 then
+    Exit;
+  Count := 0;
+  P := B;
+  while PWord16(Ptr(0, P))^ <> 0 do
+  begin
+    N := WLen(P);
+    if PWord16(Ptr(0, P))^ <> Ord('=') then
+      Inc(Count);
+    P := P + 2 * (N + 1)
+  end;
+  EnvPtrs := LongInt(_GetMem(Count * 4 + 4));
+  EnvN := 0;
+  P := B;
+  while PWord16(Ptr(0, P))^ <> 0 do
+  begin
+    N := WLen(P);
+    if PWord16(Ptr(0, P))^ <> Ord('=') then
+    begin
+      PLongInt(Ptr(0, EnvPtrs + EnvN * 4))^ := UBlock(P, N);
+      Inc(EnvN)
+    end;
+    P := P + 2 * (N + 1)
+  end;
+  if FreeEnvironmentStringsW(B) = 0 then;
+end;
+
+{ Argumente aus GetCommandLineW, zerlegt nach den Regeln von
+  CommandLineToArgvW: Leerraum trennt, Anfuehrungszeichen schalten um;
+  2n Rueckstriche vor " ergeben n und schalten um, 2n+1 ergeben n und ein
+  "; "" in Anfuehrungszeichen ist ein ". Der Programmname endet ohne diese
+  Regeln am Leerraum. ParamStr(0) ist wie in TP der volle Pfad der .exe. }
+procedure SysArgs;
+var
+  Src, Dst: PChar;
+  I, K, L, Slashes: LongInt;
+  Quoted, First: Boolean;
+  Name: TWBuf;
+
+  procedure Emit(C: Char);
+  begin
+    Dst^ := C;
+    Dst := Dst + 1
+  end;
+
+begin
+  Src := PChar(Ptr(0, UBlock(GetCommandLineW, WLen(GetCommandLineW))));
+  L := 0;
+  while Src[L] <> #0 do
+    Inc(L);
+  ArgBuf := LongInt(_GetMem(L + 2));
+  ArgPtrs := LongInt(_GetMem(4 * (L + 2)));
+  ArgCount := 0;
+  Dst := PChar(Ptr(0, ArgBuf));
+  I := 0;
+  First := True;
+  while True do
+  begin
+    while (Src[I] = ' ') or (Src[I] = #9) do
+      Inc(I);
+    if Src[I] = #0 then
+      Break;
+    PLongInt(Ptr(0, ArgPtrs + 4 * ArgCount))^ := LongInt(Dst);
+    Inc(ArgCount);
+    Quoted := False;
+    while (Src[I] <> #0) and (Quoted or ((Src[I] <> ' ') and (Src[I] <> #9))) do
+      if First then
+      begin
+        if Src[I] = '"' then
+          Quoted := not Quoted
+        else
+          Emit(Src[I]);
+        Inc(I)
+      end
+      else if Src[I] = '\' then
+      begin
+        Slashes := 0;
+        while Src[I] = '\' do
+        begin
+          Inc(Slashes);
+          Inc(I)
+        end;
+        if Src[I] = '"' then
+        begin
+          for K := 1 to Slashes div 2 do
+            Emit('\');
+          if Odd(Slashes) then
+          begin
+            Emit('"');
+            Inc(I)
+          end
+        end
+        else
+          for K := 1 to Slashes do
+            Emit('\')
+      end
+      else if Src[I] = '"' then
+      begin
+        if Quoted and (Src[I + 1] = '"') then
+        begin
+          Emit('"');
+          Inc(I, 2)
+        end
+        else
+        begin
+          Quoted := not Quoted;
+          Inc(I)
+        end
+      end
+      else
+      begin
+        Emit(Src[I]);
+        Inc(I)
+      end;
+    Emit(#0);
+    First := False
+  end;
+  K := GetModuleFileNameW(0, LongInt(@Name), High(Name));
+  if (K > 0) and (ArgCount > 0) then
+    PLongInt(Ptr(0, ArgPtrs))^ := UBlock(LongInt(@Name), K)
+end;
+{$ELSE}
 function _Clock(Id: LongInt): Real;
 var
   T: array[0..1] of LongInt;
@@ -1267,6 +1681,8 @@ begin
   if _ArgsGet(ArgPtrs, ArgBuf) <> 0 then
     ArgCount := 0
 end;
+
+{$ENDIF}
 
 {$IFDEF WIN32}
 procedure _Sleep(MS: LongInt);
@@ -1411,6 +1827,18 @@ begin
   NormPath := NormPathEx(Name, False, P)
 end;
 
+{$IFDEF WIN32}
+{ Pfad fuer Windows: unveraendert (Windows loest relativ zum aktuellen
+  Verzeichnis auf, "/" und "\" gelten beide, "/" am Anfang ist die Wurzel
+  des aktuellen Laufwerks; Etappe 25); leer als "." }
+function HostPath(const Name: string; var P: string): Boolean;
+begin
+  P := Name;
+  if P = '' then
+    P := '.';
+  HostPath := True
+end;
+{$ELSE}
 { Pfad fuer den Host: wie NormPath, die Wurzel selbst als "." }
 function HostPath(const Name: string; var P: string): Boolean;
 begin
@@ -1418,6 +1846,8 @@ begin
   if P = '' then
     P := '.'
 end;
+
+{$ENDIF}
 
 function OpenPath(const Name: string; OFlags, Rights, FdFlags: LongInt; var Handle: LongInt): Integer;
 var
@@ -2067,6 +2497,18 @@ end;
 
 { ---------------------------------------------------------- Verzeichnisse }
 
+{$IFDEF WIN32}
+procedure _ChDir(const Dir: string);
+var
+  W: TWBuf;
+begin
+  if InOutRes <> 0 then
+    Exit;
+  if (Dir = '') or (SetCurrentDirectoryW(WStr(Dir, W)) = 0) then
+    InOutRes := 3
+end;
+
+{$ELSE}
 procedure _ChDir(const Dir: string);
 var
   P, Q: string;
@@ -2091,6 +2533,8 @@ begin
   CurDir := P
 end;
 
+{$ENDIF}
+
 procedure _MkDir(const Dir: string);
 var
   P: string;
@@ -2107,10 +2551,27 @@ begin
     IoCheck(SysRmDir(P))
 end;
 
+{$IFDEF WIN32}
+{ aktuelles Verzeichnis; Drive 1 = A: usw. das des Laufwerks }
+function _GetDir(Drive: LongInt): string;
+var
+  W, V: TWBuf;
+  N: LongInt;
+begin
+  if Drive = 0 then
+    N := GetCurrentDirectoryW(High(W), LongInt(@W))
+  else
+    N := GetFullPathNameW(WStr(Chr(Ord('A') + Drive - 1) + ':', V), High(W), LongInt(@W), 0);
+  _GetDir := UStr(LongInt(@W), N)
+end;
+
+{$ELSE}
 function _GetDir(Drive: LongInt): string;
 begin
   _GetDir := '/' + CurDir
 end;
+
+{$ENDIF}
 
 { ----------------------------------------------------------- Mathematik }
 
@@ -2407,8 +2868,8 @@ end;
 
 { Dekodiert das Zeichen ab S[I] (1 <= I <= Length(S)) und liefert in Width
   die verbrauchten Bytes. Ungueltig: #$FFFD fuer den laengsten gueltigen
-  Anfang (mindestens ein Byte); Zeichen ab U+10000: #$FFFD fuer alle Bytes. }
-function DecodeAt(const S: string; I: Integer; var Width: Integer): LongInt;
+  Anfang (mindestens ein Byte); auch Zeichen ab U+10000. }
+function DecodeFull(const S: string; I: Integer; var Width: Integer): LongInt;
 var
   B, N, K, C: Integer;
   R: LongInt;
@@ -2418,10 +2879,10 @@ begin
   Width := 1;
   if N = 1 then
   begin
-    DecodeAt := B;
+    DecodeFull := B;
     Exit
   end;
-  DecodeAt := Replacement;
+  DecodeFull := Replacement;
   if N = 0 then
     Exit;
   R := LeadBits(B, N);
@@ -2435,8 +2896,104 @@ begin
     R := (R shl 6) or (C and $3F);
     Width := K + 1
   end;
-  if R <= $FFFF then
-    DecodeAt := R
+  DecodeFull := R
+end;
+
+{ wie DecodeFull; Zeichen ab U+10000: #$FFFD fuer alle Bytes. }
+function DecodeAt(const S: string; I: Integer; var Width: Integer): LongInt;
+begin
+  DecodeAt := DecodeFull(S, I, Width);
+  if Result > $FFFF then
+    DecodeAt := Replacement
+end;
+
+function StringToWideChar(const Source: string; Dest: PWideChar; DestSize: Integer): PWideChar;
+var
+  I, W, N: Integer;
+  C: LongInt;
+begin
+  StringToWideChar := Dest;
+  if DestSize <= 0 then
+    Exit;
+  N := 0;
+  I := 1;
+  while I <= Length(Source) do
+  begin
+    C := DecodeFull(Source, I, W);
+    if C > $FFFF then
+    begin
+      if N + 2 > DestSize - 1 then
+        Break;
+      C := C - $10000;
+      Dest[N] := WideChar($D800 + C shr 10);
+      Dest[N + 1] := WideChar($DC00 + C and $3FF);
+      N := N + 2
+    end
+    else
+    begin
+      if N + 1 > DestSize - 1 then
+        Break;
+      Dest[N] := WideChar(C);
+      Inc(N)
+    end;
+    I := I + W
+  end;
+  Dest[N] := WideChar(0)
+end;
+
+function WideCharToString(Source: PWideChar): string;
+var
+  N, L: Integer;
+  C, D: LongInt;
+begin
+  Result := '';
+  if Source = nil then
+    Exit;
+  N := 0;
+  while Ord(Source[N]) <> 0 do
+  begin
+    C := Ord(Source[N]);
+    Inc(N);
+    if (C >= $D800) and (C <= $DBFF) then
+    begin
+      D := Ord(Source[N]);
+      if (D >= $DC00) and (D <= $DFFF) then
+      begin
+        C := $10000 + (C - $D800) shl 10 + (D - $DC00);
+        Inc(N)
+      end
+      else
+        C := Replacement
+    end
+    else if (C >= $DC00) and (C <= $DFFF) then
+      C := Replacement;
+    L := Length(Result);
+    if C < $80 then
+    begin
+      if L + 1 > 255 then
+        Exit;
+      Result := Result + Chr(C)
+    end
+    else if C < $800 then
+    begin
+      if L + 2 > 255 then
+        Exit;
+      Result := Result + Chr($C0 or C shr 6) + Chr($80 or C and $3F)
+    end
+    else if C < $10000 then
+    begin
+      if L + 3 > 255 then
+        Exit;
+      Result := Result + Chr($E0 or C shr 12) + Chr($80 or (C shr 6) and $3F) + Chr($80 or C and $3F)
+    end
+    else
+    begin
+      if L + 4 > 255 then
+        Exit;
+      Result := Result + Chr($F0 or C shr 18) + Chr($80 or (C shr 12) and $3F) +
+        Chr($80 or (C shr 6) and $3F) + Chr($80 or C and $3F)
+    end
+  end
 end;
 
 { WideChar als UTF-8 (1-3 Bytes); Surrogate werden zu U+FFFD, damit nie
@@ -2644,6 +3201,20 @@ begin
   _LastSep := I
 end;
 
+{$IFDEF WIN32}
+function _FullPath(const Name: string): string;
+var
+  W, V: TWBuf;
+  N: LongInt;
+begin
+  if Name = '' then
+    N := GetFullPathNameW(WStr('.', V), High(W), LongInt(@W), 0)
+  else
+    N := GetFullPathNameW(WStr(Name, V), High(W), LongInt(@W), 0);
+  _FullPath := UStr(LongInt(@W), N)
+end;
+
+{$ELSE}
 function _FullPath(const Name: string): string;
 var
   P: string;
@@ -2651,6 +3222,8 @@ begin
   if NormPathEx(Name, True, P) then;
   _FullPath := '/' + P
 end;
+
+{$ENDIF}
 
 function _FileName(var F): string;
 begin
@@ -2706,6 +3279,92 @@ begin
     _FileStatF := 0
 end;
 
+{$IFDEF WIN32}
+{ Verzeichnis lesen mit FindFirstFileW/FindNextFileW: _DirOpen liest alle
+  Eintraege in eine Liste im Heap und schliesst das Suchhandle sofort, weil
+  ein offenes Handle unter Windows RmDir des Verzeichnisses verhindert und
+  TP kein FindClose kennt. Handle zeigt auf den naechsten Eintrag. }
+type
+  PDirEntry = ^TDirEntry;
+  TDirEntry = record
+    Next: PDirEntry;
+    Kind: LongInt;
+    Name: string
+  end;
+
+function _DirOpen(const Dir: string; var Handle: LongInt): Integer;
+var
+  P: string;
+  W: TWBuf;
+  Data: array[0..147] of LongInt;   { WIN32_FIND_DATAW, 592 Byte }
+  H: LongInt;
+  First, Last, E: PDirEntry;
+begin
+  P := Dir;
+  if P = '' then
+    P := '.';
+  if (P[Length(P)] <> '/') and (P[Length(P)] <> '\') and (P[Length(P)] <> ':') then
+    P := P + '\';
+  First := nil;
+  Last := nil;
+  H := FindFirstFileW(WStr(P + '*', W), LongInt(@Data));
+  if H = -1 then
+    if GetLastError <> 2 then   { ERROR_FILE_NOT_FOUND: leeres Verzeichnis }
+    begin
+      _DirOpen := 3;
+      Exit
+    end;
+  if H <> -1 then
+  begin
+    repeat
+      E := _GetMem(SizeOf(TDirEntry));
+      E^.Next := nil;
+      E^.Name := UStr(LongInt(@Data[11]), -1);
+      if Data[0] and $10 <> 0 then
+        E^.Kind := _KindDir
+      else
+        E^.Kind := _KindFile;
+      if Last = nil then
+        First := E
+      else
+        Last^.Next := E;
+      Last := E
+    until FindNextFileW(H, LongInt(@Data)) = 0;
+    if FindClose(H) = 0 then;
+  end;
+  { Kopf: Next zeigt auf den ersten Eintrag }
+  E := _GetMem(SizeOf(TDirEntry));
+  E^.Next := First;
+  Handle := LongInt(E);
+  _DirOpen := 0
+end;
+
+function _DirNext(Handle: LongInt; var Cookie: LongInt; var Name: string; var Kind: LongInt): Boolean;
+var
+  Head, E: PDirEntry;
+begin
+  Head := PDirEntry(Ptr(0, Handle));
+  E := Head^.Next;
+  _DirNext := E <> nil;
+  if E = nil then
+    Exit;
+  Name := E^.Name;
+  Kind := E^.Kind;
+  Inc(Cookie);
+  Head^.Next := E^.Next;
+  _FreeMem(E, SizeOf(TDirEntry))
+end;
+
+procedure _DirClose(Handle: LongInt);
+var
+  Cookie, Kind: LongInt;
+  Name: string;
+begin
+  while _DirNext(Handle, Cookie, Name, Kind) do;
+  _FreeMem(Pointer(Ptr(0, Handle)), SizeOf(TDirEntry))
+end;
+
+{$ELSE}
 function _DirOpen(const Dir: string; var Handle: LongInt): Integer;
 var
   P: string;
@@ -2733,6 +3392,8 @@ procedure _DirClose(Handle: LongInt);
 begin
   if SysClose(Handle) <> 0 then;
 end;
+
+{$ENDIF}
 
 { ---------------------------------------------------------- Programmende }
 
@@ -2802,6 +3463,50 @@ begin
   Terminate
 end;
 
+{$IFDEF WIN32}
+{ Subsystem der eigenen .exe aus dem PE-Kopf (APPTYPE): 2 = GUI }
+function IsGui: Boolean;
+var
+  B: LongInt;
+begin
+  B := GetModuleHandleW(0);
+  IsGui := PWord16(Ptr(0, B + PLongInt(Ptr(0, B + $3C))^ + 24 + 68))^ = 2
+end;
+
+{ Konsole auf UTF-8 und VT-Sequenzen schalten, soweit Windows das kann
+  (ENABLE_VIRTUAL_TERMINAL_PROCESSING ab Windows 10) }
+procedure InitConsole;
+var
+  M, Fd: LongInt;
+begin
+  if SetConsoleOutputCP(65001) = 0 then;
+  if SetConsoleCP(65001) = 0 then;
+  for Fd := 1 to 2 do
+    if GetConsoleMode(OsHandle(Fd), LongInt(@M)) <> 0 then
+      if SetConsoleMode(OsHandle(Fd), M or 4) = 0 then;
+end;
+
+function _TzOffsetMin: LongInt;
+var
+  Z: array[0..42] of LongInt;   { TIME_ZONE_INFORMATION, 172 Byte }
+  B: LongInt;
+begin
+  B := Z[0];
+  case GetTimeZoneInformation(LongInt(@Z)) of
+    1: B := Z[0] + Z[21];   { Normalzeit: Bias + StandardBias }
+    2: B := Z[0] + Z[42];   { Sommerzeit: Bias + DaylightBias }
+  else
+    B := Z[0]
+  end;
+  _TzOffsetMin := -B
+end;
+{$ELSE}
+function _TzOffsetMin: LongInt;
+begin
+  _TzOffsetMin := 0
+end;
+{$ENDIF}
+
 procedure InitText(var F: TTextRec; Handle, Mode: LongInt);
 begin
   F.Handle := Handle;
@@ -2829,5 +3534,16 @@ begin
   ErrorAddr := nil;
   ErrorExiting := False;
   InitText(TTextRec(Input), 0, fmInput);
-  InitText(TTextRec(Output), 1, fmOutput)
+  InitText(TTextRec(Output), 1, fmOutput);
+{$IFDEF WIN32}
+  { GUI-Programme wie in Delphi: Input und Output nicht geoeffnet, Read
+    ergibt E/A-Fehler 104, Write 105 }
+  if IsGui then
+  begin
+    TTextRec(Input).Mode := fmOutput;
+    TTextRec(Output).Mode := fmInput
+  end
+  else
+    InitConsole
+{$ENDIF}
 end.

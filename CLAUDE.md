@@ -64,7 +64,8 @@ Standardroutinen oder `rtl/*.pas` mitpflegen. `docs/objekte.md` beschreibt die O
   `Low`/`High`, `const`-Parameter, `for … in` (mit `WideChar` zeichenweise), Funktionsaufrufe als Anweisung (immer), strukturierte
   Funktionsergebnisse wie Delphi 1.0, `WideChar` (Delphi 2.0), `SmallInt`, `Int64`, `external`, `PChar` mit erweiterter Syntax
   und Unit `Strings` (TP 7), initialisierte Variablen (global wie Delphi, lokal je Aufruf als eigene Erweiterung),
-  `public` (TP 7) bei Objekten. `{$V-}` (lockere String-`var`-Parameter) und `SetTextBuf` wirken seit Etappe 22a;
+  `public` (TP 7) bei Objekten, `stdcall`/`cdecl` und `PWideChar` mit `StringToWideChar`/`WideCharToString`
+  (Delphi, Etappe 25). `{$V-}` (lockere String-`var`-Parameter) und `SetTextBuf` wirken seit Etappe 22a;
   `TextRec`/`FileRec` der Unit Dos sind die Laufzeit-Records `_TTextRec`/`_TFileRec` aus dem Interface von `rtl/system.pas`.
 - **Objekte (Etappe 22, TP 5.5):** `types.Object`/`types.Method`, Methoden stehen in keinem Scope (`Proc.Method`,
   `Proc.Self`). `check/object.go`: Auflösung ohne Präfix with → lokale Bezeichner → Felder/Methoden über Self →
@@ -116,11 +117,14 @@ Ziel: `wasip1` (WASI Preview 1, seit Etappe 20; `wasi` als Alias in CLI, `serve`
 Ziel `win32` (im Aufbau, Etappen 23–26): `ir.Module` → `x86.Generate` (Encoder `asm.go`; Codegenerator `gen.go`,
 `expr.go`, `instr.go` mit Wertestapel und Registerzuteilung in `vstack.go`, Hilfsroutinen `runtime.go`; Aufrufkonvention
 wie `stdcall`, Gleitkomma SSE2, Ergebnis in `eax`/`edx:eax`/`ST0`) → `obj.File` → `pe.Write` (PE32, `.data` als erster
-Abschnitt an `pe.FirstSectionVA`, daher `ir.Options.DataBase`). Laufzeit unter `{$IFDEF WIN32}` über `kernel32.dll`;
+Abschnitt an `pe.FirstSectionVA`, daher `ir.Options.DataBase`; `ir.Options.Win32`: Importe aus DLLs, Single/Comp an der
+Grenze, `Func.Conv`/`FuncSig.Cdecl`/`Host.Cdecl`). Laufzeit unter `{$IFDEF WIN32}` über `kernel32.dll` (native Pfade,
+UTF-16 an der Grenze, GUI ohne Input/Output); Testprogramme nur für win32 unter `testdata/win32/`;
 `compiler.Result.Exe`. Tests: `TestCompileWin32`, `TestProgramsWin32` (direkt unter Windows/WSL, sonst Wine; Ausnahmen in
 `win32Skip`).
 Die unterste Schicht von `rtl/system.pas` (Konsole, Eingabe, Uhr, Argumente, Warten: `SysWrite`, `SysRead`,
-`_Clock`, `SysArgs`, `_Sleep`) sowie Dateien und Verzeichnisse laufen über WASI-Aufrufe; Eingabe und `Delay`
+`_Clock`, `SysArgs`, `_Sleep`) sowie Dateien und Verzeichnisse laufen über WASI-Aufrufe (unter win32 über die
+Windows-API, gleiche `Sys…`-Routinen); Eingabe und `Delay`
 blockieren in `fd_read` bzw. `poll_oneoff`.
 Umgebung: WASI `environ_get`; `runner.Options.Env`, Harness `name.env` (eigene `external`-Routinen bekommen ihre
 Test-Importe von `internal/wasmtest.Imports`). Die Unit Dos nimmt die Ortszeit aus `UTC_OFFSET_MIN` (Minuten, beim Start gelesen).

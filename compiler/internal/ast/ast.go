@@ -328,7 +328,19 @@ type ProcType struct {
 	IsFunc bool
 	Params []*ParamGroup
 	Result TypeExpr
+	Conv   CallConv // stdcall/cdecl dahinter (Etappe 25)
 }
+
+// CallConv ist die Aufrufkonvention einer Routine oder eines prozeduralen
+// Typs (Direktiven stdcall und cdecl, Etappe 25).
+type CallConv int
+
+// Aufrufkonventionen.
+const (
+	ConvDefault CallConv = iota
+	ConvStdcall
+	ConvCdecl
+)
 
 // ObjectType ist object [(Vorfahr)] … end (Etappe 22). Fields und Methods
 // stehen in der Reihenfolge der Deklaration; die Abschnitte private und
@@ -439,6 +451,8 @@ type ProcDecl struct {
 	Result   TypeExpr
 	Forward  bool
 	External *External // external 'modul' [name 'x'] (Etappe 17), sonst nil
+	Conv     CallConv  // stdcall/cdecl (Etappe 25)
+	ConvPos  source.Pos
 	Block    *Block
 	Virtual  *Ident // Direktive virtual im Objekttyp, sonst nil
 	Private  bool

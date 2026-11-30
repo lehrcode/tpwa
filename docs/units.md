@@ -45,6 +45,7 @@ begründet.
 | `Single` | Gleitkomma einfacher Genauigkeit | 4 Byte |
 | `Pointer` | untypisierter Zeiger, `nil` | 4 Byte |
 | `PChar` | `^Char`: nullterminierter String wie in TP 7 (siehe unten) | 4 Byte |
+| `PWideChar` | `^WideChar`: nullterminierter UTF-16-String wie in Delphi, für die Windows-API (siehe unten) | 4 Byte |
 | `Text` | Textdatei (Aufbau: `TextRec` in der Unit Dos) | 536 Byte |
 
 Dazu die Typkonstruktoren der Sprache: `string` und `string[n]` (immer
@@ -252,10 +253,16 @@ if Fehler <> 0 then WriteLn('Fehler ', Fehler);
 
 | Signatur | Beschreibung |
 | --- | --- |
-| `ChDir(Pfad: string)` | Wechselt das aktuelle Verzeichnis des Programms. Fehlt das Verzeichnis oder läge es oberhalb der Wurzel: E/A-Fehler 3. |
+| `ChDir(Pfad: string)` | Wechselt das aktuelle Verzeichnis des Programms. Fehlt das Verzeichnis oder läge es oberhalb der Wurzel: E/A-Fehler 3. Unter `win32` das echte Arbeitsverzeichnis des Prozesses. |
 | `MkDir(Pfad: string)` | Legt ein Verzeichnis an. |
 | `RmDir(Pfad: string)` | Löscht ein leeres Verzeichnis. |
-| `GetDir(Laufwerk: Byte; var S: string)` | Liefert das aktuelle Verzeichnis als `/pfad` (normalisiert, die Wurzel als `/`); `Laufwerk` wird ignoriert. |
+| `GetDir(Laufwerk: Byte; var S: string)` | Liefert das aktuelle Verzeichnis als `/pfad` (normalisiert, die Wurzel als `/`); `Laufwerk` wird ignoriert. Unter `win32` der Windows-Pfad (`C:\Daten`), mit `Laufwerk` 1 = A: … das aktuelle Verzeichnis dieses Laufwerks. |
+
+**Pfade unter `win32`:** Dateinamen gehen unverändert an Windows: relativ
+zum aktuellen Verzeichnis, `/` und `\` als Trenner, ein `/` am Anfang ist
+die Wurzel des aktuellen Laufwerks, Laufwerke (`C:\…`) und UNC-Pfade
+gehen. Es gibt kein virtuelles Wurzelverzeichnis wie unter `wasip1`. Namen
+sind UTF-8 und werden für Windows nach UTF-16 umgewandelt.
 
 ### Pascal Strings
 
@@ -402,6 +409,31 @@ end.
   übergeben wurde, über untypisierte Parameter wie bei `BlockRead` und über
   Felder in `with P^ do` wird nicht geprüft.)
 
+#### PWideChar
+
+`PWideChar` zeigt auf `WideChar`-Elemente (UTF-16), die mit `#0` enden, wie
+in Delphi. Gedacht ist es für die `…W`-Funktionen der Windows-API
+(Etappe 25); es gibt es unter beiden Zielen. Die erweiterte Syntax gilt wie
+bei `PChar`, aber in Elementen zu 2 Byte: null-basierte `WideChar`-Arrays
+sind verträglich, `P[I]` ist das `I`-te Element, `P ± N` und `Inc`/`Dec`
+verschieben um Elemente, `P - Q` ist der Abstand in Elementen. Literale,
+`Write` und die Unit `Strings` gibt es für `PWideChar` nicht.
+
+| Signatur | Beschreibung |
+| --- | --- |
+| `StringToWideChar(const Source: string; Dest: PWideChar; DestSize: Integer): PWideChar` | `Source` (UTF-8) als UTF-16 nach `Dest`, mit `#0`, höchstens `DestSize` Elemente samt `#0`; Zeichen ab U+10000 als Surrogatpaar (nie halb). Liefert `Dest`. |
+| `WideCharToString(Source: PWideChar): string` | UTF-16 bis `#0` als UTF-8; Surrogatpaare werden zusammengesetzt, einzelne Surrogate zu U+FFFD; nach 255 Bytes abgeschnitten (nur ganze Zeichen). `nil` ergibt `''`. |
+
+```pascal
+function SetEnvironmentVariableW(Name, Value: PWideChar): LongInt; stdcall;
+  external 'kernel32' name 'SetEnvironmentVariableW';
+var
+  N, V: array[0..99] of WideChar;
+begin
+  SetEnvironmentVariableW(StringToWideChar('GRUSS', N, 100), StringToWideChar('Grüße', V, 100))
+end.
+```
+
 #### Initialisierte Variablen
 
 Variablen dürfen wie typisierte Konstanten einen Anfangswert haben (je
@@ -439,7 +471,7 @@ Literal setzt nur den Zeiger; der Text bleibt schreibgeschützt.
 | `Break` | Verlässt die innerste Schleife (Erweiterung aus TP 7). |
 | `Continue` | Springt zum nächsten Durchlauf der innersten Schleife (Erweiterung aus TP 7). |
 | `ParamCount: Integer` | Anzahl der Kommandozeilenargumente. |
-| `ParamStr(N): string` | Argument `N`; `ParamStr(0)` ist der Programmname (Dateiname ohne `.pas`), außerhalb des Bereichs `''`. |
+| `ParamStr(N): string` | Argument `N`; `ParamStr(0)` ist der Programmname (Dateiname ohne `.pas`; unter `win32` wie in TP der volle Pfad der `.exe`), außerhalb des Bereichs `''`. Unter `win32` zerlegt die Laufzeit die Kommandozeile nach den Regeln von `CommandLineToArgvW`. |
 
 **Exit-Prozeduren:** Am Programmende, nach `Halt` und nach einem
 Laufzeitfehler ruft die Laufzeit die Prozedur, auf die `ExitProc` zeigt,
@@ -501,6 +533,45 @@ runner.Run(ctx, wasm, runner.Options{Imports: map[string]map[string]any{"host": 
 Fehlt ein Import, beginnt das Programm gar nicht erst. `pascal run` stellt
 keine eigenen Importe bereit. Fehler: 909 bei einem nicht erlaubten Typ,
 910 bei zwei Deklarationen desselben Imports mit verschiedenen Typen.
+
+**Unter `win32`** (Etappe 25) ist das Modul eine DLL (ohne Endung wird
+`.dll` angehängt) und der Import ein Eintrag in der Importtabelle der
+`.exe`; `wasi_snapshot_preview1` ist dort Error 902. Hinter dem Kopf steht
+die Aufrufkonvention: `stdcall` (Vorgabe, Windows-API) oder `cdecl`
+(C-Bibliotheken, der Aufrufer räumt die Argumente ab):
+
+```pascal
+function GetTickCount: LongInt; stdcall; external 'kernel32.dll' name 'GetTickCount';
+function StrLen(P: PChar): LongInt; cdecl; external 'msvcrt' name 'strlen';
+```
+
+An der Grenze: Ordinaltypen und Zeiger mit 4 Byte, `Int64` und `Double`
+mit 8, `Single` mit 4 Byte, `Comp` als 64-Bit-Ganzzahl; Ergebnisse in
+`eax`, `Int64` und `Comp` in `edx:eax`, Gleitkomma in `ST0`.
+
+**Rückrufe:** `stdcall` und `cdecl` stehen auch hinter eigenen Routinen der
+obersten Ebene und in prozeduralen Typen (wie in Delphi direkt hinter dem
+Typ oder nach `;`). Eine solche Routine lässt sich an die API übergeben und
+weiter aus Pascal aufrufen; an der Grenze gelten dieselben Typen wie bei
+`external` (909, ein `Comp`-Ergebnis nur bei `external`). Zuweisbar sind
+prozedurale Werte nur bei gleicher Konvention (Error 26). Ein prozeduraler
+Typ an der Grenze braucht eine Konvention. Unter `wasip1` werden die
+Direktiven geprüft, haben aber keine Wirkung.
+
+```pascal
+type
+  PInteger = ^Integer;
+  TCompare = function(A, B: Pointer): LongInt; cdecl;
+procedure QSort(Base: Pointer; N, Size: LongInt; Cmp: TCompare); cdecl; external 'msvcrt' name 'qsort';
+function Compare(A, B: Pointer): LongInt; cdecl;
+begin
+  Compare := PInteger(A)^ - PInteger(B)^
+end;
+```
+
+**GUI-Programme** (`{$APPTYPE GUI}`, nur `win32`) haben wie in Delphi kein
+`Input` und `Output`: `Read` ergibt E/A-Fehler 104, `Write` 105; Dateien
+gehen normal.
 
 ### Nicht vorhanden
 
@@ -591,7 +662,8 @@ Umgebungsvariablen. Fehler melden die Routinen in `DosError`, nicht über
 | `PackTime(var T: DateTime; var P: LongInt)` | Zeit in das gepackte DOS-Format (Sekunden nur gerade). |
 | `UnpackTime(P: LongInt; var T: DateTime)` | gepackte DOS-Zeit zerlegen. |
 
-**Ortszeit:** Datum, Uhrzeit und Dateizeiten gelten in Ortszeit. Den Versatz
+**Ortszeit:** Datum, Uhrzeit und Dateizeiten gelten in Ortszeit (unter
+`win32` aus der Zeitzone von Windows, `GetTimeZoneInformation`). Den Versatz
 zu UTC liest die Unit beim Programmstart aus der Umgebungsvariable
 `UTC_OFFSET_MIN` (Minuten östlich von UTC, z. B. `60` für MEZ);
 `pascal run` setzt sie selbst. Fehlt sie, gilt UTC.
@@ -634,7 +706,7 @@ end.
 
 | Signatur | Beschreibung |
 | --- | --- |
-| `FExpand(Path: PathStr): PathStr` | Vollständiger Pfad ab der Wurzel wie bei `GetDir`: `FExpand('..\b\c.pas')` in `/a` ergibt `/b/c.pas`. **Abweichung:** `/` als Trenner, kein Laufwerk, keine Großschreibung; `..` über die Wurzel hinaus bleibt in der Wurzel. |
+| `FExpand(Path: PathStr): PathStr` | Vollständiger Pfad ab der Wurzel wie bei `GetDir`: `FExpand('..\b\c.pas')` in `/a` ergibt `/b/c.pas`. **Abweichung:** `/` als Trenner, kein Laufwerk, keine Großschreibung; `..` über die Wurzel hinaus bleibt in der Wurzel. Unter `win32` der Windows-Pfad (`GetFullPathNameW`): `C:\b\c.pas`. |
 | `FSplit(Path: PathStr; var Dir: DirStr; var Name: NameStr; var Ext: ExtStr)` | Zerlegt `Path`: `Dir` mit abschließendem Trenner (`\` oder `/`), `Ext` mit Punkt (ab dem letzten Punkt im Namen). |
 | `FSearch(Path: PathStr; DirList: string): PathStr` | Sucht eine **Datei** zuerst im aktuellen Verzeichnis, dann in den Verzeichnissen aus `DirList` (getrennt mit `;`); liefert den gefundenen Pfad oder `''`. |
 | `GetEnv(EnvVar: string): string` | Wert der Umgebungsvariable; zuerst der exakte Name, dann ohne Rücksicht auf Groß-/Kleinschreibung. Fehlt sie: `''`. |
@@ -643,7 +715,9 @@ end.
 | `DosVersion: Word` | Immer 5: `Lo(DosVersion)` = 5, `Hi(DosVersion)` = 0. |
 
 Woher die Umgebung kommt: `pascal run` gibt die Umgebung des Rechners weiter,
-`runner.Options.Env` genau die angegebenen Variablen.
+`runner.Options.Env` genau die angegebenen Variablen. Unter `win32` ist es
+die Umgebung des Prozesses beim ersten Zugriff (ohne die Einträge mit `=`
+am Anfang, die Windows für Laufwerke anlegt).
 
 Alle anderen Routinen der Unit Dos (z. B. `Exec`, `SetDate`, `SetFAttr`,
 `DiskFree`, `GetCBreak`, `SetVerify`, `SwapVectors`) gibt es nicht.

@@ -55,6 +55,7 @@ type harness struct {
 	dir     string // dieselbe Wurzel als Hostpfad, für -update
 	compile compileFunc
 	update  bool
+	win32   bool // auch die Programme unter win32/ (nur für das Ziel win32)
 }
 
 // cases liefert alle *.pas, zu denen es eine *.out oder *.err gibt.
@@ -64,6 +65,9 @@ func (h harness) cases() ([]string, error) {
 	err := fs.WalkDir(h.fsys, ".", func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || path.Ext(p) != ".pas" {
 			return err
+		}
+		if strings.HasPrefix(p, "win32/") && !h.win32 {
+			return nil // nur unter win32 lauffähig
 		}
 		base := strings.TrimSuffix(p, ".pas")
 		if exists(h.fsys, base+".out") || exists(h.fsys, base+".err") {

@@ -2334,3 +2334,126 @@ Architektur `x86` → `obj` → `pe`, Speichermodell, `{$APPTYPE}`,
     `testdata/etappe24/`: `int64`, `real`, `register` (Auslagern,
     Byte-Register, feste Register), `mengen`, `prozwerte`, `frames`
     (Seitenprüfung, verschachtelte Routinen, Rekursion).
+
+## Etappe 25: Ziel `win32` – Windows-Schicht der Laufzeit, DLLs, Rückrufe ✅
+
+- Seit Etappe 24 ist die interne Aufrufkonvention mit `stdcall`
+  verträglich (Ergebnis in `eax`/`edx:eax`/`ST0`, `ebx`/`esi`/`edi`
+  gesichert) und prozedurale Werte sind Code-Adressen: Eigene Routinen der
+  obersten Ebene mit `stdcall` taugen ohne Hülle als Rückruf.
+- Die Testprogramme in `win32Skip` (`win32_test.go`) mit Dateien, Unit
+  `Dos`, `ParamStr` und Umgebung laufen danach auch unter `win32`.
+
+- `external` unter `win32`: `external 'kernel32.dll' name 'WriteFile'`
+  erzeugt einen Eintrag in der Importtabelle; der Modulname ist der
+  DLL-Name (ohne Endung wird `.dll` angehängt). Neue Standarddirektiven
+  `stdcall` und `cdecl` hinter dem Kopf; Vorgabe unter `win32` ist
+  `stdcall` (Windows-API). Typen an der Grenze wie in Etappe 17, dazu:
+  `Int64` als zwei Doppelworte, `Single`/`Double` als 4 bzw. 8 Byte auf dem
+  Stack, Gleitkomma-Ergebnis aus `ST0`. Ein Import aus
+  `wasi_snapshot_preview1` unter `win32` ist ein Fehler (902).
+- Die unterste Schicht der Laufzeit (die heutigen WASI-Deklarationen in
+  `system.pas`) bekommt unter `{$IFDEF WIN32}` eine Fassung in Pascal über
+  `kernel32.dll` (ab Windows 2000): `WriteFile`/`ReadFile` (Konsole und Dateien),
+  `CreateFileW` (Pfade UTF-8 → UTF-16 mit `MultiByteToWideChar`),
+  `SetFilePointer`, `SetEndOfFile`, `GetFileInformationByHandle`,
+  `FindFirstFileW`/`FindNextFileW`, `DeleteFileW`, `MoveFileW`,
+  `CreateDirectoryW`/`RemoveDirectoryW`/`SetCurrentDirectoryW`,
+  `GetCommandLineW` (Zerlegung in Argumente selbst, nach den Regeln von
+  `CommandLineToArgvW`), `GetEnvironmentStringsW`,
+  `GetSystemTimeAsFileTime`, `GetTimeZoneInformation` (Ortszeit statt
+  `UTC_OFFSET_MIN`), `Sleep`, `ExitProcess`, Zufall aus
+  `CryptAcquireContextW`/`CryptGenRandom` (`advapi32.dll`, ab Windows 2000;
+  `RtlGenRandom` gibt es erst ab XP). Die Schichten
+  darüber (`Assign`, `FindFirst`, `GetEnv` …) bleiben unverändert.
+- Pfade: relativ zum aktuellen Verzeichnis; `/` und `\` gelten beide.
+- Start: Konsole auf UTF-8 und VT-Verarbeitung schalten (siehe oben); bei
+  `{$APPTYPE GUI}` nicht, dann sind `Input` und `Output` nicht geöffnet
+  (E/A-Fehler 104/105).
+- `PWideChar` mit erweiterter Syntax, `StringToWideChar` und
+  `WideCharToString` (unter beiden Zielen; Tests auch unter `wasip1`).
+- `stdcall`/`cdecl` hinter eigenen Routinen und in prozeduralen Typen:
+  Prolog und Epilog nach der Konvention (`ret n` bei `stdcall`), Register
+  `ebx`, `esi`, `edi`, `ebp` sichern, Richtungsflag gelöscht.
+- **Fertig, wenn:** alle Testprogramme aus `testdata` (Dateien,
+  Verzeichnisse, `Dos`, `Crt`, `Strings`) unter `win32` dieselbe Ausgabe
+  liefern wie unter `wasip1`; ein Testprogramm ruft Funktionen aus einer Windows-DLL
+  (`kernel32.dll`, `GetTickCount`, `stdcall`) und aus einer DLL außerhalb
+  der Windows-API (`msvcrt.dll`, `strlen` und `abs`, `cdecl`) direkt auf;
+  ein Testprogramm übergibt einen Umlaut-String über `StringToWideChar` an
+  eine `…W`-Funktion (`SetEnvironmentVariableW`/`GetEnvironmentVariableW`)
+  und liest ihn mit `WideCharToString` zurück; ein Rückruf (`EnumWindows`
+  oder `qsort` aus `msvcrt.dll` mit `cdecl`-Vergleichsfunktion) läuft; ein
+  GUI-Programm schreibt in eine Datei und bekommt für `WriteLn` ohne Datei
+  `IOResult` = 105.
+
+- *Erledigt (Nov 30, 2026).* Umsetzung wie geplant, mit diesen
+  Entscheidungen und Abweichungen:
+  - **Pfade (nach Rückfrage): nativ.** Namen gehen unverändert an Windows
+    (UTF-8 → UTF-16): relativ zum Arbeitsverzeichnis, `/` am Anfang ist die
+    Wurzel des aktuellen Laufwerks, Laufwerke und UNC-Pfade gehen. `ChDir`
+    ändert das Arbeitsverzeichnis des Prozesses, `GetDir`/`FExpand`
+    liefern Windows-Pfade (`GetCurrentDirectoryW`, `GetFullPathNameW`).
+    Die Schicht darüber bleibt; unter win32 ist nur `HostPath` die
+    Identität. Drei Tests des virtuellen Wurzelverzeichnisses
+    (`verzeichnis`, `verzeichnisse`, `fexpand`) laufen deshalb nur unter
+    wasip1; `testdata/win32/pfade` prüft die nativen Pfade.
+  - **Sprache:** `stdcall`/`cdecl` als Direktiven (keine reservierten
+    Wörter) hinter dem Kopf, im prozeduralen Typ direkt oder nach `;`;
+    `types.Signature.Conv`, `SameProcSig` vergleicht sie (26). Eigene
+    Routinen mit Konvention: nur oberste Ebene (902), Typen an der Grenze
+    wie `external` (909), kein `Comp`-Ergebnis; ein prozeduraler Typ an der
+    Grenze braucht eine Konvention. `external` ohne Direktive gilt als
+    `stdcall` (auch beim Vergleich zweier Deklarationen, 910). Eine
+    abweichende Direktive bei der Definition einer `forward`- oder
+    Interface-Routine ist 131.
+  - **IR und Codegenerator:** `ir.Options.Win32` (Modulname + `.dll`,
+    `wasi_snapshot_preview1` ist 902), `Host.Cdecl`, `FuncSig.Cdecl`,
+    `Func.Conv`. Aufrufe von Routinen mit Konvention übergeben unter win32
+    `Single` als 4 Byte und `Comp` als `Int64` (wie `external`); die
+    aufgerufene Routine liest sie dort direkt im Speicherformat. Bei
+    `cdecl` räumt der Aufrufer ab (`add esp, n`), die Routine endet mit
+    `ret`. Weil die interne Konvention seit Etappe 24 `stdcall` entspricht,
+    brauchen Rückrufe keine Hülle.
+  - **Laufzeit (`rtl/system.pas`, `{$IFDEF WIN32}`):** dieselben
+    `Sys…`-Routinen wie unter WASI über `CreateFileW`, `SetFilePointer`,
+    `SetEndOfFile`, `GetFileSize`, `GetFileInformationByHandle`,
+    `GetFileAttributesExW`, `FindFirstFileW`/`FindNextFileW`,
+    `DeleteFileW`, `MoveFileExW` (ersetzt ein Ziel wie POSIX-`rename`),
+    `CreateDirectoryW`, `RemoveDirectoryW`; Windows-Fehler werden auf
+    WASI-Fehlernummern abgebildet (`WinErrno`), damit `IoError` gleich
+    bleibt. Uhr aus `GetSystemTimeAsFileTime`/`GetTickCount`, Ortszeit der
+    Unit Dos aus `GetTimeZoneInformation` (`_TzOffsetMin`), Argumente aus
+    `GetCommandLineW` nach den Regeln von `CommandLineToArgvW`
+    (`ParamStr(0)` aus `GetModuleFileNameW`), Umgebung aus
+    `GetEnvironmentStringsW` ohne die `=`-Einträge. `FindFirst` liest das
+    Verzeichnis beim Öffnen ganz ein: Ein offenes Suchhandle verhindert
+    unter Windows `RmDir`, und TP kennt kein `FindClose`. Die WASI-Stubs
+    aus Etappe 23 entfallen.
+  - **Start:** Die Laufzeit liest das Subsystem aus dem PE-Kopf der
+    eigenen `.exe`. Konsole: `SetConsoleOutputCP`/`SetConsoleCP` 65001 und
+    `ENABLE_VIRTUAL_TERMINAL_PROCESSING` auf stdout/stderr, soweit Windows
+    es kann; GUI: `Input` und `Output` nicht geöffnet (104/105).
+  - **Nicht gebraucht:** `CryptGenRandom` – `Randomize` nimmt wie bisher
+    die Uhr. Ein Dateiende einer Pipe auf stdin ist Dateiende (seit
+    Etappe 24).
+  - **`PWideChar`:** in `rtl/system.pas` (`PWideChar = ^WideChar`,
+    `StringToWideChar`, `WideCharToString` in reinem Pascal, UTF-8-Dekoder
+    `DecodeFull` jetzt auch für Zeichen ab U+10000). Erweiterte Syntax über
+    `types.IsPWideChar`/`CharPtrElem`: `P[I]`, `P ± N`, `Inc`/`Dec`,
+    `P - Q` in Elementen, null-basierte `WideChar`-Arrays verträglich.
+  - **Tests:** `compiler/etappe25_test.go` (Prüfungen der Konventionen
+    unter beiden Zielen, DLL-Namen, WASI-Import 902),
+    `testdata/etappe25/pwidechar` (beide Ziele), `testdata/win32/`
+    (`dllaufruf`: `GetTickCount`, `strlen`, `abs`, `pow`, `_abs64`, `qsort`
+    mit `cdecl`-Rückruf, eigene `stdcall`-Routine mit `Single`;
+    `umgebung`: Umlaute und Emoji über `SetEnvironmentVariableW`/
+    `GetEnvironmentVariableW` und `GetEnv`; `pfade`; `gui`: Exit-Code
+    104 + 105 nach Datei schreiben und lesen; `argumente` mit `.args`).
+    Die Harness reicht `.args` an die `.exe`, legt die `.exe` außerhalb des
+    Arbeitsverzeichnisses ab und nimmt `win32/` nur für dieses Ziel.
+    `TestProgramsWin32`: 85 Programme mit gleicher Ausgabe (Windows 11 über
+    WSL; Stichprobe der neuen und der Dateitests mit Wine 10.0);
+    übersprungen nur noch die mit Laufzeitfehler in der `*.out` und
+    `win32Skip` (virtuelle Pfade, `ParamStr(0)`, Umgebung des Systems,
+    Exit-Prozeduren nach Laufzeitfehlern, Test-Importe, Zielsymbol).

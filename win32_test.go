@@ -23,32 +23,19 @@ import (
 // Laufzeitfehlermeldungen). Programme mit .args, .env oder einem
 // Laufzeitfehler in der .out werden ohnehin übersprungen.
 var win32Skip = map[string]string{
-	"etappe6/ioresult":       datei,
-	"etappe6/textdatei":      datei,
-	"etappe6/typdatei":       datei,
-	"etappe6/verzeichnis":    datei,
-	"etappe6/parameter":      "ParamStr(0) (Etappe 25)",
-	"etappe7/datum":          "Unit Dos: Uhr (Etappe 25)",
-	"etappe11/dateien":       datei,
-	"etappe11/filemode":      datei,
-	"etappe11/verzeichnisse": datei,
-	"etappe14/datei":         datei,
-	"etappe14/ganzzahl16":    datei,
-	"etappe15/fattr":         datei,
-	"etappe15/fexpand":       datei,
-	"etappe15/findfirst":     datei,
-	"etappe15/fsearch":       datei,
-	"etappe15/ftime":         datei,
+	"etappe6/verzeichnis":    pfade,
+	"etappe11/verzeichnisse": pfade,
+	"etappe15/fexpand":       pfade,
+	"etappe6/parameter":      "ParamStr(0) ist unter win32 der volle Pfad der .exe",
+	"etappe15/umgebung":      "Windows bringt eigene Umgebungsvariablen mit",
 	"etappe16/exithalt2":     "Exit-Prozeduren nach Laufzeitfehlern (Etappe 26)",
 	"etappe16/exitstumm":     "Exit-Prozeduren nach Laufzeitfehlern (Etappe 26)",
-	"etappe17/comp":          datei,
 	"etappe17/extern":        "Test-Importe des Hosts (nur wasip1)",
 	"etappe20/gojsimport":    "Test-Importe des Hosts (nur wasip1)",
 	"etappe20/zielsymbol":    "Zielsymbol WASIP1",
-	"etappe22a/textbuf":      datei,
 }
 
-const datei = "Dateien und Verzeichnisse (Etappe 25)"
+const pfade = "Pfade unter win32 nativ statt im virtuellen Wurzelverzeichnis (Tests in win32/)"
 
 // TestProgramsWin32 übersetzt die Testprogramme unter testdata/ (alle mit
 // einer *.out) für das Ziel win32, startet die .exe und vergleicht Ausgabe
@@ -58,7 +45,7 @@ const datei = "Dateien und Verzeichnisse (Etappe 25)"
 func TestProgramsWin32(t *testing.T) {
 	run := exeRunner(t)
 	fsys := os.DirFS("testdata")
-	cases, err := harness{fsys: fsys}.cases()
+	cases, err := harness{fsys: fsys, win32: true}.cases()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,8 +61,6 @@ func TestProgramsWin32(t *testing.T) {
 			switch {
 			case win32Skip[base] != "":
 				t.Skip(win32Skip[base])
-			case exists(fsys, base+".args"), exists(fsys, base+".env"):
-				t.Skip("Argumente und Umgebung (Etappe 25)")
 			case strings.Contains(string(want), "Runtime error"):
 				t.Skip("Laufzeitfehlermeldung (Etappe 26)")
 			}
@@ -84,7 +69,11 @@ func TestProgramsWin32(t *testing.T) {
 				t.Fatal(err)
 			}
 			in, _ := fs.ReadFile(fsys, base+".in")
-			got, err := run(t, res.Exe, in)
+			var args []string
+			if a, err := fs.ReadFile(fsys, base+".args"); err == nil {
+				args = strings.Fields(string(a))
+			}
+			got, err := run(t, res.Exe, in, args)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -102,7 +91,7 @@ func TestProgramsWin32(t *testing.T) {
 // ohne Windows oder Wine: Der Codegenerator kann jedes davon.
 func TestCompileWin32(t *testing.T) {
 	fsys := os.DirFS("testdata")
-	cases, err := harness{fsys: fsys}.cases()
+	cases, err := harness{fsys: fsys, win32: true}.cases()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +105,7 @@ func TestCompileWin32(t *testing.T) {
 	}
 }
 
-type runExe func(t *testing.T, exe, stdin []byte) (string, error)
+type runExe func(t *testing.T, exe, stdin []byte, args []string) (string, error)
 
 var (
 	exeOnce sync.Once
@@ -167,15 +156,19 @@ func exeRunner(t *testing.T) runExe {
 	if exeHow == nil {
 		t.Skip("win32: " + exeWhy)
 	}
-	return func(t *testing.T, exe, stdin []byte) (string, error) {
-		dir := t.TempDir()
-		path := filepath.Join(dir, "prog.exe")
+	return func(t *testing.T, exe, stdin []byte, extra []string) (string, error) {
+		// die .exe liegt nicht im Arbeitsverzeichnis des Programms
+		dir := filepath.Join(t.TempDir(), "work")
+		if err := os.Mkdir(dir, 0o755); err != nil {
+			return "", err
+		}
+		path := filepath.Join(filepath.Dir(dir), "prog.exe")
 		if err := os.WriteFile(path, exe, 0o755); err != nil {
 			return "", err
 		}
 		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 		defer cancel()
-		args := append(append([]string{}, exeHow...), path)
+		args := append(append(append([]string{}, exeHow...), path), extra...)
 		cmd := exec.CommandContext(ctx, args[0], args[1:]...)
 		cmd.Dir = dir
 		cmd.Env = append(os.Environ(), "WINEDEBUG=-all")

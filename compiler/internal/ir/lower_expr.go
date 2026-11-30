@@ -32,8 +32,10 @@ func memOf(t types.Type) MemType {
 
 // value übersetzt e und passt das Ergebnis an den Zieltyp want an.
 func (s *fnState) value(e ast.Expr, want types.Type) Expr {
-	if types.IsPChar(want) && types.IsZeroCharArray(s.typeOf(e)) {
-		return s.addr(e) // null-basiertes Char-Array als PChar (Etappe 19)
+	if types.IsCharPtr(want) {
+		if el, ptr := types.CharPtrElem(s.typeOf(e)); el != nil && !ptr {
+			return s.addr(e) // null-basiertes Char-Array als PChar (Etappe 19, PWideChar 25)
+		}
 	}
 	if types.IsInt64(want) && types.Is(s.typeOf(e), types.Comp) && s.l.info.Types[e].Mode == check.Variable {
 		// Comp-Variable → Int64 ohne Umweg über f64 (exakt, Etappe 17)
@@ -329,6 +331,21 @@ func (s *fnState) binary(e *ast.BinaryExpr) Expr {
 		// PChar: Arithmetik in Bytes, Vergleich wie Zeiger (Etappe 19)
 		return Bin{Op: intOps[e.Op], X: s.pcharOperand(e.X), Y: s.pcharOperand(e.Y)}
 	}
+	if types.IsPWideChar(xt) || types.IsPWideChar(yt) {
+		// PWideChar (Etappe 25): Arithmetik in Elementen zu 2 Byte
+		x, y := s.pcharOperand(e.X), s.pcharOperand(e.Y)
+		ex, _ := types.CharPtrElem(xt)
+		ey, _ := types.CharPtrElem(yt)
+		switch {
+		case e.Op == lexer.Minus && ex != nil && ey != nil:
+			return Bin{Op: DivI, X: Bin{Op: SubI, X: x, Y: y}, Y: IntConst{V: 2}} // P - Q
+		case (e.Op == lexer.Plus || e.Op == lexer.Minus) && ey == nil:
+			return Bin{Op: intOps[e.Op], X: x, Y: Bin{Op: MulI, X: y, Y: IntConst{V: 2}}} // P ± N
+		case e.Op == lexer.Plus && ex == nil:
+			return Bin{Op: AddI, X: Bin{Op: MulI, X: x, Y: IntConst{V: 2}}, Y: y} // N + P
+		}
+		return Bin{Op: intOps[e.Op], X: x, Y: y} // Vergleich
+	}
 	switch {
 	case isSet(xt):
 		a, b := s.setAddr(e.X), s.setAddr(e.Y)
@@ -382,7 +399,7 @@ func (s *fnState) binary(e *ast.BinaryExpr) Expr {
 // pcharOperand liefert einen Operanden neben einem PChar: ein null-basiertes
 // Char-Array als Adresse, sonst den Wert (Ganzzahlen auf 32 Bit).
 func (s *fnState) pcharOperand(e ast.Expr) Expr {
-	if types.IsZeroCharArray(s.typeOf(e)) {
+	if el, ptr := types.CharPtrElem(s.typeOf(e)); el != nil && !ptr {
 		return s.addr(e)
 	}
 	return s.i32(e)
@@ -525,13 +542,18 @@ func (s *fnState) placeW(e ast.Expr, write bool) Expr {
 		return Addr{Var: s.addressed(v)}
 	case *ast.IndexExpr:
 		t := s.typeOf(e.X)
-		if types.IsPChar(t) {
-			// P[I]: Lesen prüft P auf nil, Schreiben P + I < RoEnd (Etappe 19)
+		if types.IsCharPtr(t) {
+			// P[I]: Lesen prüft P auf nil, Schreiben P + I < RoEnd (Etappe 19);
+			// PWideChar: Versatz 2 * I (Etappe 25)
 			p := s.keep(s.expr(e.X))
 			if !write {
 				s.checkPtr(p, false)
 			}
-			a := s.keep(Bin{Op: AddI, X: p, Y: s.i32(e.Indices[0])})
+			var i Expr = s.i32(e.Indices[0])
+			if types.IsPWideChar(t) {
+				i = Bin{Op: MulI, X: i, Y: IntConst{V: 2}}
+			}
+			a := s.keep(Bin{Op: AddI, X: p, Y: i})
 			if write {
 				s.checkPtr(a, true)
 			}
@@ -715,7 +737,11 @@ func (s *fnState) emitIndirect(call *check.Call, args []ast.Expr, dst *Var) {
 		}
 	}
 	for i, prm := range call.Sig.Params {
-		in = append(in, s.arg(args[i], prm.Mode, prm.Type))
+		a := s.arg(args[i], prm.Mode, prm.Type)
+		if s.l.opts.Win32 && call.Sig.Conv != types.ConvDefault {
+			a = toBoundary(a, boundaryVT(prm.Type, prm.Mode))
+		}
+		in = append(in, a)
 	}
 	s.emit(CallIndirect{Sig: s.l.funcSig(call.Sig), Index: Get{Var: idx}, Args: in, Dst: dst, Pos: s.at})
 }
@@ -740,7 +766,11 @@ func (s *fnState) emitCall(p *types.Proc, args []ast.Expr, dst *Var) {
 		dst = nil
 	}
 	for i, prm := range p.Sig.Params {
-		in = append(in, s.arg(args[i], prm.Mode, prm.Type))
+		a := s.arg(args[i], prm.Mode, prm.Type)
+		if s.l.opts.Win32 && p.Sig.Conv != types.ConvDefault {
+			a = toBoundary(a, boundaryVT(prm.Type, prm.Mode))
+		}
+		in = append(in, a)
 	}
 	s.emit(Call{Fn: f, Args: in, Dst: dst, Pos: s.at})
 }

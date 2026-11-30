@@ -181,6 +181,12 @@ func (c *checker) isAssignable(dst types.Type, x TypeAndValue) bool {
 				return true
 			}
 		}
+		if types.IsPWideChar(d) {
+			// Etappe 25: null-basierte WideChar-Arrays
+			if e, ptr := types.CharPtrElem(src); e == types.WideChar && !ptr {
+				return true
+			}
+		}
 		return pointersCompatible(d, src)
 	case *types.ProcType:
 		if src == types.Nil {
@@ -206,9 +212,14 @@ func (c *checker) pcharLit(e ast.Expr, s string) {
 	c.info.PCharOrder = append(c.info.PCharOrder, s)
 }
 
-// asPChar meldet, ob x als PChar-Wert dienen kann (PChar oder null-basiertes
-// Char-Array), für Vergleiche und Arithmetik.
-func asPChar(t types.Type) bool { return types.IsPChar(t) || types.IsZeroCharArray(t) }
+// charPtrPair meldet, ob x und y als Paar von PChar- bzw. PWideChar-Werten
+// dienen (mindestens einer ein Zeiger, gleicher Elementtyp), für
+// Vergleiche und P - Q.
+func charPtrPair(x, y types.Type) bool {
+	ex, px := types.CharPtrElem(x)
+	ey, py := types.CharPtrElem(y)
+	return ex != nil && ex == ey && (px || py)
+}
 
 // ---------------------------------------------------------------------------
 // Einstieg
@@ -542,14 +553,15 @@ func (c *checker) index(e *ast.IndexExpr) TypeAndValue {
 			c.assignable(a.Index, i, ie)
 			t = a.Elem
 		case *types.Pointer:
-			// P[I] auf PChar: Byte an Versatz I (Etappe 19), auch schreibbar
-			if !types.IsPChar(a) {
+			// P[I] auf PChar: Byte an Versatz I (Etappe 19), auch schreibbar;
+			// PWideChar: WideChar an Versatz 2 * I (Etappe 25)
+			if !types.IsCharPtr(a) {
 				c.fail(ie.Pos(), source.ErrTypeMismatch, "array or string expected")
 			}
 			if i := c.expr(ie); !types.IsInteger(i.Type) || types.IsInt64(i.Type) {
 				c.fail(ie.Pos(), source.ErrIntExprExpected, "")
 			}
-			t = types.Char
+			t = a.Elem
 			x.Mode, x.ReadOnly = Variable, false
 		case *types.String:
 			i := c.expr(ie)
@@ -690,12 +702,12 @@ func (c *checker) binary(e *ast.BinaryExpr) TypeAndValue {
 	switch e.Op {
 	case lexer.Plus, lexer.Minus, lexer.Star:
 		switch {
-		case e.Op != lexer.Star && types.IsPChar(x.Type) && types.IsInteger(y.Type) && !types.IsInt64(y.Type):
+		case e.Op != lexer.Star && types.IsCharPtr(x.Type) && types.IsInteger(y.Type) && !types.IsInt64(y.Type):
 			res.Type = x.Type // P + N, P - N
-		case e.Op == lexer.Plus && types.IsInteger(x.Type) && !types.IsInt64(x.Type) && types.IsPChar(y.Type):
+		case e.Op == lexer.Plus && types.IsInteger(x.Type) && !types.IsInt64(x.Type) && types.IsCharPtr(y.Type):
 			res.Type = y.Type // N + P
-		case e.Op == lexer.Minus && asPChar(x.Type) && asPChar(y.Type) && (types.IsPChar(x.Type) || types.IsPChar(y.Type)):
-			res.Type = types.LongInt // P - Q: Abstand in Bytes
+		case e.Op == lexer.Minus && charPtrPair(x.Type, y.Type):
+			res.Type = types.LongInt // P - Q: Abstand in Elementen
 		case e.Op == lexer.Plus && isStringish(x.Type) && isStringish(y.Type):
 			res.Type = types.StringType
 			if both {
@@ -829,7 +841,7 @@ func (c *checker) binary(e *ast.BinaryExpr) TypeAndValue {
 			x = c.wideLiteral(x, e.X)
 		}
 		both = x.Mode == Constant && y.Mode == Constant
-		pcharPair := asPChar(x.Type) && asPChar(y.Type) && (types.IsPChar(x.Type) || types.IsPChar(y.Type))
+		pcharPair := charPtrPair(x.Type, y.Type)
 		if !compatible(x.Type, y.Type) && !pcharPair {
 			bad()
 		}
@@ -840,7 +852,7 @@ func (c *checker) binary(e *ast.BinaryExpr) TypeAndValue {
 			if ordered {
 				bad()
 			}
-		case pointersCompatible(x.Type, y.Type), asPChar(x.Type) && asPChar(y.Type):
+		case pointersCompatible(x.Type, y.Type), charPtrPair(x.Type, y.Type):
 			if e.Op != lexer.Eq && e.Op != lexer.Ne {
 				bad()
 			}

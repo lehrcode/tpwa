@@ -252,6 +252,7 @@ func compile(ctx context.Context, mainFile string, opts Options, emit bool) (res
 	irOpts := ir.Options{StackSize: stack, NoLines: opts.NoLines}
 	if opts.Target == TargetWin32 {
 		irOpts.DataBase = pe.FirstSectionVA // .data ist der erste Abschnitt der .exe
+		irOpts.Win32 = true
 	}
 	m, err := ir.Lower(prog, system, info, irOpts)
 	if err != nil {

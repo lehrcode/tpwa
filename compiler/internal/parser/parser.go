@@ -394,8 +394,26 @@ func (p *parser) procHead(recv bool) *ast.ProcDecl {
 	return d
 }
 
+// callConv liest eine Direktive stdcall oder cdecl (Etappe 25), falls sie
+// folgt.
+func (p *parser) callConv() ast.CallConv {
+	switch {
+	case p.isDirective("stdcall"):
+		p.next()
+		return ast.ConvStdcall
+	case p.isDirective("cdecl"):
+		p.next()
+		return ast.ConvCdecl
+	}
+	return ast.ConvDefault
+}
+
 func (p *parser) procDecl(intf bool) ast.Decl {
 	d := p.procHead(true)
+	d.ConvPos = p.tok.Pos
+	if d.Conv = p.callConv(); d.Conv != ast.ConvDefault {
+		p.expect(lexer.Semicolon)
+	}
 	if p.isDirective("external") && p.peek().Kind == lexer.String {
 		d.External = p.external()
 		return d
@@ -565,6 +583,14 @@ func (p *parser) typeExpr() ast.TypeExpr {
 			p.expect(lexer.Colon)
 			t.Result = p.paramType()
 		}
+		// Aufrufkonvention wie in Delphi direkt oder nach ";" (Etappe 25);
+		// das ";" danach gehört wieder der umgebenden Deklaration.
+		if p.tok.Kind == lexer.Semicolon {
+			if n := p.peek(); n.Kind == lexer.Ident && (n.Name == "stdcall" || n.Name == "cdecl") {
+				p.next()
+			}
+		}
+		t.Conv = p.callConv()
 		return t
 	case lexer.StringKw:
 		p.next()

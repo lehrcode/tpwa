@@ -25,6 +25,10 @@ und erwartet dieselbe `*.out` (mit `name.in` auf stdin); ohne beides wird er
 übersprungen. Ausgenommen sind Programme mit `.args`/`.env` oder einem
 Laufzeitfehler in der `*.out` und die Liste `win32Skip` (mit Grund).
 `TestCompileWin32` übersetzt dieselben Programme nur, auch ohne Windows.
+Programme unter `win32/` laufen nur unter `win32` (DLL-Aufrufe, Pfade,
+GUI) und fehlen in `TestPrograms`; ihre `*.out` stammt von einem Lauf unter
+Windows und ist von Hand geprüft. `name.args` geht dort als Kommandozeile
+an die `.exe`.
 
 Fuzzing: `FuzzCompile` (in `compiler/fuzz_test.go`) nimmt alle Programme
 unter `testdata/` als Startkorpus und übersetzt veränderte Quelltexte mit den

@@ -514,7 +514,11 @@ var
 
 begin
   DosError := 0;
+{$IFDEF WIN32}
+  OffsetMin := _TzOffsetMin
+{$ELSE}
   Val(GetEnv('UTC_OFFSET_MIN'), OffsetMin, Code);
   if Code <> 0 then
     OffsetMin := 0
+{$ENDIF}
 end.

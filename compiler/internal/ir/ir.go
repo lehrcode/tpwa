@@ -401,6 +401,7 @@ type Call struct {
 // Typen, TP 5.0). Gleiche Signaturen teilen sich ein Objekt (Module.Sig).
 type FuncSig struct {
 	Params, Results []ValType
+	Cdecl           bool // win32: der Aufrufer räumt die Argumente ab (Etappe 25)
 }
 
 // CallIndirect ruft den prozeduralen Wert Index auf (wasip1:
@@ -423,6 +424,7 @@ type Host struct {
 	Module, Name string
 	Params       []ValType
 	Result       []ValType
+	Cdecl        bool // win32: der Aufrufer räumt die Argumente ab (Etappe 25)
 }
 
 // HostCall ruft eine importierte Funktion auf.
@@ -536,6 +538,10 @@ type Func struct {
 	// Funktionstabelle, Etappe 17); sie hat keinen Rumpf und steht nur in
 	// Module.Table.
 	Host *Host
+	// Conv ist die Aufrufkonvention (stdcall/cdecl, Etappe 25). Unter win32
+	// kommen Single und Comp dann im Format der Grenze (4 Byte Single, Comp
+	// als Int64), und bei cdecl räumt der Aufrufer die Argumente ab.
+	Conv types.CallConv
 	// HasGoto: Der Kontrollfluss kann irreduzibel sein; die Funktion wird als
 	// Dispatch-Schleife übersetzt.
 	HasGoto bool

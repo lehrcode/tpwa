@@ -300,7 +300,15 @@ func (c *checker) typeExpr(e ast.TypeExpr) types.Type {
 		}
 		return f
 	case *ast.ProcType:
-		return &types.ProcType{Sig: c.paramSig(e.Params, e.Result), IsFunc: e.IsFunc}
+		sig := c.paramSig(e.Params, e.Result)
+		sig.Conv = types.CallConv(e.Conv)
+		if sig.Conv != types.ConvDefault {
+			c.boundary(sig, func(int) source.Pos { return e.Pos() }, func() source.Pos { return e.Result.Pos() })
+			if types.Is(sig.Result, types.Comp) {
+				c.fail(e.Result.Pos(), source.ErrExternalType, "")
+			}
+		}
+		return &types.ProcType{Sig: sig, IsFunc: e.IsFunc}
 	case *ast.ObjectType:
 		// Objekttypen nur direkt in einer Typdeklaration der obersten Ebene
 		// (TP-ANNAHME: auch anonyme Objekttypen sind Error 148)
@@ -451,7 +459,31 @@ func (c *checker) varDecl(d *ast.VarDecl) {
 // Prozeduren
 
 func (c *checker) signature(d *ast.ProcDecl) *types.Signature {
-	return c.paramSig(d.Params, d.Result)
+	sig := c.paramSig(d.Params, d.Result)
+	sig.Conv = types.CallConv(d.Conv)
+	return sig
+}
+
+// boundary prüft die Typen an der Grenze zu fremdem Code (external,
+// stdcall/cdecl): nur einfache Typen (909).
+func (c *checker) boundary(sig *types.Signature, param func(int) source.Pos, result func() source.Pos) string {
+	var b []byte
+	for i, prm := range sig.Params {
+		k, ok := boundaryKind(prm.Type, prm.Mode)
+		if !ok {
+			c.fail(param(i), source.ErrExternalType, "")
+		}
+		b = append(b, k)
+	}
+	b = append(b, ':')
+	if sig.Result != nil {
+		k, ok := boundaryKind(sig.Result, types.ByValue)
+		if !ok {
+			c.fail(result(), source.ErrExternalType, "")
+		}
+		b = append(b, k)
+	}
+	return string(b)
 }
 
 // paramSig prüft Parameterliste und Ergebnistyp einer Routine oder eines
@@ -513,9 +545,14 @@ func (c *checker) procDecl(d *ast.ProcDecl, intf bool) {
 		if op, ok := old.(*types.Proc); ok && op.Forward && !op.Defined && op.IsFunc == d.IsFunc {
 			p = op
 			if d.Params != nil || d.Result != nil {
-				if !sameSig(c.signature(d), p.Sig) {
+				sig := c.signature(d)
+				sig.Conv = p.Sig.Conv
+				if !sameSig(sig, p.Sig) {
 					c.fail(d.Name.Pos(), source.ErrHeaderMismatch, "%s", d.Name.Text)
 				}
+			}
+			if d.Conv != ast.ConvDefault && types.CallConv(d.Conv) != p.Sig.Conv {
+				c.fail(d.Name.Pos(), source.ErrHeaderMismatch, "%s", d.Name.Text)
 			}
 			c.info.Defs[d.Name] = p
 		}
@@ -545,6 +582,16 @@ func (c *checker) procDecl(d *ast.ProcDecl, intf bool) {
 		}
 	}
 	c.info.Procs[d] = p
+	if d.Conv != ast.ConvDefault && d.External == nil {
+		// eigene Routine als Rückruf (Etappe 25): oberste Ebene, einfache Typen
+		if c.proc != nil {
+			c.fail(d.ConvPos, source.ErrNotSupported, "stdcall/cdecl in nested routine")
+		}
+		c.boundary(p.Sig, func(i int) source.Pos { return paramPos(d, i) }, func() source.Pos { return d.Result.Pos() })
+		if types.Is(p.Sig.Result, types.Comp) { // Comp-Ergebnis nur bei external
+			c.fail(d.Result.Pos(), source.ErrExternalType, "")
+		}
+	}
 	if d.External != nil {
 		c.external(d, p)
 		return
@@ -569,27 +616,19 @@ func (c *checker) external(d *ast.ProcDecl, p *types.Proc) {
 	if name == "" {
 		name = d.Name.Text
 	}
-	var sig []byte
-	for i, prm := range p.Sig.Params {
-		k, ok := boundaryKind(prm.Type, prm.Mode)
-		if !ok {
-			c.fail(paramPos(d, i), source.ErrExternalType, "")
-		}
-		sig = append(sig, k)
+	if p.IsFunc && p.Sig.Result == nil {
+		c.fail(d.Result.Pos(), source.ErrExternalType, "")
 	}
-	sig = append(sig, ':')
-	if p.IsFunc {
-		k, ok := boundaryKind(p.Sig.Result, types.ByValue)
-		if !ok || p.Sig.Result == nil {
-			c.fail(d.Result.Pos(), source.ErrExternalType, "")
-		}
-		sig = append(sig, k)
+	sig := c.boundary(p.Sig, func(i int) source.Pos { return paramPos(d, i) }, func() source.Pos { return d.Result.Pos() })
+	// ohne Direktive gilt stdcall (Vorgabe unter win32)
+	if p.Sig.Conv == types.ConvCdecl {
+		sig += "c"
 	}
 	key := e.Module + "\x00" + name
 	if old, ok := c.imports[key]; ok && old != string(sig) {
 		c.fail(e.Pos(), source.ErrExternalConflict, "%s.%s", e.Module, name)
 	}
-	c.imports[key] = string(sig)
+	c.imports[key] = sig
 	p.External = &types.External{Module: e.Module, Name: name}
 	p.Defined = true
 }
@@ -608,7 +647,10 @@ func boundaryKind(t types.Type, mode types.ParamMode) (byte, bool) {
 		return 'i', true
 	case *types.String, *types.Record, *types.Array, *types.Set:
 		return 'i', mode == types.ByConst
-	case *types.ProcType, *types.File, *types.Object:
+	case *types.ProcType:
+		// Rückruf: nur mit stdcall oder cdecl (Etappe 25)
+		return 'i', t.(*types.ProcType).Sig.Conv != types.ConvDefault
+	case *types.File, *types.Object:
 		return 0, false
 	}
 	switch {
