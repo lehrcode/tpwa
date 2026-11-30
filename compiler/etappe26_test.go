@@ -1,0 +1,49 @@
+package compiler
+
+import (
+	"bytes"
+	"context"
+	"os"
+	"testing"
+	"testing/fstest"
+)
+
+// etappe26: Laufzeitfehler unter win32 (docs/etappen.md, Etappe 26). Die
+// Meldungen prüft TestProgramsWin32 mit denselben *.out wie unter wasip1.
+
+// Das GUI-Beispiel docs/fenster.pas bleibt übersetzbar.
+func TestWin32FensterBeispiel(t *testing.T) {
+	res, err := Compile(context.Background(), "fenster.pas", Options{Target: TargetWin32, FS: os.DirFS("../docs")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := parsePE(t, res.Exe)
+	syms, err := f.ImportedSymbols()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(syms) == 0 {
+		t.Error("keine Importe")
+	}
+}
+
+// Ohne Zeilentabelle (-nolines) fehlen die Namen der Dateien und Routinen
+// in der .exe; mit ihr stehen sie in .rdata.
+func TestWin32NoLines(t *testing.T) {
+	src := "program Zeilen;\nprocedure Teile;\nvar N: Integer;\nbegin N := 0; N := 1 div N end;\nbegin Teile end.\n"
+	build := func(noLines bool) []byte {
+		res, err := Compile(context.Background(), "zeilen.pas", Options{Target: TargetWin32, NoLines: noLines,
+			FS: fstest.MapFS{"zeilen.pas": {Data: []byte(src)}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res.Exe
+	}
+	with, without := build(false), build(true)
+	if !bytes.Contains(with, []byte("\x0Azeilen.pas")) || !bytes.Contains(with, []byte("\x05Teile")) {
+		t.Error("Namen fehlen mit Zeilentabelle")
+	}
+	if bytes.Contains(without, []byte("\x0Azeilen.pas")) {
+		t.Error("Namen trotz -nolines")
+	}
+}

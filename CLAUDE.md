@@ -83,7 +83,10 @@ Standardroutinen oder `rtl/*.pas` mitpflegen. `docs/objekte.md` beschreibt die O
 - **Laufzeitfehler:** `Runtime error NNN at datei.pas(zeile) in Prozedur` (nur Dateiname, ohne Verzeichnis); Traps über Name Section und Custom Section
   `tpwa.lines`; `-nolines` lässt beides weg. Nach dem Trap ruft der Host den Export `_exit(code, zeile)`
   (Exit-Prozeduren, `_ErrorExit` in `rtl/system.pas`); das Programm endet mit Exit-Code `ExitCode*2+1` (Meldung)
-  bzw. `ExitCode*2` (`ErrorAddr = nil`). Programmende und `Halt` laufen über `_Halt` und die Kette.
+  bzw. `ExitCode*2` (`ErrorAddr = nil`). Programmende und `Halt` laufen über `_Halt` und die Kette. Unter win32 schreibt
+  der Code die Stelle in `_RtFile`/`_RtLine`/`_RtFunc` der Laufzeit, ein Trap ruft `_ErrorTrap`, die Meldung gibt
+  `rtl/system.pas` selbst aus (Namentabelle in `.rdata`, Adresse in `_RtNames`); Windows-Ausnahmen über
+  `SetUnhandledExceptionFilter`, Stapelüberlauf über eine Grenze im Prolog (Etappe 26).
 - **Zeichensatz:** durchgehend UTF-8, `Char` = Byte, `Length` zählt Bytes, Bezeichner nur ASCII. `WideChar` = ein
   Zeichen bis U+FFFF, als String UTF-8; `UTF8…`-Routinen in `rtl/system.pas`. Im Quelltext: Steuerzeichen (außer Tab)
   und Noncharacters in Literalen verboten (907), Bidi-Steuerzeichen überall (908).
@@ -114,7 +117,7 @@ Laufzeitfehler: exportierte Globale `__rt_*` plus Custom Section `tpwa.lines`, a
 `runner/rterror.go`; danach Export `_exit` (Schatten-Stack zurücksetzen, `_ErrorExit`). `_start` ist das Hauptprogramm.
 
 Ziel: `wasip1` (WASI Preview 1, seit Etappe 20; `wasi` als Alias in CLI, `serve` und `compiler.TargetWASI`).
-Ziel `win32` (im Aufbau, Etappen 23–26): `ir.Module` → `x86.Generate` (Encoder `asm.go`; Codegenerator `gen.go`,
+Ziel `win32` (Etappen 23–26): `ir.Module` → `x86.Generate` (Encoder `asm.go`; Codegenerator `gen.go`,
 `expr.go`, `instr.go` mit Wertestapel und Registerzuteilung in `vstack.go`, Hilfsroutinen `runtime.go`; Aufrufkonvention
 wie `stdcall`, Gleitkomma SSE2, Ergebnis in `eax`/`edx:eax`/`ST0`) → `obj.File` → `pe.Write` (PE32, `.data` als erster
 Abschnitt an `pe.FirstSectionVA`, daher `ir.Options.DataBase`; `ir.Options.Win32`: Importe aus DLLs, Single/Comp an der

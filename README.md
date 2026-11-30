@@ -68,10 +68,12 @@ end.
   Nutzbare beschreibt [docs/units.md](docs/units.md); `WhereX`, `WhereY`,
   `Window` und `KeyPressed` fehlen.
 - **Ziel:** `wasip1` (WASI Preview 1; CLI mit wazero, `node:wasi`, …; der alte
-  Name `wasi` gilt als Alias). Im Aufbau: `win32` erzeugt eine `.exe` für
-  Windows (x86 mit SSE2, ab Windows 2000) aus der ganzen Sprache, mit
-  Aufrufen in DLLs (`stdcall`/`cdecl`), Rückrufen und `PWideChar`; die
-  Meldung bei Laufzeitfehlern fehlt noch.
+  Name `wasi` gilt als Alias) und `win32`: eine `.exe` für Windows ohne
+  Assembler und Linker, mit Aufrufen in DLLs (`stdcall`/`cdecl`), Rückrufen,
+  `PWideChar` und GUI-Programmen (`{$APPTYPE GUI}`, Beispiel
+  [docs/fenster.pas](docs/fenster.pas)). Voraussetzungen: x86-Prozessor mit
+  SSE2, Windows 2000 oder neuer; Farben und Cursor der Unit `Crt` brauchen
+  eine Konsole mit VT-Sequenzen (Windows 10 oder neuer).
 - **Kleine Module:** Ins Modul kommt nur, was das Programm erreicht; „Hallo
   Welt“ ist rund 2,7 KB groß, mit `uses Crt, Dos` rund 8 KB.
 - **Robust für fremde Quelltexte:** einstellbare Grenzen für Quelltextmenge,
@@ -103,7 +105,7 @@ pascal run mittel.pas
 | Befehl | Wirkung |
 | --- | --- |
 | `pascal run datei.pas [arg …]` | übersetzt und führt aus (Ziel wasip1 mit wazero, Dateizugriff im Arbeitsverzeichnis) |
-| `pascal build datei.pas` | erzeugt `datei.wasm`; `-target wasip1` (Standard) oder `wasi` (Alias), mit `-target win32` `datei.exe` (im Aufbau), `-o` für den Namen |
+| `pascal build datei.pas` | erzeugt `datei.wasm`; `-target wasip1` (Standard) oder `wasi` (Alias), mit `-target win32` `datei.exe`, `-o` für den Namen |
 | `pascal check datei.pas` | prüft nur |
 | `pascal serve` | Compiler-Server: JSON-Anfragen zeilenweise auf stdin, Antworten auf stdout (siehe unten) |
 

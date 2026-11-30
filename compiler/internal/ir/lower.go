@@ -130,6 +130,12 @@ func Lower(prog *ast.Program, system *ast.Unit, info *check.Info, opts Options) 
 
 	if system != nil {
 		l.m.ErrorExit = l.rtl("_ErrorExit")
+		if l.opts.Win32 {
+			// Laufzeitfehler unter win32 (Etappe 26)
+			l.m.ErrorTrap = l.rtl("_ErrorTrap")
+			l.m.RtFile, l.m.RtLine, l.m.RtFunc = l.rtlVar("_RtFile"), l.rtlVar("_RtLine"), l.rtlVar("_RtFunc")
+			l.m.RtNames = l.rtlVar("_RtNames")
+		}
 	}
 	// Hauptprogramm: erst die Initialisierungen, am Ende _Halt(0) (im exit-Block)
 	l.mainInits = inits
@@ -139,6 +145,9 @@ func Lower(prog *ast.Program, system *ast.Unit, info *check.Info, opts Options) 
 	// in der Deklarationsphase).
 	l.enqueue(main)
 	l.enqueue(l.m.ErrorExit)
+	if l.m.ErrorTrap != nil {
+		l.enqueue(l.m.ErrorTrap)
+	}
 	for _, p := range l.tableProcs {
 		l.enqueue(l.funcs[p])
 	}
@@ -288,6 +297,19 @@ func (l *lowerer) rtl(name string) *Func {
 		}
 	}
 	panic("ir: Laufzeitroutine " + name + " fehlt in rtl/system.pas")
+}
+
+// rtlVar liefert eine globale Variable der System-Unit (Etappe 26).
+func (l *lowerer) rtlVar(name string) *Var {
+	for _, s := range []*types.Scope{l.info.SystemImpl, l.info.SystemIntf} {
+		if s == nil {
+			continue
+		}
+		if v, ok := s.Syms[strings.ToLower(name)].(*types.Var); ok && l.vars[v] != nil {
+			return l.vars[v]
+		}
+	}
+	panic("ir: Variable " + name + " fehlt in rtl/system.pas")
 }
 
 // ---------------------------------------------------------------------------

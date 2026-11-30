@@ -11,7 +11,9 @@ func (g *gen) instr(in ir.Instr) {
 	a := &g.a
 	switch in := in.(type) {
 	case ir.Line:
-		// Etappe 26 (Zeilen für Laufzeitfehlermeldungen)
+		if !g.opts.NoLines {
+			g.setLine(in.Pos)
+		}
 	case ir.Set:
 		g.storeVar(in.Var, g.eval(in.Val))
 	case ir.Store:
@@ -55,6 +57,7 @@ func (g *gen) instr(in ir.Instr) {
 		n := g.pushArgs(in.Args)
 		a.Call(g.funcs[in.Fn])
 		g.cleanup(in.Fn.Conv == types.ConvCdecl, n)
+		g.afterCall(in.Pos)
 		vt, ok := in.Fn.ResultVT()
 		g.result(in.Dst, vt, ok)
 	case ir.HostCall:
@@ -76,6 +79,7 @@ func (g *gen) instr(in ir.Instr) {
 		}
 		g.release(t)
 		g.cleanup(in.Sig.Cdecl, n)
+		g.afterCall(in.Pos)
 		var vt ir.ValType
 		if len(in.Sig.Results) == 1 {
 			vt = in.Sig.Results[0]
@@ -123,6 +127,15 @@ func (g *gen) branch(cond ir.Expr, then, els Label, thenNext, elseNext bool) {
 	default:
 		a.Jcc(c, then)
 		a.Jmp(els)
+	}
+}
+
+// afterCall merkt nach der Rückkehr wieder die eigene Stelle vor (nicht in
+// Routinen der Laufzeit, wie unter wasip1). Das Ergebnis in eax/edx/ST0
+// bleibt dabei unberührt.
+func (g *gen) afterCall(pos ir.Pos) {
+	if !g.fn.RTL {
+		g.setPos(pos)
 	}
 }
 

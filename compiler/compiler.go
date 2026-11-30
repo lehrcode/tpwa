@@ -264,7 +264,7 @@ func compile(ctx context.Context, mainFile string, opts Options, emit bool) (res
 		return nil, err
 	}
 	if opts.Target == TargetWin32 {
-		return compileWin32(m, lx.AppType())
+		return compileWin32(m, lx.AppType(), opts.NoLines)
 	}
 	wasm := codegen.Generate(m, codegen.Options{ForceFrame: opts.forceFrame, NoLines: opts.NoLines})
 	if opts.inspect != nil {
@@ -350,8 +350,8 @@ func targetSymbol(t Target) string {
 
 // compileWin32 erzeugt aus der IR eine .exe (Etappe 23): x86-Code als
 // obj.File, daraus PE32. appType ist CONSOLE, GUI oder leer ({$APPTYPE}).
-func compileWin32(m *ir.Module, appType string) (*Result, error) {
-	f, err := x86.Generate(m)
+func compileWin32(m *ir.Module, appType string, noLines bool) (*Result, error) {
+	f, err := x86.Generate(m, x86.Options{NoLines: noLines})
 	if err != nil {
 		return nil, diagnostic(err)
 	}

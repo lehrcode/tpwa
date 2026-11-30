@@ -1077,11 +1077,16 @@ begin
     OsHandle := Fd
 end;
 
+var
+  LastOut: Char;   { letztes Byte auf stdout/stderr (#10 am Anfang), fuer die Fehlermeldung }
+
 function SysWrite(Fd, Buf, Len: LongInt; var Done: LongInt): LongInt;
 begin
   SysWrite := 0;
   if WriteFile(OsHandle(Fd), Buf, Len, LongInt(@Done), 0) = 0 then
     SysWrite := 29   { EIO }
+  else if ((Fd = 1) or (Fd = 2)) and (Done > 0) then
+    LastOut := PChar(Ptr(0, Buf + Done - 1))^
 end;
 
 function SysRead(Fd, Buf, Len: LongInt; var Done: LongInt): LongInt;
@@ -3422,6 +3427,105 @@ begin
   end
 end;
 
+{$IFDEF WIN32}
+{ Subsystem der eigenen .exe aus dem PE-Kopf (APPTYPE): 2 = GUI }
+function IsGui: Boolean;
+var
+  B: LongInt;
+begin
+  B := GetModuleHandleW(0);
+  IsGui := PWord16(Ptr(0, B + PLongInt(Ptr(0, B + $3C))^ + 24 + 68))^ = 2
+end;
+
+{ Laufzeitfehler unter win32 (Etappe 26). Der Codegenerator merkt die
+  Quelltextstelle in _RtFile, _RtLine und _RtFunc vor (wie die Globalen
+  __rt_* unter wasip1) und traegt in _RtNames die Adresse der Namentabelle
+  in .rdata ein: Anzahl Dateien, Anzahl Routinen, dann je ein Zeiger auf den
+  Namen (ShortString). Ein Trap ruft _ErrorTrap; die Meldung gibt die
+  Laufzeit selbst aus. }
+var
+  _RtFile, _RtLine, _RtFunc: LongInt;
+  _RtNames: LongInt = 0;
+  ErrLine: LongInt;
+  ErrFile, ErrProc, ErrMsg: string;   { global: wenig Stack bei Fehler 202 }
+
+type
+  PShortStr = ^string;
+  TMessageBoxW = function(Wnd: LongInt; Text, Caption: PWideChar; Kind: LongInt): LongInt; stdcall;
+
+function LoadLibraryW(Name: PWideChar): LongInt; stdcall; external 'kernel32.dll' name 'LoadLibraryW';
+function GetProcAddress(Module: LongInt; Name: PChar): LongInt; stdcall; external 'kernel32.dll' name 'GetProcAddress';
+
+{ Name Nr. I (ab 0) aus der Namentabelle: Dateien ab Index 0, Routinen
+  ab Index NFiles; ausserhalb '' }
+function RtName(I: LongInt): string;
+var
+  N: LongInt;
+begin
+  RtName := '';
+  if _RtNames = 0 then
+    Exit;
+  N := PLongInt(Ptr(0, _RtNames))^ + PLongInt(Ptr(0, _RtNames + 4))^;
+  if (I >= 0) and (I < N) then
+    RtName := PShortStr(Ptr(0, PLongInt(Ptr(0, _RtNames + 8 + 4 * I))^))^
+end;
+
+{ Fehlerstelle festhalten (Exit-Prozeduren setzen _Rt* weiter) }
+procedure CatchPos;
+begin
+  ErrLine := _RtLine;
+  ErrFile := RtName(_RtFile);
+  ErrProc := '';
+  if _RtFunc > 0 then
+    ErrProc := RtName(PLongInt(Ptr(0, _RtNames))^ + _RtFunc - 1)
+end;
+
+function NoMessageBox: Boolean;
+var
+  I: Integer;
+begin
+  NoMessageBox := False;
+  for I := 1 to _EnvCount do
+    if _EnvStr(I) = 'TPWA_NOMSGBOX=1' then
+      NoMessageBox := True
+end;
+
+{ "Runtime error NNN at datei.pas(zeile) in Routine" auf der
+  Standardausgabe wie in TP, auf eigener Zeile; GUI-Programme zeigen sie in einer MessageBoxW (user32.dll
+  wird erst dann geladen), ausser mit TPWA_NOMSGBOX=1 in der Umgebung. }
+procedure ShowError;
+var
+  Done, Lib: LongInt;
+  Box: TMessageBoxW;
+  Text, Caption: array[0..299] of WideChar;
+begin
+  ErrMsg := 'Runtime error ' + _IntStr(ExitCode, 0);
+  if ErrLine > 0 then
+  begin
+    if ErrFile <> '' then
+      ErrMsg := ErrMsg + ' at ' + ErrFile + '(' + _IntStr(ErrLine, 0) + ')';
+    if ErrProc <> '' then
+      ErrMsg := ErrMsg + ' in ' + ErrProc
+  end;
+  if IsGui then
+  begin
+    if NoMessageBox then
+      Exit;
+    Lib := LoadLibraryW(StringToWideChar('user32.dll', Text, 300));
+    if Lib = 0 then
+      Exit;
+    Box := TMessageBoxW(Ptr(0, GetProcAddress(Lib, 'MessageBoxW')));
+    if @Box <> nil then
+      Box(0, StringToWideChar(ErrMsg, Text, 300), StringToWideChar('Error', Caption, 300), $10);
+    Exit
+  end;
+  ErrMsg := ErrMsg + #10;
+  if LastOut <> #10 then
+    ErrMsg := #10 + ErrMsg;
+  if SysWrite(1, LongInt(@ErrMsg[1]), Length(ErrMsg), Done) <> 0 then;
+end;
+{$ENDIF}
+
 { Beendet das Programm: Exit-Prozeduren, Ausgabe leeren, dann proc_exit.
   Nach einem Laufzeitfehler meldet der Exit-Code dem Host zusaetzlich, ob
   ErrorAddr noch gesetzt ist: ExitCode * 2 + 1 mit Meldung, ExitCode * 2
@@ -3433,12 +3537,18 @@ begin
   ExitChain;
   _Done;
   Code := ExitCode;
+{$IFDEF WIN32}
+  { kein Host: die Meldung kommt von hier (Etappe 26) }
+  if ErrorExiting and (ErrorAddr <> nil) then
+    ShowError;
+{$ELSE}
   if ErrorExiting then
   begin
     Code := Code * 2;
     if ErrorAddr <> nil then
       Code := Code + 1
   end;
+{$ENDIF}
   _ProcExit(Code)
 end;
 
@@ -3464,15 +3574,49 @@ begin
 end;
 
 {$IFDEF WIN32}
-{ Subsystem der eigenen .exe aus dem PE-Kopf (APPTYPE): 2 = GUI }
-function IsGui: Boolean;
-var
-  B: LongInt;
+{ Laufzeitfehler Code an der vorgemerkten Stelle (Trap im Code, Etappe 26):
+  wie _exit unter wasip1. Ein weiterer Fehler in einer Exit-Prozedur
+  ersetzt den ersten; die Kette laeuft weiter. }
+procedure _ErrorTrap(Code: LongInt);
 begin
-  B := GetModuleHandleW(0);
-  IsGui := PWord16(Ptr(0, B + PLongInt(Ptr(0, B + $3C))^ + 24 + 68))^ = 2
+  CatchPos;
+  _ErrorExit(Code, _RtLine)
 end;
 
+type
+  TExceptionFilter = function(Info: LongInt): LongInt; stdcall;
+
+function SetUnhandledExceptionFilter(Filter: TExceptionFilter): LongInt; stdcall;
+  external 'kernel32.dll' name 'SetUnhandledExceptionFilter';
+
+{ Ausnahmen von Windows als Laufzeitfehler: Division durch 0 und Ueberlauf
+  bei idiv 200, Stapelueberlauf 202, alles andere (Zugriffsverletzung …)
+  216. Bei 202 ist der Stack fast erschoepft: nur die Meldung, ohne
+  Exit-Prozeduren. }
+function ExceptionFilter(Info: LongInt): LongInt; stdcall;
+var
+  E: LongInt;
+begin
+  case PLongInt(Ptr(0, PLongInt(Ptr(0, Info))^))^ of
+    -1073741676, -1073741675: E := 200;   { $C0000094, $C0000095 }
+    -1073741571: E := 202;                { $C00000FD }
+  else
+    E := 216
+  end;
+  if E = 202 then
+  begin
+    CatchPos;
+    ErrorExiting := True;
+    ExitCode := E;
+    ShowError;
+    _ProcExit(E)
+  end;
+  _ErrorTrap(E);
+  ExceptionFilter := 0
+end;
+{$ENDIF}
+
+{$IFDEF WIN32}
 { Konsole auf UTF-8 und VT-Sequenzen schalten, soweit Windows das kann
   (ENABLE_VIRTUAL_TERMINAL_PROCESSING ab Windows 10) }
 procedure InitConsole;
@@ -3544,6 +3688,8 @@ begin
     TTextRec(Output).Mode := fmInput
   end
   else
-    InitConsole
+    InitConsole;
+  LastOut := #10;
+  if SetUnhandledExceptionFilter(ExceptionFilter) = 0 then;
 {$ENDIF}
 end.

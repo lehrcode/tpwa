@@ -2457,3 +2457,78 @@ Architektur `x86` → `obj` → `pe`, Speichermodell, `{$APPTYPE}`,
     übersprungen nur noch die mit Laufzeitfehler in der `*.out` und
     `win32Skip` (virtuelle Pfade, `ParamStr(0)`, Umgebung des Systems,
     Exit-Prozeduren nach Laufzeitfehlern, Test-Importe, Zielsymbol).
+
+## Etappe 26: Ziel `win32` – Laufzeitfehler, Exit-Prozeduren, Feinschliff ✅
+
+- Ausnahmen über `SetUnhandledExceptionFilter` (ab Windows 2000;
+  Vectored Exception Handler gibt es erst ab XP): Zugriffsverletzung → 216,
+  Ganzzahl-Division durch 0 und Überlauf bei `idiv` → 200, Stack-Überlauf →
+  202. Bei 202 läuft der Filter auf dem fast erschöpften Stack: nur die
+  Meldung (ohne Exit-Prozeduren) und `ExitProcess`; `SetThreadStackGuarantee`
+  gibt es erst ab Vista/Server 2003 SP1 (Abweichung, dokumentieren). Ist ein
+  Debugger angehängt, ruft Windows den Filter nicht; dann meldet der
+  Debugger die Ausnahme (dokumentieren). Danach dieselbe Abfolge wie heute:
+  Exit-Prozeduren, Meldung „Runtime error NNN at datei.pas(zeile) in
+  Routine“ aus `__rt_*` und der Zeilentabelle, Exit-Code. Bei
+  `{$APPTYPE GUI}` erscheint die Meldung in einer `MessageBoxW`; weil die
+  automatischen Tests sie nicht bestätigen können, prüft ein Test nur den
+  Exit-Code mit einer Testvariable der Laufzeit, die die Box unterdrückt
+  (z. B. `TPWA_NOMSGBOX=1`), die Box selbst wird von Hand geprüft.
+- Zeilentabelle: wie `tpwa.lines`, als Daten in `.rdata`.
+- `{$M}`: Stackgröße in `SizeOfStackReserve`, Heap-Reserve.
+- Optional: `pascal build -target win32 -map` schreibt eine Map-Datei
+  (Routine → Adresse) zur Fehlersuche.
+- Doku: `README.md` (Ziel `win32`, Anforderungen SSE2, Windows 2000 oder neuer, VT-Konsole),
+  `PLAN.md` (Architektur mit beiden Backends), `docs/abweichungen.md`
+  (rohe Escape-Sequenzen ohne VT, Speicherreserve, Stack-Überlauf),
+  `docs/units.md` (`stdcall`/`cdecl`, DLL-Importe, Rückrufe, `PWideChar`,
+  `StringToWideChar`/`WideCharToString`, `{$APPTYPE}`), ein kleines
+  GUI-Beispiel (Fenster mit Fensterprozedur) in `docs/`, `CHANGELOG.md`.
+- **Fertig, wenn:** alle Fehler-Testprogramme unter `win32` dieselbe
+  Meldung und denselben Exit-Code liefern wie unter `wasip1`; der
+  Compiler als `wasip1`-Modul (bzw. `GOOS=js`) erzeugt byte-gleiche
+  `.exe`-Dateien wie nativ; alle Tests sind grün.
+
+- *Erledigt (Nov 30, 2026).* Umsetzung wie geplant, mit diesen
+  Entscheidungen:
+  - **Fehlerstelle wie unter wasip1:** `ir.Line`, der Eintritt in eine
+    Routine und die Rückkehr aus Aufrufen (nicht in Laufzeitroutinen)
+    schreiben Datei, Zeile und Routine in `_RtFile`, `_RtLine`, `_RtFunc`
+    der System-Unit (`Module.RtFile` …, über `lowerer.rtlVar`). Die
+    Namentabelle (Anzahl Dateien und Routinen, Zeiger auf ShortStrings)
+    liegt in `.rdata`, ihre Adresse trägt der Codegenerator in die
+    initialisierte Variable `_RtNames` ein. `-nolines` lässt alles weg
+    (`x86.Options.NoLines`).
+  - **Traps:** jeder `ir.Trap` und die Fehler der Hilfsroutinen
+    (Real → LongInt, MinInt div −1, MinInt64 div −1) rufen
+    `_ErrorTrap(Code)` (`Module.ErrorTrap`, Wurzel der Erreichbarkeit). Es
+    hält die Stelle fest und läuft wie `_exit` unter wasip1 durch
+    `_ErrorExit`; ein Fehler in einer Exit-Prozedur ruft es erneut, die
+    Kette läuft weiter. `Terminate` gibt unter win32 die Meldung selbst aus
+    (Standardausgabe wie TP, mit Zeilenumbruch davor, wenn die Ausgabe
+    nicht am Zeilenanfang steht, wie die Harness unter wasip1) und endet
+    mit `ExitProcess(ExitCode)`.
+  - **Stapelüberlauf:** statt nur über die Ausnahme prüft der Prolog jeder
+    Routine `esp − Frame` gegen eine Grenze (das Hauptprogramm setzt sie
+    aus `{$M}` mit 64 KB Rest) und meldet 202 an der Deklaration der
+    Routine wie unter wasip1. Danach entfällt die Grenze, damit
+    Exit-Prozeduren und Meldung laufen. Der Ausnahmefilter
+    (`SetUnhandledExceptionFilter`, eigene `stdcall`-Routine als Rückruf)
+    bleibt für alles andere: Zugriffsverletzung 216, Division durch 0 200,
+    Stapelüberlauf trotzdem 202 (nur Meldung).
+  - **GUI:** `MessageBoxW` über `LoadLibraryW`/`GetProcAddress` (kein
+    fester Import von `user32.dll`) und eine Prozedurvariable mit
+    `stdcall`; `TPWA_NOMSGBOX=1` unterdrückt die Box (Name nach Rückfrage
+    aus Etappe 23 übernommen).
+  - **Nicht umgesetzt:** `-map` (optional) und eine Heap-Reserve aus
+    `{$M}` (wie unter wasip1 nur die Stackgröße).
+  - **Tests:** `TestProgramsWin32` ohne Ausnahme für Laufzeitfehler: 115
+    Programme mit gleicher Meldung, Ausgabe und Exit-Code (Windows 11 über
+    WSL; Fehlerprogramme stichprobenhaft mit Wine 10.0), neu
+    `testdata/etappe26/zugriff` (Zugriff außerhalb des Speichers, beide
+    Ziele) und `testdata/win32/guifehler`. `TestWin32ExeFromWasmCompiler`
+    übersetzt mit `cmd/pascal` als wasip1-Modul (wazero) und vergleicht
+    die `.exe` byteweise mit der nativen. `compiler/etappe26_test.go`:
+    Namentabelle mit und ohne `-nolines`, das GUI-Beispiel
+    `docs/fenster.pas` bleibt übersetzbar. Die Meldungsbox und das
+    Beispielfenster sind von Hand zu prüfen.

@@ -12,8 +12,8 @@ ausdrücklich genannt. Einzelheiten zu jeder Änderung stehen in
 
 ## [Unreleased]
 
-Etappen 23 bis 25: Ziel `win32` im Aufbau – `.exe` aus der ganzen Sprache
-mit Windows-Laufzeit, DLL-Aufrufen und Rückrufen.
+Etappen 23 bis 26: Ziel `win32` – `.exe` aus der ganzen Sprache mit
+Windows-Laufzeit, DLL-Aufrufen, Rückrufen und Laufzeitfehlermeldungen.
 
 ### Hinzugefügt
 
@@ -24,8 +24,10 @@ mit Windows-Laufzeit, DLL-Aufrufen und Rückrufen.
   externe Werkzeuge. Prozedurale Werte sind dort Code-Adressen. Die
   Laufzeit geht über `kernel32.dll` (Dateien und Verzeichnisse mit
   nativen Pfaden, Uhr und Zeitzone, Argumente, Umgebung, Konsole in UTF-8
-  mit VT-Sequenzen); Laufzeitfehler enden vorerst nur mit der Fehlernummer
-  als Exit-Code.
+  mit VT-Sequenzen). Laufzeitfehler melden sich wie unter `wasip1`
+  (Exit-Prozeduren, `Runtime error NNN at datei.pas(zeile) in Routine`),
+  auch für Ausnahmen von Windows; GUI-Programme zeigen die Meldung in einer
+  Meldungsbox. Beispiel mit Fenster: `docs/fenster.pas`.
 - `stdcall` und `cdecl` (Delphi) hinter `external`-Routinen, eigenen
   Routinen und prozeduralen Typen: unter `win32` Aufrufe in beliebige DLLs
   und Rückrufe aus der Windows-API oder C-Bibliotheken; unter `wasip1` ohne

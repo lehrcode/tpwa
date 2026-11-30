@@ -296,8 +296,18 @@ festgelegt wurde, gilt weiter, soweit die Abschnitte oben oder
 | 23 | Ziel `win32`: Backend-Gerüst, Encoder, PE – erstes `.exe` | 0.7.0 |
 | 24 | Ziel `win32`: vollständiger Codegenerator | 0.7.0 |
 | 25 | Ziel `win32`: Windows-Schicht der Laufzeit, DLLs, Rückrufe | 0.7.0 |
+| 26 | Ziel `win32`: Laufzeitfehler, Exit-Prozeduren, Feinschliff | 0.7.0 |
 
-### Etappen 23–26: Natives Ziel `win32` (x86-32, PE)
+### Etappen 23–26: Natives Ziel `win32` (x86-32, PE) ✅
+
+Alle vier Etappen sind erledigt (docs/etappen.md). Hier bleiben die
+gemeinsamen Entscheidungen und die Architektur mit beiden Backends:
+
+```
+            ┌─► codegen (WASM) ──► wasm ──────────────────► .wasm (wasip1)
+ir.Module ──┤
+            └─► x86 (Wertestapel, Register) ──► obj.File ──► pe ──► .exe (win32)
+```
 
 **Gemeinsame Entscheidungen (nach Rückfrage, Nov 30, 2026):**
 
@@ -394,39 +404,10 @@ Option, Vorgabe 256 MB reserviert, Commit bei Bedarf), Seitengröße wie
 bisher 64 KB. Datensegment und BSS sind Abschnitte der `.exe`; der Stack
 ist der Prozess-Stack (Größe aus `{$M}` als `SizeOfStackReserve`).
 Prüfungen: `nil` und Schreiben in die ersten 64 KB wie bisher (Windows
-hält sie ohnehin frei); `PChar`-Literale und VMTs liegen in `.rdata`, ein
-Schreibversuch wird vom Betriebssystem abgefangen (216).
-
-#### Etappe 26: Laufzeitfehler, Exit-Prozeduren, Feinschliff
-
-- Ausnahmen über `SetUnhandledExceptionFilter` (ab Windows 2000;
-  Vectored Exception Handler gibt es erst ab XP): Zugriffsverletzung → 216,
-  Ganzzahl-Division durch 0 und Überlauf bei `idiv` → 200, Stack-Überlauf →
-  202. Bei 202 läuft der Filter auf dem fast erschöpften Stack: nur die
-  Meldung (ohne Exit-Prozeduren) und `ExitProcess`; `SetThreadStackGuarantee`
-  gibt es erst ab Vista/Server 2003 SP1 (Abweichung, dokumentieren). Ist ein
-  Debugger angehängt, ruft Windows den Filter nicht; dann meldet der
-  Debugger die Ausnahme (dokumentieren). Danach dieselbe Abfolge wie heute:
-  Exit-Prozeduren, Meldung „Runtime error NNN at datei.pas(zeile) in
-  Routine“ aus `__rt_*` und der Zeilentabelle, Exit-Code. Bei
-  `{$APPTYPE GUI}` erscheint die Meldung in einer `MessageBoxW`; weil die
-  automatischen Tests sie nicht bestätigen können, prüft ein Test nur den
-  Exit-Code mit einer Testvariable der Laufzeit, die die Box unterdrückt
-  (z. B. `TPWA_NOMSGBOX=1`), die Box selbst wird von Hand geprüft.
-- Zeilentabelle: wie `tpwa.lines`, als Daten in `.rdata`.
-- `{$M}`: Stackgröße in `SizeOfStackReserve`, Heap-Reserve.
-- Optional: `pascal build -target win32 -map` schreibt eine Map-Datei
-  (Routine → Adresse) zur Fehlersuche.
-- Doku: `README.md` (Ziel `win32`, Anforderungen SSE2, Windows 2000 oder neuer, VT-Konsole),
-  `PLAN.md` (Architektur mit beiden Backends), `docs/abweichungen.md`
-  (rohe Escape-Sequenzen ohne VT, Speicherreserve, Stack-Überlauf),
-  `docs/units.md` (`stdcall`/`cdecl`, DLL-Importe, Rückrufe, `PWideChar`,
-  `StringToWideChar`/`WideCharToString`, `{$APPTYPE}`), ein kleines
-  GUI-Beispiel (Fenster mit Fensterprozedur) in `docs/`, `CHANGELOG.md`.
-- **Fertig, wenn:** alle Fehler-Testprogramme unter `win32` dieselbe
-  Meldung und denselben Exit-Code liefern wie unter `wasip1`; der
-  Compiler als `wasip1`-Modul (bzw. `GOOS=js`) erzeugt byte-gleiche
-  `.exe`-Dateien wie nativ; alle Tests sind grün.
+hält sie ohnehin frei); `PChar`-Literale und VMTs liegen im Datenabschnitt,
+Schreibversuche fängt die Prüfung im Code ab (216, `fnState.readOnly`).
+Laufzeitfehler meldet die `.exe` selbst (Etappe 26, siehe
+docs/etappen.md).
 
 **Spätere Option (nicht geplant):** Ziel `linux386` mit ELF-Ausgabe
 (`compiler/internal/elf`) und einer Laufzeitschicht über Linux-Systemaufrufe

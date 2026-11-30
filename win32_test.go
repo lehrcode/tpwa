@@ -16,6 +16,9 @@ import (
 	"time"
 
 	"github.com/lehrcode/tpwa/compiler"
+	"github.com/tetratelabs/wazero"
+	"github.com/tetratelabs/wazero/imports/wasi_snapshot_preview1"
+	"github.com/tetratelabs/wazero/sys"
 )
 
 // win32Skip sind Testprogramme, die unter win32 noch nicht laufen, mit
@@ -28,8 +31,6 @@ var win32Skip = map[string]string{
 	"etappe15/fexpand":       pfade,
 	"etappe6/parameter":      "ParamStr(0) ist unter win32 der volle Pfad der .exe",
 	"etappe15/umgebung":      "Windows bringt eigene Umgebungsvariablen mit",
-	"etappe16/exithalt2":     "Exit-Prozeduren nach Laufzeitfehlern (Etappe 26)",
-	"etappe16/exitstumm":     "Exit-Prozeduren nach Laufzeitfehlern (Etappe 26)",
 	"etappe17/extern":        "Test-Importe des Hosts (nur wasip1)",
 	"etappe20/gojsimport":    "Test-Importe des Hosts (nur wasip1)",
 	"etappe20/zielsymbol":    "Zielsymbol WASIP1",
@@ -61,8 +62,6 @@ func TestProgramsWin32(t *testing.T) {
 			switch {
 			case win32Skip[base] != "":
 				t.Skip(win32Skip[base])
-			case strings.Contains(string(want), "Runtime error"):
-				t.Skip("Laufzeitfehlermeldung (Etappe 26)")
 			}
 			res, err := compiler.Compile(t.Context(), c, compiler.Options{Target: compiler.TargetWin32, FS: fsys})
 			if err != nil {
@@ -171,7 +170,9 @@ func exeRunner(t *testing.T) runExe {
 		args := append(append(append([]string{}, exeHow...), path), extra...)
 		cmd := exec.CommandContext(ctx, args[0], args[1:]...)
 		cmd.Dir = dir
-		cmd.Env = append(os.Environ(), "WINEDEBUG=-all")
+		// keine MessageBox bei Laufzeitfehlern in GUI-Programmen (über WSL
+		// weitergereicht mit WSLENV)
+		cmd.Env = append(os.Environ(), "WINEDEBUG=-all", "TPWA_NOMSGBOX=1", "WSLENV=TPWA_NOMSGBOX")
 		var out bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &out, &out
 		cmd.Stdin = bytes.NewReader(stdin)
@@ -184,10 +185,71 @@ func exeRunner(t *testing.T) runExe {
 		case err != nil:
 			return "", err
 		}
-		if code != 0 {
+		// wie TestPrograms: nach einer Fehlermeldung steht die Nummer schon
+		// in der letzten Zeile
+		lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
+		if code != 0 && !strings.HasPrefix(lines[len(lines)-1], "Runtime error ") {
 			endLine(&out)
 			fmt.Fprintf(&out, "[Exit-Code %d]\n", code)
 		}
 		return out.String(), nil
+	}
+}
+
+// TestWin32ExeFromWasmCompiler übersetzt einige Programme mit dem Compiler
+// als wasip1-Modul (cmd/pascal, ausgeführt mit wazero) und erwartet
+// byte-gleiche .exe-Dateien wie nativ (Etappe 26). Dauert einige Sekunden;
+// mit -short übersprungen.
+func TestWin32ExeFromWasmCompiler(t *testing.T) {
+	if testing.Short() {
+		t.Skip("-short")
+	}
+	ctx := t.Context()
+	dir := t.TempDir()
+	wasmFile := filepath.Join(dir, "pascal.wasm")
+	cmd := exec.CommandContext(ctx, "go", "build", "-o", wasmFile, "./cmd/pascal")
+	cmd.Env = append(os.Environ(), "GOOS=wasip1", "GOARCH=wasm")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("go build: %v\n%s", err, out)
+	}
+	bin, err := os.ReadFile(wasmFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rt := wazero.NewRuntime(ctx)
+	defer rt.Close(ctx)
+	wasi_snapshot_preview1.MustInstantiate(ctx, rt)
+	mod, err := rt.CompileModule(ctx, bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src, err := filepath.Abs("testdata")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{"etappe24/register", "etappe22/figuren", "etappe5/stapel202", "win32/dllaufruf", "etappe15/findfirst"} {
+		var stderr bytes.Buffer
+		cfg := wazero.NewModuleConfig().WithStderr(&stderr).
+			WithArgs("pascal", "build", "-target", "win32", "-o", "/out/p.exe", "/src/"+p+".pas").
+			WithFSConfig(wazero.NewFSConfig().WithReadOnlyDirMount(src, "/src").WithDirMount(dir, "/out"))
+		inst, err := rt.InstantiateModule(ctx, mod, cfg)
+		var exit *sys.ExitError
+		if err != nil && !(errors.As(err, &exit) && exit.ExitCode() == 0) {
+			t.Fatalf("%s: %v\n%s", p, err, stderr.String())
+		}
+		if inst != nil {
+			inst.Close(ctx)
+		}
+		got, err := os.ReadFile(filepath.Join(dir, "p.exe"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := compiler.Compile(ctx, p+".pas", compiler.Options{Target: compiler.TargetWin32, FS: os.DirFS("testdata")})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(got, res.Exe) {
+			t.Errorf("%s: .exe aus dem wasip1-Compiler weicht von der nativen ab", p)
+		}
 	}
 }

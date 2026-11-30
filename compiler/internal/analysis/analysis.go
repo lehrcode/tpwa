@@ -6,8 +6,8 @@ import "github.com/lehrcode/tpwa/compiler/internal/ir"
 
 // Reachable bestimmt die von den Wurzeln aus über ir.Call erreichbaren
 // Funktionen (docs/etappen.md, Etappe 18). Wurzeln sind das Hauptprogramm,
-// die vom Codegenerator selbst aufgerufene Laufzeitroutine ErrorExit und
-// jede Routine der Funktionstabelle (ihre Adresse wird genommen; indirekte
+// die vom Codegenerator selbst aufgerufenen Laufzeitroutinen ErrorExit und
+// ErrorTrap (win32) und jede Routine der Funktionstabelle (ihre Adresse wird genommen; indirekte
 // Aufrufe brauchen deshalb keine eigene Behandlung). Verschachtelte Routinen
 // sind nur über ihre umschließende Routine erreichbar und fallen mit ihr weg.
 func Reachable(m *ir.Module) map[*ir.Func]bool {
@@ -21,6 +21,7 @@ func Reachable(m *ir.Module) map[*ir.Func]bool {
 	}
 	add(m.Main)
 	add(m.ErrorExit)
+	add(m.ErrorTrap)
 	for _, f := range m.Table {
 		add(f)
 	}

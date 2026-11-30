@@ -623,6 +623,12 @@ type Module struct {
 	// Laufzeitfehler über die Exit-Prozeduren; der Host ruft sie über den
 	// Export _exit. nil ohne System-Unit.
 	ErrorExit *Func
+	// Nur win32 (Etappe 26): ErrorTrap (rtl: _ErrorTrap(Code)) meldet einen
+	// Laufzeitfehler an der vorgemerkten Stelle; RtFile, RtLine und RtFunc
+	// nehmen die Stelle auf (wie die Globalen __rt_* unter wasip1), RtNames
+	// die Adresse der Namentabelle des Codegenerators.
+	ErrorTrap                       *Func
+	RtFile, RtLine, RtFunc, RtNames *Var
 	// Table ist die Funktionstabelle für prozedurale Typen: Table[i] hat den
 	// Index i+1, Index 0 ist nil. Ein Eintrag mit Host ist der Import selbst
 	// (external-Routine) und steht nicht in Funcs.

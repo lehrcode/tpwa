@@ -473,6 +473,13 @@ Literal setzt nur den Zeiger; der Text bleibt schreibgeschützt.
 | `ParamCount: Integer` | Anzahl der Kommandozeilenargumente. |
 | `ParamStr(N): string` | Argument `N`; `ParamStr(0)` ist der Programmname (Dateiname ohne `.pas`; unter `win32` wie in TP der volle Pfad der `.exe`), außerhalb des Bereichs `''`. Unter `win32` zerlegt die Laufzeit die Kommandozeile nach den Regeln von `CommandLineToArgvW`. |
 
+**Laufzeitfehler unter `win32`:** gleiche Meldung und gleicher Exit-Code
+wie unter `wasip1`; die `.exe` schreibt die Meldung selbst auf die
+Standardausgabe, ein GUI-Programm zeigt sie in einer Meldungsbox (nicht mit
+`TPWA_NOMSGBOX=1` in der Umgebung). Zugriffsverletzungen und andere
+Ausnahmen von Windows werden zu Laufzeitfehler 216, ein Stapelüberlauf zu
+202.
+
 **Exit-Prozeduren:** Am Programmende, nach `Halt` und nach einem
 Laufzeitfehler ruft die Laufzeit die Prozedur, auf die `ExitProc` zeigt,
 und setzt `ExitProc` vorher auf `nil`; das wiederholt sich, bis `ExitProc`

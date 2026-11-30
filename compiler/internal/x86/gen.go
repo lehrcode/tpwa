@@ -33,17 +33,34 @@ import (
 //     Importe darin zeigen auf eine Sprungstelle jmp [IAT].
 //   - Die Frame-Adresse einer Funktion (für Static Links und
 //     ir.FrameBase) ist ihr ebp.
-//   - Laufzeitfehler (ir.Trap) beenden das Programm vorerst nur mit
-//     ExitProcess(Fehlernummer); Meldung und Exit-Prozeduren folgen in
-//     Etappe 26. ir.Line wird noch nicht ausgewertet.
+//   - Laufzeitfehler (Etappe 26): ir.Line und die Rückkehr aus Aufrufen
+//     schreiben Datei, Zeile und Routine in die Variablen _RtFile, _RtLine
+//     und _RtFunc der Laufzeit (wie __rt_* unter wasip1); ir.Trap ruft
+//     _ErrorTrap(Fehlernummer), das wie _exit unter wasip1 die
+//     Exit-Prozeduren ausführt und die Meldung ausgibt. Die Namen der
+//     Dateien und Routinen stehen in einer Tabelle in .rdata, deren
+//     Adresse in _RtNames.
+
+// Options steuert die Codegenerierung.
+type Options struct {
+	// NoLines lässt das Vormerken der Quelltextstellen und die Namentabelle
+	// weg (-nolines); Laufzeitfehler melden dann nur die Nummer.
+	NoLines bool
+}
 
 // Generate übersetzt das Modul in ein obj.File mit den Abschnitten .data
 // (Daten und BSS ab m.DataBase, muss der erste Abschnitt sein), .text und
 // .rdata (Konstanten). Was der Codegenerator nicht kann, ergibt Error 902
 // an der betroffenen Routine.
-func Generate(m *ir.Module) (f *obj.File, err error) {
-	g := &gen{m: m, file: &obj.File{}, funcs: map[*ir.Func]Label{}, layouts: map[*ir.Func]*frame{},
-		thunks: map[*ir.Host]Label{}, helpers: map[string]Label{}, poolIdx: map[string]int32{}}
+func Generate(m *ir.Module, opts Options) (f *obj.File, err error) {
+	g := &gen{m: m, opts: opts, file: &obj.File{}, funcs: map[*ir.Func]Label{}, layouts: map[*ir.Func]*frame{},
+		thunks: map[*ir.Host]Label{}, helpers: map[string]Label{}, poolIdx: map[string]int32{},
+		funcID: map[*ir.Func]int32{}}
+	if m.RtLine == nil {
+		g.opts.NoLines = true // ohne Laufzeit keine Stellen
+	}
+	// Grenze des Stacks (4 Byte hinter dem BSS, setzt das Hauptprogramm)
+	g.stackLimit = int32(alignUp(max(m.BSSBase+m.BSSSize, m.DataBase+int64(len(m.Data))), 4))
 	defer func() {
 		if r := recover(); r != nil {
 			e, ok := r.(*source.Error)
@@ -53,9 +70,10 @@ func Generate(m *ir.Module) (f *obj.File, err error) {
 			f, err = nil, e
 		}
 	}()
-	for _, fn := range m.Funcs {
+	for i, fn := range m.Funcs {
 		g.funcs[fn] = g.a.NewLabel()
 		g.layouts[fn] = g.layout(fn)
+		g.funcID[fn] = int32(i + 1)
 	}
 	for _, fn := range m.Funcs {
 		g.function(fn)
@@ -80,6 +98,9 @@ func Generate(m *ir.Module) (f *obj.File, err error) {
 
 type gen struct {
 	m          *ir.Module
+	opts       Options
+	stackLimit int32              // Adresse der Stackgrenze
+	funcID     map[*ir.Func]int32 // Nummer in der Namentabelle (ab 1)
 	file       *obj.File
 	a          Asm
 	funcs      map[*ir.Func]Label
@@ -279,6 +300,20 @@ func (g *gen) function(fn *ir.Func) {
 	a.Bind(g.funcs[fn])
 	a.PushR(EBP)
 	a.MovRR(EBP, ESP)
+	// Stapelüberlauf wie unter wasip1 vor dem Anlegen des Frames prüfen
+	// (Fehler 202 an der Deklaration); das Hauptprogramm setzt die Grenze.
+	var overflow Label
+	checkAt := -1
+	if fn == g.m.Main {
+		a.Lea(EAX, At(EBP, -int32(g.m.StackSize)+stackMargin(g.m.StackSize)))
+		a.Store(Abs(g.stackLimit), EAX)
+	} else {
+		a.Lea(EAX, At(ESP, -0x7FFFFFF0)) // Abstand wird eingetragen
+		checkAt = len(a.B) - 4
+		a.AluRM(CMP, EAX, Abs(g.stackLimit))
+		overflow = a.NewLabel()
+		a.Jcc(CondB, overflow)
+	}
 	subAt := len(a.B)
 	a.byte1(0x81, 0xEC, 0, 0, 0, 0) // sub esp, imm32
 	probeAt := len(a.B)
@@ -290,6 +325,9 @@ func (g *gen) function(fn *ir.Func) {
 	for _, v := range g.fr.conv {
 		x := g.memVal(ir.F64, At(EBP, g.fr.argOff[v]), ir.MemF64)
 		g.storeTo(v.Mem, At(EBP, g.fr.off[v]), x)
+	}
+	if !g.opts.NoLines && !fn.RTL {
+		a.StoreI(Abs(int32(g.m.RtFunc.Offset)), g.funcID[fn])
 	}
 
 	// Blöcke in der Reihenfolge der IR, nur erreichbare
@@ -339,6 +377,18 @@ func (g *gen) function(fn *ir.Func) {
 		a.Ret(uint16(g.fr.argBytes))
 	}
 
+	if checkAt >= 0 {
+		binary.LittleEndian.PutUint32(a.B[checkAt:], uint32(-(size + 4*int32(len(pushes)))))
+		a.Bind(overflow)
+		// Exit-Prozeduren und Meldung laufen im Rest des Stacks ohne
+		// weitere Prüfung (unter wasip1 wird der Schatten-Stack frei)
+		a.StoreI(Abs(g.stackLimit), 0)
+		if !fn.RTL {
+			g.setPos(fn.Pos)
+		}
+		g.exitWith(202)
+	}
+
 	// Laufzeitfehler außerhalb der Reihe
 	for _, code := range sortedKeys(g.traps) {
 		a.Bind(g.traps[code])
@@ -373,6 +423,12 @@ func (g *gen) checkFree(what any) {
 	if g.live() {
 		panic(fmt.Sprintf("x86: Register nach %v in %s noch belegt", what, g.fn.Name))
 	}
+}
+
+// stackMargin ist der Rest des Stacks, der bei Fehler 202 bleibt: genug
+// für Exit-Prozeduren und die Meldung (bei kleinen Stacks ein Viertel).
+func stackMargin(size int64) int32 {
+	return int32(min(size/4, 64<<10))
 }
 
 func sortedKeys(m map[int]Label) []int {
@@ -415,11 +471,36 @@ func (g *gen) trap(code int) Label {
 	return l
 }
 
-// exitWith beendet das Programm mit dem Laufzeitfehler code
-// (vorläufig, Etappe 26: Meldung, Exit-Prozeduren).
+// exitWith meldet den Laufzeitfehler code an der vorgemerkten Stelle über
+// _ErrorTrap (ohne Laufzeit: ExitProcess).
 func (g *gen) exitWith(code int) {
 	g.a.PushI(int32(code))
-	g.a.CallSym(g.importSym("kernel32.dll", "ExitProcess"))
+	g.callTrap()
+}
+
+// callTrap ruft _ErrorTrap mit der Fehlernummer auf dem Stack; es kehrt nie
+// zurück.
+func (g *gen) callTrap() {
+	if g.m.ErrorTrap != nil {
+		g.a.Call(g.funcs[g.m.ErrorTrap])
+	} else {
+		g.a.CallSym(g.importSym("kernel32.dll", "ExitProcess"))
+	}
+	g.a.Ud2()
+}
+
+// setPos merkt Datei, Zeile und Routine der Stelle pos vor.
+func (g *gen) setPos(pos ir.Pos) {
+	if g.opts.NoLines {
+		return
+	}
+	g.setLine(pos)
+	g.a.StoreI(Abs(int32(g.m.RtFunc.Offset)), g.funcID[g.fn])
+}
+
+func (g *gen) setLine(pos ir.Pos) {
+	g.a.StoreI(Abs(int32(g.m.RtFile.Offset)), int32(pos.File))
+	g.a.StoreI(Abs(int32(g.m.RtLine.Offset)), int32(pos.Line))
 }
 
 func (g *gen) term(t ir.Term, labels map[*ir.Block]Label, next *ir.Block) {
@@ -439,13 +520,16 @@ func (g *gen) term(t ir.Term, labels map[*ir.Block]Label, next *ir.Block) {
 			a.Jmp(g.ret)
 		}
 	case ir.Trap:
+		if !t.KeepPos {
+			g.setPos(t.Pos)
+		}
 		if t.CodeVar != nil {
 			v := g.getVar(t.CodeVar)
 			r := g.toReg(v, maskAll)
 			a.AluRI(AND, r, 0xFFFF)
 			a.PushR(r)
 			g.release(v)
-			a.CallSym(g.importSym("kernel32.dll", "ExitProcess"))
+			g.callTrap()
 		} else {
 			g.exitWith(t.Code)
 		}
@@ -671,16 +755,52 @@ func (g *gen) store64(m Mem, v *val) {
 // ---------------------------------------------------------------------------
 // Zusammensetzen
 
+// names legt die Namentabelle für Laufzeitfehlermeldungen in .rdata an:
+// Anzahl der Dateien, Anzahl der Routinen, dann je ein Zeiger auf den Namen
+// als ShortString (Dateien ohne Verzeichnis, Routinen mit ihrem
+// Anzeigenamen in der Reihenfolge von funcID). Ihre Adresse kommt in die
+// Variable _RtNames.
+func (g *gen) names(data, rdata *obj.Section) {
+	var names []string
+	for _, f := range g.m.Files {
+		names = append(names, path.Base(f))
+	}
+	for _, fn := range g.m.Funcs {
+		names = append(names, fn.Display)
+	}
+	for len(rdata.Data)%4 != 0 {
+		rdata.Data = append(rdata.Data, 0)
+	}
+	table := int64(len(rdata.Data))
+	rdata.Data = binary.LittleEndian.AppendUint32(rdata.Data, uint32(len(g.m.Files)))
+	rdata.Data = binary.LittleEndian.AppendUint32(rdata.Data, uint32(len(g.m.Funcs)))
+	ptrs := int64(len(rdata.Data))
+	rdata.Data = append(rdata.Data, make([]byte, 4*len(names))...)
+	for i, n := range names {
+		if len(n) > 255 {
+			n = n[:255]
+		}
+		at := ptrs + 4*int64(i)
+		binary.LittleEndian.PutUint32(rdata.Data[at:], uint32(len(rdata.Data)))
+		rdata.Relocs = append(rdata.Relocs, obj.Reloc{Off: at, Kind: obj.Abs32, Target: obj.Ref{Sec: rdata}})
+		rdata.Data = append(append(rdata.Data, byte(len(n))), n...)
+	}
+	off := g.m.RtNames.Offset - g.m.DataBase
+	binary.LittleEndian.PutUint32(data.Data[off:], uint32(table))
+	data.Relocs = append(data.Relocs, obj.Reloc{Off: off, Kind: obj.Abs32, Target: obj.Ref{Sec: rdata}})
+}
+
 // link legt die Abschnitte an und übersetzt die Relocations des Codes.
 func (g *gen) link() *obj.File {
 	m := g.m
 	f := g.file
 	data := &obj.Section{Name: ".data", Data: append([]byte{}, m.Data...), Write: true}
-	if end := m.BSSBase + m.BSSSize; end > m.DataBase+int64(len(m.Data)) {
-		data.BSS = end - m.DataBase - int64(len(m.Data))
-	}
+	data.BSS = int64(g.stackLimit) + 4 - m.DataBase - int64(len(m.Data))
 	text := &obj.Section{Name: ".text", Data: g.a.B, Exec: true}
 	rdata := &obj.Section{Name: ".rdata", Data: g.pool}
+	if !g.opts.NoLines {
+		g.names(data, rdata)
+	}
 	for _, r := range g.dataRefs {
 		binary.LittleEndian.PutUint32(data.Data[r.off:], uint32(g.a.Offset(r.l)))
 		data.Relocs = append(data.Relocs, obj.Reloc{Off: r.off, Kind: obj.Abs32, Target: obj.Ref{Sec: text}})
