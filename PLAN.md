@@ -297,7 +297,8 @@ festgelegt wurde, gilt weiter, soweit die Abschnitte oben oder
 **Gemeinsame Entscheidungen (nach Rückfrage, Nov 30, 2026):**
 
 - Neues Ziel `win32` neben `wasip1`: 32-Bit-x86-Maschinencode, direkt als
-  `.exe` (PE32, Subsystem Konsole), ohne externen Assembler oder Linker,
+  `.exe` (PE32, Subsystem Konsole oder GUI, siehe `{$APPTYPE}`), ohne
+  externen Assembler oder Linker,
   nach dem Vorbild von TinyCC (einfacher, direkter Code ohne
   Optimierungen).
 - CPU: SSE2 ist Pflicht (`f64`, `f32` und die 128-Bit-Mengen); x87 nur, wo
@@ -321,6 +322,43 @@ festgelegt wurde, gilt weiter, soweit die Abschnitte oben oder
   Abschnitte, Symbole und Relocations; PE ist nur eine Ausgabe dafür.
 - Etappe 22 (Objekte) kommt vorher; Bibliotheken (`library`/`exports`)
   rücken ans Ende (Etappe 27, weiterhin nur `wasip1`).
+
+**Ergänzt (nach Rückfrage, Nov 30, 2026):**
+
+- **`{$APPTYPE CONSOLE}` / `{$APPTYPE GUI}`** wie in Delphi, im
+  Hauptprogramm (in Units ohne Wirkung): setzt im PE-Optional-Header das
+  Feld `Subsystem` auf 3 (`IMAGE_SUBSYSTEM_WINDOWS_CUI`, Voreinstellung)
+  bzw. 2 (`IMAGE_SUBSYSTEM_WINDOWS_GUI`). Ein anderer Wert ist Error 17.
+  Unter `wasip1` wird die Direktive angenommen und hat keine Wirkung, damit
+  sich Quelltexte für beide Ziele bauen lassen.
+- **GUI-Programme verhalten sich wie in Delphi:** Beim Start wird keine
+  Konsole eingerichtet (kein VT, keine Codepage). `Input` und `Output`
+  sind nicht geöffnet: `Read` ergibt E/A-Fehler 104, `Write` 105 (also
+  auch `Crt`); Dateien gehen normal. Laufzeitfehler erscheinen in einer
+  `MessageBoxW` (Titel „Error“, Text wie die Konsolenmeldung), nur dann
+  wird `user32.dll` importiert. Exit-Prozeduren und Exit-Code wie bei
+  Konsolenprogrammen.
+- **Strings an die Windows-API:** Intern bleibt alles UTF-8; die Laufzeit
+  wandelt an ihrer untersten Schicht selbst (siehe Etappe 25). Für eigene
+  Aufrufe der API gibt es `PWideChar` (`^WideChar`) mit erweiterter
+  Syntax wie `PChar` (`P[I]`, `P ± N`, `P - Q` in Elementen, null-basierte
+  `WideChar`-Arrays zuweisbar, `nil`) und in der System-Unit wie in Delphi
+  `StringToWideChar(const Source: string; Dest: PWideChar; DestSize:
+  Integer): PWideChar` (UTF-8 → UTF-16 mit #0, höchstens `DestSize`
+  Elemente samt #0, Zeichen ab U+10000 als Surrogatpaar) und
+  `WideCharToString(Source: PWideChar): string` (UTF-16 bis #0 → UTF-8,
+  Surrogatpaare werden zusammengesetzt, einzelne zu U+FFFD, nach 255 Bytes
+  abgeschnitten). Programme rufen die `…W`-Funktionen; das geht ab
+  Windows 2000 mit allen Zeichen. `PWideChar` und die beiden Routinen gibt
+  es unter beiden Zielen (reines Pascal).
+- **Rückrufe (Callbacks):** `stdcall` und `cdecl` stehen auch hinter
+  eigenen Routinen der obersten Ebene und in prozeduralen Typen
+  (`type TWndProc = function(Wnd, Msg, WParam, LParam: LongInt): LongInt;
+  stdcall;`). Eine solche Routine lässt sich als Prozedurvariable an die
+  API übergeben (Fensterprozedur, `EnumWindows` …) und weiter aus Pascal
+  aufrufen. An der Grenze nur einfache Typen wie bei `external` (909);
+  zuweisbar nur bei gleicher Aufrufkonvention (26). Unter `wasip1` werden
+  die Direktiven angenommen und haben keine Wirkung.
 
 **Architektur:**
 
@@ -368,6 +406,10 @@ Schreibversuch wird vom Betriebssystem abgefangen (216).
   Kontrollfluss aus dem CFG (direkte Sprünge, auch `goto`), lokale
   Variablen im Frame, Aufrufe, `Halt` über `ExitProcess`, Ausgabe einer
   Konstante über `WriteFile` auf `STD_OUTPUT_HANDLE`.
+- `{$APPTYPE}` lesen (Lexer/Compiler) und als `Subsystem` in den
+  PE-Kopf schreiben; Test: das Feld im erzeugten Kopf für CONSOLE, GUI und
+  ohne Direktive, Error 17 für einen anderen Wert, unter `wasip1` keine
+  Wirkung.
 - `compiler.TargetWin32`, CLI `pascal build -target win32` (Ausgabe
   `name.exe`), `pascal run` lehnt `win32` ab („mit pascal build bauen und
   direkt starten“). `pascal serve` mit `"target": "win32"` liefert die
@@ -428,12 +470,25 @@ Schreibversuch wird vom Betriebssystem abgefangen (216).
   `RtlGenRandom` gibt es erst ab XP). Die Schichten
   darüber (`Assign`, `FindFirst`, `GetEnv` …) bleiben unverändert.
 - Pfade: relativ zum aktuellen Verzeichnis; `/` und `\` gelten beide.
-- Start: Konsole auf UTF-8 und VT-Verarbeitung schalten (siehe oben).
+- Start: Konsole auf UTF-8 und VT-Verarbeitung schalten (siehe oben); bei
+  `{$APPTYPE GUI}` nicht, dann sind `Input` und `Output` nicht geöffnet
+  (E/A-Fehler 104/105).
+- `PWideChar` mit erweiterter Syntax, `StringToWideChar` und
+  `WideCharToString` (unter beiden Zielen; Tests auch unter `wasip1`).
+- `stdcall`/`cdecl` hinter eigenen Routinen und in prozeduralen Typen:
+  Prolog und Epilog nach der Konvention (`ret n` bei `stdcall`), Register
+  `ebx`, `esi`, `edi`, `ebp` sichern, Richtungsflag gelöscht.
 - **Fertig, wenn:** alle Testprogramme aus `testdata` (Dateien,
   Verzeichnisse, `Dos`, `Crt`, `Strings`) unter `win32` dieselbe Ausgabe
   liefern wie unter `wasip1`; ein Testprogramm ruft Funktionen aus einer Windows-DLL
   (`kernel32.dll`, `GetTickCount`, `stdcall`) und aus einer DLL außerhalb
-  der Windows-API (`msvcrt.dll`, `strlen` und `abs`, `cdecl`) direkt auf.
+  der Windows-API (`msvcrt.dll`, `strlen` und `abs`, `cdecl`) direkt auf;
+  ein Testprogramm übergibt einen Umlaut-String über `StringToWideChar` an
+  eine `…W`-Funktion (`SetEnvironmentVariableW`/`GetEnvironmentVariableW`)
+  und liest ihn mit `WideCharToString` zurück; ein Rückruf (`EnumWindows`
+  oder `qsort` aus `msvcrt.dll` mit `cdecl`-Vergleichsfunktion) läuft; ein
+  GUI-Programm schreibt in eine Datei und bekommt für `WriteLn` ohne Datei
+  `IOResult` = 105.
 
 #### Etappe 26: Laufzeitfehler, Exit-Prozeduren, Feinschliff
 
@@ -446,7 +501,11 @@ Schreibversuch wird vom Betriebssystem abgefangen (216).
   Debugger angehängt, ruft Windows den Filter nicht; dann meldet der
   Debugger die Ausnahme (dokumentieren). Danach dieselbe Abfolge wie heute:
   Exit-Prozeduren, Meldung „Runtime error NNN at datei.pas(zeile) in
-  Routine“ aus `__rt_*` und der Zeilentabelle, Exit-Code.
+  Routine“ aus `__rt_*` und der Zeilentabelle, Exit-Code. Bei
+  `{$APPTYPE GUI}` erscheint die Meldung in einer `MessageBoxW`; weil die
+  automatischen Tests sie nicht bestätigen können, prüft ein Test nur den
+  Exit-Code mit einer Testvariable der Laufzeit, die die Box unterdrückt
+  (z. B. `TPWA_NOMSGBOX=1`), die Box selbst wird von Hand geprüft.
 - Zeilentabelle: wie `tpwa.lines`, als Daten in `.rdata`.
 - `{$M}`: Stackgröße in `SizeOfStackReserve`, Heap-Reserve.
 - Optional: `pascal build -target win32 -map` schreibt eine Map-Datei
@@ -454,7 +513,9 @@ Schreibversuch wird vom Betriebssystem abgefangen (216).
 - Doku: `README.md` (Ziel `win32`, Anforderungen SSE2, Windows 2000 oder neuer, VT-Konsole),
   `PLAN.md` (Architektur mit beiden Backends), `docs/abweichungen.md`
   (rohe Escape-Sequenzen ohne VT, Speicherreserve, Stack-Überlauf),
-  `docs/units.md` (`stdcall`/`cdecl`, DLL-Importe), `CHANGELOG.md`.
+  `docs/units.md` (`stdcall`/`cdecl`, DLL-Importe, Rückrufe, `PWideChar`,
+  `StringToWideChar`/`WideCharToString`, `{$APPTYPE}`), ein kleines
+  GUI-Beispiel (Fenster mit Fensterprozedur) in `docs/`, `CHANGELOG.md`.
 - **Fertig, wenn:** alle Fehler-Testprogramme unter `win32` dieselbe
   Meldung und denselben Exit-Code liefern wie unter `wasip1`; der
   Compiler als `wasip1`-Modul (bzw. `GOOS=js`) erzeugt byte-gleiche
