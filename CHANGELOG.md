@@ -12,6 +12,8 @@ ausdrücklich genannt. Einzelheiten zu jeder Änderung stehen in
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-11-30
+
 Etappe 22: Objekte im Stil von Turbo Pascal 5.5/6.0. Etappe 22a:
 Kompatibilität mit Turbo Pascal 6.0; TPWA ist jetzt ein Compiler für
 Turbo Pascal 6.0.
@@ -293,7 +295,8 @@ Erste Version: Etappen 0 bis 13.
 - Dokumentation: README, Referenz der Units (`docs/units.md`), Abweichungen
   von TP (`docs/abweichungen.md`), MIT-Lizenz.
 
-[Unreleased]: https://github.com/lehrcode/tpwa/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/lehrcode/tpwa/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/lehrcode/tpwa/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/lehrcode/tpwa/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/lehrcode/tpwa/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/lehrcode/tpwa/compare/v0.2.0...v0.3.0
