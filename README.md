@@ -1,7 +1,7 @@
 # Turbo Pascal WebAssembly (TPWA)
 
-Ein Compiler für Turbo Pascal 5.0 (mit einigen Erweiterungen aus TP 7 und
-Delphi) nach WebAssembly, geschrieben in Go. Die Laufzeit ist
+Ein Compiler für Turbo Pascal 5.0 mit den Objekten aus TP 5.5 (und einigen
+Erweiterungen aus TP 6.0, TP 7 und Delphi) nach WebAssembly, geschrieben in Go. Die Laufzeit ist
 selbst in Pascal geschrieben. Übersetzte Programme laufen als WASI-Preview-1-
 Modul (Ziel `wasip1`, z. B. mit wazero oder Node.js). Bis Version 0.3 hieß das
 Projekt WasmPascal.
@@ -41,6 +41,11 @@ end.
   über `ExitProc`, auch nach Laufzeitfehlern, und `RunError`. `Comp` ist wie
   in TP eine 64-Bit-Ganzzahl im Speicher. `Integer` hat 32 Bit, `Word` und
   `SmallInt` 16 Bit wie in TP.
+- **Objekte** wie in Turbo Pascal 5.5 ([docs/objekte.md](docs/objekte.md)):
+  `object`-Typen mit Vererbung, statischen und virtuellen Methoden,
+  Konstruktoren und Destruktoren, `New(P, Init(…))`, `Dispose(P, Done)`,
+  `TypeOf`; dazu `inherited`, `private` und `Fail` aus TP 6.0 und `public`
+  aus TP 7.
 - **Erweiterungen:** `PChar` mit erweiterter Syntax und Unit `Strings` wie
   in TP 7 für Texte über 255 Bytes (Literale schreibgeschützt),
   initialisierte Variablen (`var A: Integer = 5;`), `Int64`,
@@ -273,6 +278,7 @@ mit Speichergrenze und automatischem Neustart betreiben.
 | Datei | Inhalt |
 | --- | --- |
 | [docs/units.md](docs/units.md) | Referenz der Units System, Crt, Dos und Strings: Typen, Routinen, Laufzeitfehler |
+| [docs/objekte.md](docs/objekte.md) | Objekte: Vererbung, virtuelle Methoden, Konstruktoren, `New`/`Dispose`, Layout |
 | [docs/abweichungen.md](docs/abweichungen.md) | Wo und warum TPWA von Turbo Pascal 5.0 abweicht |
 | [CHANGELOG.md](CHANGELOG.md) | Änderungen je Version |
 | [PLAN.md](PLAN.md) | Sprachumfang, Erweiterungen, Typabbildung, Speichermodell, Architektur, offene Etappen |

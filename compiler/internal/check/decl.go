@@ -92,31 +92,10 @@ func (c *checker) typedConst(t types.Type, e ast.Expr) *types.Value {
 		}
 		return v
 	case *types.Record:
-		rc, ok := e.(*ast.RecordConst)
-		if !ok {
-			c.fail(e.Pos(), source.ErrTypeMismatch, "record constant expected")
-		}
-		v := &types.Value{Kind: types.VRecord, Elems: make([]*types.Value, len(t.Fields))}
-		last := -1
-		for _, fi := range rc.Fields {
-			idx := -1
-			for i, f := range t.Fields {
-				if f.Name == fi.Name.Name {
-					idx = i
-				}
-			}
-			if idx < 0 {
-				c.fail(fi.Name.Pos(), source.ErrUnknownIdent, "%s", fi.Name.Text)
-			}
-			// TP-ANNAHME: Felder müssen in Deklarationsreihenfolge stehen.
-			if idx <= last {
-				c.fail(fi.Name.Pos(), source.ErrSyntax, "fields out of order")
-			}
-			last = idx
-			c.info.Fields[fi.Name] = t.Fields[idx]
-			v.Elems[idx] = c.typedConst(t.Fields[idx].Type, fi.Value)
-		}
-		return v
+		return c.recordConst(t.Fields, e)
+	case *types.Object:
+		// Felder wie bei Records; das VMT-Feld setzt ir (Etappe 22, wie TP 5.5)
+		return c.recordConst(t.Fields, e)
 	case *types.ProcType:
 		// Routine der obersten Ebene oder nil (TP 5.0)
 		if _, isNil := e.(*ast.NilLit); isNil {
@@ -147,6 +126,36 @@ func (c *checker) typedConst(t types.Type, e ast.Expr) *types.Value {
 	return convertConst(t, x.Val)
 }
 
+// recordConst wertet eine Record-Konstante (x: 1; y: 2) für die Felder
+// fields aus.
+func (c *checker) recordConst(fields []*types.Field, e ast.Expr) *types.Value {
+	rc, ok := e.(*ast.RecordConst)
+	if !ok {
+		c.fail(e.Pos(), source.ErrTypeMismatch, "record constant expected")
+	}
+	v := &types.Value{Kind: types.VRecord, Elems: make([]*types.Value, len(fields))}
+	last := -1
+	for _, fi := range rc.Fields {
+		idx := -1
+		for i, f := range fields {
+			if f.Name == fi.Name.Name && c.visibleField(f) {
+				idx = i
+			}
+		}
+		if idx < 0 {
+			c.fail(fi.Name.Pos(), source.ErrUnknownIdent, "%s", fi.Name.Text)
+		}
+		// TP-ANNAHME: Felder müssen in Deklarationsreihenfolge stehen.
+		if idx <= last {
+			c.fail(fi.Name.Pos(), source.ErrSyntax, "fields out of order")
+		}
+		last = idx
+		c.info.Fields[fi.Name] = fields[idx]
+		v.Elems[idx] = c.typedConst(fields[idx].Type, fi.Value)
+	}
+	return v
+}
+
 // convertConst passt einen Konstantenwert an den Zieltyp an (Ganzzahl nach
 // Real, Char nach String, leere Menge).
 func convertConst(t types.Type, v *types.Value) *types.Value {
@@ -163,6 +172,10 @@ func convertConst(t types.Type, v *types.Value) *types.Value {
 // Typen
 
 func (c *checker) typeDecl(d *ast.TypeDecl) {
+	if ot, ok := d.Type.(*ast.ObjectType); ok {
+		c.objectDecl(d, ot) // Etappe 22
+		return
+	}
 	t := c.typeExpr(d.Type)
 	if n, ok := t.(types.Nameable); ok {
 		n.SetName(d.Name.Text)
@@ -288,6 +301,10 @@ func (c *checker) typeExpr(e ast.TypeExpr) types.Type {
 		return f
 	case *ast.ProcType:
 		return &types.ProcType{Sig: c.paramSig(e.Params, e.Result), IsFunc: e.IsFunc}
+	case *ast.ObjectType:
+		// Objekttypen nur direkt in einer Typdeklaration der obersten Ebene
+		// (TP-ANNAHME: auch anonyme Objekttypen sind Error 148)
+		c.fail(e.Pos(), source.ErrLocalObjectType, "")
 	case *ast.PointerType:
 		p := &types.Pointer{}
 		switch el := e.Elem.(type) {
@@ -340,6 +357,12 @@ func containsFile(t types.Type) bool {
 	case *types.Array:
 		return containsFile(t.Elem)
 	case *types.Record:
+		for _, f := range t.Fields {
+			if containsFile(f.Type) {
+				return true
+			}
+		}
+	case *types.Object:
 		for _, f := range t.Fields {
 			if containsFile(f.Type) {
 				return true
@@ -476,6 +499,13 @@ func sameSig(a, b *types.Signature) bool {
 }
 
 func (c *checker) procDecl(d *ast.ProcDecl, intf bool) {
+	if d.Recv != nil {
+		c.methodBody(d, intf) // Typ.Name (Etappe 22)
+		return
+	}
+	if d.Kind == ast.KindConstructor || d.Kind == ast.KindDestructor {
+		c.fail(d.Name.Pos(), source.ErrMethodExpected, "%s", d.Name.Text)
+	}
 	var p *types.Proc
 	// Definition einer forward- oder Interface-Prozedur?
 	if old, sc := c.scope.Lookup(d.Name.Name); old != nil && d.Block != nil &&
@@ -578,7 +608,7 @@ func boundaryKind(t types.Type, mode types.ParamMode) (byte, bool) {
 		return 'i', true
 	case *types.String, *types.Record, *types.Array, *types.Set:
 		return 'i', mode == types.ByConst
-	case *types.ProcType, *types.File:
+	case *types.ProcType, *types.File, *types.Object:
 		return 0, false
 	}
 	switch {
@@ -610,11 +640,25 @@ func paramPos(d *ast.ProcDecl, i int) source.Pos {
 
 func (c *checker) procBody(p *types.Proc, d *ast.ProcDecl) {
 	c.canceled()
-	saveProc, saveWiths, saveLoops := c.proc, c.withs, c.loops
+	saveProc, saveWiths, saveLoops, saveSelf := c.proc, c.withs, c.loops, c.self
 	c.proc, c.withs, c.loops = p, nil, 0
 	scope := c.openScope(types.ProcScope, p)
 	p.Scope = scope
 	c.info.Scopes[d] = scope
+	if m := p.Method; m != nil {
+		// Self und die Teile des Objekts ohne Präfix (Etappe 22)
+		self := &ast.Ident{Base: ast.At(d.Name.Pos()), Name: "self", Text: "Self"}
+		c.info.Self[p] = self
+		c.info.Uses[self] = p.Self
+		c.info.Types[self] = TypeAndValue{Mode: Variable, Type: m.Owner}
+		scope.Insert(p.Self)
+		c.self = &selfCtx{obj: m.Owner, ident: self, scope: scope, proc: p}
+		for _, prm := range p.Sig.Params {
+			if c.objMember(m.Owner, prm.Var.Name()) {
+				c.fail(prm.Var.Pos(), source.ErrDuplicateIdent, "%s", prm.Var.Text())
+			}
+		}
+	}
 	if p.IsFunc {
 		r := types.NewVar("result", "Result", d.Name.Pos(), types.ResultVar, p.Sig.Result)
 		r.Owner = p
@@ -634,5 +678,5 @@ func (c *checker) procBody(p *types.Proc, d *ast.ProcDecl) {
 	c.block(d.Block)
 	delete(c.enclosed, p)
 	c.closeScope()
-	c.proc, c.withs, c.loops = saveProc, saveWiths, saveLoops
+	c.proc, c.withs, c.loops, c.self = saveProc, saveWiths, saveLoops, saveSelf
 }

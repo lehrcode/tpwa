@@ -54,13 +54,26 @@ type Call struct {
 	// selbst).
 	Sig *types.Signature
 	Fun ast.Expr
+	// Methodenaufrufe (Etappe 22, Kind CallProc): Method ist die Methode,
+	// Recv der Ausdruck mit dem Objekt (bei Aufrufen ohne Präfix der
+	// with-Ausdruck bzw. Info.Self der Methode; nil bei New und Dispose).
+	// Static: ohne VMT (inherited, Vorfahr.Methode). VMT ist bei
+	// Konstruktoren der Typ, dessen VMT das Objekt bekommt; nil lässt das
+	// VMT-Feld unverändert (inherited, Aufruf über Self).
+	Method *types.Method
+	Recv   ast.Expr
+	Static bool
+	VMT    *types.Object
 }
 
 // Result liefert den Ergebnistyp eines Aufrufs eigener Routinen (direkt
-// oder indirekt), nil bei Prozeduren.
+// oder indirekt), nil bei Prozeduren. Konstruktoren liefern Boolean.
 func (c *Call) Result() types.Type {
 	if c.Kind == CallIndirect {
 		return c.Sig.Result
+	}
+	if c.Method != nil && c.Method.Kind == types.MConstructor {
+		return types.Boolean
 	}
 	return c.Proc.Sig.Result
 }
@@ -82,10 +95,17 @@ type Info struct {
 	// Zuweisung an eine Prozedurvariable, typisierte Konstanten).
 	ProcRefs map[ast.Expr]*types.Proc
 	// WithRecs ordnet Bezeichner, die über with auf ein Feld zugreifen, dem
-	// Record-Ausdruck der with-Anweisung zu.
+	// Record-Ausdruck der with-Anweisung zu; in Methoden Felder ohne Präfix
+	// dem Self-Bezeichner aus Self (Etappe 22).
 	WithRecs map[*ast.Ident]ast.Expr
-	Procs    map[*ast.ProcDecl]*types.Proc
-	Scopes   map[ast.Node]*types.Scope // Program/Unit/ProcDecl → Scope
+	// Self ordnet jeder Methode einen Bezeichner zu, der ihr Self bezeichnet
+	// (für Felder und Methoden ohne Präfix).
+	Self map[*types.Proc]*ast.Ident
+	// Objects sind alle Objekttypen in der Reihenfolge der Deklaration
+	// (für die VMTs, Etappe 22).
+	Objects []*types.Object
+	Procs   map[*ast.ProcDecl]*types.Proc
+	Scopes  map[ast.Node]*types.Scope // Program/Unit/ProcDecl → Scope
 	// Root ist der Scope des Programms bzw. des Interface-Teils einer Unit;
 	// Impl der des Implementation-Teils.
 	Root, Impl *types.Scope
@@ -140,6 +160,7 @@ func Check(file ast.File, conf Config) (info *Info, err error) {
 			ProcRefs:  map[ast.Expr]*types.Proc{},
 			PCharLits: map[ast.Expr]string{},
 			WithRecs:  map[*ast.Ident]ast.Expr{},
+			Self:      map[*types.Proc]*ast.Ident{},
 			Procs:     map[*ast.ProcDecl]*types.Proc{},
 			Scopes:    map[ast.Node]*types.Scope{},
 		},
@@ -195,11 +216,28 @@ func Check(file ast.File, conf Config) (info *Info, err error) {
 
 type bailout struct{ err error }
 
-// withEntry ist ein Record, dessen Felder über with sichtbar sind.
+// fieldSet ist ein Record oder Objekttyp.
+type fieldSet interface {
+	Field(name string) *types.Field
+}
+
+// withEntry ist ein Record oder Objekt, dessen Felder (und Methoden) über
+// with sichtbar sind.
 type withEntry struct {
-	rec      *types.Record
+	rec      fieldSet
+	obj      *types.Object // bei Objekten, sonst nil
 	expr     ast.Expr
 	readOnly bool
+}
+
+// selfCtx beschreibt die Methode, deren Rumpf gerade geprüft wird (auch in
+// darin verschachtelten Routinen): Felder und Methoden ihres Objekts sind
+// ohne Präfix sichtbar, nach den lokalen Bezeichnern.
+type selfCtx struct {
+	obj   *types.Object
+	ident *ast.Ident   // steht für Self (Info.Self)
+	scope *types.Scope // Scope der Methode
+	proc  *types.Proc
 }
 
 type checker struct {
@@ -221,6 +259,13 @@ type checker struct {
 
 	inSystem bool              // die System-Unit wird geprüft
 	imports  map[string]string // Modul + "\x00" + Name → WASM-Signatur der external-Routinen
+
+	// Etappe 22: self ist die Methode in Arbeit (nil außerhalb); module die
+	// Unit bzw. das Programm in Arbeit (für private); methods die
+	// deklarierten Methoden, deren Rumpf noch geprüft wird.
+	self    *selfCtx
+	module  any
+	methods []*types.Method
 }
 
 // canceled bricht die Prüfung ab, wenn ctx abgelaufen ist; Check liefert
@@ -268,8 +313,12 @@ func (c *checker) openScope(kind types.ScopeKind, proc *types.Proc) *types.Scope
 
 func (c *checker) closeScope() { c.scope = c.scope.Parent }
 
-// declare trägt sym im aktuellen Scope ein; doppelte Namen sind Error 4.
+// declare trägt sym im aktuellen Scope ein; doppelte Namen sind Error 4,
+// in einer Methode auch Namen von Feldern und Methoden ihres Objekts (TP).
 func (c *checker) declare(id *ast.Ident, sym types.Symbol) {
+	if c.self != nil && c.scope == c.self.scope && id != nil && c.objMember(c.self.obj, id.Name) {
+		c.fail(id.Pos(), source.ErrDuplicateIdent, "%s", id.Text)
+	}
 	if c.scope.Insert(sym) != nil {
 		c.fail(id.Pos(), source.ErrDuplicateIdent, "%s", id.Text)
 	}
@@ -299,6 +348,7 @@ func (c *checker) program(p *ast.Program, outer *types.Scope) {
 	root := c.openScope(types.ProgramScope, nil)
 	c.info.Root = root
 	c.info.Scopes[p] = root
+	c.module = root
 	c.uses(p.Uses)
 	c.block(p.Block)
 }
@@ -308,12 +358,14 @@ func (c *checker) unit(u *ast.Unit, outer *types.Scope) (intf, impl *types.Scope
 	c.scope = outer
 	intf = c.openScope(types.UnitScope, nil)
 	c.info.Scopes[u] = intf
+	c.module = intf
 	c.uses(u.IntfUses)
 	c.decls(u.Intf, true)
 	impl = c.openScope(types.UnitScope, nil)
 	c.unitIntf, c.unitImpl = intf, impl
 	c.uses(u.ImplUses)
 	c.decls(u.Impl, false)
+	c.checkMethods()
 	c.checkForwards(intf)
 	c.checkForwards(impl)
 	if u.Init != nil {
@@ -351,16 +403,17 @@ func (c *checker) intf(st *unitState, at *ast.Ident) {
 		return
 	}
 	st.state = 1
-	saved := c.scope
+	saved, savedModule := c.scope, c.module
 	c.scope = c.info.Universe
 	if c.info.SystemIntf != nil {
 		c.scope = c.info.SystemIntf
 	}
 	st.info.Intf = c.openScope(types.UnitScope, nil)
 	c.info.Scopes[st.info.AST] = st.info.Intf
+	c.module = st.info.Intf
 	c.uses(st.info.AST.IntfUses)
 	c.decls(st.info.AST.Intf, true)
-	c.scope = saved
+	c.scope, c.module = saved, savedModule
 	st.state = 2
 }
 
@@ -372,20 +425,22 @@ func (c *checker) checkImpl(st *unitState) {
 	}
 	c.intf(st, st.info.AST.Name)
 	st.state = 3
-	saved := c.scope
+	saved, savedModule := c.scope, c.module
 	c.scope = st.info.Intf
+	c.module = st.info.Intf
 	impl := c.openScope(types.UnitScope, nil)
 	st.info.Impl = impl
 	c.unitIntf, c.unitImpl = st.info.Intf, impl
 	c.uses(st.info.AST.ImplUses)
 	c.decls(st.info.AST.Impl, false)
+	c.checkMethods()
 	c.checkForwards(st.info.Intf)
 	c.checkForwards(impl)
 	if st.info.AST.Init != nil {
 		c.compound(st.info.AST.Init)
 	}
 	c.unitIntf, c.unitImpl = nil, nil
-	c.scope = saved
+	c.scope, c.module = saved, savedModule
 }
 
 // initOrder bestimmt die Reihenfolge der Initialisierung: Tiefensuche über
@@ -414,6 +469,9 @@ func (c *checker) initOrder(roots []*ast.Ident) []*unitState {
 func (c *checker) block(b *ast.Block) {
 	c.canceled()
 	c.decls(b.Decls, false)
+	if c.proc == nil {
+		c.checkMethods() // Programm: alle Methoden brauchen einen Rumpf
+	}
 	c.checkForwards(c.scope)
 	c.compound(b.Body)
 	c.checkLabels(c.scope)

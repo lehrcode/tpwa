@@ -95,6 +95,35 @@ func (d dumper) typeDecl(indent int, tn *types.TypeName) {
 			d.line(indent+1, "%s: %s @%d%s", f.Text, f.Type, f.Offset, variant)
 		}
 	}
+	if o, ok := t.(*types.Object); ok && o.Name() == tn.Text() {
+		d.object(indent+1, o)
+	}
+}
+
+// object gibt Felder, VMT-Feld und eigene Methoden eines Objekttyps aus
+// (Etappe 22).
+func (d dumper) object(indent int, o *types.Object) {
+	for _, f := range o.Fields {
+		priv := ""
+		if f.Private {
+			priv = " [private]"
+		}
+		d.line(indent, "%s: %s @%d%s", f.Text, f.Type, f.Offset, priv)
+	}
+	if o.HasVMT() {
+		d.line(indent, "vmt @%d (%d slots)", o.VMTOffset, len(o.Virtuals))
+	}
+	for _, m := range o.Methods {
+		kind := [...]string{"procedure", "function", "constructor", "destructor"}[m.Kind]
+		extra := ""
+		if m.Virtual {
+			extra += fmt.Sprintf(" [virtual %d]", m.Slot)
+		}
+		if m.Private {
+			extra += " [private]"
+		}
+		d.line(indent, "%s %s%s%s", kind, m.Text, m.Proc.Sig, extra)
+	}
 }
 
 // structure beschreibt einen Typ ohne seinen eigenen Namen (Bestandteile
@@ -123,6 +152,11 @@ func structure(t types.Type) string {
 			return "packed record"
 		}
 		return "record"
+	case *types.Object:
+		if t.Parent != nil {
+			return "object(" + t.Parent.String() + ")"
+		}
+		return "object"
 	case *types.Pointer:
 		if t.Elem == nil {
 			return "Pointer"

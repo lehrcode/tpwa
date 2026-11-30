@@ -12,6 +12,28 @@ ausdrücklich genannt. Einzelheiten zu jeder Änderung stehen in
 
 ## [Unreleased]
 
+Etappe 22: Objekte im Stil von Turbo Pascal 5.5/6.0.
+
+### Hinzugefügt
+
+- Objekte wie in Turbo Pascal 5.5 ([docs/objekte.md](docs/objekte.md)):
+  `object`-Typen mit Einfachvererbung, statischen und virtuellen Methoden,
+  Konstruktoren und Destruktoren, `Self`, `New(P, Init(…))`,
+  `P := New(PTyp, Init(…))`, `Dispose(P, Done)` mit polymorpher Größe,
+  `TypeOf` und `SizeOf` aus der VMT, typisierte Konstanten und
+  initialisierte Variablen von Objekttypen. Dazu `inherited`, `private`
+  und `Fail` aus TP 6.0 und `public` aus TP 7.
+- Runtime error 210 bei einem virtuellen Aufruf ohne Konstruktor (immer
+  geprüft). Compilerfehler 147–154 wie TP, neu 912 (Sichtbarkeit einer
+  virtuellen Methode verringert) und 913 (virtuelle Methoden ohne
+  Konstruktor).
+- Virtuelle Methoden eines Typs, dessen Konstruktor nie aufgerufen wird,
+  kommen nicht ins Modul.
+
+### Geändert
+
+- `Fail` und `TypeOf` sind vordefinierte Bezeichner der System-Unit.
+
 ## [0.5.0] - 2026-11-29
 
 Etappe 20: Nur noch das Ziel `wasip1` (WASI Preview 1, wie `GOOS=wasip1`).

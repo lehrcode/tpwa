@@ -176,6 +176,14 @@ type DerefExpr struct {
 	X Expr
 }
 
+// InheritedExpr ist inherited Name (TP 6.0, Etappe 22): die Methode Name
+// des direkten Vorfahren, statisch aufgerufen. Argumente stehen in einem
+// umschließenden CallExpr.
+type InheritedExpr struct {
+	Base
+	Name *Ident
+}
+
 // ConstList ist (a, b, c) in einer typisierten Konstante (Array).
 type ConstList struct {
 	Base
@@ -195,21 +203,22 @@ type FieldInit struct {
 	Value Expr
 }
 
-func (*Ident) exprNode()        {}
-func (*IntLit) exprNode()       {}
-func (*RealLit) exprNode()      {}
-func (*StrLit) exprNode()       {}
-func (*NilLit) exprNode()       {}
-func (*SetLit) exprNode()       {}
-func (*UnaryExpr) exprNode()    {}
-func (*BinaryExpr) exprNode()   {}
-func (*CallExpr) exprNode()     {}
-func (*FormatArg) exprNode()    {}
-func (*IndexExpr) exprNode()    {}
-func (*SelectorExpr) exprNode() {}
-func (*DerefExpr) exprNode()    {}
-func (*ConstList) exprNode()    {}
-func (*RecordConst) exprNode()  {}
+func (*Ident) exprNode()         {}
+func (*IntLit) exprNode()        {}
+func (*RealLit) exprNode()       {}
+func (*StrLit) exprNode()        {}
+func (*NilLit) exprNode()        {}
+func (*SetLit) exprNode()        {}
+func (*UnaryExpr) exprNode()     {}
+func (*BinaryExpr) exprNode()    {}
+func (*CallExpr) exprNode()      {}
+func (*FormatArg) exprNode()     {}
+func (*IndexExpr) exprNode()     {}
+func (*SelectorExpr) exprNode()  {}
+func (*DerefExpr) exprNode()     {}
+func (*InheritedExpr) exprNode() {}
+func (*ConstList) exprNode()     {}
+func (*RecordConst) exprNode()   {}
 
 // ---------------------------------------------------------------------------
 // Typen
@@ -266,11 +275,13 @@ type FieldList struct {
 	Variant *VariantPart
 }
 
-// FieldGroup ist a, b: T.
+// FieldGroup ist a, b: T. Private ist bei Feldern eines Objekttyps im
+// Abschnitt private gesetzt (Etappe 22).
 type FieldGroup struct {
 	Base
-	Names []*Ident
-	Type  TypeExpr
+	Names   []*Ident
+	Type    TypeExpr
+	Private bool
 }
 
 // VariantPart ist case [tag:] T of ... in einem Record.
@@ -317,6 +328,18 @@ type ProcType struct {
 	Result TypeExpr
 }
 
+// ObjectType ist object [(Vorfahr)] … end (Etappe 22). Fields und Methods
+// stehen in der Reihenfolge der Deklaration; die Abschnitte private und
+// public stecken in FieldGroup.Private bzw. ProcDecl.Private. Methods sind
+// Köpfe ohne Block.
+type ObjectType struct {
+	Base
+	Parent  *NamedType
+	Fields  []*FieldGroup
+	Methods []*ProcDecl
+}
+
+func (*ObjectType) typeNode()   {}
 func (*NamedType) typeNode()    {}
 func (*ProcType) typeNode()     {}
 func (*StringType) typeNode()   {}
@@ -386,18 +409,37 @@ type ParamGroup struct {
 	Type  TypeExpr
 }
 
+// ProcKind ist die Art einer Routine (Etappe 22: auch Konstruktor und
+// Destruktor).
+type ProcKind int
+
+// Arten von Routinen.
+const (
+	KindProcedure ProcKind = iota
+	KindFunction
+	KindConstructor
+	KindDestructor
+)
+
 // ProcDecl ist eine Prozedur oder Funktion. Block ist nil bei forward und bei
 // Köpfen im Interface-Teil. Result ist bei Funktionen gesetzt, außer bei der
 // verkürzten Wiederholung des Kopfes nach forward oder im Implementation-Teil.
+//
+// Methoden (Etappe 22): Im Objekttyp steht der Kopf mit Virtual und Private;
+// die Implementierung heißt Typ.Name, dann ist Recv der Typbezeichner.
 type ProcDecl struct {
 	Base
+	Kind     ProcKind
 	IsFunc   bool
+	Recv     *Ident
 	Name     *Ident
 	Params   []*ParamGroup
 	Result   TypeExpr
 	Forward  bool
 	External *External // external 'modul' [name 'x'] (Etappe 17), sonst nil
 	Block    *Block
+	Virtual  *Ident // Direktive virtual im Objekttyp, sonst nil
+	Private  bool
 }
 
 // External ist die Angabe external 'modul' [name 'importname']. Name ist

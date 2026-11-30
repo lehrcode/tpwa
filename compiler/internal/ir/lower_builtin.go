@@ -312,7 +312,21 @@ func (s *fnState) builtin(at ast.Node, b *types.Builtin, args []ast.Expr) Expr {
 		return s.rtlValue("_Random", types.LongInt, arg(0))
 
 	// ------------------------------------------------------------ Heap
-	case check.BNew, check.BGetMem:
+	case check.BNew:
+		return s.newObject(args) // auch ohne Objekte (Etappe 22)
+	case check.BDispose:
+		s.disposeObject(args)
+		return nil
+	case check.BSizeOf: // nur bei Objekten mit VMT nicht konstant (Etappe 22)
+		obj := s.typeOf(args[0]).(*types.Object)
+		return s.dynSize(s.keep(s.designator(args[0])), obj)
+	case check.BTypeOf:
+		return s.typeOfObject(args[0])
+	case check.BFail:
+		s.emit(Set{Var: s.fn.Result, Val: IntConst{V: 0}})
+		s.jump(s.exit)
+		return nil
+	case check.BGetMem:
 		var n Expr = IntConst{V: int32(pointee(s.typeOf(args[0])))}
 		if b.ID == check.BGetMem {
 			n = arg(1)
@@ -322,7 +336,7 @@ func (s *fnState) builtin(at ast.Node, b *types.Builtin, args []ast.Expr) Expr {
 		s.check(Un{Op: EqzI, X: Get{Var: p}}, ErrHeapOver)
 		s.storeTo(args[0], Get{Var: p})
 		return nil
-	case check.BDispose, check.BFreeMem:
+	case check.BFreeMem:
 		var n Expr = IntConst{V: int32(pointee(s.typeOf(args[0])))}
 		if b.ID == check.BFreeMem {
 			n = arg(1)

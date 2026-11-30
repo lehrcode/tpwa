@@ -26,6 +26,7 @@ const (
 	ErrInvalidPtr   = 204
 	ErrNilPointer   = 216 // TPWA prüft jede Dereferenzierung (PLAN.md)
 	ErrInvalidFloat = 207
+	ErrObjNotInit   = 210 // virtueller Aufruf ohne Konstruktor (Etappe 22)
 )
 
 type bailout struct{ err error }
@@ -51,6 +52,9 @@ func Lower(prog *ast.Program, system *ast.Unit, info *check.Info, opts Options) 
 		pchars:  map[string]int64{},
 		done:    map[*Func]bool{},
 		queued:  map[*Func]bool{},
+		vmts:    map[*types.Object]int64{},
+		vmtDone: map[*types.Object]bool{},
+		ctorVMT: map[*Func]*Var{},
 	}
 	defer func() {
 		if r := recover(); r != nil {
@@ -65,6 +69,18 @@ func Lower(prog *ast.Program, system *ast.Unit, info *check.Info, opts Options) 
 	// [DataBase, RoEnd) feststeht, bevor Rümpfe übersetzt werden (Etappe 19)
 	for _, lit := range info.PCharOrder {
 		l.pchars[lit] = l.alloc(int64(len(lit))+1, 1, []byte(lit+"\x00"))
+	}
+	// VMTs ebenfalls schreibgeschützt (Etappe 22): Größe, negierte Größe,
+	// je virtueller Methode ein Tabellenindex. Die Indizes trägt vmtAddr
+	// erst ein, wenn ein Konstruktor die VMT benutzt; bis dahin bleiben die
+	// Methoden unerreichbar (Etappe 18).
+	for _, o := range info.Objects {
+		if o.HasVMT() {
+			head := make([]byte, 8)
+			binary.LittleEndian.PutUint32(head, uint32(o.Size()))
+			binary.LittleEndian.PutUint32(head[4:], uint32(-o.Size()))
+			l.vmts[o] = l.alloc(8+4*int64(len(o.Virtuals)), 4, head)
+		}
 	}
 	l.roEnd = DataBase + int64(len(l.m.Data))
 	name := "main"
@@ -161,6 +177,24 @@ type lowerer struct {
 	queue   []*Func
 	done    map[*Func]bool
 	queued  map[*Func]bool
+	// vmts sind die Adressen der VMTs, vmtDone die schon gefüllten
+	// (Etappe 22); ctorVMT ist der versteckte VMT-Parameter der Konstruktoren.
+	vmts    map[*types.Object]int64
+	vmtDone map[*types.Object]bool
+	ctorVMT map[*Func]*Var
+}
+
+// vmtAddr liefert die Adresse der VMT von o und trägt beim ersten Mal die
+// Tabellenindizes der virtuellen Methoden ein; sie werden damit erreichbar.
+func (l *lowerer) vmtAddr(o *types.Object) int64 {
+	a := l.vmts[o]
+	if !l.vmtDone[o] {
+		l.vmtDone[o] = true
+		for i, m := range o.Virtuals {
+			binary.LittleEndian.PutUint32(l.m.Data[a-DataBase+8+4*int64(i):], uint32(l.tableIndex(m.Proc)))
+		}
+	}
+	return a
 }
 
 // bodyJob ist ein noch nicht übersetzter Rumpf.
@@ -381,6 +415,11 @@ func (l *lowerer) funcSig(sig *types.Signature) *FuncSig {
 		}
 		params = append(params, vt)
 	}
+	return l.sig(params, results)
+}
+
+// sig liefert das gemeinsame FuncSig-Objekt zu einer WASM-Signatur.
+func (l *lowerer) sig(params, results []ValType) *FuncSig {
 	key := SigKey(params, results)
 	fs, ok := l.m.Sigs[key]
 	if !ok {
@@ -424,6 +463,16 @@ func (l *lowerer) put(b []byte, t types.Type, v *types.Value) {
 		for i, e := range v.Elems {
 			f := t.Fields[i]
 			l.put(b[f.Offset:], f.Type, e)
+		}
+		return
+	case *types.Object:
+		// Felder wie Records, das VMT-Feld setzt der Compiler (TP 5.5)
+		for i, e := range v.Elems {
+			f := t.Fields[i]
+			l.put(b[f.Offset:], f.Type, e)
+		}
+		if t.HasVMT() {
+			binary.LittleEndian.PutUint32(b[t.VMTOffset:], uint32(l.vmtAddr(t)))
 		}
 		return
 	case *types.String:
@@ -491,6 +540,21 @@ func (l *lowerer) declare(s *types.Scope, parent *Func, prefix string) {
 				l.vars[sym] = v
 				l.m.Globals = append(l.m.Globals, v)
 			}
+		case *types.TypeName:
+			// Methoden eines hier deklarierten Objekttyps (Etappe 22)
+			if o, ok := sym.Type.(*types.Object); ok {
+				for _, m := range o.Methods {
+					if _, done := l.funcs[m.Proc]; done {
+						continue // Alias oder Interface
+					}
+					name := o.String() + "." + m.Text
+					if prefix != "" {
+						name = prefix + "." + name
+					}
+					l.newFunc(m.Proc, parent, name)
+					l.funcs[m.Proc].Display = o.String() + "." + m.Text
+				}
+			}
 		case *types.Proc:
 			if _, done := l.funcs[sym]; done {
 				continue // Interface-Kopf, bereits angelegt
@@ -535,6 +599,17 @@ func (l *lowerer) newFunc(p *types.Proc, parent *Func, name string) *Func {
 		}
 		f.Result = r
 		l.vars[p.Result] = r
+	}
+	if m := p.Method; m != nil {
+		// Methoden (Etappe 22): Self als Adresse, bei Konstruktoren danach
+		// die VMT (0: VMT-Feld unverändert) und ein Boolean-Ergebnis
+		self := newVar("Self", m.Owner)
+		self.Storage = Indirect
+		l.vars[p.Self] = param(self)
+		if m.Kind == types.MConstructor {
+			l.ctorVMT[f] = param(addrVar("$vmt"))
+			f.Result = f.NewVar(newVar("Result", types.Boolean))
+		}
 	}
 	for _, prm := range p.Sig.Params {
 		if prm.Type != nil {
@@ -615,6 +690,9 @@ func (l *lowerer) body(f *Func, p *types.Proc, stmts []ast.Stmt) {
 		} else {
 			s.emit(Copy{Dst: Addr{Var: ci.dst}, Src: Get{Var: ci.src}, N: IntConst{V: int32(ci.dst.Type.Size())}})
 		}
+	}
+	if p != nil && p.Method != nil && p.Method.Kind == types.MConstructor {
+		s.ctorPrologue(p)
 	}
 	s.localInits(p)
 	for _, st := range stmts {

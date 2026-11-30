@@ -6,7 +6,7 @@ Nov 24, 2026 · @Christian Winkler
 
 Wir bauen in Go **Turbo Pascal WebAssembly** (kurz **TPWA**; bis Version 0.3 hieß das Projekt WasmPascal, Modul `github.com/lehrcode/wasmpascal`), einen Compiler, der Turbo-Pascal-5.0-Quelltext in WebAssembly übersetzt (bis Etappe 15: Turbo Pascal 4.0). Modulpfad: `github.com/lehrcode/tpwa`; die CLI heißt `pascal`. Der Compiler läuft nativ; das Paket `compiler` lässt sich auch selbst nach WASM kompilieren (`GOOS=js`/`GOOS=wasip1`). Einen eigenen Interpreter gibt es nicht: `pascal run` kompiliert und führt das Modul sofort in wazero aus.
 
-**Sprachumfang:** Turbo Pascal 5.0, plus die unten genannten Erweiterungen aus TP 7 und Delphi. Das umfasst Units, Records (auch variante), Aufzählungen, Teilbereiche, Mengen, Zeiger, ShortStrings, typisierte und untypisierte Dateien, verschachtelte Prozeduren, `var`-Parameter, prozedurale Typen und Exit-Prozeduren (seit Etappe 16). Ziel ist weitgehende Quelltext-Kompatibilität, aber keine Binär- und keine Layout-Kompatibilität.
+**Sprachumfang:** Turbo Pascal 5.0, seit Etappe 22 mit Objekten wie Turbo Pascal 5.5 ([docs/objekte.md](docs/objekte.md)), plus die unten genannten Erweiterungen aus TP 6.0, TP 7 und Delphi. Das umfasst Units, Records (auch variante), Aufzählungen, Teilbereiche, Mengen, Zeiger, ShortStrings, typisierte und untypisierte Dateien, verschachtelte Prozeduren, `var`-Parameter, prozedurale Typen und Exit-Prozeduren (seit Etappe 16). Ziel ist weitgehende Quelltext-Kompatibilität, aber keine Binär- und keine Layout-Kompatibilität.
 
 **Bewusste Vereinfachungen:**
 
@@ -22,7 +22,7 @@ Wir bauen in Go **Turbo Pascal WebAssembly** (kurz **TPWA**; bis Version 0.3 hie
 
 **Direktiven:** Unterstützt werden `{$I datei}`, `{$I-}`/`{$I+}` mit `IOResult` sowie `{$DEFINE}`, `{$UNDEF}`, `{$IFDEF}`, `{$IFNDEF}`, `{$IFOPT}`, `{$ELSE}` und `{$ENDIF}` (`{$UNDEF}` und `{$IFOPT}` seit Etappe 1, weil TP 4.0 sie kennt). Von {$M} wird nur die Stackgröße ausgewertet (siehe Größengrenzen). Alle anderen werden ignoriert, auch `{$A-}` (TP 5.0; Records und Arrays sind immer natürlich ausgerichtet), aber für `{$IFOPT}` mitgeführt. Boolesche Ausdrücke werden immer mit Kurzschlussauswertung berechnet (entspricht `{$B-}`).
 
-**Reservierte Wörter:** die von TP 4.0, zusätzlich immer `object`, `constructor`, `destructor` und `inherited`. Sie sind für eine spätere OOP-Erweiterung im Stil von TP 5.5/6.0 vorgemerkt, haben in diesem Plan aber noch keine Bedeutung; ihre Verwendung als Bezeichner ist ein Compilerfehler. Alle anderen später eingeführten Schlüsselwörter (`asm`, `library`, `exports`) bleiben normale Bezeichner.
+**Reservierte Wörter:** die von TP 4.0, zusätzlich immer `object`, `constructor`, `destructor` und `inherited` für Objekte im Stil von TP 5.5/6.0 (seit Etappe 22); ihre Verwendung als Bezeichner ist ein Compilerfehler. `virtual`, `private` und `public` sind Standarddirektiven, `Self`, `Fail` und `TypeOf` vordefinierte Bezeichner. Alle anderen später eingeführten Schlüsselwörter (`asm`, `library`, `exports`) bleiben normale Bezeichner.
 
 **Zeichensatz: durchgehend UTF-8, wie in Go.** Strings sind Byte-Folgen, die normalerweise UTF-8 enthalten. Konsole, Textdateien und Quelltext reichen die Bytes unverändert durch; es gibt keine Codepage-Umwandlung.
 
@@ -55,6 +55,8 @@ Wir bauen in Go **Turbo Pascal WebAssembly** (kurz **TPWA**; bis Version 0.3 hie
 | `PChar`, erweiterte Syntax, Unit `Strings` | TP 7 | Nullterminierte Strings: Literale und null-basierte `Char`-Arrays an `PChar`, `P[I]`, `P ± N`, `P - Q`, `Write`; Literale sind schreibgeschützt (Etappe 19). |
 | Initialisierte globale Variablen | Delphi | `var A: Integer = 5;` im Datensegment, beschreibbar (Etappe 19). |
 | Initialisierte lokale Variablen | eigene Erweiterung | wie global, aber bei jedem Aufruf neu gesetzt (Etappe 19). |
+| `inherited`, `private`, `Fail` | TP 6.0 | `inherited Name(…)` ruft die Methode des direkten Vorfahren statisch auf; `private` ist nur in der Unit des Typs sichtbar; `Fail` beendet einen Konstruktor mit `False` (Etappe 22, [docs/objekte.md](docs/objekte.md)). |
+| `public` | TP 7 | Abschnitte `private` und `public` beliebig oft im Objekttyp (Etappe 22). |
 | `for … in` | Delphi 2005 | Über Arrays (alle Elemente in Indexreihenfolge), Strings (Bytes als `Char`, mit `WideChar`-Laufvariable die UTF-8-Zeichen – eigene Erweiterung, Etappe 14) und Mengen (enthaltene Elemente aufsteigend). Die Schleifenvariable ist im Rumpf schreibgeschützt. Keine Enumeratoren, da es keine Klassen gibt. |
 
 Bewusst nicht aufgenommen: offene Array-Parameter (`array of T`) und Standardwerte für Parameter.
@@ -194,6 +196,7 @@ Alle skalaren Typen werden auf WASM-Werttypen abgebildet. Aggregate liegen im li
 | `string[n]` / `string` | Adresse (`i32`) | immer 256 Byte: Längenbyte + 255 Bytes UTF-8; beim Zuweisen auf `n` gekürzt |
 | `set of T` | Adresse (`i32`) | immer 32 Byte (256 Bit); Operationen mit `v128` |
 | Records, Arrays | Adresse (`i32`) | natürliche Ausrichtung; variante Teile überlagern sich wie eine Union |
+| Objekte | Adresse (`i32`) | wie Records, Vorfahren als Präfix; VMT-Feld (4 Byte) hinter den Feldern des ersten Typs mit virtuellen Methoden oder Konstruktor; VMT schreibgeschützt im Datensegment (seit Etappe 22) |
 | Prozedurale Typen | `i32` | 4 Byte: Index in die WASM-Funktionstabelle, 0 = `nil` (seit Etappe 16) |
 | Dateivariablen | Adresse (`i32`) | Laufzeit-Record (Handle, Modus, Puffer) |
 
@@ -256,7 +259,7 @@ Eine Prozedur mit `goto` wird als Dispatch-Schleife übersetzt (`loop` + `br_tab
 
 ## Etappen mit Akzeptanzkriterien
 
-Zweiundzwanzig Etappen (0 bis 21). Jede endet mit grünen Tests und einem Commit; die nächste beginnt erst danach. Nach jeder Etappe kurz berichten und auf Freigabe warten.
+Achtundzwanzig Etappen (0 bis 27). Jede endet mit grünen Tests und einem Commit; die nächste beginnt erst danach. Nach jeder Etappe kurz berichten und auf Freigabe warten.
 
 Erledigte Etappen stehen mit allen Entscheidungen, Umsetzungsnotizen und Tests in
 [docs/etappen.md](docs/etappen.md); hier bleibt nur die Übersicht. Was dort
@@ -287,8 +290,333 @@ festgelegt wurde, gilt weiter, soweit die Abschnitte oben oder
 | 19 | `PChar`, Unit `Strings` und initialisierte Variablen | 0.4.0 |
 | 20 | Nur noch das Ziel `wasip1` | 0.5.0 |
 | 21 | Scheduler entfernen | 0.5.0 |
+| 22 | Objekte im Stil von Turbo Pascal 5.5/6.0 | 0.6.0 |
 
-### Etappe 20: Nur noch das Ziel `wasip1` (erledigt, siehe [docs/etappen.md](docs/etappen.md))
+### Etappen 23–26: Natives Ziel `win32` (x86-32, PE)
+
+**Gemeinsame Entscheidungen (nach Rückfrage, Nov 30, 2026):**
+
+- Neues Ziel `win32` neben `wasip1`: 32-Bit-x86-Maschinencode, direkt als
+  `.exe` (PE32, Subsystem Konsole), ohne externen Assembler oder Linker,
+  nach dem Vorbild von TinyCC (einfacher, direkter Code ohne
+  Optimierungen).
+- CPU: SSE2 ist Pflicht (`f64`, `f32` und die 128-Bit-Mengen); x87 nur, wo
+  es auf x86-32 nicht anders geht (Gleitkomma-Ergebnisse externer
+  Funktionen in `ST0`, Umwandlung `Int64` ↔ `f64`).
+- Betriebssystem: nur Windows-API-Funktionen, die es ab Windows 2000 gibt
+  (nach Rückfrage; SSE2 bleibt Pflicht, Windows 2000 sichert die
+  SSE-Register bereits); getestet unter Windows 10/11 (und, falls
+  vorhanden, Wine).
+- `Crt` gibt wie bisher nur ANSI-Sequenzen aus, keine Konsolen-API. Die
+  Laufzeit schaltet beim Start (in der System-Unit, nicht in `Crt`) auf
+  einer Konsole `ENABLE_VIRTUAL_TERMINAL_PROCESSING` und die Ausgabe-Codepage
+  UTF-8 (65001) ein, soweit Windows das kann; auf Systemen ohne
+  VT-Unterstützung (2000 bis Windows 8.1, ältere Konsolen) erscheinen die
+  Sequenzen roh (Abweichung, dokumentieren).
+- Keine `.dll` mit Exporten. `external` importiert unter `win32` Funktionen
+  aus beliebigen DLLs (Windows-API und andere), über die Importtabelle der
+  `.exe`.
+- Der Codegenerator ist vom Dateiformat und vom Betriebssystem getrennt,
+  damit später ein Ziel Linux/ELF (i386) dazukommen kann: Er erzeugt
+  Abschnitte, Symbole und Relocations; PE ist nur eine Ausgabe dafür.
+- Etappe 22 (Objekte) kommt vorher; Bibliotheken (`library`/`exports`)
+  rücken ans Ende (Etappe 27, weiterhin nur `wasip1`).
+
+**Architektur:**
+
+```
+ir.Module ──► x86 (Befehlsauswahl, Register, Frames)  ──► obj.File
+                                                          (Abschnitte .text/.rdata/.data/.bss,
+                                                           Symbole, Relocations, Importe)
+obj.File  ──► pe   (PE32-.exe, Importtabelle)          [später: elf]
+```
+
+- `compiler/internal/x86`: Encoder (Befehle → Bytes) und Codegenerator aus
+  der IR. Kennt keine Windows-Details außer der Aufrufkonvention externer
+  Funktionen, die als Parameter hereinkommt.
+- `compiler/internal/obj`: neutrales Objektmodell (Abschnitte, Symbole,
+  Relocations absolut/relativ, Importe als Modul + Name).
+- `compiler/internal/pe`: schreibt aus `obj.File` eine PE32-Datei (feste
+  Basisadresse 0x400000, keine `.reloc` nötig, `IMAGE_FILE_LARGE_ADDRESS_AWARE`
+  **nicht** gesetzt, damit Adressen als `LongInt` positiv bleiben).
+- Die Laufzeit bleibt eine Pascal-Unit; nur ihre unterste Schicht hat je
+  Ziel eine eigene Fassung (`{$IFDEF WASIP1}` / `{$IFDEF WIN32}`), siehe
+  Etappe 25. Vordefiniertes Symbol `WIN32`; `TPWA`, `VER50` usw. bleiben.
+
+**Speichermodell:** echte 32-Bit-Zeiger statt eines nachgebildeten
+linearen Speichers. Der Heap-Allocator der Laufzeit bleibt unverändert:
+`_HeapBase`, `_MemSize` und `_MemGrow` bilden unter `win32` einen mit
+`VirtualAlloc` reservierten Adressbereich nach (Größe über `{$M}` bzw. eine
+Option, Vorgabe 256 MB reserviert, Commit bei Bedarf), Seitengröße wie
+bisher 64 KB. Datensegment und BSS sind Abschnitte der `.exe`; der Stack
+ist der Prozess-Stack (Größe aus `{$M}` als `SizeOfStackReserve`).
+Prüfungen: `nil` und Schreiben in die ersten 64 KB wie bisher (Windows
+hält sie ohnehin frei); `PChar`-Literale und VMTs liegen in `.rdata`, ein
+Schreibversuch wird vom Betriebssystem abgefangen (216).
+
+#### Etappe 23: Backend-Gerüst, Encoder, PE – erstes `.exe`
+
+- IR auf WASM-spezifische Annahmen prüfen und neutral machen, wo nötig
+  (z. B. `CallIndirect` = Aufruf über Code-Adresse statt Tabellenindex,
+  `FuncRef` = Adresse, `HeapBase`/`MemSize`/`Grow` als Laufzeitdienste).
+  Das WASM-Backend muss danach byte-gleiche Module liefern wie vorher
+  (Vergleichstest über alle `testdata`).
+- `obj`, `pe` und der x86-Encoder mit tabellengetriebenen Tests (Befehl →
+  erwartete Bytes, Werte aus dem Intel-Handbuch; kein externer
+  Disassembler nötig).
+- Codegenerator für eine Teilmenge: `i32`-Arithmetik und -Vergleiche,
+  Kontrollfluss aus dem CFG (direkte Sprünge, auch `goto`), lokale
+  Variablen im Frame, Aufrufe, `Halt` über `ExitProcess`, Ausgabe einer
+  Konstante über `WriteFile` auf `STD_OUTPUT_HANDLE`.
+- `compiler.TargetWin32`, CLI `pascal build -target win32` (Ausgabe
+  `name.exe`), `pascal run` lehnt `win32` ab („mit pascal build bauen und
+  direkt starten“). `pascal serve` mit `"target": "win32"` liefert die
+  `.exe` in Base64 wie bisher das Modul.
+- **Fertig, wenn:** ein Programm mit Schleife, `if` und `Halt(3)` als
+  `.exe` unter Windows (bzw. Wine) läuft und Exit-Code 3 liefert; der
+  Encoder-Test deckt alle benutzten Befehle ab; das WASM-Backend ist
+  unverändert.
+
+#### Etappe 24: Vollständiger Codegenerator
+
+- Registerzuteilung nach TinyCC-Art: Wertestapel, Werte erst bei Bedarf in
+  Register (`eax`, `ecx`, `edx`, `ebx`, `esi`, `edi`), Ausweichen in
+  Frame-Slots; `ebp` als Frame-Zeiger.
+- Interne Aufrufkonvention (frei wählbar, im Code dokumentieren): Argumente
+  über den Stack, Static Link als versteckter erster Parameter, Ergebnis
+  in `eax` (`i32`), `edx:eax` (`i64`), `xmm0` (`f32`/`f64`).
+- `Int64` auf Registerpaaren (`add`/`adc`, `sub`/`sbb`, Vergleiche über
+  beide Hälften, Schieben mit `shld`/`shrd`); Multiplikation, Division und
+  Rest über eingebaute Hilfsroutinen, die der Codegenerator selbst erzeugt
+  (wie `__alldiv`/`__allrem` bei MSVC).
+- Gleitkomma mit SSE2 (`addsd`, `cvtsi2sd`, `cvttsd2si`, `sqrtsd` …);
+  Rundungsarten, die SSE2 nicht direkt kann (`Round`, `Int`, `Frac`,
+  `Floor`-artige IR-Operationen), über Hilfsroutinen; `Int64` ↔ `f64`
+  über `fild`/`fistp`.
+- Mengen mit SSE2 (`movdqu`, `pand`, `por`, `pandn`, `pxor`,
+  Gleichheit über `pcmpeqb`/`pmovmskb`), `in` über `bt`.
+- Prozedurvariablen und virtuelle Methoden (Etappe 22) als echte
+  Code-Adressen (`call reg`); `nil` → Zugriffsverletzung → 216.
+- `Copy`/`Fill` mit `rep movsb`/`rep stosb`.
+- **Fertig, wenn:** alle Testprogramme aus `testdata`, die nur Konsole und
+  Arithmetik brauchen, unter `win32` dieselbe Ausgabe liefern wie unter
+  `wasip1` (Harness-Zweig `TestProgramsWin32`, läuft unter Windows und
+  unter Linux mit Wine, sonst übersprungen).
+
+#### Etappe 25: Windows-Schicht der Laufzeit und `external` für DLLs
+
+- `external` unter `win32`: `external 'kernel32.dll' name 'WriteFile'`
+  erzeugt einen Eintrag in der Importtabelle; der Modulname ist der
+  DLL-Name (ohne Endung wird `.dll` angehängt). Neue Standarddirektiven
+  `stdcall` und `cdecl` hinter dem Kopf; Vorgabe unter `win32` ist
+  `stdcall` (Windows-API). Typen an der Grenze wie in Etappe 17, dazu:
+  `Int64` als zwei Doppelworte, `Single`/`Double` als 4 bzw. 8 Byte auf dem
+  Stack, Gleitkomma-Ergebnis aus `ST0`. Ein Import aus
+  `wasi_snapshot_preview1` unter `win32` ist ein Fehler (902).
+- Die unterste Schicht der Laufzeit (die heutigen WASI-Deklarationen in
+  `system.pas`) bekommt unter `{$IFDEF WIN32}` eine Fassung in Pascal über
+  `kernel32.dll` (ab Windows 2000): `WriteFile`/`ReadFile` (Konsole und Dateien),
+  `CreateFileW` (Pfade UTF-8 → UTF-16 mit `MultiByteToWideChar`),
+  `SetFilePointer`, `SetEndOfFile`, `GetFileInformationByHandle`,
+  `FindFirstFileW`/`FindNextFileW`, `DeleteFileW`, `MoveFileW`,
+  `CreateDirectoryW`/`RemoveDirectoryW`/`SetCurrentDirectoryW`,
+  `GetCommandLineW` (Zerlegung in Argumente selbst, nach den Regeln von
+  `CommandLineToArgvW`), `GetEnvironmentStringsW`,
+  `GetSystemTimeAsFileTime`, `GetTimeZoneInformation` (Ortszeit statt
+  `UTC_OFFSET_MIN`), `Sleep`, `ExitProcess`, Zufall aus
+  `CryptAcquireContextW`/`CryptGenRandom` (`advapi32.dll`, ab Windows 2000;
+  `RtlGenRandom` gibt es erst ab XP). Die Schichten
+  darüber (`Assign`, `FindFirst`, `GetEnv` …) bleiben unverändert.
+- Pfade: relativ zum aktuellen Verzeichnis; `/` und `\` gelten beide.
+- Start: Konsole auf UTF-8 und VT-Verarbeitung schalten (siehe oben).
+- **Fertig, wenn:** alle Testprogramme aus `testdata` (Dateien,
+  Verzeichnisse, `Dos`, `Crt`, `Strings`) unter `win32` dieselbe Ausgabe
+  liefern wie unter `wasip1`; ein Testprogramm ruft Funktionen aus einer Windows-DLL
+  (`kernel32.dll`, `GetTickCount`, `stdcall`) und aus einer DLL außerhalb
+  der Windows-API (`msvcrt.dll`, `strlen` und `abs`, `cdecl`) direkt auf.
+
+#### Etappe 26: Laufzeitfehler, Exit-Prozeduren, Feinschliff
+
+- Ausnahmen über `SetUnhandledExceptionFilter` (ab Windows 2000;
+  Vectored Exception Handler gibt es erst ab XP): Zugriffsverletzung → 216,
+  Ganzzahl-Division durch 0 und Überlauf bei `idiv` → 200, Stack-Überlauf →
+  202. Bei 202 läuft der Filter auf dem fast erschöpften Stack: nur die
+  Meldung (ohne Exit-Prozeduren) und `ExitProcess`; `SetThreadStackGuarantee`
+  gibt es erst ab Vista/Server 2003 SP1 (Abweichung, dokumentieren). Ist ein
+  Debugger angehängt, ruft Windows den Filter nicht; dann meldet der
+  Debugger die Ausnahme (dokumentieren). Danach dieselbe Abfolge wie heute:
+  Exit-Prozeduren, Meldung „Runtime error NNN at datei.pas(zeile) in
+  Routine“ aus `__rt_*` und der Zeilentabelle, Exit-Code.
+- Zeilentabelle: wie `tpwa.lines`, als Daten in `.rdata`.
+- `{$M}`: Stackgröße in `SizeOfStackReserve`, Heap-Reserve.
+- Optional: `pascal build -target win32 -map` schreibt eine Map-Datei
+  (Routine → Adresse) zur Fehlersuche.
+- Doku: `README.md` (Ziel `win32`, Anforderungen SSE2, Windows 2000 oder neuer, VT-Konsole),
+  `PLAN.md` (Architektur mit beiden Backends), `docs/abweichungen.md`
+  (rohe Escape-Sequenzen ohne VT, Speicherreserve, Stack-Überlauf),
+  `docs/units.md` (`stdcall`/`cdecl`, DLL-Importe), `CHANGELOG.md`.
+- **Fertig, wenn:** alle Fehler-Testprogramme unter `win32` dieselbe
+  Meldung und denselben Exit-Code liefern wie unter `wasip1`; der
+  Compiler als `wasip1`-Modul (bzw. `GOOS=js`) erzeugt byte-gleiche
+  `.exe`-Dateien wie nativ; alle Tests sind grün.
+
+**Spätere Option (nicht geplant):** Ziel `linux386` mit ELF-Ausgabe
+(`compiler/internal/elf`) und einer Laufzeitschicht über Linux-Systemaufrufe
+(`int 0x80`); der Codegenerator bleibt derselbe.
+
+### Etappe 27: Bibliotheken mit `library` und `exports`
+
+**Ziel:** Aus Pascal-Quelltext entsteht ein WASM-Modul, dessen Routinen ein
+Host (Go, `node:wasi`, wasmtime …) aufrufen kann. Baut auf `Int64` und den
+Typregeln für `external` (Etappe 17) und auf der Erreichbarkeit (Etappe 18)
+auf: Exportierte Routinen sind zusätzliche Wurzeln. Seit Etappe 21 gibt es
+keinen Scheduler mehr; exportierte Routinen brauchen deshalb keine Hülle.
+Ursprünglich als Etappe 19/20 geplant, nach Etappe 20 (nur `wasip1`) und 21
+(ohne Scheduler) überarbeitet und nach Rückfrage (Nov 30, 2026) ans Ende
+geschoben. Nur für das Ziel `wasip1`; unter `win32` (Etappen 23–26) gibt es
+keine `.dll` mit Exporten, `library` mit `-target win32` ist Error 902.
+
+**Entscheidungen (nach Rückfrage):**
+
+- Exporte gibt es nur in Bibliotheken (`library`), nicht in Programmen:
+  Ein Programm endet nach dem Hauptprogramm über `proc_exit`, danach ließe
+  sich nichts mehr aufrufen.
+- Nur für das Ziel `wasip1`; eine Bibliothek ist ein WASI-Reactor.
+- Nur einfache Typen an der Grenze, dieselben wie bei `external`
+  (Etappe 17, Error 909); keine strukturierten Funktionsergebnisse.
+- Wieder aufgenommen nach Rückfrage (Nov 29, 2026).
+
+#### Sprache
+
+```pascal
+library Mathe;
+
+type
+  PLongInt = ^LongInt;
+
+function Quadrat(X: LongInt): LongInt;
+begin
+  Quadrat := X * X
+end;
+
+function Summe(P: Pointer; N: LongInt): Int64;
+var
+  I: LongInt;
+begin
+  Result := 0;
+  for I := 0 to N - 1 do
+    Result := Result + PLongInt(LongInt(P) + 4 * I)^
+end;
+
+exports
+  Quadrat,
+  Quadrat name 'square',
+  Summe;
+
+begin
+  { Initialisierung, läuft einmal in _initialize }
+end.
+```
+
+| Thema | Festlegung |
+| --- | --- |
+| Kopf | `library Name;` statt `program Name;`. `library` und `exports` bleiben normale Bezeichner; der Parser erkennt sie nur am Anfang der Datei bzw. als Abschnitt im Hauptblock, wie Standarddirektiven. |
+| `exports` | Ein oder mehrere Abschnitte im Deklarationsteil der Bibliothek (nach den Routinen, die sie nennen), wie in BP 7/Delphi. Einträge `Routine [name 'exportname']`, durch Komma getrennt; dieselbe Routine darf unter mehreren Namen exportiert werden. Ohne `name` ist der Exportname der Pascal-Name in der deklarierten Schreibweise. Routinen aus Units dürfen exportiert werden (`Dos.GetEnv` geht nicht: Strings, Error 909). |
+| Erlaubt | Routinen auf oberster Ebene einer Bibliothek oder Unit, auch `external` (dann wird der Import weitergereicht). Verschachtelte Routinen → Error 143. |
+| Namen | Exportnamen sind eindeutig und dürfen nicht mit den internen Exporten kollidieren (`memory`, `_initialize`, `_start`, `_exit`, `__rt_*`, alles mit `_` am Anfang); sonst die nächste freie eigene Nummer „Duplicate or reserved export name“. |
+| Typen | wie bei `external` (Etappe 17); `var`/`const`-Parameter mit strukturiertem Typ als Adresse im dokumentierten Layout (z. B. String: Längenbyte + Bytes). Speicher für den Host stellt die Bibliothek bei Bedarf selbst bereit (eigene exportierte Routinen mit `GetMem`/`FreeMem`). |
+| Hauptblock | `begin … end.` der Bibliothek läuft in `_initialize`, nach den Initialisierungsteilen der Units, genau einmal. |
+
+#### Modul (WASI Reactor)
+
+- Exporte: `memory`, `_initialize` statt `_start`, `_exit` und die
+  `__rt_*`-Globalen wie bisher (`tpwa.lines` ebenso), dazu je
+  Exporteintrag eine Funktion.
+- `_initialize` führt Laufzeit- und Unit-Initialisierung und den Hauptblock
+  aus und kehrt zurück (kein `proc_exit`). Der Host ruft es einmal vor allen
+  anderen Exporten (WASI-Reactor-Konvention).
+- **Ein- und Ausgabe:** `ReadLn` und `Delay` blockieren wie in Programmen
+  (kein Scheduler). Jede exportierte Routine leert vor der Rückkehr die
+  Ausgabepuffer von `Output` (und offenen Textdateien wie bei `Flush`),
+  damit Ausgaben von Host und Bibliothek in der richtigen Reihenfolge
+  erscheinen; ebenso `_initialize`.
+- **`Halt` und Laufzeitfehler** in einer exportierten Routine oder in
+  `_initialize`: Die Exit-Prozeduren laufen wie bei Programmen, die Meldung
+  „Runtime error …“ geht an stderr, dann endet die Instanz über
+  `proc_exit`. Danach ist sie unbrauchbar; der Host bekommt einen Fehler
+  (in Go: `*runner.RuntimeError` bzw. ein Fehler mit Exit-Code).
+  `// TP-ANNAHME`: In BP 7 beendete `Halt` in einer DLL den ganzen Prozess.
+
+#### Go-API
+
+```go
+lib, err := runner.Load(ctx, res.Wasm, runner.Options{Stdout: os.Stdout})
+if err != nil { … }            // auch Fehler aus _initialize
+defer lib.Close(ctx)
+
+r, err := lib.Call(ctx, "square", 7)   // []uint64 wie die WASM-Werte
+fmt.Println(int32(r[0]))               // 49
+```
+
+- `runner.Load(ctx, wasm, opts) (*Library, error)`: instanziiert, ruft
+  `_initialize`; `Options` wie bei `Run` (Stdin/Stdout/Stderr, Dirs, Env,
+  Imports aus Etappe 17). Ein Modul ohne `_initialize` (also ein Programm)
+  ist ein Fehler, ebenso `runner.Run` mit einer Bibliothek. Fehlende
+  Importe meldet `Load` wie `Run` vor dem Start.
+- `(*Library).Call(ctx, name string, args ...uint64) ([]uint64, error)`:
+  Werte wie in wazero (`api.EncodeI32`, `EncodeF64` …) — beim Umsetzen
+  prüfen, ob kleine Hilfsfunktionen in `runner` (`runner.I32(x)`,
+  `runner.F64(x)`) ohne wazero-Typen in der API besser sind.
+- `(*Library).Memory() runner.Memory` (dieselbe Schnittstelle wie bei
+  Host-Funktionen aus Etappe 17), `Exports() []string`, `Close(ctx)`.
+- Nebenläufigkeit: Eine `Library` ist nicht für gleichzeitige Aufrufe
+  gedacht (eine Instanz, ein Speicher); dokumentieren, ein Mutex schützt
+  vor Datenrennen.
+
+#### CLI
+
+- `pascal build mathe.pas` erzeugt bei einer Bibliothek `mathe.wasm` wie
+  gewohnt.
+- `pascal run` mit einer Bibliothek: Fehler „mathe.pas is a library; use
+  pascal build“. Kein eigener Befehl zum Aufrufen einzelner Exporte in
+  dieser Etappe.
+
+#### Tests
+
+- `testdata/etappe27/`: Bibliothek mit Exporten aller erlaubten Typen
+  (`LongInt`, `Int64`, `Real`, `Single`, `Boolean`, `Char`, `Pointer`,
+  `var`-Parameter), Umbenennung mit `name`, doppelter Export derselben
+  Routine, Export aus einer Unit, Initialisierung mit Ausgabe, Export mit
+  Ausgabe zwischen zwei Host-Ausgaben (Reihenfolge), Export, der `ReadLn`
+  (`.in`) und `Delay` benutzt, Export mit Laufzeitfehler (Exit-Prozedur läuft, danach
+  Fehler beim Host). Neuer Harness-Zweig: Bibliotheken werden über
+  `runner.Load` geladen und nach einer Aufrufliste (`*.calls`) aufgerufen,
+  Ergebnisse und Ausgaben gegen `*.out` verglichen.
+- Fehlertests: `exports` in einem Programm, verschachtelte Routine (143),
+  String-Parameter (909), Record-Ergebnis (909), doppelter und reservierter
+  Exportname, `exports` in einer Unit.
+- Erreichbarkeit (Etappe 18): eine nicht exportierte, ungenutzte Routine
+  fehlt im Modul, eine exportierte ist da.
+- `runner`: `Load` mit Programm → Fehler, `Run` mit Bibliothek → Fehler,
+  `Call` mit unbekanntem Namen und falscher Argumentzahl → Fehler.
+
+#### Doku
+
+- `PLAN.md`: Tabelle der Erweiterungen (`library`/`exports` aus BP 7/
+  Delphi), Etappe abhaken.
+- `README.md`: Abschnitt „Bibliotheken“ mit dem Pascal-Beispiel oben und
+  dem Go-Aufruf; Hinweis, dass andere WASI-Hosts (wasmtime, `node:wasi`)
+  das Modul als Reactor laden (`_initialize` zuerst).
+- `docs/units.md` oder neues `docs/bibliotheken.md`: Aufrufkonvention,
+  Typen, Layout von Strings und Records, Initialisierung, Fehlerverhalten.
+- `docs/abweichungen.md`: Zeilen für Etappe 27 (Verhalten von `Halt` und
+  Laufzeitfehlern, Leeren der Ausgabe, Exportnamen).
+- `CLAUDE.md`, `CHANGELOG.md`.
+
+**Fertig, wenn:** eine Bibliothek lässt sich übersetzen, über
+`runner.Load` laden und ihre Exporte aus Go aufrufen (auch solche mit
+Ein- und Ausgabe); Laufzeitfehler kommen als Fehler beim Host an; alle
+bisherigen Tests sind grün.
 
 ## Arbeitsregeln für Claude Code
 

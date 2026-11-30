@@ -1,12 +1,13 @@
 # CLAUDE.md – Turbo Pascal WebAssembly (TPWA)
 
-Turbo-Pascal-5.0-Compiler (plus einige TP-7-/Delphi-Erweiterungen) nach WebAssembly, geschrieben in Go.
+Turbo-Pascal-5.0-Compiler mit den Objekten aus TP 5.5 (plus einige TP-6.0-/TP-7-/Delphi-Erweiterungen) nach
+WebAssembly, geschrieben in Go.
 Modul `github.com/lehrcode/tpwa`, CLI `pascal` (`build` | `run` | `check` | `serve`).
 
 **Verbindlich ist [PLAN.md](PLAN.md).** Diese Datei fasst nur die Arbeitsregeln und die Typabbildung zusammen;
 bei Widerspruch gilt PLAN.md. Abweichungen von TP 5.0 stehen in `docs/abweichungen.md`.
 `docs/units.md` ist die Referenz der Units System, Crt und Dos für Programmierer; bei Änderungen an
-Standardroutinen oder `rtl/*.pas` mitpflegen.
+Standardroutinen oder `rtl/*.pas` mitpflegen. `docs/objekte.md` beschreibt die Objekte (Etappe 22).
 
 ## Arbeitsregeln
 
@@ -49,6 +50,7 @@ Standardroutinen oder `rtl/*.pas` mitpflegen.
 | `string[n]`/`string` | Adresse | immer 256 Byte (Längenbyte + 255 Bytes UTF-8), beim Zuweisen auf `n` gekürzt |
 | `set of T` | Adresse | immer 32 Byte, Operationen mit `v128` |
 | Records, Arrays | Adresse | natürliche Ausrichtung, Varianten als Union |
+| Objekte | Adresse | wie Records, Vorfahren als Präfix; VMT-Feld (`i32`) hinter den Feldern des ersten Typs mit `virtual` oder Konstruktor |
 | Dateivariablen | Adresse | Laufzeit-Record |
 
 - **Linearer Speicher:** Seite ab Adresse 0 bleibt frei; jedes `p^` prüft lesend auf `nil`, schreibend auf `< RoEnd` (Runtime error 216) → `PChar`-Literale
@@ -62,7 +64,14 @@ Standardroutinen oder `rtl/*.pas` mitpflegen.
 - **Erweiterungen** (Tabelle in PLAN.md): `Result`, schreibgeschützte typisierte Konstanten, `Break`/`Continue`,
   `Low`/`High`, `const`-Parameter, `for … in` (mit `WideChar` zeichenweise), Funktionsaufrufe als Anweisung (immer), strukturierte
   Funktionsergebnisse wie Delphi 1.0, `WideChar` (Delphi 2.0), `SmallInt`, `Int64`, `external`, `PChar` mit erweiterter Syntax
-  und Unit `Strings` (TP 7), initialisierte Variablen (global wie Delphi, lokal je Aufruf als eigene Erweiterung).
+  und Unit `Strings` (TP 7), initialisierte Variablen (global wie Delphi, lokal je Aufruf als eigene Erweiterung),
+  `inherited`/`private`/`Fail` (TP 6.0) und `public` (TP 7) bei Objekten.
+- **Objekte (Etappe 22, TP 5.5):** `types.Object`/`types.Method`, Methoden stehen in keinem Scope (`Proc.Method`,
+  `Proc.Self`). `check/object.go`: Auflösung ohne Präfix with → lokale Bezeichner → Felder/Methoden über Self →
+  übrige (`memberLookup`), Felder über Self laufen über `Info.WithRecs`/`Info.Self`; Methodenaufrufe sind `Call`
+  mit `Method`, `Recv`, `Static`, `VMT`. `ir/lower_object.go`: Self als Adresse, Konstruktor mit VMT-Parameter und
+  Boolean-Ergebnis, virtuell über das VMT-Feld (0 → 210) und `CallIndirect`; VMTs schreibgeschützt hinter den
+  `PChar`-Literalen, Slots erst bei Benutzung durch einen Konstruktor gefüllt (`vmtAddr`, Erreichbarkeit).
 - **`PChar` (Etappe 19):** jeder Zeiger auf `Char` (`types.IsPChar`); Literale sammelt `check.Info.PCharLits`, `ir.Lower`
   legt sie zuerst ab (`roEnd`); Schreibziele gehen über `fnState.target` (`designatorW`), `FillChar`/`Move` über `checkRange`.
 - **Prozedurale Typen (TP 5.0):** nur Routinen der obersten Ebene zuweisbar (sonst 143); der Tabellenindex steht
@@ -88,7 +97,7 @@ Parser-Golden-Tests: `compiler/internal/parser/testdata/*.pas` → `*.ast`, neu 
 Symbol-Golden-Tests der Typprüfung: `compiler/internal/check/testdata/*.pas` → `*.sym`, neu schreiben mit
 `go test ./compiler/internal/check -update`.
 
-## Pipeline (Stand Etappe 21)
+## Pipeline (Stand Etappe 22)
 
 `source` → `lexer` → `parser` (AST) → `check` (Typprüfung, `check.Info`) → `ir.Lower` (CFG; Rümpfe lazy über Arbeitsliste, nur erreichbare) → `analysis.Prune` (erreichbare Funktionen, Etappe 18) →
 `codegen.Generate` (Ablage, Frames, Static Links; strukturierter Kontrollfluss oder Dispatch-Schleife für

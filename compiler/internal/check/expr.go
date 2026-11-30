@@ -92,7 +92,7 @@ func compatible(a, b types.Type) bool {
 			return sa.Elem == nil || sb.Elem == nil || host(sa.Elem) == host(sb.Elem)
 		}
 	}
-	return pointersCompatible(a, b)
+	return pointersCompatible(a, b) || objPointer(a, b) || objPointer(b, a)
 }
 
 func pointersCompatible(a, b types.Type) bool {
@@ -169,7 +169,12 @@ func (c *checker) isAssignable(dst types.Type, x TypeAndValue) bool {
 	case *types.Set:
 		s, ok := src.(*types.Set)
 		return ok && (s.Elem == nil || d.Elem == nil || host(s.Elem) == host(d.Elem))
+	case *types.Object:
+		return objectAssignable(d, src) // Nachfahr an Vorfahr (Etappe 22)
 	case *types.Pointer:
+		if objPointer(d, src) {
+			return true
+		}
 		if types.IsPChar(d) {
 			// Etappe 19: konstante Strings und null-basierte Char-Arrays
 			if x.Mode == Constant && isStringish(src) || types.IsZeroCharArray(src) {
@@ -270,7 +275,7 @@ func (c *checker) procRef(e ast.Expr) (*types.Proc, bool) {
 	var id *ast.Ident
 	switch e := e.(type) {
 	case *ast.Ident:
-		if _, isField := c.withFieldLookup(e); isField {
+		if c.isMember(e) {
 			return nil, false
 		}
 		sym, _ = c.scope.Lookup(e.Name)
@@ -345,6 +350,8 @@ func (c *checker) exprOrType(e ast.Expr) TypeAndValue {
 		return c.record(e, c.selector(e))
 	case *ast.IndexExpr:
 		return c.record(e, c.index(e))
+	case *ast.InheritedExpr:
+		return c.record(e, c.inheritedOperand(e))
 	case *ast.DerefExpr:
 		x := c.expr(e.X)
 		p, ok := x.Type.(*types.Pointer)
@@ -408,22 +415,11 @@ func (c *checker) intLit(e *ast.IntLit) TypeAndValue {
 // ---------------------------------------------------------------------------
 // Bezeichner
 
-// withField sucht name in den Records offener with-Anweisungen (innerste zuerst).
-func (c *checker) withField(id *ast.Ident) (TypeAndValue, bool) {
-	for i := len(c.withs) - 1; i >= 0; i-- {
-		w := c.withs[i]
-		if f := w.rec.Field(id.Name); f != nil {
-			c.info.Fields[id] = f
-			c.info.WithRecs[id] = w.expr
-			return TypeAndValue{Mode: Variable, Type: f.Type, ReadOnly: w.readOnly}, true
-		}
-	}
-	return TypeAndValue{}, false
-}
-
+// ident bewertet einen Bezeichner: Feld oder Methode über with bzw. Self
+// (Etappe 22), sonst ein Symbol.
 func (c *checker) ident(id *ast.Ident) TypeAndValue {
-	if x, ok := c.withField(id); ok {
-		return x
+	if m, ok := c.memberLookup(id); ok {
+		return c.memberOperand(id, m)
 	}
 	return c.symbolOperand(id, c.lookup(id))
 }
@@ -468,7 +464,7 @@ func (c *checker) qualified(e *ast.SelectorExpr) (types.Symbol, bool) {
 	if !ok {
 		return nil, false
 	}
-	if _, isWith := c.withFieldLookup(id); isWith {
+	if c.isMember(id) {
 		return nil, false
 	}
 	sym, _ := c.scope.Lookup(id.Name)
@@ -491,25 +487,31 @@ func (c *checker) qualified(e *ast.SelectorExpr) (types.Symbol, bool) {
 	return s, true
 }
 
-func (c *checker) withFieldLookup(id *ast.Ident) (*types.Field, bool) {
-	for i := len(c.withs) - 1; i >= 0; i-- {
-		if f := c.withs[i].rec.Field(id.Name); f != nil {
-			return f, true
-		}
-	}
-	return nil, false
-}
-
 func (c *checker) selector(e *ast.SelectorExpr) TypeAndValue {
 	if sym, ok := c.qualified(e); ok {
 		return c.symbolOperand(e.Sel, sym)
 	}
+	if call, ok := c.ancestorCall(e); ok { // Vorfahr.Methode (Etappe 22)
+		return c.methodSelector(e, call)
+	}
 	x := c.expr(e.X)
-	r, ok := x.Type.(*types.Record)
-	if !ok {
+	var f *types.Field
+	switch t := x.Type.(type) {
+	case *types.Record:
+		f = t.Field(e.Sel.Name)
+	case *types.Object:
+		// Feld oder Methode (Aufruf ohne Klammern); private nur in der Unit
+		f = t.Field(e.Sel.Name)
+		if f == nil {
+			if m := t.Method(e.Sel.Name); m != nil && c.visibleMethod(m) {
+				return c.methodSelector(e, &Call{Kind: CallProc, Proc: m.Proc, Method: m, Recv: e.X, VMT: t})
+			}
+		} else if !c.visibleField(f) {
+			f = nil
+		}
+	default:
 		c.fail(e.X.Pos(), source.ErrRecordVarExpected, "")
 	}
-	f := r.Field(e.Sel.Name)
 	if f == nil {
 		c.fail(e.Sel.Pos(), source.ErrUnknownIdent, "%s", e.Sel.Text)
 	}
@@ -519,6 +521,15 @@ func (c *checker) selector(e *ast.SelectorExpr) TypeAndValue {
 		mode = Value
 	}
 	return TypeAndValue{Mode: mode, Type: f.Type, ReadOnly: x.ReadOnly}
+}
+
+// methodSelector bewertet Obj.Methode bzw. Vorfahr.Methode ohne Klammern.
+func (c *checker) methodSelector(e *ast.SelectorExpr, call *Call) TypeAndValue {
+	c.info.Calls[e.Sel] = call
+	if len(call.Proc.Sig.Params) > 0 {
+		c.fail(e.Sel.Pos(), source.ErrLParenExpected, "")
+	}
+	return methodResult(call.Method)
 }
 
 func (c *checker) index(e *ast.IndexExpr) TypeAndValue {

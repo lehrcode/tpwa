@@ -97,6 +97,9 @@ const (
 	BHeapBase
 	BRunError
 	BRunErrorTP // RunError[(Code)] aus TP 5.0
+	// Objekte (Etappe 22)
+	BTypeOf
+	BFail
 	bUnsupported
 )
 
@@ -130,6 +133,7 @@ var builtinProcs = []struct {
 	{"Ptr", BPtr, true}, {"Addr", BAddr, true}, {"Ofs", BOfs, true}, {"Seg", BSeg, true},
 	{"_MemGrow", BMemGrow, true}, {"_MemSize", BMemSize, true}, {"_HeapBase", BHeapBase, true},
 	{"_RunError", BRunError, false}, {"RunError", BRunErrorTP, false},
+	{"TypeOf", BTypeOf, true}, {"Fail", BFail, false},
 }
 
 // unsupported sind Bezeichner der System-Unit von TP 4.0, die es wegen des

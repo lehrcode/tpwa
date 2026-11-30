@@ -4,8 +4,10 @@ Syntax-Highlighting für den Pascal-Dialekt von Turbo Pascal WebAssembly
 (TPWA): Turbo Pascal 5.0 mit Units, Direktiven (`{$DEFINE …}`, `{$I …}`),
 Kommentaren (`{ … }`, `(* … *)`), Strings mit `''`, Zeichenkonstanten
 (`#13`, `#$FF`, `^M`), Hexzahlen (`$FF`), reservierten Wörtern samt
-`object`/`constructor`/`destructor`/`inherited`, den vordefinierten Typen
-und Bezeichnern (`Result`, `Low`, `High`, …) sowie den Routinen der Units
+`object`/`constructor`/`destructor`/`inherited` und den Direktiven
+`virtual`/`private`/`public`, Methodenköpfen wie `procedure TFigur.Zeige`,
+den vordefinierten Typen und Bezeichnern (`Result`, `Self`, `Low`, `High`,
+…) sowie den Routinen der Units
 System, Crt, Dos und Strings. Dateiendungen: `.pas`, `.inc`.
 
 ## Installieren

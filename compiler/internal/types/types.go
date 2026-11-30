@@ -278,6 +278,10 @@ type Field struct {
 	Type    Type
 	Offset  int64
 	Variant int // 0: fester Teil, sonst Nummer des Variantenzweigs (für die Ausgabe)
+	// Private: Feld eines Objekttyps im Abschnitt private (Etappe 22), nur in
+	// Module (Unit bzw. Programm des Typs) sichtbar.
+	Private bool
+	Module  any
 }
 
 // Record ist ein Record; variante Teile überlagern sich wie eine Union.
@@ -321,6 +325,102 @@ func AlignTo(off, align int64) int64 {
 		return off
 	}
 	return (off + align - 1) / align * align
+}
+
+// ---------------------------------------------------------------------------
+// Objekte (Etappe 22, Turbo Pascal 5.5/6.0)
+
+// MethodKind unterscheidet Methoden.
+type MethodKind int
+
+// Arten von Methoden.
+const (
+	MProcedure MethodKind = iota
+	MFunction
+	MConstructor
+	MDestructor
+)
+
+// Method ist eine Methode eines Objekttyps. Proc trägt Signatur und Rumpf;
+// Owner ist der Typ, der sie deklariert.
+type Method struct {
+	Name    string // normalisiert
+	Text    string
+	Kind    MethodKind
+	Proc    *Proc
+	Owner   *Object
+	Virtual bool
+	Slot    int // Index in der VMT, -1 bei statischen Methoden
+	Private bool
+}
+
+// Object ist ein Objekttyp. Fields enthält auch die Felder der Vorfahren
+// (dieselben Feld-Objekte, sie liegen als Präfix an denselben Offsets);
+// Methods nur die eigenen, Method sucht auch bei den Vorfahren.
+type Object struct {
+	named
+	Parent  *Object
+	Fields  []*Field
+	Methods []*Method
+	// VMTOffset ist der Offset des VMT-Felds, -1 ohne VMT. Es liegt hinter
+	// den Feldern des ersten Typs der Kette mit virtuellen Methoden oder
+	// Konstruktor (TP-Regel), Nachfahren übernehmen es.
+	VMTOffset int64
+	// Virtuals sind die Einträge der VMT in Reihenfolge der Slots: die
+	// geerbten (gegebenenfalls überschrieben), danach die neuen.
+	Virtuals []*Method
+	// Module ist die Unit bzw. das Programm der Deklaration (für private).
+	Module any
+	size   int64
+	align  int64
+}
+
+func (o *Object) String() string {
+	if o.name != "" {
+		return o.name
+	}
+	return "object"
+}
+func (o *Object) Size() int64  { return o.size }
+func (o *Object) Align() int64 { return o.align }
+
+// SetLayout setzt Größe und Ausrichtung (berechnet vom Checker).
+func (o *Object) SetLayout(size, align int64) { o.size, o.align = size, align }
+
+// Field sucht ein Feld (auch geerbt) nach normalisiertem Namen.
+func (o *Object) Field(name string) *Field {
+	for _, f := range o.Fields {
+		if f.Name == name {
+			return f
+		}
+	}
+	return nil
+}
+
+// Method sucht eine Methode beim Typ und seinen Vorfahren; der nächste
+// Vorfahr gewinnt.
+func (o *Object) Method(name string) *Method {
+	for t := o; t != nil; t = t.Parent {
+		for _, m := range t.Methods {
+			if m.Name == name {
+				return m
+			}
+		}
+	}
+	return nil
+}
+
+// HasVMT meldet, ob der Typ ein VMT-Feld hat.
+func (o *Object) HasVMT() bool { return o.VMTOffset >= 0 }
+
+// IsDescendant meldet, ob o gleich anc oder ein Nachfahr davon ist.
+func (o *Object) IsDescendant(anc *Object) bool {
+	for t := o; t != nil; t = t.Parent {
+		if t == anc {
+			return true
+		}
+	}
+	return false
 }
 
 // ---------------------------------------------------------------------------

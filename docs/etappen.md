@@ -1865,3 +1865,203 @@ funktioniert.
   `clock_time_get` und die Dispatch-Schleife).
 - Alle Tests grün (`go test ./...`), `go vet` sauber, beide Cross-Builds von
   `./compiler/...` gelingen; alle bisherigen `*.out` unverändert.
+
+## Etappe 22: Objekte im Stil von Turbo Pascal 5.5/6.0 ✅
+
+**Ziel:** Objektorientierte Programmierung wie in Turbo Pascal 5.5, ergänzt
+um die kleinen Zusätze aus TP 6.0 und TP 7 (`inherited`, `private`,
+`public`, `Fail`). Die Schlüsselwörter
+`object`, `constructor`, `destructor` und `inherited` sind schon reserviert. Danach
+darf sich TPWA „Turbo Pascal 5.5“ (mit Teilen von 6.0 und 7) nennen.
+
+**Entscheidungen (nach Rückfrage, Nov 29, 2026):**
+
+- OOP im Stil von TP: `object`-Typen als Werttypen (statisch oder über
+  Zeiger auf dem Heap), keine Delphi-Klassen (`class`, Referenzsemantik,
+  Properties, Exceptions).
+- Umfang TP 5.5 plus aus TP 6.0 `inherited`, `private` und `Fail` und aus
+  TP 7 `public` (nach Rückfrage).
+  **Nicht** aufgenommen: `protected` und `published` (Delphi; nach
+  Rückfrage verworfen), `dynamic` (TP 7), `asm` (TP 6), Methodenzeiger, Methoden als Prozedurvariable, Exporte von
+  Methoden.
+- Bitgenaues Speicherlayout wie TP ist nicht nötig (wie überall in TPWA),
+  aber die Lage des VMT-Felds folgt der TP-Regel, weil Vererbung sie
+  braucht (siehe Layout).
+
+### Sprache
+
+```pascal
+type
+  PFigur = ^TFigur;
+  TFigur = object
+    X, Y: Integer;
+    constructor Init(AX, AY: Integer);
+    destructor Done; virtual;
+    procedure Zeige; virtual;
+    procedure Verschiebe(DX, DY: Integer);
+  private
+    Sichtbar: Boolean;
+  end;
+
+  PKreis = ^TKreis;
+  TKreis = object(TFigur)
+    R: Integer;
+    constructor Init(AX, AY, AR: Integer);
+    procedure Zeige; virtual;
+  end;
+
+constructor TKreis.Init(AX, AY, AR: Integer);
+begin
+  inherited Init(AX, AY);
+  R := AR
+end;
+
+var
+  F: PFigur;
+begin
+  F := New(PKreis, Init(1, 2, 3));
+  F^.Zeige;          { ruft TKreis.Zeige }
+  Dispose(F, Done)
+end.
+```
+
+| Thema | Festlegung |
+| --- | --- |
+| Objekttyp | `object [(Vorfahr)]` mit Feldern, dann Methoden-Köpfen (`procedure`, `function`, `constructor`, `destructor`); Felder vor Methoden wie in TP 5.5. Nur auf oberster Ebene von Programmen und Units (nicht lokal in Routinen), wie in TP. |
+| Methoden | Implementierung als `procedure Typ.Name(…)`; im Rumpf sind Felder und Methoden ohne Präfix sichtbar, `Self` ist der implizite `var`-Parameter. Methoden können überall stehen, wo Routinen auf oberster Ebene stehen; in Units Kopf im Objekttyp im `interface`, Rumpf im `implementation`-Teil. |
+| Vererbung | Einfachvererbung; Felder des Vorfahren dürfen nicht neu deklariert werden; Methoden dürfen überdeckt werden. Ein Nachfahre ist zuweisungsverträglich mit dem Vorfahren (Wertzuweisung kopiert nur die Felder des Vorfahren), ein Zeiger auf den Nachfahren mit einem Zeiger auf den Vorfahren, ein Nachfahre als `var`-Argument für einen Vorfahren-Parameter. Nicht umgekehrt. |
+| `virtual` | Eine einmal virtuelle Methode bleibt in allen Nachfahren virtuell und muss dort mit **gleicher** Signatur und wieder `virtual` überschrieben werden (Fehler sonst, wie TP). Statische Methoden dürfen beliebig überdeckt werden. |
+| Konstruktor | Jeder Objekttyp mit virtuellen Methoden braucht mindestens einen Konstruktor; der Konstruktor setzt das VMT-Feld, bevor sein Rumpf läuft. Konstruktoren sind nie virtuell. Ein Aufruf einer virtuellen Methode auf einem Objekt, dessen VMT-Feld 0 ist (nie konstruiert), ergibt Runtime error 210 („Object not initialized“), immer geprüft (TP nur bei `{$R+}`). |
+| Destruktor | `destructor` darf virtuell sein (üblich `Done; virtual;`); mehrere erlaubt. |
+| `New`/`Dispose` erweitert | `New(P, Init(…))` legt das Objekt an und ruft den Konstruktor; `P := New(PTyp, Init(…))` als Funktion (Typ ist der Zeigertyp); `Dispose(P, Done)` ruft den Destruktor und gibt danach so viel Speicher frei, wie die VMT des **tatsächlichen** Typs angibt (polymorph, wie TP). Ohne VMT die Größe des statischen Typs. |
+| `Fail` (TP 6.0) | Nur in Konstruktoren: gibt bei `New` angelegten Speicher frei, das Ergebnis von `New` ist `nil`; beim Aufruf als Methode eines statischen Objekts gibt der Konstruktor `False` zurück (Konstruktoren sind in Ausdrücken `Boolean`, wie TP). |
+| `inherited` (TP 6.0) | `inherited Name(…)` ruft die Methode des direkten Vorfahren statisch auf; in TP 5.5 schrieb man `Vorfahr.Name(…)`, das bleibt erlaubt. |
+| Sichtbarkeit | Abschnitte `private` (TP 6.0) und `public` (TP 7) in beliebiger Reihenfolge und beliebig oft. Innerhalb jedes Abschnitts stehen wie in TP 7 erst die Felder, dann die Methoden; ein neuer Abschnitt darf wieder mit Feldern beginnen. Ohne Abschnitt am Anfang ist alles `public`. **`private`:** nur in der Unit (bzw. dem Programm) sichtbar, in der der Typ deklariert ist (keine Schranke je Typ, wie TP). **`public`:** überall sichtbar. Überschriebene virtuelle Methoden dürfen ihre Sichtbarkeit nicht verringern. `private` und `public` sind Standarddirektiven, keine reservierten Wörter (nur im Objekttyp wirksam). |
+| `Self` | Implizit in jeder Methode; `with Self do` und Übergabe als Parameter erlaubt. |
+| `TypeOf` | `TypeOf(X)` bzw. `TypeOf(Typ)` liefert die Adresse der VMT als `Pointer` (für Typvergleiche); nur für Typen mit VMT, sonst Fehler. |
+| `SizeOf` | `SizeOf(Typ)` statisch; `SizeOf(X)` bzw. `SizeOf(Self)` bei Typen mit VMT aus der VMT (tatsächliche Größe), wie TP. |
+| Konstanten und Anfangswerte | Typisierte Konstanten und initialisierte Variablen eines Objekttyps sind erlaubt (Felder wie Records; das VMT-Feld setzt der Compiler, wie TP 5.5). |
+| `with` | `with Obj do` öffnet Felder und Methoden. |
+| Externe Grenze | Objekte und Methoden sind an `external`/`exports` nicht erlaubt (Error 909). |
+
+**Layout:**
+
+- Felder wie bei Records, Vorfahren-Felder zuerst.
+- Das VMT-Feld (`i32`, Adresse der VMT) liegt direkt hinter den Feldern des
+  ersten Typs der Kette, der virtuelle Methoden oder einen Konstruktor
+  einführt; Nachfahren hängen ihre Felder dahinter an. So bleibt jeder
+  Vorfahr ein Präfix seiner Nachfahren (TP-Regel).
+- VMT im Datensegment (schreibgeschützt wie Literale, Etappe 19): Größe
+  der Instanz (`Integer`), negierte Größe (Prüfwert wie TP), danach je
+  virtueller Methode ein Index in die Funktionstabelle (`i32`), Reihenfolge
+  wie in TP (Vorfahren zuerst, neue virtuelle Methoden angehängt).
+- Aufruf einer virtuellen Methode: VMT-Feld laden (0 → 210), Index aus der
+  VMT laden, `call_indirect` mit der Signatur der Methode (`Self` als erste
+  Adresse). Statische Methoden und `inherited` sind direkte Aufrufe.
+- Konstruktor: versteckter Parameter mit der VMT-Adresse des gewünschten
+  Typs (0 bei Aufruf als Methode eines schon konstruierten Objekts über
+  `inherited`, dann VMT-Feld nicht ändern) und bei `New` die Anforderung,
+  Speicher anzulegen; Ergebnis `Boolean` bzw. der Zeiger.
+
+### Umsetzung (Hinweise)
+
+- `types`: `Object` (Vorfahr, Felder, Methoden mit Sichtbarkeit, VMT-Slots,
+  VMT-Feld-Offset); Methoden als `Proc` mit Empfänger.
+- `parser`/`ast`: `object`-Typ mit Abschnitten `private`/`public`, Methodenköpfe mit
+  `virtual`, qualifizierte Methodenrümpfe `Typ.Name`, `inherited`,
+  erweiterte `New`/`Dispose`, `Fail`.
+- `check`: Sichtbarkeit (Felder/Methoden im Methodenrumpf, `private` je
+  Unit), Verträglichkeit Nachfahr → Vorfahr, Regeln für `virtual`,
+  Konstruktor-Pflicht, Fehler 210 nicht zur Übersetzungszeit.
+- `ir`/`codegen`: VMTs im Datensegment, Methodenaufrufe statisch und
+  virtuell, Konstruktor-/Destruktor-Protokoll, polymorphes `Dispose`.
+- `analysis` (Etappe 18): Die VMT eines Typs ist erreichbar, sobald einer
+  seiner Konstruktoren erreichbar ist; ihre Einträge sind dann Wurzeln.
+- Fehlernummern: die von TP 5.5/6.0, soweit vorhanden (gegen das Handbuch
+  prüfen), sonst neue ab 912.
+
+### Tests
+
+- `testdata/etappe22/figuren.pas`: Vererbung über drei Stufen, statische
+  und virtuelle Methoden, polymorphe Liste über `PFigur`, `inherited` und
+  `Vorfahr.Methode`, `New` als Prozedur und als Funktion, polymorphes
+  `Dispose` (Speicher über `MemAvail` geprüft), `TypeOf`-Vergleich,
+  `SizeOf(Self)`.
+- `testdata/etappe22/statisch.pas`: Objekte als globale und lokale
+  Variablen ohne Heap, Wertzuweisung Nachfahr → Vorfahr, `var`-Parameter,
+  `with`, typisierte Konstante und initialisierte Variable eines
+  Objekttyps.
+- `testdata/etappe22/fail.pas`: `Fail` bei `New` (Ergebnis `nil`, kein
+  Speicherverlust) und bei statischem Aufruf (`False`).
+- `testdata/etappe22/unit_*.pas`: Objekttyp in einer Unit mit `private`-
+  und `public`-Abschnitten (mehrfach, Felder nach `public`); `private` von
+  außen ist ein Fehler, auch in der Methode eines Nachfahren in einer
+  anderen Unit, innerhalb der Unit erlaubt; `public` überall; Verringern
+  der Sichtbarkeit beim Überschreiben ein Fehler; Feld nach einer Methode
+  im selben Abschnitt ein Fehler.
+- `testdata/etappe22/nichtinit.pas`: virtueller Aufruf ohne Konstruktor →
+  Runtime error 210 mit Zeile.
+- Fehlertests: virtuelle Methode mit anderer Signatur überschrieben, Feld
+  des Vorfahren neu deklariert, Objekttyp mit `virtual` ohne Konstruktor,
+  `Fail` außerhalb eines Konstruktors, Vorfahr → Nachfahr zugewiesen,
+  lokaler Objekttyp, Objekt an `external`.
+- Erreichbarkeit: Methoden eines nie konstruierten Typs fehlen im Modul.
+
+### Doku
+
+- `PLAN.md`: Tabelle der Erweiterungen bzw. Sprachumfang „TP 5.5 + Teile
+  von 6.0“, Typabbildung (Objekte, VMT), Absatz zu den reservierten Wörtern
+  (jetzt mit Bedeutung).
+- `docs/units.md` oder neues `docs/objekte.md`: Objekte mit Beispiel,
+  Layout, `New`/`Dispose`, Fehler 210.
+- `docs/abweichungen.md`: Zeilen für Etappe 22 (210 immer geprüft,
+  Layout, nicht aufgenommene TP-7-Teile).
+- `README.md`, `CLAUDE.md`, `CHANGELOG.md`; `vscode/` Syntax-Highlighting
+  für `object`, `virtual`, `private`, `public`, `inherited`
+  prüfen.
+
+**Fertig, wenn:** ein typisches TP-5.5-Programm mit Objekthierarchie,
+virtuellen Methoden, Konstruktoren und polymorphem `Dispose` unverändert
+läuft; die Zusätze aus TP 6.0 und 7 funktionieren; alle bisherigen Tests sind grün.
+
+- *Erledigt (Nov 30, 2026).* Umsetzung wie geplant, Referenz in
+  [objekte.md](objekte.md).
+  - `types`: `Object` (Vorfahr, Felder samt geerbten als Präfix, eigene
+    Methoden, `Virtuals` als VMT-Slots, `VMTOffset`, `Module` für
+    `private`), `Method`; `Proc.Method` und `Proc.Self`; `Field.Private`.
+    Methoden stehen in keinem Scope, nur in ihrem Objekttyp.
+  - `parser`/`ast`: `ObjectType` (Abschnitte über `FieldGroup.Private` und
+    `ProcDecl.Private`), `ProcDecl.Kind`, `Recv` (Typ.Name) und `Virtual`,
+    `InheritedExpr` als Anfang eines Designators.
+  - `check` (`object.go`): Objekttypen nur in Typdeklarationen der
+    obersten Ebene; Bezeichner ohne Präfix lösen in der Reihenfolge with →
+    lokale Bezeichner der Methode → Felder und Methoden über Self →
+    übrige Scopes auf (`memberLookup`); Felder über Self laufen wie with
+    (`Info.WithRecs` zeigt auf den Bezeichner aus `Info.Self`).
+    Methodenaufrufe sind `Call` mit `Method`, `Recv`, `Static` und `VMT`.
+    `New`/`Dispose` mit zweitem Argument, `New` als Funktion, `TypeOf`,
+    `Fail`, `SizeOf` aus der VMT.
+  - `ir` (`lower_object.go`): Methoden bekommen Self (Adresse), Konstruktoren
+    zusätzlich die VMT und ein Boolean-Ergebnis; der Prolog setzt das
+    VMT-Feld, wenn die übergebene VMT nicht 0 ist. Virtuelle Aufrufe laden
+    das VMT-Feld (0 → Runtime error 210), den Slot und rufen über
+    `CallIndirect`. VMTs liegen nach den PChar-Literalen im
+    schreibgeschützten Bereich; ihre Slots füllt `vmtAddr` erst, wenn ein
+    Konstruktor (oder eine typisierte Konstante) die VMT braucht – dann
+    werden die virtuellen Methoden Wurzeln der Erreichbarkeit. Der
+    Codegenerator brauchte keine Änderung.
+  - Fehlernummern wie TP 5.5/6.0: 131, 147–154; neu 912 (Sichtbarkeit
+    verringert) und 913 (virtuell ohne Konstruktor). Für Etappe 27 bleibt
+    damit die nächste freie Nummer.
+  - Tests: `testdata/etappe22/` (`figuren`, `statisch`, `fail`,
+    `mischung`, `nichtinit`, `unit_ok` mit Unit `geom`, Fehlertests zu
+    `private` und zur Sichtbarkeit, 13 Fehlertests unter `fehler/`),
+    `compiler/etappe22_test.go` (Erreichbarkeit), Parser-Golden
+    `40_objekte`, Symbol-Golden `objekte` (Layout und Slots),
+    `TestForceFrame` auch über `etappe22`.
+  - Annahmen (`// TP-ANNAHME`, in `docs/abweichungen.md`): Feld nach
+    Methode ist Error 5; Objekttyp außerhalb einer Typdeklaration der
+    obersten Ebene Error 148; 913 für virtuelle Methoden ohne Konstruktor;
+    `inherited Init` und Aufrufe über Self lassen das VMT-Feld unverändert;
+    ein scheiternder geerbter Konstruktor meldet nur `False`; Zuweisung und
+    Wertparameter kopieren die Größe des Zieltyps samt VMT-Feld.

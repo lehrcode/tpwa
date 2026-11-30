@@ -13,7 +13,7 @@ import (
 func (c *checker) callee(fun ast.Expr) (types.Symbol, *ast.Ident) {
 	switch f := fun.(type) {
 	case *ast.Ident:
-		if _, isField := c.withFieldLookup(f); isField {
+		if c.isMember(f) {
 			return nil, f
 		}
 		return c.lookup(f), f
@@ -26,6 +26,11 @@ func (c *checker) callee(fun ast.Expr) (types.Symbol, *ast.Ident) {
 }
 
 func (c *checker) call(e *ast.CallExpr, stmt bool) TypeAndValue {
+	if call, ok := c.methodCallee(e.Fun); ok { // Methode (Etappe 22)
+		c.info.Calls[e] = call
+		c.args(e, call.Proc.Sig.Params)
+		return methodResult(call.Method)
+	}
 	sym, id := c.callee(e.Fun)
 	switch s := sym.(type) {
 	case *types.Proc:
@@ -76,7 +81,7 @@ func (c *checker) args(e *ast.CallExpr, params []*types.Param) {
 		switch {
 		case p.Mode == types.ByVar:
 			x := c.varArg(a)
-			if p.Type != nil && x.Type != p.Type {
+			if p.Type != nil && x.Type != p.Type && !objectAssignable(p.Type, x.Type) {
 				c.fail(a.Pos(), source.ErrTypeMismatch, "")
 			}
 		case p.Type == nil: // untypisierter const-Parameter
@@ -265,11 +270,17 @@ func (c *checker) stmt(s ast.Stmt) {
 		n := len(c.withs)
 		for _, r := range s.Records {
 			x := c.expr(r)
-			rec, ok := x.Type.(*types.Record)
-			if !ok || x.Mode != Variable {
+			w := withEntry{expr: r, readOnly: x.ReadOnly}
+			switch t := x.Type.(type) {
+			case *types.Record:
+				w.rec = t
+			case *types.Object: // Felder und Methoden (Etappe 22)
+				w.rec, w.obj = t, t
+			}
+			if w.rec == nil || x.Mode != Variable {
 				c.fail(r.Pos(), source.ErrRecordVarExpected, "")
 			}
-			c.withs = append(c.withs, withEntry{rec: rec, expr: r, readOnly: x.ReadOnly})
+			c.withs = append(c.withs, w)
 		}
 		c.stmt(s.Body)
 		c.withs = c.withs[:n]
@@ -300,11 +311,16 @@ func (c *checker) assign(s *ast.AssignStmt) {
 	var dst types.Type
 	// Zuweisung an den Funktionsnamen setzt das Ergebnis.
 	if id, ok := s.Lhs.(*ast.Ident); ok {
-		if _, isField := c.withFieldLookup(id); !isField {
-			if p, ok := c.lookup(id).(*types.Proc); ok && p.IsFunc && c.enclosed[p] {
+		if m, isMember := c.memberLookup(id); isMember {
+			// Zuweisung an den Namen der Methodenfunktion in ihrem Rumpf
+			if p := methodProc(m); p != nil && p.IsFunc && c.enclosed[p] {
 				dst = p.Sig.Result
+				c.info.Uses[id] = p
 				c.record(id, TypeAndValue{Mode: Variable, Type: dst})
 			}
+		} else if p, ok := c.lookup(id).(*types.Proc); ok && p.IsFunc && c.enclosed[p] {
+			dst = p.Sig.Result
+			c.record(id, TypeAndValue{Mode: Variable, Type: dst})
 		}
 	}
 	if dst == nil {
@@ -323,7 +339,7 @@ func (c *checker) assign(s *ast.AssignStmt) {
 // forVar prüft die Laufvariable: eine einfache, beschreibbare Variable des
 // aktuellen Blocks.
 func (c *checker) forVar(id *ast.Ident) *types.Var {
-	if _, isField := c.withFieldLookup(id); isField {
+	if c.isMember(id) {
 		c.fail(id.Pos(), source.ErrInvalidForVar, "")
 	}
 	v, ok := c.lookup(id).(*types.Var)
@@ -396,4 +412,12 @@ func (c *checker) label(id *ast.Ident) {
 		c.fail(id.Pos(), source.ErrLabelDefined, "")
 	}
 	l.Defined = true
+}
+
+// methodProc liefert die Routine einer Methode, nil bei Feldern.
+func methodProc(m member) *types.Proc {
+	if m.method == nil {
+		return nil
+	}
+	return m.method.Proc
 }

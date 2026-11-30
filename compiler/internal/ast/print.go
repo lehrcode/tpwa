@@ -204,6 +204,8 @@ func exprSx(x Expr) sx {
 		return l(".", exprSx(x.X), a(x.Sel.Name))
 	case *DerefExpr:
 		return l("^", exprSx(x.X))
+	case *InheritedExpr:
+		return l("inherited", a(x.Name.Name))
 	case *ConstList:
 		return la("list", exprs(x.Elems))
 	case *RecordConst:
@@ -214,6 +216,13 @@ func exprSx(x Expr) sx {
 		return la("record-const", kids)
 	}
 	panic(fmt.Sprintf("ast.Sprint: unbekannter Ausdruck %T", x))
+}
+
+func private(p bool, name string) string {
+	if p {
+		return "private-" + name
+	}
+	return name
 }
 
 func packed(p bool, name string) string {
@@ -258,6 +267,18 @@ func typeSx(t TypeExpr) sx {
 		return l(packed(t.Packed, "file-of"), typeSx(t.Elem))
 	case *PointerType:
 		return l("^", typeSx(t.Elem))
+	case *ObjectType:
+		kids := []sx{}
+		if t.Parent != nil {
+			kids = append(kids, l("parent", typeSx(t.Parent)))
+		}
+		for _, g := range t.Fields {
+			kids = append(kids, l(private(g.Private, "field"), la("", idents(g.Names)), typeSx(g.Type)))
+		}
+		for _, m := range t.Methods {
+			kids = append(kids, declSx(m))
+		}
+		return la("object", kids)
 	case *ProcType:
 		head := "procedure-type"
 		if t.IsFunc {
@@ -309,11 +330,16 @@ func declSx(d Decl) sx {
 		}
 		return l("var", la("", idents(d.Names)), typeSx(d.Type))
 	case *ProcDecl:
-		head := "procedure"
+		head := [...]string{"procedure", "function", "constructor", "destructor"}[d.Kind]
 		if d.IsFunc {
 			head = "function"
 		}
-		kids := []sx{a(d.Name.Name)}
+		head = private(d.Private, head)
+		name := d.Name.Name
+		if d.Recv != nil {
+			name = d.Recv.Name + "." + name
+		}
+		kids := []sx{a(name)}
 		if d.Params != nil {
 			kids = append(kids, paramsSx(d.Params))
 		}
@@ -329,6 +355,8 @@ func declSx(d Decl) sx {
 			kids = append(kids, la("external", ext))
 		case d.Forward:
 			kids = append(kids, a("forward"))
+		case d.Virtual != nil:
+			kids = append(kids, a("virtual"))
 		case d.Block != nil:
 			kids = append(kids, blockSx(d.Block)...)
 		}

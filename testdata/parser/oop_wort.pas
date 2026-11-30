@@ -1,5 +1,5 @@
 program OopWort;
-{ object ist fuer eine spaetere OOP-Erweiterung reserviert }
+{ object ist ein reserviertes Wort (Objekttypen, Etappe 22) }
 var
   Object: Integer;
 begin

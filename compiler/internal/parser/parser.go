@@ -289,7 +289,7 @@ func (p *parser) decls(intf bool) []ast.Decl {
 			ds = append(ds, p.typeSection()...)
 		case lexer.Var:
 			ds = append(ds, p.varSection()...)
-		case lexer.Procedure, lexer.Function:
+		case lexer.Procedure, lexer.Function, lexer.Constructor, lexer.Destructor:
 			ds = append(ds, p.procDecl(intf))
 		default:
 			return ds
@@ -368,10 +368,21 @@ func (p *parser) varSection() []ast.Decl {
 	return ds
 }
 
-func (p *parser) procDecl(intf bool) ast.Decl {
-	d := &ast.ProcDecl{Base: ast.At(p.tok.Pos), IsFunc: p.tok.Kind == lexer.Function}
+// procKinds ordnet den Schlüsselwörtern die Art der Routine zu.
+var procKinds = map[lexer.Kind]ast.ProcKind{
+	lexer.Procedure: ast.KindProcedure, lexer.Function: ast.KindFunction,
+	lexer.Constructor: ast.KindConstructor, lexer.Destructor: ast.KindDestructor,
+}
+
+// procHead liest den Kopf einer Routine bis einschließlich ";". Mit recv
+// ist auch Typ.Name erlaubt (Implementierung einer Methode, Etappe 22).
+func (p *parser) procHead(recv bool) *ast.ProcDecl {
+	d := &ast.ProcDecl{Base: ast.At(p.tok.Pos), Kind: procKinds[p.tok.Kind], IsFunc: p.tok.Kind == lexer.Function}
 	p.next()
 	d.Name = p.ident()
+	if recv && p.got(lexer.Dot) {
+		d.Recv, d.Name = d.Name, p.ident()
+	}
 	if p.tok.Kind == lexer.LParen {
 		d.Params = p.params()
 	}
@@ -379,6 +390,11 @@ func (p *parser) procDecl(intf bool) ast.Decl {
 		d.Result = p.paramType()
 	}
 	p.expect(lexer.Semicolon)
+	return d
+}
+
+func (p *parser) procDecl(intf bool) ast.Decl {
+	d := p.procHead(true)
 	if p.isDirective("external") && p.peek().Kind == lexer.String {
 		d.External = p.external()
 		return d
@@ -523,6 +539,8 @@ func (p *parser) typeExpr() ast.TypeExpr {
 		t := &ast.RecordType{Base: ast.At(pos), Fields: p.fieldList()}
 		p.expect(lexer.End)
 		return t
+	case lexer.Object:
+		return p.objectType()
 	case lexer.Set:
 		p.next()
 		p.expect(lexer.Of)
@@ -579,6 +597,59 @@ func (p *parser) typeExpr() ast.TypeExpr {
 	lo := p.simpleExpr(nil)
 	p.expect(lexer.DotDot)
 	return &ast.SubrangeType{Base: ast.At(pos), Lo: lo, Hi: p.simpleExpr(nil)}
+}
+
+// objectType liest object [(Vorfahr)] … end (Etappe 22). Abschnitte
+// private und public dürfen beliebig oft wechseln; in jedem stehen erst die
+// Felder, dann die Methoden (TP 7). private und public sind
+// Standarddirektiven und nur hier wirksam.
+func (p *parser) objectType() ast.TypeExpr {
+	t := &ast.ObjectType{Base: ast.At(p.tok.Pos)}
+	p.next()
+	if p.got(lexer.LParen) {
+		if p.tok.Kind != lexer.Ident {
+			p.failHere(source.ErrTypeIdentExpected)
+		}
+		t.Parent = p.namedType()
+		p.expect(lexer.RParen)
+	}
+	private, methods := false, false
+	for p.tok.Kind != lexer.End {
+		switch {
+		case p.isDirective("private") || p.isDirective("public"):
+			private, methods = p.tok.Name == "private", false
+			p.next()
+		case p.tok.Kind == lexer.Ident:
+			if methods {
+				// TP-ANNAHME: Ein Feld nach einer Methode desselben
+				// Abschnitts ist ein Syntaxfehler.
+				p.fail(p.tok.Pos, source.ErrSyntax, "field after method")
+			}
+			g := &ast.FieldGroup{Base: ast.At(p.tok.Pos), Names: p.identList(), Private: private}
+			p.check(lexer.Colon)
+			p.nextType()
+			g.Type = p.typeExpr()
+			t.Fields = append(t.Fields, g)
+			if !p.got(lexer.Semicolon) && p.tok.Kind != lexer.End {
+				p.failHere(source.ErrSemicolonExpected)
+			}
+		case p.tok.Kind == lexer.Procedure || p.tok.Kind == lexer.Function ||
+			p.tok.Kind == lexer.Constructor || p.tok.Kind == lexer.Destructor:
+			methods = true
+			d := p.procHead(false)
+			d.Private = private
+			if p.isDirective("virtual") {
+				d.Virtual = &ast.Ident{Base: ast.At(p.tok.Pos), Name: p.tok.Name, Text: p.tok.Text}
+				p.next()
+				p.expect(lexer.Semicolon)
+			}
+			t.Methods = append(t.Methods, d)
+		default:
+			p.failHere(source.ErrEndExpected)
+		}
+	}
+	p.next()
+	return t
 }
 
 // fieldList liest Felder bis end bzw. ")" (Variantenzweig).
@@ -777,13 +848,13 @@ func (p *parser) stmt() ast.Stmt {
 	case lexer.Goto:
 		p.next()
 		return &ast.GotoStmt{StmtBase: base, Label: p.label()}
-	case lexer.Ident:
+	case lexer.Ident, lexer.Inherited:
 		x := p.designator()
 		if p.got(lexer.Assign) {
 			return &ast.AssignStmt{StmtBase: base, Lhs: x, Rhs: p.expr()}
 		}
 		switch x.(type) {
-		case *ast.Ident, *ast.SelectorExpr, *ast.CallExpr:
+		case *ast.Ident, *ast.SelectorExpr, *ast.CallExpr, *ast.InheritedExpr:
 			return &ast.CallStmt{StmtBase: base, Call: x, End: p.tok.Pos}
 		case *ast.IndexExpr, *ast.DerefExpr:
 			// parameterlose Prozedurvariable (A[1]; P^;); ob es eine ist,
@@ -926,7 +997,7 @@ func (p *parser) factor() ast.Expr {
 		op := p.tok.Kind
 		p.next()
 		return &ast.UnaryExpr{Base: ast.At(pos), Op: op, X: p.factor()}
-	case lexer.Ident:
+	case lexer.Ident, lexer.Inherited:
 		return p.designator()
 	}
 	p.failHere(source.ErrInExpression)
@@ -953,10 +1024,16 @@ func (p *parser) setLit() ast.Expr {
 	return s
 }
 
-// designator liest Bezeichner mit Selektoren: a.b, a[i], p^, f(x).
+// designator liest Bezeichner mit Selektoren: a.b, a[i], p^, f(x); auch
+// inherited Name (Etappe 22).
 func (p *parser) designator() ast.Expr {
-	var x ast.Expr = p.ident()
-	start := x.Pos()
+	start := p.tok.Pos
+	var x ast.Expr
+	if p.got(lexer.Inherited) {
+		x = &ast.InheritedExpr{Base: ast.At(start), Name: p.ident()}
+	} else {
+		x = p.ident()
+	}
 	n := 0
 	defer func() { p.leaveN(n) }()
 	for {

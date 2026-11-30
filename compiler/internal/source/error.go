@@ -111,6 +111,15 @@ const (
 	ErrInvalidFormat       = 135
 	ErrProcVarExpected     = 142
 	ErrInvalidProcRef      = 143
+	// Objekte (Etappe 22), Nummern wie TP 5.5/6.0
+	ErrObjectTypeExpected  = 147
+	ErrLocalObjectType     = 148
+	ErrVirtualExpected     = 149
+	ErrMethodExpected      = 150
+	ErrVirtualConstructor  = 151
+	ErrConstructorExpected = 152
+	ErrDestructorExpected  = 153
+	ErrFailOutside         = 154
 
 	ErrInvalidUTF8       = 900
 	ErrNonASCII          = 901
@@ -124,6 +133,8 @@ const (
 	ErrExternalType      = 909
 	ErrExternalConflict  = 910
 	ErrOneVarInit        = 911
+	ErrReduceVisibility  = 912
+	ErrNeedConstructor   = 913
 )
 
 var messages = map[int]string{
@@ -202,6 +213,16 @@ var messages = map[int]string{
 	ErrInvalidFormat:       "Invalid format specifier",
 	ErrProcVarExpected:     "Procedure or function variable expected",
 	ErrInvalidProcRef:      "Invalid procedure or function reference",
+	ErrObjectTypeExpected:  "Object type expected",
+	ErrLocalObjectType:     "Local object types are not allowed",
+	ErrVirtualExpected:     "VIRTUAL expected",
+	ErrMethodExpected:      "Method identifier expected",
+	ErrVirtualConstructor:  "Virtual constructors are not allowed",
+	ErrConstructorExpected: "Constructor identifier expected",
+	ErrDestructorExpected:  "Destructor identifier expected",
+	ErrFailOutside:         "Fail only allowed within constructors",
+	ErrReduceVisibility:    "Cannot reduce visibility of virtual method",
+	ErrNeedConstructor:     "Object type with virtual methods needs a constructor",
 	ErrSyntax:              "Syntax error",
 	ErrRealConst:           "Error in real constant",
 	ErrIntConst:            "Error in integer constant",

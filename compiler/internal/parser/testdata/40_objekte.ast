@@ -1,0 +1,36 @@
+(program objekte
+  (type pfigur (^ tfigur))
+  (type tfigur
+    (object
+      (field (x y) integer)
+      (private-field (geheim) boolean)
+      (field (sichtbar) boolean)
+      (constructor init (params (value (ax ay) integer)))
+      (destructor done virtual)
+      (procedure zeige virtual)
+      (private-function intern (result integer))))
+  (type tkreis
+    (object
+      (parent tfigur)
+      (field (r) integer)
+      (constructor init (params (value (ax ay) integer)))
+      (procedure zeige virtual)))
+  (constructor tfigur.init
+    (params (value (ax ay) integer))
+    (begin (:= x ax) (:= y ay)))
+  (destructor tfigur.done (begin (empty)))
+  (procedure tfigur.zeige (begin (call writeln x y)))
+  (function tfigur.intern (result integer) (begin (:= intern x)))
+  (constructor tkreis.init
+    (params (value (ax ay) integer))
+    (begin
+      (if
+        (or (not (call (inherited init) ax ay)) (< (inherited intern) 0))
+        (call fail))))
+  (procedure tkreis.zeige
+    (begin (call (inherited zeige)) (call (. tfigur zeige))))
+  (var (f) pfigur)
+  (begin
+    (:= f (call new pfigur (call init 1 2)))
+    (call (. (^ f) zeige))
+    (call dispose f done)))

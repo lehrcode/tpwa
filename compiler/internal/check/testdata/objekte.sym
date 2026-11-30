@@ -1,0 +1,22 @@
+type TPunkt = object (size 8, align 4)
+  X: Integer @0
+  Y: Integer @4
+  procedure Setze(AX: Integer; AY: Integer)
+type TFigur = object(TPunkt) (size 16, align 4)
+  X: Integer @0
+  Y: Integer @4
+  Farbe: Byte @8
+  Merker: Boolean @9 [private]
+  vmt @12 (2 slots)
+  constructor Init
+  procedure Zeige [virtual 0]
+  function Flaeche: Real [virtual 1]
+type TKreis = object(TFigur) (size 24, align 8)
+  X: Integer @0
+  Y: Integer @4
+  Farbe: Byte @8
+  Merker: Boolean @9 [private]
+  R: Real @16
+  vmt @12 (3 slots)
+  function Flaeche: Real [virtual 1]
+  destructor Done [virtual 2]

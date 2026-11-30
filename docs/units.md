@@ -16,6 +16,9 @@ Eigene Units sucht der Compiler im Verzeichnis des Programms und in den
 Bezeichner, die mit `_` beginnen, gehören zur Laufzeit und sind nicht für
 Programme gedacht.
 
+Objekttypen (`object`, Methoden, `virtual`, `inherited`) beschreibt
+[objekte.md](objekte.md).
+
 Zum Lesen der Signaturen: `var` heißt, dass eine Variable übergeben werden
 muss; Teile in `[ ]` sind optional. Abweichungen von Turbo Pascal 5.0 sind
 mit **Abweichung** markiert und in [abweichungen.md](abweichungen.md)
@@ -336,14 +339,19 @@ Mit einer `Char`-Laufvariable läuft `for c in s` weiter über die Bytes.
 | Signatur | Beschreibung |
 | --- | --- |
 | `New(var P)` | Legt eine neue dynamische Variable an; `P` zeigt darauf. Ist der Heap erschöpft: Laufzeitfehler 203. |
+| `New(var P, Konstruktor(…))` | Für Objekte: legt das Objekt an und ruft den Konstruktor; nach `Fail` ist `P` = `nil` ([objekte.md](objekte.md)). |
+| `New(PTyp, Konstruktor(…)): PTyp` | Dasselbe als Funktion; `PTyp` ist ein Zeigertyp auf einen Objekttyp. |
 | `Dispose(var P)` | Gibt die Variable wieder frei; `Dispose` mit `nil` ergibt Laufzeitfehler 204. |
+| `Dispose(var P, Destruktor)` | Für Objekte: ruft den Destruktor und gibt so viel Speicher frei, wie die VMT des tatsächlichen Typs angibt. |
 | `GetMem(var P: Pointer; Size: LongInt)` | Reserviert `Size` Bytes. |
 | `FreeMem(var P: Pointer; Size: LongInt)` | Gibt `Size` Bytes frei. Eine Adresse außerhalb des Heaps (globale oder lokale Variable, Literal) ergibt Laufzeitfehler 204, wie bei `Dispose`. |
 | `Mark(var P: Pointer)` | Merkt sich den aktuellen Stand des Heaps. |
 | `Release(var P: Pointer)` | Gibt alles frei, was nach dem zugehörigen `Mark` angelegt wurde. |
 | `MemAvail: LongInt` | Freier Heap-Speicher insgesamt in Byte. |
 | `MaxAvail: LongInt` | Größter zusammenhängender freier Block in Byte. |
-| `SizeOf(X): Integer` | Größe eines Typs oder einer Variablen in Byte (siehe Tabelle der Typen; `string` = 256). |
+| `SizeOf(X): Integer` | Größe eines Typs oder einer Variablen in Byte (siehe Tabelle der Typen; `string` = 256). Bei Objekten mit VMT ist `SizeOf(X)` die Größe des tatsächlichen Typs. |
+| `TypeOf(X): Pointer` | Adresse der VMT eines Objekttyps bzw. VMT-Feld einer Objektvariable (TP 5.5). |
+| `Fail` | Nur in Konstruktoren: beendet ihn mit `False` (TP 6.0, [objekte.md](objekte.md)). |
 | `FillChar(var X; Count: LongInt; Wert)` | Füllt `Count` Bytes ab `X` mit `Wert` (Byte oder `Char`). |
 | `Move(var Quelle, Ziel; Count: LongInt)` | Kopiert `Count` Bytes, auch bei überlappenden Bereichen. |
 | `Addr(X): Pointer` | Adresse von `X`, wie `@X`. |
@@ -691,4 +699,5 @@ können die Meldung unterdrücken und den Exit-Code ändern.
 | 203 | Heap erschöpft |
 | 204 | `Dispose` oder `FreeMem` mit `nil`; `Dispose`, `FreeMem` oder `StrDispose` mit einer Adresse außerhalb des Heaps |
 | 207 | Ungültige Gleitkommaoperation (`Sqrt` negativ, `Ln` ≤ 0, Überlauf bei `Trunc`/`Round`), auch `Low(LongInt) div -1` und `Low(Int64) div -1` |
+| 210 | Virtueller Methodenaufruf auf einem Objekt, dessen Konstruktor nie lief (immer geprüft) |
 | 216 | Zugriff über `nil` oder außerhalb des Speichers, Schreiben in ein `PChar`-Literal |

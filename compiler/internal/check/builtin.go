@@ -45,12 +45,8 @@ func (c *checker) builtin(id *ast.Ident, b *types.Builtin, args []ast.Expr, rpar
 
 	// ---------------------------------------------------------------- Heap
 	case BNew, BDispose:
-		count(1, 1)
-		x := c.varArg(args[0])
-		if p, ok := x.Type.(*types.Pointer); !ok || p.Elem == nil {
-			c.fail(args[0].Pos(), source.ErrPointerVarExpected, "")
-		}
-		return none
+		count(1, 2)
+		return c.newDispose(b.ID, args)
 	case BGetMem, BFreeMem:
 		count(2, 2)
 		c.pointerVar(args[0])
@@ -317,7 +313,26 @@ func (c *checker) builtin(id *ast.Ident, b *types.Builtin, args []ast.Expr, rpar
 		if x.Type == untyped || x.Mode == NoValue {
 			c.fail(args[0].Pos(), source.ErrVarIdentExpected, "")
 		}
+		if o, ok := x.Type.(*types.Object); ok && o.HasVMT() && x.Mode != TypeExpr {
+			return val(types.Integer) // tatsächliche Größe aus der VMT (Etappe 22)
+		}
 		return TypeAndValue{Mode: Constant, Type: types.Integer, Val: types.IntVal(x.Type.Size())}
+	case BTypeOf:
+		count(1, 1)
+		x := c.exprOrType(args[0])
+		if o, ok := x.Type.(*types.Object); !ok || !o.HasVMT() {
+			c.fail(args[0].Pos(), source.ErrObjectTypeExpected, "")
+		}
+		if x.Mode != TypeExpr && x.Mode != Variable {
+			c.fail(args[0].Pos(), source.ErrVarIdentExpected, "")
+		}
+		return val(types.PointerType)
+	case BFail:
+		count(0, 0)
+		if c.proc == nil || c.proc.Method == nil || c.proc.Method.Kind != types.MConstructor {
+			c.fail(id.Pos(), source.ErrFailOutside, "")
+		}
+		return none
 	case BUpCase:
 		count(1, 1)
 		x := c.expr(args[0])
@@ -452,6 +467,43 @@ func (c *checker) builtin(id *ast.Ident, b *types.Builtin, args []ast.Expr, rpar
 		return TypeAndValue{Mode: Constant, Type: types.Word, Val: types.IntVal(0)}
 	}
 	panic("check: unbekannte Standardroutine " + b.Text())
+}
+
+// newDispose prüft New und Dispose: New(P), New(P, Konstruktor),
+// P := New(PTyp, Konstruktor) als Funktion, Dispose(P) und
+// Dispose(P, Destruktor) (Etappe 22).
+func (c *checker) newDispose(id types.BuiltinID, args []ast.Expr) TypeAndValue {
+	x := c.exprOrType(args[0])
+	asFunc := id == BNew && x.Mode == TypeExpr
+	switch {
+	case asFunc:
+		if len(args) < 2 {
+			c.fail(args[0].Pos(), source.ErrVarIdentExpected, "")
+		}
+	case x.Mode != Variable:
+		c.fail(args[0].Pos(), source.ErrVarIdentExpected, "")
+	case x.ReadOnly:
+		c.fail(args[0].Pos(), source.ErrInvalidVarRef, "")
+	}
+	p, ok := x.Type.(*types.Pointer)
+	if !ok || p.Elem == nil {
+		c.fail(args[0].Pos(), source.ErrPointerVarExpected, "")
+	}
+	if len(args) == 2 {
+		obj, ok := p.Elem.(*types.Object)
+		if !ok {
+			c.fail(args[0].Pos(), source.ErrObjectTypeExpected, "")
+		}
+		kind := types.MConstructor
+		if id == BDispose {
+			kind = types.MDestructor
+		}
+		c.ctorArg(args[1], obj, kind)
+	}
+	if asFunc {
+		return TypeAndValue{Mode: Value, Type: p}
+	}
+	return TypeAndValue{Mode: NoValue}
 }
 
 // ---------------------------------------------------------------------------

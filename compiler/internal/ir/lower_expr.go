@@ -208,6 +208,8 @@ func (s *fnState) expr(e ast.Expr) Expr {
 			return s.call(e, call, nil)
 		}
 		return Load{Addr: s.designator(e), Mem: memOf(tv.Type)}
+	case *ast.InheritedExpr: // inherited Name ohne Klammern (Etappe 22)
+		return s.call(e, s.l.info.Calls[e], nil)
 	case *ast.CallExpr:
 		call := s.l.info.Calls[e]
 		if call.Kind == check.CallTypecast {
@@ -457,7 +459,7 @@ func (s *fnState) target(e ast.Expr) Expr { return s.designatorW(e, true) }
 // designatorW ist designator, mit write als Ziel eines Schreibzugriffs.
 func (s *fnState) designatorW(e ast.Expr, write bool) Expr {
 	switch e := e.(type) {
-	case *ast.Ident, *ast.IndexExpr, *ast.DerefExpr:
+	case *ast.Ident, *ast.IndexExpr, *ast.DerefExpr, *ast.InheritedExpr:
 		if call := s.l.info.Calls[e]; call != nil {
 			return s.aggregateCall(call, nil)
 		}
@@ -492,8 +494,8 @@ func (s *fnState) checkPtr(p Expr, write bool) {
 func (s *fnState) placeW(e ast.Expr, write bool) Expr {
 	switch e := e.(type) {
 	case *ast.Ident:
-		if f, ok := s.l.info.Fields[e]; ok { // Feld über with
-			return add(Get{Var: s.withs[s.l.info.WithRecs[e]]}, f.Offset)
+		if f, ok := s.l.info.Fields[e]; ok { // Feld über with oder Self (Etappe 22)
+			return add(s.recvAddr(s.l.info.WithRecs[e]), f.Offset)
 		}
 		v, _ := s.directVar(e)
 		return Addr{Var: s.addressed(v)}
@@ -665,6 +667,10 @@ func (s *fnState) call(at ast.Node, call *check.Call, args []ast.Expr) Expr {
 // emitCallOf ruft eine eigene Routine direkt oder über eine
 // Prozedurvariable auf.
 func (s *fnState) emitCallOf(call *check.Call, args []ast.Expr, dst *Var) {
+	if call.Method != nil { // Methode (Etappe 22)
+		s.emitMethod(call, args, dst)
+		return
+	}
 	if call.Kind == check.CallIndirect {
 		s.emitIndirect(call, args, dst)
 		return

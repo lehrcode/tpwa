@@ -1,0 +1,16 @@
+Figur bei 1,2
+Kreis bei 3,4
+  Radius 5
+Ring bei 6,7
+  Radius 8
+  innen 2
+Kreis bei 13,14
+  Radius 5
+12 16 20
+12 16 20
+TRUE FALSE
+Kreis bei 0,0
+  Radius 1
+Ring wird zerstört
+Zerstört: 4
+Speicher gleich: TRUE

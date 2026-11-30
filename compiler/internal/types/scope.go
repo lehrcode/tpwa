@@ -123,6 +123,11 @@ type Proc struct {
 	// External ist bei external-Routinen gesetzt (Etappe 17): Import aus
 	// Modul unter Name.
 	External *External
+	// Method ist bei Methoden gesetzt (Etappe 22); Self ist dann der
+	// implizite var-Parameter mit dem Objekt. Methoden stehen in keinem
+	// Scope, nur in ihrem Objekttyp.
+	Method *Method
+	Self   *Var
 }
 
 // External ist der Import einer external-Routine.

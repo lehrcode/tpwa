@@ -61,7 +61,7 @@
       "match": "\\b[0-9]+(\\.[0-9]+)?([eE][+-]?[0-9]+)?\\b"
     },
     "proc-decl": {
-      "match": "(?i)\\b(procedure|function)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+      "match": "(?i)\\b(procedure|function|constructor|destructor)\\s+([A-Za-z_][A-Za-z0-9_]*(?:\\.[A-Za-z_][A-Za-z0-9_]*)?)",
       "captures": {
         "1": { "name": "keyword.declaration.pascal.tpwa" },
         "2": { "name": "entity.name.function.pascal.tpwa" }
@@ -93,7 +93,7 @@
         },
         {
           "name": "keyword.other.pascal.tpwa",
-          "match": "(?i)\\b(nil|inline|object|constructor|destructor|inherited)\\b"
+          "match": "(?i)\\b(nil|inline|object|constructor|destructor|inherited|virtual|private|public)\\b"
         }
       ]
     },
@@ -118,11 +118,11 @@
     },
     "special": {
       "name": "keyword.other.special.pascal.tpwa",
-      "match": "(?i)\\b(result|low|high|break|continue)\\b"
+      "match": "(?i)\\b(result|self|low|high|break|continue)\\b"
     },
     "builtin-functions": {
       "name": "support.function.builtin.pascal.tpwa",
-      "match": "(?i)\\b(write|writeln|read|readln|inc|dec|new|dispose|getmem|freemem|mark|release|halt|exit|assign|reset|rewrite|append|close|erase|rename|flush|truncate|seek|blockread|blockwrite|delete|insert|str|val|fillchar|move|randomize|chdir|mkdir|rmdir|getdir|abs|arctan|cos|sin|exp|ln|sqrt|frac|int|sqr|trunc|round|chr|ord|odd|succ|pred|hi|lo|swap|sizeof|length|copy|concat|pos|upcase|eof|eoln|seekeof|seekeoln|filepos|filesize|ioresult|memavail|maxavail|paramcount|paramstr|random|ptr|addr|ofs|seg|utf8length|utf8next|utf8index|utf8copy|runerror|clrscr|clreol|gotoxy|insline|delline|textcolor|textbackground|highvideo|lowvideo|normvideo|delay|readkey|sound|nosound|getdate|gettime|packtime|unpacktime|getfattr|getftime|findfirst|findnext|fexpand|fsplit|fsearch|getenv|envcount|envstr|dosversion|strlen|strend|strmove|strcopy|strecopy|strlcopy|strpcopy|strcat|strlcat|strcomp|stricomp|strlcomp|strlicomp|strscan|strrscan|strpos|strupper|strlower|strpas|strnew|strdispose)\\b"
+      "match": "(?i)\\b(write|writeln|read|readln|inc|dec|new|dispose|typeof|fail|getmem|freemem|mark|release|halt|exit|assign|reset|rewrite|append|close|erase|rename|flush|truncate|seek|blockread|blockwrite|delete|insert|str|val|fillchar|move|randomize|chdir|mkdir|rmdir|getdir|abs|arctan|cos|sin|exp|ln|sqrt|frac|int|sqr|trunc|round|chr|ord|odd|succ|pred|hi|lo|swap|sizeof|length|copy|concat|pos|upcase|eof|eoln|seekeof|seekeoln|filepos|filesize|ioresult|memavail|maxavail|paramcount|paramstr|random|ptr|addr|ofs|seg|utf8length|utf8next|utf8index|utf8copy|runerror|clrscr|clreol|gotoxy|insline|delline|textcolor|textbackground|highvideo|lowvideo|normvideo|delay|readkey|sound|nosound|getdate|gettime|packtime|unpacktime|getfattr|getftime|findfirst|findnext|fexpand|fsplit|fsearch|getenv|envcount|envstr|dosversion|strlen|strend|strmove|strcopy|strecopy|strlcopy|strpcopy|strcat|strlcat|strcomp|stricomp|strlcomp|strlicomp|strscan|strrscan|strpos|strupper|strlower|strpas|strnew|strdispose)\\b"
     },
     "builtin-variables": {
       "name": "support.variable.builtin.pascal.tpwa",
