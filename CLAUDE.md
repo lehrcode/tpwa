@@ -45,7 +45,7 @@ Standardroutinen oder `rtl/*.pas` mitpflegen. `docs/objekte.md` beschreibt die O
 | Comp | `f64` (Real-Typ) | 8 Byte als `i64`: Speichern rundet zur geraden, außerhalb `$8000000000000000`; Comp-Variablen liegen immer im Speicher |
 | Single | `f32` | 4 Byte |
 | Zeiger, `nil` | `i32` | 4 Byte |
-| Prozedurale Typen | `i32` | 4 Byte: Index in die Funktionstabelle, 0 = `nil`; Aufruf mit `call_indirect` |
+| Prozedurale Typen | `i32` | 4 Byte: Index in die Funktionstabelle (win32: Code-Adresse), 0 = `nil`; Aufruf mit `call_indirect` |
 | `string[n]`/`string` | Adresse | immer 256 Byte (Längenbyte + 255 Bytes UTF-8), beim Zuweisen auf `n` gekürzt |
 | `set of T` | Adresse | immer 32 Byte, Operationen mit `v128` |
 | Records, Arrays | Adresse | natürliche Ausrichtung, Varianten als Union |
@@ -75,8 +75,8 @@ Standardroutinen oder `rtl/*.pas` mitpflegen. `docs/objekte.md` beschreibt die O
 - **`PChar` (Etappe 19):** jeder Zeiger auf `Char` (`types.IsPChar`); Literale sammelt `check.Info.PCharLits`, `ir.Lower`
   legt sie zuerst ab (`roEnd`); Schreibziele gehen über `fnState.target` (`designatorW`), `FillChar`/`Move` über `checkRange`.
 - **Prozedurale Typen (TP 5.0):** nur Routinen der obersten Ebene zuweisbar (sonst 143); der Tabellenindex steht
-  schon in `ir` fest (`lowerer.tableIndex`), auch in typisierten Konstanten; Routinen der Tabelle sind Wurzeln der
-  Erreichbarkeit (`analysis`).
+  schon in `ir` fest (`lowerer.tableIndex`, Ausdruck `ir.FuncRef`), in typisierten Konstanten und VMTs mit der Stelle in
+  `Module.CodeRefs`; unter win32 werden daraus Code-Adressen. Routinen der Tabelle sind Wurzeln der Erreichbarkeit (`analysis`).
 - **Adressfunktionen:** `@x`/`Addr` = lineare Adresse (bei Routinen und Prozedurvariablen der Tabellenindex), `Ofs` als LongInt, `Seg` = 0, `Ptr(seg,ofs)` ignoriert `seg`,
   `CSeg`/`DSeg`/`SSeg`/`SPtr`/`PrefixSeg`/`FreePtr`/`FreeMin` sind Compilerfehler.
 - **Laufzeitfehler:** `Runtime error NNN at datei.pas(zeile) in Prozedur` (nur Dateiname, ohne Verzeichnis); Traps über Name Section und Custom Section
@@ -113,10 +113,12 @@ Laufzeitfehler: exportierte Globale `__rt_*` plus Custom Section `tpwa.lines`, a
 `runner/rterror.go`; danach Export `_exit` (Schatten-Stack zurücksetzen, `_ErrorExit`). `_start` ist das Hauptprogramm.
 
 Ziel: `wasip1` (WASI Preview 1, seit Etappe 20; `wasi` als Alias in CLI, `serve` und `compiler.TargetWASI`).
-Ziel `win32` (im Aufbau, Etappen 23–26): `ir.Module` → `x86.Generate` (Encoder `asm.go`, Codegenerator `gen.go`, Teilmenge
-`i32`, sonst 902) → `obj.File` → `pe.Write` (PE32, `.data` als erster Abschnitt an `pe.FirstSectionVA`, daher
-`ir.Options.DataBase`). Laufzeit unter `{$IFDEF WIN32}` über `kernel32.dll`; `compiler.Result.Exe`. Tests:
-`TestProgramsWin32` (direkt unter Windows/WSL, sonst Wine).
+Ziel `win32` (im Aufbau, Etappen 23–26): `ir.Module` → `x86.Generate` (Encoder `asm.go`; Codegenerator `gen.go`,
+`expr.go`, `instr.go` mit Wertestapel und Registerzuteilung in `vstack.go`, Hilfsroutinen `runtime.go`; Aufrufkonvention
+wie `stdcall`, Gleitkomma SSE2, Ergebnis in `eax`/`edx:eax`/`ST0`) → `obj.File` → `pe.Write` (PE32, `.data` als erster
+Abschnitt an `pe.FirstSectionVA`, daher `ir.Options.DataBase`). Laufzeit unter `{$IFDEF WIN32}` über `kernel32.dll`;
+`compiler.Result.Exe`. Tests: `TestCompileWin32`, `TestProgramsWin32` (direkt unter Windows/WSL, sonst Wine; Ausnahmen in
+`win32Skip`).
 Die unterste Schicht von `rtl/system.pas` (Konsole, Eingabe, Uhr, Argumente, Warten: `SysWrite`, `SysRead`,
 `_Clock`, `SysArgs`, `_Sleep`) sowie Dateien und Verzeichnisse laufen über WASI-Aufrufe; Eingabe und `Delay`
 blockieren in `fd_read` bzw. `poll_oneoff`.

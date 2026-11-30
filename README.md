@@ -69,8 +69,8 @@ end.
   `Window` und `KeyPressed` fehlen.
 - **Ziel:** `wasip1` (WASI Preview 1; CLI mit wazero, `node:wasi`, …; der alte
   Name `wasi` gilt als Alias). Im Aufbau: `win32` erzeugt eine `.exe` für
-  Windows (x86, ab Windows 2000); bisher nur ein Teil der Sprache
-  (32-Bit-Ganzzahlen, Kontrollfluss, Aufrufe, Strings, Konsolenausgabe).
+  Windows (x86 mit SSE2, ab Windows 2000) aus der ganzen Sprache; Dateien,
+  Uhr, Argumente und Meldungen bei Laufzeitfehlern fehlen noch.
 - **Kleine Module:** Ins Modul kommt nur, was das Programm erreicht; „Hallo
   Welt“ ist rund 2,7 KB groß, mit `uses Crt, Dos` rund 8 KB.
 - **Robust für fremde Quelltexte:** einstellbare Grenzen für Quelltextmenge,

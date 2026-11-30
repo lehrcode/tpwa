@@ -186,6 +186,9 @@ type lowerer struct {
 	// (Etappe 22); ctorVMT ist der versteckte VMT-Parameter der Konstruktoren.
 	vmts    map[*types.Object]int64
 	vmtDone map[*types.Object]bool
+	// encRefs sind die Stellen prozeduraler Werte im Wert, den allocValue
+	// gerade ablegt.
+	encRefs []int64
 	ctorVMT map[*Func]*Var
 }
 
@@ -196,7 +199,9 @@ func (l *lowerer) vmtAddr(o *types.Object) int64 {
 	if !l.vmtDone[o] {
 		l.vmtDone[o] = true
 		for i, m := range o.Virtuals {
-			binary.LittleEndian.PutUint32(l.m.Data[a-l.m.DataBase+8+4*int64(i):], uint32(l.tableIndex(m.Proc)))
+			slot := a + 8 + 4*int64(i)
+			binary.LittleEndian.PutUint32(l.m.Data[slot-l.m.DataBase:], uint32(l.tableIndex(m.Proc)))
+			l.m.CodeRefs = append(l.m.CodeRefs, slot)
 		}
 	}
 	return a
@@ -390,7 +395,8 @@ func (l *lowerer) setConstAddr(v [4]uint64) int64 {
 
 // tableIndex liefert den Index einer Routine in der Funktionstabelle und
 // trägt sie bei der ersten Verwendung ein. Weil der Index hier schon
-// feststeht, kann er direkt in Code und Datensegment stehen.
+// feststeht, kann er direkt in Code (FuncRef) und Datensegment
+// (Module.CodeRefs) stehen.
 func (l *lowerer) tableIndex(p *types.Proc) int32 {
 	if i, ok := l.table[p]; ok {
 		return i
@@ -434,19 +440,29 @@ func (l *lowerer) sig(params, results []ValType) *FuncSig {
 	return fs
 }
 
-// encode schreibt einen Konstantenwert im Speicherformat des Typs t.
-func (l *lowerer) encode(t types.Type, v *types.Value) []byte {
+// allocValue legt einen Konstantenwert des Typs t im Datensegment ab und
+// liefert seine Adresse. Prozedurale Werte darin stehen als Tabellenindex
+// in den Daten und in Module.CodeRefs (Etappe 24).
+func (l *lowerer) allocValue(t types.Type, v *types.Value) int64 {
+	l.encRefs = l.encRefs[:0]
 	b := make([]byte, t.Size())
-	l.put(b, t, v)
-	return b
+	l.put(b, 0, t, v)
+	a := l.alloc(t.Size(), t.Align(), b)
+	for _, off := range l.encRefs {
+		l.m.CodeRefs = append(l.m.CodeRefs, a+off)
+	}
+	return a
 }
 
-func (l *lowerer) put(b []byte, t types.Type, v *types.Value) {
+// put schreibt v im Speicherformat von t nach b; at ist die Lage von b im
+// ganzen Wert (für encRefs).
+func (l *lowerer) put(b []byte, at int64, t types.Type, v *types.Value) {
 	if v == nil {
 		return
 	}
 	if v.Kind == types.VProc {
 		binary.LittleEndian.PutUint32(b, uint32(l.tableIndex(v.Proc)))
+		l.encRefs = append(l.encRefs, at)
 		return
 	}
 	if _, ptr := t.(*types.Pointer); ptr && v.Kind == types.VString {
@@ -461,20 +477,20 @@ func (l *lowerer) put(b []byte, t types.Type, v *types.Value) {
 			return
 		}
 		for i, e := range v.Elems {
-			l.put(b[int64(i)*es:], t.Elem, e)
+			l.put(b[int64(i)*es:], at+int64(i)*es, t.Elem, e)
 		}
 		return
 	case *types.Record:
 		for i, e := range v.Elems {
 			f := t.Fields[i]
-			l.put(b[f.Offset:], f.Type, e)
+			l.put(b[f.Offset:], at+f.Offset, f.Type, e)
 		}
 		return
 	case *types.Object:
 		// Felder wie Records, das VMT-Feld setzt der Compiler (TP 5.5)
 		for i, e := range v.Elems {
 			f := t.Fields[i]
-			l.put(b[f.Offset:], f.Type, e)
+			l.put(b[f.Offset:], at+f.Offset, f.Type, e)
 		}
 		if t.HasVMT() {
 			binary.LittleEndian.PutUint32(b[t.VMTOffset:], uint32(l.vmtAddr(t)))
@@ -529,7 +545,7 @@ func (l *lowerer) declare(s *types.Scope, parent *Func, prefix string) {
 				v.Storage = Global
 				if sym.Val != nil {
 					// mit Anfangswert im Datensegment, beschreibbar (Etappe 19)
-					v.Offset = l.alloc(sym.Type.Size(), sym.Type.Align(), l.encode(sym.Type, sym.Val))
+					v.Offset = l.allocValue(sym.Type, sym.Val)
 				} else {
 					v.Offset = l.allocBSS(sym.Type.Size(), sym.Type.Align())
 					l.bss = append(l.bss, v)
@@ -540,8 +556,7 @@ func (l *lowerer) declare(s *types.Scope, parent *Func, prefix string) {
 				checkSupported(sym.Type, sym.Pos())
 				v := newVar(sym.Text(), sym.Type)
 				v.Storage = Global
-				v.Init = l.encode(sym.Type, sym.Val)
-				v.Offset = l.alloc(sym.Type.Size(), sym.Type.Align(), v.Init)
+				v.Offset = l.allocValue(sym.Type, sym.Val)
 				l.vars[sym] = v
 				l.m.Globals = append(l.m.Globals, v)
 			}
@@ -720,7 +735,7 @@ func (s *fnState) localInits(p *types.Proc) {
 			continue
 		}
 		v := s.l.vars[tv]
-		tmpl := IntConst{V: int32(s.l.alloc(tv.Type.Size(), tv.Type.Align(), s.l.encode(tv.Type, tv.Val)))}
+		tmpl := IntConst{V: int32(s.l.allocValue(tv.Type, tv.Val))}
 		if v.Scalar {
 			s.emit(Set{Var: v, Val: Load{Addr: tmpl, Mem: v.Mem}})
 		} else {
@@ -778,7 +793,7 @@ func (s *fnState) tempAddr() *Var {
 // ausgewertet wird.
 func (s *fnState) keep(e Expr) Expr {
 	switch e.(type) {
-	case IntConst, Int64Const, FloatConst, Get, HeapBase:
+	case IntConst, FuncRef, Int64Const, FloatConst, Get, HeapBase:
 		return e
 	}
 	t := types.Type(types.LongInt)

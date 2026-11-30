@@ -181,7 +181,7 @@ func (s *fnState) expr(e ast.Expr) Expr {
 		}
 	}
 	if p := s.l.info.ProcRefs[e]; p != nil { // Routine als Wert
-		return IntConst{V: s.l.tableIndex(p)}
+		return FuncRef{Index: s.l.tableIndex(p)}
 	}
 	switch e := e.(type) {
 	case *ast.Ident:
@@ -269,7 +269,7 @@ func (s *fnState) unary(e *ast.UnaryExpr) Expr {
 	}
 	// @x; @Routine und @P (Prozedurvariable) liefern den Tabellenindex
 	if p := s.l.info.ProcRefs[e.X]; p != nil {
-		return IntConst{V: s.l.tableIndex(p)}
+		return FuncRef{Index: s.l.tableIndex(p)}
 	}
 	if _, ok := t.(*types.ProcType); ok {
 		return s.procValue(e.X)

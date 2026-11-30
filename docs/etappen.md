@@ -2232,3 +2232,105 @@ Architektur `x86` → `obj` → `pe`, Speichermodell, `{$APPTYPE}`,
     Von allen Testprogrammen übersetzen 22 schon für win32 (die übrigen
     melden 902); davon liefern alle ohne Laufzeitfehler dieselbe Ausgabe,
     die mit Laufzeitfehler die richtige Nummer als Exit-Code.
+
+## Etappe 24: Ziel `win32` – vollständiger Codegenerator ✅
+
+- Registerzuteilung nach TinyCC-Art: Wertestapel, Werte erst bei Bedarf in
+  Register (`eax`, `ecx`, `edx`, `ebx`, `esi`, `edi`), Ausweichen in
+  Frame-Slots; `ebp` als Frame-Zeiger.
+- Interne Aufrufkonvention (frei wählbar, im Code dokumentieren): Argumente
+  über den Stack, Static Link als versteckter erster Parameter, Ergebnis
+  in `eax` (`i32`), `edx:eax` (`i64`), `xmm0` (`f32`/`f64`).
+- `Int64` auf Registerpaaren (`add`/`adc`, `sub`/`sbb`, Vergleiche über
+  beide Hälften, Schieben mit `shld`/`shrd`); Multiplikation, Division und
+  Rest über eingebaute Hilfsroutinen, die der Codegenerator selbst erzeugt
+  (wie `__alldiv`/`__allrem` bei MSVC).
+- Gleitkomma mit SSE2 (`addsd`, `cvtsi2sd`, `cvttsd2si`, `sqrtsd` …);
+  Rundungsarten, die SSE2 nicht direkt kann (`Round`, `Int`, `Frac`,
+  `Floor`-artige IR-Operationen), über Hilfsroutinen; `Int64` ↔ `f64`
+  über `fild`/`fistp`.
+- Mengen mit SSE2 (`movdqu`, `pand`, `por`, `pandn`, `pxor`,
+  Gleichheit über `pcmpeqb`/`pmovmskb`), `in` über `bt`.
+- Prozedurvariablen und virtuelle Methoden (Etappe 22): Seit Etappe 23
+  rufen beide über die Funktionstabelle in `.rdata` (Index → Code-Adresse,
+  `call reg`); ob prozedurale Werte zu echten Code-Adressen werden, hier
+  entscheiden (dann ändert sich auch die IR, siehe docs/etappen.md,
+  Etappe 23). `nil` → 216.
+- `Copy`/`Fill` mit `rep movsb`/`rep stosb`.
+- **Fertig, wenn:** alle Testprogramme aus `testdata`, die nur Konsole und
+  Arithmetik brauchen, unter `win32` dieselbe Ausgabe liefern wie unter
+  `wasip1` (Harness-Zweig `TestProgramsWin32`, läuft unter Windows und
+  unter Linux mit Wine, sonst übersprungen).
+
+- *Erledigt (Nov 30, 2026).* Umsetzung wie geplant, mit diesen
+  Entscheidungen und Abweichungen vom Plan:
+  - **Wertestapel (nach Rückfrage wie geplant):** `x86/vstack.go`. Ein
+    Ausdruck liefert einen Wert, der Konstante, Code-Adresse,
+    Speicheroperand ohne Register (Variable, Konstante in `.rdata`,
+    ausgelagerter Wert) oder Register ist (`Int64` zwei Register,
+    Gleitkomma ein `xmm`-Register). Erst die Operation lädt ihn
+    (`toReg`, `toReg64`, `toX`); sind alle passenden Register belegt,
+    wandert der älteste nicht festgehaltene Wert in einen Slot des Frames.
+    Speicheroperanden gehen direkt in Befehle (`add eax, [ebp-8]`,
+    `addsd xmm0, [Konstante]`), Konstanten als Immediate, Ganzzahlvergleiche
+    in Verzweigungen direkt als `cmp`/`jcc`. Über eine Anweisung hinweg
+    bleibt nichts in Registern (geprüft nach jeder Anweisung). Variablen
+    liegen immer im Frame; eine Zuteilung über Anweisungen hinweg gibt es
+    nicht.
+  - **Aufrufkonvention:** wie `stdcall`, abweichend vom Plan mit
+    Gleitkomma-Ergebnis in `ST0` statt `xmm0` und mit gesicherten
+    `ebx`/`esi`/`edi` (der Prolog sichert nur die benutzten). Damit sind
+    eigene Routinen, Importe und spätere Rückrufe (Etappe 25) ohne Hüllen
+    austauschbar. Parameter: `Int64` und `Double` mit 8 Byte; `Single`- und
+    `Comp`-Parameter kommen als `Double` und werden im Prolog in ihr
+    Speicherformat umgewandelt.
+  - **Prolog:** Größe des Frames, Seitenprüfung für Frames ab 4 KB (als
+    Sprung an das Ende der Routine) und gesicherte Register werden nach der
+    Routine eingetragen, weil ausgelagerte Werte den Frame noch vergrößern.
+  - **Int64:** Registerpaare, `add`/`adc`, `sub`/`sbb`, `shld`/`shrd`
+    (Weite mod 64 wie WASM), Vergleiche über beide Hälften mit Sprüngen.
+    Hilfsroutinen im Maschinencode (`x86/runtime.go`, nur die benutzten):
+    `$mul64`, `$div64`/`$rem64` (bitweise Division der Beträge; MinInt64
+    div −1 ist Laufzeitfehler 207 wie unter wasip1), `$memmove`, `$ftrunc`.
+  - **Gleitkomma:** SSE2; Vergleiche mit `ucomisd` wie unter WASM (mit NaN
+    nur `<>` wahr). `Trunc`/`Int`/`Frac` (IR `TruncF`) über `$ftrunc` mit
+    x87 und Rundungsmodus „abschneiden“; `Int64`/`Comp` ↔ `Double` über
+    `fild`/`fistp` (zur geraden gerundet, außerhalb `$8000000000000000`
+    wie beim Speichern von Comp). `Round` bildet die IR schon aus `Trunc`
+    und ±0,5, eine eigene Hilfsroutine braucht es nicht. Real → LongInt
+    außerhalb des Bereichs ist Laufzeitfehler 207 wie der Trap unter
+    wasip1; ebenso MinInt div −1, MinInt mod −1 ist 0.
+  - **Mengen:** `SetOp`/`SetCmp` mit `movdqu`, `por`, `pand`, `pandn`,
+    `pcmpeqb`, `pmovmskb`. `in` erzeugt die IR schon als Laden und
+    Schieben; `bt` wird nicht gebraucht.
+  - **Prozedurale Werte (nach Rückfrage): echte Code-Adressen.** Neuer
+    IR-Ausdruck `ir.FuncRef{Index}` (wasip1: `i32.const` Index, win32:
+    Adresse mit Relocation) und `Module.CodeRefs` (Stellen im
+    Datensegment mit einem Tabellenindex: typisierte Konstanten,
+    initialisierte Variablen, VMT-Slots), die win32 durch die Code-Adresse
+    ersetzt (Relocation aus `.data` nach `.text`). Indirekte Aufrufe sind
+    `call reg`/`call [mem]`; die Funktionstabelle entfällt unter win32.
+    Importe als prozeduraler Wert zeigen auf eine Sprungstelle `jmp [IAT]`.
+    Das WASM-Backend liefert für alle 115 Programme mit `*.out` ohne
+    Zeilentabelle (`-nolines`) dieselben Module wie vorher; mit ihr
+    verschieben sich nur die Zeilennummern von `rtl/system.pas`.
+  - **`.rdata`:** enthält jetzt die Konstanten des Codes (Double-Werte,
+    16-Byte-Masken für `Abs` und Vorzeichen).
+  - **Laufzeit:** `SysRead` unter win32 wertet das Ende einer Pipe
+    (`ERROR_BROKEN_PIPE`, `ERROR_HANDLE_EOF`) als Dateiende statt als
+    E/A-Fehler (neuer Import `GetLastError`).
+  - **Tests:** `TestEncode` um 66 Befehle erweitert (Int64, SSE2, x87;
+    Bytes mit GNU `as` erzeugt), `TestLabels` mit Code-Adressen und
+    nachgetragenem Sprung, `TestRelocs` mit `.rdata`;
+    `compiler/etappe24_test.go` (alles übersetzbar, Code-Adressen in
+    `.data`); `TestCompileWin32` übersetzt alle Testprogramme für win32
+    (läuft auch ohne Windows/Wine). `TestProgramsWin32` läuft jetzt über
+    alle `testdata`-Programme mit `*.out`: 64 liefern dieselbe Ausgabe
+    (geprüft unter Windows 11 über WSL und mit Wine), übersprungen werden
+    die mit `.args`/`.env` oder einem Laufzeitfehler in der `*.out`
+    (Etappe 26) und die Liste `win32Skip` mit Grund (Dateien, Unit Dos,
+    `ParamStr(0)`: Etappe 25; Exit-Prozeduren nach Laufzeitfehlern:
+    Etappe 26; Test-Importe des Hosts; Zielsymbol). Neue Programme in
+    `testdata/etappe24/`: `int64`, `real`, `register` (Auslagern,
+    Byte-Register, feste Register), `mengen`, `prozwerte`, `frames`
+    (Seitenprüfung, verschachtelte Routinen, Rekursion).

@@ -120,6 +120,11 @@ type Expr interface {
 // IntConst ist eine i32-Konstante.
 type IntConst struct{ V int32 }
 
+// FuncRef ist eine Routine als prozeduraler Wert: unter wasip1 ihr Index
+// in der Funktionstabelle (Module.Table, ab 1), unter win32 ihre
+// Code-Adresse (Etappe 24).
+type FuncRef struct{ Index int32 }
+
 // Int64Const ist eine i64-Konstante.
 type Int64Const struct{ V int64 }
 
@@ -276,6 +281,7 @@ func (MemSize) String() string     { return "memsize" }
 func (s SetCmp) String() string    { return fmt.Sprintf("setcmp%d(%s, %s)", s.Op, s.A, s.B) }
 
 func (IntConst) VT() ValType   { return I32 }
+func (FuncRef) VT() ValType    { return I32 }
 func (Int64Const) VT() ValType { return I64 }
 func (FloatConst) VT() ValType { return F64 }
 func (g Get) VT() ValType      { return g.Var.VT }
@@ -313,6 +319,7 @@ func (u Un) VT() ValType {
 }
 
 func (c IntConst) String() string   { return fmt.Sprint(c.V) }
+func (f FuncRef) String() string    { return fmt.Sprintf("func#%d", f.Index) }
 func (c Int64Const) String() string { return fmt.Sprint(c.V) + "L" }
 func (c FloatConst) String() string { return fmt.Sprint(c.V) }
 func (g Get) String() string        { return g.Var.Name }
@@ -396,9 +403,9 @@ type FuncSig struct {
 	Params, Results []ValType
 }
 
-// CallIndirect ruft die Routine mit dem Tabellenindex Index auf
-// (call_indirect). Index ist ein Hilfswert, der vor den Argumenten
-// berechnet wird.
+// CallIndirect ruft den prozeduralen Wert Index auf (wasip1:
+// call_indirect mit dem Tabellenindex, win32: Code-Adresse). Index ist ein
+// Hilfswert, der vor den Argumenten berechnet wird.
 type CallIndirect struct {
 	Sig   *FuncSig
 	Index Expr
@@ -614,6 +621,10 @@ type Module struct {
 	// Index i+1, Index 0 ist nil. Ein Eintrag mit Host ist der Import selbst
 	// (external-Routine) und steht nicht in Funcs.
 	Table []*Func
+	// CodeRefs sind die Adressen der prozeduralen Werte im Datensegment
+	// (typisierte Konstanten, initialisierte Variablen, VMTs): Dort steht
+	// der Tabellenindex, den win32 durch die Code-Adresse ersetzt.
+	CodeRefs []int64
 	// Sigs sind die Signaturen indirekter Aufrufe, nach SigKey.
 	Sigs map[string]*FuncSig
 }

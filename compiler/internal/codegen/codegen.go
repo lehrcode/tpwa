@@ -521,6 +521,8 @@ func (fg *funcGen) expr(e ir.Expr) {
 	switch e := e.(type) {
 	case ir.IntConst:
 		c.I32Const(e.V)
+	case ir.FuncRef:
+		c.I32Const(e.Index)
 	case ir.Int64Const:
 		c.I64Const(e.V)
 	case ir.FloatConst:

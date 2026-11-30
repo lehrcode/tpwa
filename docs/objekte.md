@@ -170,7 +170,8 @@ dürfen auch auf typisierten Konstanten aufgerufen werden.
   einführt; Nachfahren hängen ihre Felder dahinter an.
 - Die VMT liegt schreibgeschützt am Anfang des Datensegments: Größe der
   Instanz, negierte Größe, danach je virtueller Methode ein Index in die
-  Funktionstabelle, Vorfahren zuerst, neue virtuelle Methoden angehängt.
+  Funktionstabelle (unter `win32` die Code-Adresse), Vorfahren zuerst, neue
+  virtuelle Methoden angehängt.
 - Virtuelle Methoden eines Typs, dessen Konstruktor das Programm nie
   aufruft, kommen nicht ins Modul.
 

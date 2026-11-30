@@ -6,7 +6,6 @@ import (
 	stdpe "debug/pe"
 	"errors"
 	"slices"
-	"strings"
 	"testing"
 	"testing/fstest"
 )
@@ -84,15 +83,5 @@ func TestWin32SymbolAndImports(t *testing.T) {
 	}
 	if f.Machine != stdpe.IMAGE_FILE_MACHINE_I386 {
 		t.Errorf("Machine %x", f.Machine)
-	}
-}
-
-// Was die Teilmenge noch nicht kann (hier Real), ergibt Error 902 mit
-// Verweis auf Etappe 24.
-func TestWin32Unsupported(t *testing.T) {
-	_, err := buildWin32(t, "program P;\nvar R: Real;\nbegin R := 1.5; if R > 1 then Halt(1) end.\n")
-	var d *Diagnostic
-	if !errors.As(err, &d) || d.Code != 902 || !strings.Contains(d.Msg, "Etappe 24") {
-		t.Errorf("err = %v, want Error 902 mit Etappe 24", err)
 	}
 }

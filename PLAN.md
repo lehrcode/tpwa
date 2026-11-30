@@ -292,6 +292,7 @@ festgelegt wurde, gilt weiter, soweit die Abschnitte oben oder
 | 22 | Objekte im Stil von Turbo Pascal 5.5/6.0 | 0.6.0 |
 | 22a | Kompatibilität mit Turbo Pascal 6.0 | 0.6.0 |
 | 23 | Ziel `win32`: Backend-Gerüst, Encoder, PE – erstes `.exe` | 0.7.0 |
+| 24 | Ziel `win32`: vollständiger Codegenerator | 0.7.0 |
 
 ### Etappen 23–26: Natives Ziel `win32` (x86-32, PE)
 
@@ -393,36 +394,14 @@ Prüfungen: `nil` und Schreiben in die ersten 64 KB wie bisher (Windows
 hält sie ohnehin frei); `PChar`-Literale und VMTs liegen in `.rdata`, ein
 Schreibversuch wird vom Betriebssystem abgefangen (216).
 
-#### Etappe 24: Vollständiger Codegenerator
-
-- Registerzuteilung nach TinyCC-Art: Wertestapel, Werte erst bei Bedarf in
-  Register (`eax`, `ecx`, `edx`, `ebx`, `esi`, `edi`), Ausweichen in
-  Frame-Slots; `ebp` als Frame-Zeiger.
-- Interne Aufrufkonvention (frei wählbar, im Code dokumentieren): Argumente
-  über den Stack, Static Link als versteckter erster Parameter, Ergebnis
-  in `eax` (`i32`), `edx:eax` (`i64`), `xmm0` (`f32`/`f64`).
-- `Int64` auf Registerpaaren (`add`/`adc`, `sub`/`sbb`, Vergleiche über
-  beide Hälften, Schieben mit `shld`/`shrd`); Multiplikation, Division und
-  Rest über eingebaute Hilfsroutinen, die der Codegenerator selbst erzeugt
-  (wie `__alldiv`/`__allrem` bei MSVC).
-- Gleitkomma mit SSE2 (`addsd`, `cvtsi2sd`, `cvttsd2si`, `sqrtsd` …);
-  Rundungsarten, die SSE2 nicht direkt kann (`Round`, `Int`, `Frac`,
-  `Floor`-artige IR-Operationen), über Hilfsroutinen; `Int64` ↔ `f64`
-  über `fild`/`fistp`.
-- Mengen mit SSE2 (`movdqu`, `pand`, `por`, `pandn`, `pxor`,
-  Gleichheit über `pcmpeqb`/`pmovmskb`), `in` über `bt`.
-- Prozedurvariablen und virtuelle Methoden (Etappe 22): Seit Etappe 23
-  rufen beide über die Funktionstabelle in `.rdata` (Index → Code-Adresse,
-  `call reg`); ob prozedurale Werte zu echten Code-Adressen werden, hier
-  entscheiden (dann ändert sich auch die IR, siehe docs/etappen.md,
-  Etappe 23). `nil` → 216.
-- `Copy`/`Fill` mit `rep movsb`/`rep stosb`.
-- **Fertig, wenn:** alle Testprogramme aus `testdata`, die nur Konsole und
-  Arithmetik brauchen, unter `win32` dieselbe Ausgabe liefern wie unter
-  `wasip1` (Harness-Zweig `TestProgramsWin32`, läuft unter Windows und
-  unter Linux mit Wine, sonst übersprungen).
-
 #### Etappe 25: Windows-Schicht der Laufzeit und `external` für DLLs
+
+- Seit Etappe 24 ist die interne Aufrufkonvention mit `stdcall`
+  verträglich (Ergebnis in `eax`/`edx:eax`/`ST0`, `ebx`/`esi`/`edi`
+  gesichert) und prozedurale Werte sind Code-Adressen: Eigene Routinen der
+  obersten Ebene mit `stdcall` taugen ohne Hülle als Rückruf.
+- Die Testprogramme in `win32Skip` (`win32_test.go`) mit Dateien, Unit
+  `Dos`, `ParamStr` und Umgebung laufen danach auch unter `win32`.
 
 - `external` unter `win32`: `external 'kernel32.dll' name 'WriteFile'`
   erzeugt einen Eintrag in der Importtabelle; der Modulname ist der

@@ -383,7 +383,7 @@ func (s *fnState) builtin(at ast.Node, b *types.Builtin, args []ast.Expr) Expr {
 		return nil
 	case check.BAddr, check.BOfs:
 		if p := s.l.info.ProcRefs[args[0]]; p != nil {
-			return IntConst{V: s.l.tableIndex(p)}
+			return FuncRef{Index: s.l.tableIndex(p)}
 		}
 		if _, ok := s.typeOf(args[0]).(*types.ProcType); ok && b.ID == check.BAddr {
 			return s.procValue(args[0])

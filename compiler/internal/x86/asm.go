@@ -1,7 +1,8 @@
 // Package x86 erzeugt 32-Bit-x86-Maschinencode aus der IR (Ziel win32,
-// Etappe 23): einen Encoder für die benutzten Befehle (asm.go) und den
-// Codegenerator (gen.go). Er kennt kein Dateiformat; das Ergebnis ist ein
-// neutrales obj.File, das das Paket pe als .exe schreibt.
+// Etappen 23 und 24): einen Encoder für die benutzten Befehle (asm.go) und
+// den Codegenerator (gen.go, vstack.go, expr.go, instr.go, runtime.go).
+// Er kennt kein Dateiformat; das Ergebnis ist ein neutrales obj.File, das
+// das Paket pe als .exe schreibt.
 package x86
 
 import (
@@ -29,11 +30,13 @@ var regNames = [...]string{"eax", "ecx", "edx", "ebx", "esp", "ebp", "esi", "edi
 func (r Reg) String() string { return regNames[r] }
 
 // Mem ist ein Speicheroperand [Base+Disp] oder, ohne Base, [Disp] (absolute
-// Adresse).
+// Adresse). Mit Sym ist Disp relativ zu einem Symbol, das erst das
+// Dateiformat auflöst (Relocation, z. B. Konstanten in .rdata).
 type Mem struct {
 	Base    Reg
 	HasBase bool
 	Disp    int32
+	Sym     string
 }
 
 // At ist [r+disp].
@@ -41,6 +44,12 @@ func At(r Reg, disp int32) Mem { return Mem{Base: r, HasBase: true, Disp: disp} 
 
 // Abs ist [addr].
 func Abs(addr int32) Mem { return Mem{Disp: addr} }
+
+// SymAt ist [sym+disp].
+func SymAt(sym string, disp int32) Mem { return Mem{Disp: disp, Sym: sym} }
+
+// Off liefert den Operanden um d Byte verschoben.
+func (m Mem) Off(d int32) Mem { m.Disp += d; return m }
 
 // Cond ist eine Bedingung für Jcc und SETcc.
 type Cond uint8
@@ -57,6 +66,8 @@ const (
 	CondA  Cond = 0x7
 	CondS  Cond = 0x8
 	CondNS Cond = 0x9
+	CondP  Cond = 0xA // Parität (ucomisd: ungeordnet, NaN)
+	CondNP Cond = 0xB
 	CondL  Cond = 0xC // kleiner (mit Vorzeichen)
 	CondGE Cond = 0xD
 	CondLE Cond = 0xE
@@ -70,6 +81,8 @@ type Alu uint8
 const (
 	ADD Alu = 0
 	OR  Alu = 1
+	ADC Alu = 2
+	SBB Alu = 3
 	AND Alu = 4
 	SUB Alu = 5
 	XOR Alu = 6
@@ -81,6 +94,7 @@ type Shift uint8
 
 // Schiebeoperationen (Wert = /digit).
 const (
+	RCL Shift = 2
 	SHL Shift = 4
 	SHR Shift = 5
 	SAR Shift = 7
@@ -109,7 +123,13 @@ type Label int
 type fixup struct {
 	at    int // Stelle der 4 Bytes
 	label Label
+	abs   bool // Stelle der Marke im Code statt Abstand (mit Relocation TextSym)
 }
+
+// TextSym ist das Symbol der Relocations auf den Code selbst (Adressen von
+// Marken, z. B. Routinen als prozedurale Werte); der Wert an der Stelle ist
+// der Abstand ab dem Anfang des Codes.
+const TextSym = "$text"
 
 // Asm sammelt Maschinencode.
 type Asm struct {
@@ -143,6 +163,10 @@ func (a *Asm) Finish() error {
 		if to < 0 {
 			return fmt.Errorf("x86: Marke %d nicht gesetzt", f.label)
 		}
+		if f.abs {
+			binary.LittleEndian.PutUint32(a.B[f.at:], uint32(to))
+			continue
+		}
 		binary.LittleEndian.PutUint32(a.B[f.at:], uint32(int32(to-(f.at+4))))
 	}
 	a.fixups = nil
@@ -165,11 +189,14 @@ func (a *Asm) modrm(reg byte, m Mem) int {
 		a.byte1(0x05 | reg<<3) // mod 00, rm 101: [disp32]
 		at := len(a.B)
 		a.imm32(m.Disp)
+		a.symReloc(at, m)
 		return at
 	}
 	base := byte(m.Base)
 	var mod byte
 	switch {
+	case m.Sym != "":
+		mod = 2
 	case m.Disp == 0 && m.Base != EBP:
 		mod = 0
 	case fitsInt8(m.Disp):
@@ -187,9 +214,16 @@ func (a *Asm) modrm(reg byte, m Mem) int {
 	case 2:
 		at := len(a.B)
 		a.imm32(m.Disp)
+		a.symReloc(at, m)
 		return at
 	}
 	return -1
+}
+
+func (a *Asm) symReloc(at int, m Mem) {
+	if m.Sym != "" {
+		a.Relocs = append(a.Relocs, Reloc{Off: at, Kind: Abs32, Sym: m.Sym})
+	}
 }
 
 // modrmReg schreibt ModRM für zwei Register (mod 11).
@@ -244,6 +278,20 @@ func (a *Asm) StoreI(m Mem, v int32) {
 	a.imm32(v)
 }
 
+// StoreI8 ist mov byte [m], imm8.
+func (a *Asm) StoreI8(m Mem, v int8) {
+	a.byte1(0xC6)
+	a.modrm(0, m)
+	a.byte1(byte(v))
+}
+
+// StoreI16 ist mov word [m], imm16.
+func (a *Asm) StoreI16(m Mem, v int16) {
+	a.byte1(0x66, 0xC7)
+	a.modrm(0, m)
+	a.imm16(uint16(v))
+}
+
 // Movzx8 ist movzx r, byte [m]; Movsx8, Movzx16, Movsx16 entsprechend.
 func (a *Asm) Movzx8(r Reg, m Mem) { a.byte1(0x0F, 0xB6); a.modrm(byte(r), m) }
 
@@ -276,6 +324,9 @@ func (a *Asm) PushR(r Reg) { a.byte1(0x50 + byte(r)) }
 
 // PopR ist pop r.
 func (a *Asm) PopR(r Reg) { a.byte1(0x58 + byte(r)) }
+
+// PushM ist push dword [m].
+func (a *Asm) PushM(m Mem) { a.byte1(0xFF); a.modrm(6, m) }
 
 // PushI ist push imm (imm8 mit Vorzeichen, sonst imm32).
 func (a *Asm) PushI(v int32) {
@@ -311,6 +362,72 @@ func (a *Asm) AluRI(op Alu, r Reg, v int32) {
 
 // Imul ist imul dst, src.
 func (a *Asm) Imul(dst, src Reg) { a.byte1(0x0F, 0xAF); a.modrmReg(byte(dst), byte(src)) }
+
+// AluRM ist op r, dword [m].
+func (a *Asm) AluRM(op Alu, r Reg, m Mem) { a.byte1(byte(op)<<3 | 0x03); a.modrm(byte(r), m) }
+
+// ImulRM ist imul r, dword [m].
+func (a *Asm) ImulRM(r Reg, m Mem) { a.byte1(0x0F, 0xAF); a.modrm(byte(r), m) }
+
+// ImulRRI ist imul dst, src, imm.
+func (a *Asm) ImulRRI(dst, src Reg, v int32) {
+	if fitsInt8(v) {
+		a.byte1(0x6B)
+		a.modrmReg(byte(dst), byte(src))
+		a.byte1(byte(int8(v)))
+		return
+	}
+	a.byte1(0x69)
+	a.modrmReg(byte(dst), byte(src))
+	a.imm32(v)
+}
+
+// MulM ist mul dword [m] (edx:eax = eax * [m], ohne Vorzeichen).
+func (a *Asm) MulM(m Mem) { a.byte1(0xF7); a.modrm(4, m) }
+
+// Div ist div r (edx:eax / r ohne Vorzeichen).
+func (a *Asm) Div(r Reg) { a.byte1(0xF7); a.modrmReg(6, byte(r)) }
+
+// IdivM ist idiv dword [m].
+func (a *Asm) IdivM(m Mem) { a.byte1(0xF7); a.modrm(7, m) }
+
+// ShiftRI ist shl/shr/sar/rcl r, n.
+func (a *Asm) ShiftRI(op Shift, r Reg, n uint8) {
+	if n == 1 {
+		a.byte1(0xD1)
+		a.modrmReg(byte(op), byte(r))
+		return
+	}
+	a.byte1(0xC1)
+	a.modrmReg(byte(op), byte(r))
+	a.byte1(n)
+}
+
+// Shld ist shld dst, src, cl.
+func (a *Asm) Shld(dst, src Reg) { a.byte1(0x0F, 0xA5); a.modrmReg(byte(src), byte(dst)) }
+
+// Shrd ist shrd dst, src, cl.
+func (a *Asm) Shrd(dst, src Reg) { a.byte1(0x0F, 0xAD); a.modrmReg(byte(src), byte(dst)) }
+
+// ShldI ist shld dst, src, n.
+func (a *Asm) ShldI(dst, src Reg, n uint8) {
+	a.byte1(0x0F, 0xA4)
+	a.modrmReg(byte(src), byte(dst))
+	a.byte1(n)
+}
+
+// ShrdI ist shrd dst, src, n.
+func (a *Asm) ShrdI(dst, src Reg, n uint8) {
+	a.byte1(0x0F, 0xAC)
+	a.modrmReg(byte(src), byte(dst))
+	a.byte1(n)
+}
+
+// TestRI ist test r, imm32.
+func (a *Asm) TestRI(r Reg, v int32) { a.byte1(0xF7); a.modrmReg(0, byte(r)); a.imm32(v) }
+
+// TestMR ist test dword [m], r.
+func (a *Asm) TestMR(m Mem, r Reg) { a.byte1(0x85); a.modrm(byte(r), m) }
 
 // Cdq erweitert eax mit Vorzeichen nach edx:eax.
 func (a *Asm) Cdq() { a.byte1(0x99) }
@@ -354,28 +471,37 @@ func (a *Asm) Call(l Label) { a.byte1(0xE8); a.rel32(l) }
 func (a *Asm) CallR(r Reg) { a.byte1(0xFF); a.modrmReg(2, byte(r)) }
 
 // CallSym ist call dword [sym] (Import über die Importadressentabelle).
-func (a *Asm) CallSym(sym string) {
-	a.byte1(0xFF)
-	at := a.modrm(2, Abs(0))
-	a.Relocs = append(a.Relocs, Reloc{Off: at, Kind: Abs32, Sym: sym})
-}
+func (a *Asm) CallSym(sym string) { a.CallM(SymAt(sym, 0)) }
 
 // JmpSym ist jmp dword [sym] (Sprungstelle zu einem Import).
-func (a *Asm) JmpSym(sym string) {
-	a.byte1(0xFF)
-	at := a.modrm(4, Abs(0))
-	a.Relocs = append(a.Relocs, Reloc{Off: at, Kind: Abs32, Sym: sym})
+func (a *Asm) JmpSym(sym string) { a.byte1(0xFF); a.modrm(4, SymAt(sym, 0)) }
+
+// CallM ist call dword [m].
+func (a *Asm) CallM(m Mem) { a.byte1(0xFF); a.modrm(2, m) }
+
+// JmpR ist jmp r.
+func (a *Asm) JmpR(r Reg) { a.byte1(0xFF); a.modrmReg(4, byte(r)) }
+
+// PatchJmp schreibt an die Stelle at (5 freigehaltene Bytes) jmp rel32 zur
+// Marke.
+func (a *Asm) PatchJmp(at int, l Label) {
+	a.B[at] = 0xE9
+	a.fixups = append(a.fixups, fixup{at: at + 1, label: l})
 }
 
-// LoadSym ist mov r, dword [sym+disp] mit einer absoluten Relocation
-// (Funktionstabelle).
-func (a *Asm) LoadSym(r Reg, base Reg, sym string, disp int32) {
-	// mov r, [base*4 + disp32]: SIB mit Index base, Skalierung 4, ohne Basis
-	a.byte1(0x8B, byte(r)<<3|0x04, 0x80|byte(base)<<3|0x05)
+// labelAbs schreibt die Adresse der Marke als imm32 (Relocation TextSym).
+func (a *Asm) labelAbs(l Label) {
 	at := len(a.B)
-	a.imm32(disp)
-	a.Relocs = append(a.Relocs, Reloc{Off: at, Kind: Abs32, Sym: sym})
+	a.fixups = append(a.fixups, fixup{at: at, label: l, abs: true})
+	a.Relocs = append(a.Relocs, Reloc{Off: at, Kind: Abs32, Sym: TextSym})
+	a.imm32(0)
 }
+
+// MovRLabel ist mov r, Adresse der Marke.
+func (a *Asm) MovRLabel(r Reg, l Label) { a.byte1(0xB8 + byte(r)); a.labelAbs(l) }
+
+// PushLabel ist push Adresse der Marke.
+func (a *Asm) PushLabel(l Label) { a.byte1(0x68); a.labelAbs(l) }
 
 // Ret ist ret bzw. ret n (Aufgerufener räumt n Byte Argumente ab).
 func (a *Asm) Ret(n uint16) {
@@ -399,5 +525,100 @@ func (a *Asm) Cld() { a.byte1(0xFC) }
 // Std setzt das Richtungsflag.
 func (a *Asm) Std() { a.byte1(0xFD) }
 
+// Nop5 ist ein Leerbefehl mit 5 Byte (nopl [eax+eax*1+0]).
+func (a *Asm) Nop5() { a.byte1(0x0F, 0x1F, 0x44, 0x00, 0x00) }
+
 // Ud2 löst eine Ausnahme „ungültiger Befehl“ aus.
 func (a *Asm) Ud2() { a.byte1(0x0F, 0x0B) }
+
+// ---------------------------------------------------------------------------
+// SSE2
+
+// XReg ist ein SSE-Register.
+type XReg uint8
+
+// SSE-Register.
+const (
+	XMM0 XReg = iota
+	XMM1
+	XMM2
+	XMM3
+	XMM4
+	XMM5
+	XMM6
+	XMM7
+)
+
+// SSE ist ein SSE-Befehl: Präfix (F2, F3, 66) und Opcode hinter 0F.
+type SSE uint16
+
+// SSE-Befehle. Mit „st“ die Richtung Register → Speicher.
+const (
+	MOVSD     SSE = 0xF210 // xmm ← xmm/m64
+	MOVSDst   SSE = 0xF211 // m64 ← xmm
+	MOVSS     SSE = 0xF310 // xmm ← m32
+	MOVSSst   SSE = 0xF311 // m32 ← xmm
+	SQRTSD    SSE = 0xF251
+	ADDSD     SSE = 0xF258
+	MULSD     SSE = 0xF259
+	CVTSD2SS  SSE = 0xF25A
+	CVTSS2SD  SSE = 0xF35A
+	SUBSD     SSE = 0xF25C
+	DIVSD     SSE = 0xF25E
+	CVTSI2SD  SSE = 0xF22A // xmm ← r/m32
+	CVTTSD2SI SSE = 0xF22C // r32 ← xmm/m64
+	UCOMISD   SSE = 0x662E
+	ANDPD     SSE = 0x6654
+	XORPD     SSE = 0x6657
+	MOVDQU    SSE = 0xF36F // xmm ← m128
+	MOVDQUst  SSE = 0xF37F // m128 ← xmm
+	PCMPEQB   SSE = 0x6674
+	PMOVMSKB  SSE = 0x66D7 // r32 ← xmm
+	PAND      SSE = 0x66DB
+	PANDN     SSE = 0x66DF // xmm = (not xmm) and xmm/m128
+	POR       SSE = 0x66EB
+	PXOR      SSE = 0x66EF
+)
+
+// SseRR ist op reg, rm mit zwei Registern (je nach Befehl xmm oder r32).
+func (a *Asm) SseRR(op SSE, reg, rm uint8) {
+	a.byte1(byte(op>>8), 0x0F, byte(op))
+	a.modrmReg(reg, rm)
+}
+
+// SseRM ist op reg, [m] bzw. op [m], reg.
+func (a *Asm) SseRM(op SSE, reg uint8, m Mem) {
+	a.byte1(byte(op>>8), 0x0F, byte(op))
+	a.modrm(reg, m)
+}
+
+// ---------------------------------------------------------------------------
+// x87 (nur für Umwandlungen zwischen Int64/Comp und Double und für
+// Ergebnisse von Gleitkommafunktionen in ST0)
+
+// X87 ist ein x87-Befehl mit Speicheroperand: Opcode und /digit.
+type X87 uint16
+
+// x87-Befehle.
+const (
+	FLD32   X87 = 0xD900
+	FSTP32  X87 = 0xD903
+	FLDCW   X87 = 0xD905
+	FNSTCW  X87 = 0xD907
+	FLD64   X87 = 0xDD00
+	FSTP64  X87 = 0xDD03
+	FILD64  X87 = 0xDF05
+	FISTP64 X87 = 0xDF07
+)
+
+// X87M ist op [m].
+func (a *Asm) X87M(op X87, m Mem) {
+	a.byte1(byte(op >> 8))
+	a.modrm(byte(op&7), m)
+}
+
+// FstpST0 verwirft ST0 (fstp st(0)).
+func (a *Asm) FstpST0() { a.byte1(0xDD, 0xD8) }
+
+// Frndint rundet ST0 nach dem Rundungsmodus.
+func (a *Asm) Frndint() { a.byte1(0xD9, 0xFC) }

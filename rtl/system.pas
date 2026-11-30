@@ -120,6 +120,7 @@ function WriteFile(Handle, Buf, Len, Done, Overlapped: LongInt): LongInt; extern
 function ReadFile(Handle, Buf, Len, Done, Overlapped: LongInt): LongInt; external 'kernel32.dll' name 'ReadFile';
 function VirtualAlloc(Addr, Size, AllocType, Protect: LongInt): LongInt; external 'kernel32.dll' name 'VirtualAlloc';
 procedure WinSleep(MS: LongInt); external 'kernel32.dll' name 'Sleep';
+function GetLastError: LongInt; external 'kernel32.dll' name 'GetLastError';
 procedure _ProcExit(Code: LongInt); external 'kernel32.dll' name 'ExitProcess';
 
 const
@@ -1205,7 +1206,11 @@ begin
   SysRead := 0;
   Done := 0;
   if ReadFile(OsHandle(Fd), Buf, Len, LongInt(@Done), 0) = 0 then
-    SysRead := 29   { EIO; auch das Ende einer Pipe }
+    case GetLastError of
+      38, 109: ;      { ERROR_HANDLE_EOF, ERROR_BROKEN_PIPE: Ende der Eingabe }
+    else
+      SysRead := 29   { EIO }
+    end
 end;
 {$ELSE}
 function SysWrite(Fd, Buf, Len: LongInt; var Done: LongInt): LongInt;

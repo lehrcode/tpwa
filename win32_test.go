@@ -18,43 +18,73 @@ import (
 	"github.com/lehrcode/tpwa/compiler"
 )
 
-// win32Dirs sind die Testprogramme, die der win32-Codegenerator schon kann
-// (Etappe 23: Teilmenge; Etappe 24 nimmt alle dazu).
-var win32Dirs = []string{"etappe23"}
+// win32Skip sind Testprogramme, die unter win32 noch nicht laufen, mit
+// dem Grund (Etappe 25: Dateien, Unit Dos, Argumente, Umgebung; Etappe 26:
+// Laufzeitfehlermeldungen). Programme mit .args, .env oder einem
+// Laufzeitfehler in der .out werden ohnehin übersprungen.
+var win32Skip = map[string]string{
+	"etappe6/ioresult":       datei,
+	"etappe6/textdatei":      datei,
+	"etappe6/typdatei":       datei,
+	"etappe6/verzeichnis":    datei,
+	"etappe6/parameter":      "ParamStr(0) (Etappe 25)",
+	"etappe7/datum":          "Unit Dos: Uhr (Etappe 25)",
+	"etappe11/dateien":       datei,
+	"etappe11/filemode":      datei,
+	"etappe11/verzeichnisse": datei,
+	"etappe14/datei":         datei,
+	"etappe14/ganzzahl16":    datei,
+	"etappe15/fattr":         datei,
+	"etappe15/fexpand":       datei,
+	"etappe15/findfirst":     datei,
+	"etappe15/fsearch":       datei,
+	"etappe15/ftime":         datei,
+	"etappe16/exithalt2":     "Exit-Prozeduren nach Laufzeitfehlern (Etappe 26)",
+	"etappe16/exitstumm":     "Exit-Prozeduren nach Laufzeitfehlern (Etappe 26)",
+	"etappe17/comp":          datei,
+	"etappe17/extern":        "Test-Importe des Hosts (nur wasip1)",
+	"etappe20/gojsimport":    "Test-Importe des Hosts (nur wasip1)",
+	"etappe20/zielsymbol":    "Zielsymbol WASIP1",
+	"etappe22a/textbuf":      datei,
+}
 
-// TestProgramsWin32 übersetzt die Testprogramme aus win32Dirs für das Ziel
-// win32, startet die .exe und vergleicht Ausgabe und Exit-Code mit derselben
-// *.out wie unter wasip1. Gestartet wird direkt (Windows, WSL mit Interop),
-// sonst mit Wine; ohne beides wird der Test übersprungen.
+const datei = "Dateien und Verzeichnisse (Etappe 25)"
+
+// TestProgramsWin32 übersetzt die Testprogramme unter testdata/ (alle mit
+// einer *.out) für das Ziel win32, startet die .exe und vergleicht Ausgabe
+// und Exit-Code mit derselben *.out wie unter wasip1. Gestartet wird direkt
+// (Windows, WSL mit Interop), sonst mit Wine; ohne beides wird der Test
+// übersprungen.
 func TestProgramsWin32(t *testing.T) {
 	run := exeRunner(t)
 	fsys := os.DirFS("testdata")
-	var cases []string
-	for _, dir := range win32Dirs {
-		matches, err := fs.Glob(fsys, dir+"/*.pas")
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, m := range matches {
-			if exists(fsys, strings.TrimSuffix(m, ".pas")+".out") {
-				cases = append(cases, m)
-			}
-		}
+	cases, err := harness{fsys: fsys}.cases()
+	if err != nil {
+		t.Fatal(err)
 	}
-	if len(cases) == 0 {
-		t.Fatal("keine Testprogramme für win32")
-	}
+	n := 0
 	for _, c := range cases {
-		t.Run(strings.TrimSuffix(c, ".pas"), func(t *testing.T) {
+		base := strings.TrimSuffix(c, ".pas")
+		want, err := fs.ReadFile(fsys, base+".out")
+		if err != nil {
+			continue // Compilerfehler (*.err): keine Ausgabe zu vergleichen
+		}
+		n++
+		t.Run(base, func(t *testing.T) {
+			switch {
+			case win32Skip[base] != "":
+				t.Skip(win32Skip[base])
+			case exists(fsys, base+".args"), exists(fsys, base+".env"):
+				t.Skip("Argumente und Umgebung (Etappe 25)")
+			case strings.Contains(string(want), "Runtime error"):
+				t.Skip("Laufzeitfehlermeldung (Etappe 26)")
+			}
 			res, err := compiler.Compile(t.Context(), c, compiler.Options{Target: compiler.TargetWin32, FS: fsys})
 			if err != nil {
 				t.Fatal(err)
 			}
-			want, err := fs.ReadFile(fsys, strings.TrimSuffix(c, ".pas")+".out")
-			if err != nil {
-				t.Fatal(err)
-			}
-			got, err := run(t, res.Exe)
+			in, _ := fs.ReadFile(fsys, base+".in")
+			got, err := run(t, res.Exe, in)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -63,9 +93,30 @@ func TestProgramsWin32(t *testing.T) {
 			}
 		})
 	}
+	if n == 0 {
+		t.Fatal("keine Testprogramme für win32")
+	}
 }
 
-type runExe func(t *testing.T, exe []byte) (string, error)
+// TestCompileWin32 übersetzt alle Testprogramme mit *.out für win32, auch
+// ohne Windows oder Wine: Der Codegenerator kann jedes davon.
+func TestCompileWin32(t *testing.T) {
+	fsys := os.DirFS("testdata")
+	cases, err := harness{fsys: fsys}.cases()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range cases {
+		if !exists(fsys, strings.TrimSuffix(c, ".pas")+".out") {
+			continue
+		}
+		if _, err := compiler.Compile(t.Context(), c, compiler.Options{Target: compiler.TargetWin32, FS: fsys}); err != nil {
+			t.Errorf("%s: %v", c, err)
+		}
+	}
+}
+
+type runExe func(t *testing.T, exe, stdin []byte) (string, error)
 
 var (
 	exeOnce sync.Once
@@ -116,7 +167,7 @@ func exeRunner(t *testing.T) runExe {
 	if exeHow == nil {
 		t.Skip("win32: " + exeWhy)
 	}
-	return func(t *testing.T, exe []byte) (string, error) {
+	return func(t *testing.T, exe, stdin []byte) (string, error) {
 		dir := t.TempDir()
 		path := filepath.Join(dir, "prog.exe")
 		if err := os.WriteFile(path, exe, 0o755); err != nil {
@@ -130,6 +181,7 @@ func exeRunner(t *testing.T) runExe {
 		cmd.Env = append(os.Environ(), "WINEDEBUG=-all")
 		var out bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &out, &out
+		cmd.Stdin = bytes.NewReader(stdin)
 		err := cmd.Run()
 		code := 0
 		var ee *exec.ExitError
