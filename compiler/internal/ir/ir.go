@@ -585,9 +585,11 @@ func (f *Func) String() string {
 	return b.String()
 }
 
-// DataBase ist die Adresse des Datensegments; darunter liegt die freie
-// Seite für nil (PLAN.md, Speicheraufteilung).
-const DataBase = 65536
+// DefaultDataBase ist die Adresse des Datensegments unter wasip1; darunter
+// liegt die freie Seite für nil (PLAN.md, Speicheraufteilung). Andere Ziele
+// geben ihre Adresse über Options.DataBase vor (win32: Anfang des
+// Datenabschnitts der .exe, Etappe 23).
+const DefaultDataBase = 65536
 
 // Module ist das übersetzte Programm.
 type Module struct {
@@ -595,7 +597,10 @@ type Module struct {
 	Funcs   []*Func  // alle Funktionen; Main ist enthalten
 	Main    *Func
 	Globals []*Var // im Datensegment bzw. BSS, Offset = absolute Adresse
-	Data    []byte // Inhalt des Datensegments ab DataBase (initialisierte Daten)
+	// DataBase ist die Adresse des Datensegments (Options.DataBase); alle
+	// Adressen von Daten stehen als absolute Konstanten in der IR.
+	DataBase int64
+	Data     []byte // Inhalt des Datensegments ab DataBase (initialisierte Daten)
 	// BSS: nicht initialisierte globale Variablen ab BSSBase (hinter Data,
 	// auf 16 ausgerichtet), BSSSize Byte. Sie stehen nicht im Modul; frischer
 	// WASM-Speicher ist ohnehin 0.

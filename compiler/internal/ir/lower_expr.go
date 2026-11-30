@@ -484,10 +484,28 @@ func (s *fnState) place(e ast.Expr) Expr { return s.placeW(e, false) }
 // auf Adresse < RoEnd (nil und PChar-Literale), jeweils Runtime error 216.
 func (s *fnState) checkPtr(p Expr, write bool) {
 	if write {
-		s.check(Bin{Op: LtI, X: p, Y: IntConst{V: int32(s.l.roEnd)}}, ErrNilPointer)
+		s.check(s.readOnly(p), ErrNilPointer)
 		return
 	}
 	s.check(Un{Op: EqzI, X: p}, ErrNilPointer)
+}
+
+// readOnly ist ungleich 0, wenn die Adresse p nicht beschrieben werden darf:
+// die freie Seite ab 0 und die PChar-Literale und VMTs am Anfang des
+// Datensegments. Unter wasip1 liegt alles andere darüber (p < RoEnd); unter
+// win32 liegen Stack und Heap auch unterhalb des Datensegments, dann gilt
+// p < 64 KB oder DataBase <= p < RoEnd (Etappe 23). p muss ein Hilfswert
+// oder eine Konstante sein.
+func (s *fnState) readOnly(p Expr) Expr {
+	roEnd := IntConst{V: int32(s.l.roEnd)}
+	if s.l.m.DataBase == DefaultDataBase {
+		return Bin{Op: LtI, X: p, Y: roEnd}
+	}
+	return Bin{Op: OrI,
+		X: Bin{Op: LtI, X: p, Y: IntConst{V: DefaultDataBase}},
+		Y: Bin{Op: AndI,
+			X: Bin{Op: GeI, X: p, Y: IntConst{V: int32(s.l.m.DataBase)}},
+			Y: Bin{Op: LtI, X: p, Y: roEnd}}}
 }
 
 // placeW ist place, mit write als Ziel eines Schreibzugriffs.

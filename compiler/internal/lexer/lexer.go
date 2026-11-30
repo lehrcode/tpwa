@@ -49,6 +49,7 @@ type Lexer struct {
 	cond      source.Conditionals
 	switches  map[byte]bool
 	stackSize int
+	appType   string // CONSOLE oder GUI aus {$APPTYPE}, sonst ""
 	typeMode  bool
 	prev      Kind
 }
@@ -97,6 +98,10 @@ func (l *Lexer) SetTypeMode(on bool) { l.typeMode = on }
 
 // StackSize liefert den ersten Wert der letzten {$M}-Direktive, sonst 0.
 func (l *Lexer) StackSize() int { return l.stackSize }
+
+// AppType liefert CONSOLE oder GUI aus der letzten {$APPTYPE}-Direktive
+// (wie Delphi, Etappe 23), sonst "".
+func (l *Lexer) AppType() string { return l.appType }
 
 func (l *Lexer) cur() *fileState { return l.files[len(l.files)-1] }
 
@@ -523,6 +528,12 @@ func (l *Lexer) directive(text string, pos source.Pos) error {
 			return bad("stack size above " + strconv.Itoa(max))
 		}
 		l.stackSize = v
+	case name == "APPTYPE":
+		t := strings.ToUpper(arg)
+		if t != "CONSOLE" && t != "GUI" {
+			return bad("CONSOLE or GUI expected")
+		}
+		l.appType = t
 	}
 	// Alle übrigen Direktiven werden ignoriert.
 	return nil

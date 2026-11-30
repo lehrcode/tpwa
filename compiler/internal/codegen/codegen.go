@@ -37,7 +37,7 @@ var GlobalExports = [...]string{"", "__rt_code", "__rt_file", "__rt_line", "__rt
 
 // Generate erzeugt das Binärmodul.
 //
-// Speicher (PLAN.md): Seite 0 bleibt frei, ab ir.DataBase liegt das
+// Speicher (PLAN.md): Seite 0 bleibt frei, ab m.DataBase liegt das
 // Datensegment (initialisierte Daten, im Modul), dahinter das BSS (nicht
 // initialisierte globale Variablen, nicht im Modul), danach der
 // Schatten-Stack, der von seinem Ende nach unten wächst, dahinter der Heap
@@ -84,7 +84,7 @@ func Generate(m *ir.Module, opts Options) []byte {
 	}
 	mod.NeedTable = len(m.Sigs) > 0
 
-	g.stackBase = types.AlignTo(max(ir.DataBase+int64(len(m.Data)), m.BSSBase+m.BSSSize), 16)
+	g.stackBase = types.AlignTo(max(m.DataBase+int64(len(m.Data)), m.BSSBase+m.BSSSize), 16)
 	g.stackTop = g.stackBase + types.AlignTo(m.StackSize, 16)
 	mod.MemMin = uint32((g.stackTop + 65535) / 65536)
 	i32 := func(v int64) wasm.Global {
@@ -92,7 +92,7 @@ func Generate(m *ir.Module, opts Options) []byte {
 	}
 	mod.Globals = []wasm.Global{i32(g.stackTop), i32(0), i32(0), i32(0), i32(0)}
 	if len(m.Data) > 0 {
-		mod.Data = []wasm.Data{{Offset: ir.DataBase, Bytes: m.Data}}
+		mod.Data = []wasm.Data{{Offset: uint32(m.DataBase), Bytes: m.Data}}
 	}
 
 	// Erst alle Frames anlegen, dann Code erzeugen: Zugriffe über den Static

@@ -1,4 +1,6 @@
-// Package compiler übersetzt Turbo-Pascal-5.0-Quelltext in ein WebAssembly-Modul.
+// Package compiler übersetzt Turbo-Pascal-6.0-Quelltext in ein
+// WebAssembly-Modul (Ziel wasip1) oder ein Windows-Programm (Ziel win32,
+// im Aufbau seit Etappe 23).
 //
 // Das Paket nutzt nur die Go-Standardbibliothek und baut auch mit GOOS=js und
 // GOOS=wasip1. Quelltexte werden ausschließlich über Options.FS gelesen, damit
@@ -49,7 +51,9 @@ import (
 	"github.com/lehrcode/tpwa/compiler/internal/ir"
 	"github.com/lehrcode/tpwa/compiler/internal/lexer"
 	"github.com/lehrcode/tpwa/compiler/internal/parser"
+	"github.com/lehrcode/tpwa/compiler/internal/pe"
 	"github.com/lehrcode/tpwa/compiler/internal/source"
+	"github.com/lehrcode/tpwa/compiler/internal/x86"
 	"github.com/lehrcode/tpwa/rtl"
 )
 
@@ -62,6 +66,12 @@ const (
 
 	// Deprecated: TargetWASI ist der alte Name von TargetWASIP1.
 	TargetWASI = TargetWASIP1
+
+	// TargetWin32 erzeugt ein Windows-Programm (PE32-.exe für x86, ab
+	// Windows 2000, SSE2). Im Aufbau: Etappe 23 übersetzt eine Teilmenge
+	// (32-Bit-Ganzzahlen, Kontrollfluss, Aufrufe, Konsolenausgabe); was
+	// fehlt, ergibt Error 902.
+	TargetWin32 Target = 1
 )
 
 // Options steuert die Übersetzung.
@@ -119,8 +129,10 @@ type Limits struct {
 
 // Result ist das Ergebnis einer erfolgreichen Übersetzung.
 type Result struct {
-	// Wasm ist das binäre WebAssembly-Modul.
+	// Wasm ist das binäre WebAssembly-Modul (Ziel wasip1).
 	Wasm []byte
+	// Exe ist das Windows-Programm (Ziel win32).
+	Exe []byte
 }
 
 // Diagnostic ist der Fehlertyp für Compilerfehler; er lässt sich mit errors.As
@@ -181,7 +193,7 @@ func compile(ctx context.Context, mainFile string, opts Options, emit bool) (res
 	if opts.FS == nil {
 		return nil, errors.New("compiler: Options.FS ist nil")
 	}
-	if opts.Target != TargetWASIP1 {
+	if opts.Target != TargetWASIP1 && opts.Target != TargetWin32 {
 		return nil, fmt.Errorf("compiler: unbekanntes Ziel %d", opts.Target)
 	}
 	if opts.StackSize < 0 {
@@ -197,7 +209,7 @@ func compile(ctx context.Context, mainFile string, opts Options, emit bool) (res
 		}
 	}
 	// Das Ziel ist als bedingtes Symbol WASIP1 definiert.
-	opts.Defines = append(append([]string{}, opts.Defines...), targetSymbol())
+	opts.Defines = append(append([]string{}, opts.Defines...), targetSymbol(opts.Target))
 	loader := source.NewLoader(opts.FS, opts.IncludePaths)
 	loader.MaxIncludes, loader.MaxSourceBytes = lim.MaxIncludes, lim.MaxSourceBytes
 	loader.MaxTokens, loader.MaxStackSize = lim.MaxTokens, lim.MaxStackSize
@@ -237,7 +249,11 @@ func compile(ctx context.Context, mainFile string, opts Options, emit bool) (res
 	if stack == 0 {
 		stack = 1 << 20
 	}
-	m, err := ir.Lower(prog, system, info, ir.Options{StackSize: stack, NoLines: opts.NoLines})
+	irOpts := ir.Options{StackSize: stack, NoLines: opts.NoLines}
+	if opts.Target == TargetWin32 {
+		irOpts.DataBase = pe.FirstSectionVA // .data ist der erste Abschnitt der .exe
+	}
+	m, err := ir.Lower(prog, system, info, irOpts)
 	if err != nil {
 		return nil, diagnostic(err)
 	}
@@ -245,6 +261,9 @@ func compile(ctx context.Context, mainFile string, opts Options, emit bool) (res
 	analysis.Prune(m)
 	if err := ctx.Err(); err != nil {
 		return nil, err
+	}
+	if opts.Target == TargetWin32 {
+		return compileWin32(m, lx.AppType())
 	}
 	wasm := codegen.Generate(m, codegen.Options{ForceFrame: opts.forceFrame, NoLines: opts.NoLines})
 	if opts.inspect != nil {
@@ -320,8 +339,30 @@ func loadUnits(ctx context.Context, file ast.File, loader *source.Loader, dir st
 	return units, embedded, nil
 }
 
-func targetSymbol() string {
+// targetSymbol ist das vordefinierte bedingte Symbol des Ziels.
+func targetSymbol(t Target) string {
+	if t == TargetWin32 {
+		return "WIN32"
+	}
 	return "WASIP1"
+}
+
+// compileWin32 erzeugt aus der IR eine .exe (Etappe 23): x86-Code als
+// obj.File, daraus PE32. appType ist CONSOLE, GUI oder leer ({$APPTYPE}).
+func compileWin32(m *ir.Module, appType string) (*Result, error) {
+	f, err := x86.Generate(m)
+	if err != nil {
+		return nil, diagnostic(err)
+	}
+	sub := uint16(pe.SubsystemConsole)
+	if appType == "GUI" {
+		sub = pe.SubsystemGUI
+	}
+	exe, err := pe.Write(f, pe.Options{Subsystem: sub, StackReserve: uint32(m.StackSize)})
+	if err != nil {
+		return nil, err
+	}
+	return &Result{Exe: exe}, nil
 }
 
 // parseSystem liest die System-Unit aus rtl.FS. Fehler darin sind Fehler des

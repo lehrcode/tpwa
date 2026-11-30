@@ -181,8 +181,8 @@ func TestTarget(t *testing.T) {
 	if !bytes.Equal(got.Wasm, want.Wasm) {
 		t.Error("TargetWASI liefert ein anderes Modul als TargetWASIP1")
 	}
-	if _, err := Compile(context.Background(), "p.pas", Options{FS: fsys, Target: Target(1)}); err == nil ||
+	if _, err := Compile(context.Background(), "p.pas", Options{FS: fsys, Target: Target(2)}); err == nil ||
 		!strings.Contains(err.Error(), "unbekanntes Ziel") {
-		t.Errorf("Target(1): err = %v, want Fehler „unbekanntes Ziel“", err)
+		t.Errorf("Target(2): err = %v, want Fehler „unbekanntes Ziel“", err)
 	}
 }

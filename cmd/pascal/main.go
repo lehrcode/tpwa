@@ -85,9 +85,9 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	)
 	fl.Var(&includes, "I", "Suchpfad für Units und {$I} (mehrfach möglich)")
 	fl.Var(&defines, "D", "Symbol wie {$DEFINE} setzen (mehrfach möglich)")
-	fl.StringVar(&target, "target", target, "Ziel-ABI: wasip1 oder wasi (Alias)")
+	fl.StringVar(&target, "target", target, "Ziel: wasip1, wasi (Alias) oder win32 (.exe, nur build und check)")
 	if cmd == "build" {
-		fl.StringVar(&out, "o", "", "Ausgabedatei (Standard: datei.wasm)")
+		fl.StringVar(&out, "o", "", "Ausgabedatei (Standard: datei.wasm bzw. datei.exe)")
 	}
 	if cmd != "check" {
 		fl.IntVar(&stack, "stack", 0, "Größe des Schatten-Stacks in Byte (0 = {$M} oder 1 MB)")
@@ -109,8 +109,14 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	switch target {
 	case "wasip1", "wasi":
 		opts.Target = compiler.TargetWASIP1
+	case "win32":
+		if cmd == "run" {
+			fmt.Fprintln(stderr, "pascal: run kann das Ziel win32 nicht ausführen; mit pascal build -target win32 bauen und die .exe direkt starten")
+			return 2
+		}
+		opts.Target = compiler.TargetWin32
 	default:
-		fmt.Fprintf(stderr, "pascal: unbekanntes Ziel %q (wasip1 oder wasi)\n", target)
+		fmt.Fprintf(stderr, "pascal: unbekanntes Ziel %q (wasip1, wasi oder win32)\n", target)
 		return 2
 	}
 	root, fsMain, fsIncludes, err := hostFS(mainFile, includes)
@@ -135,10 +141,14 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	}
 
 	if cmd == "build" {
-		if out == "" {
-			out = strings.TrimSuffix(mainFile, filepath.Ext(mainFile)) + ".wasm"
+		data, ext := res.Wasm, ".wasm"
+		if opts.Target == compiler.TargetWin32 {
+			data, ext = res.Exe, ".exe"
 		}
-		if err := os.WriteFile(out, res.Wasm, 0o644); err != nil {
+		if out == "" {
+			out = strings.TrimSuffix(mainFile, filepath.Ext(mainFile)) + ext
+		}
+		if err := os.WriteFile(out, data, 0o755); err != nil {
 			fmt.Fprintln(stderr, "pascal:", err)
 			return 1
 		}

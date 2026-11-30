@@ -19,6 +19,11 @@ Pascal-Testprogramme für den Test-Harness (`harness_test.go` im Wurzelverzeichn
   Dateizugriffe. Eigene `external`-Routinen bekommen ihre Test-Importe
   (Module `test` und `gojs`) von `internal/wasmtest.Imports`.
 
+`TestProgramsWin32` (`win32_test.go`) übersetzt die Programme aus den
+Verzeichnissen in `win32Dirs` (bisher `etappe23`) für das Ziel `win32`,
+startet die `.exe` direkt (Windows, WSL) oder mit Wine und erwartet dieselbe
+`*.out`; ohne beides wird er übersprungen.
+
 Fuzzing: `FuzzCompile` (in `compiler/fuzz_test.go`) nimmt alle Programme
 unter `testdata/` als Startkorpus und übersetzt veränderte Quelltexte mit den
 voreingestellten Grenzen. Befund ist ein interner Fehler, ein Hängen über 5 s

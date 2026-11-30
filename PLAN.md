@@ -20,7 +20,7 @@ Wir bauen in Go **Turbo Pascal WebAssembly** (kurz **TPWA**; bis Version 0.3 hie
 
 **Weggelassen:** `Graph` (BGI), `Printer`, `Overlay`, `Turbo3`, `Graph3`, `inline(...)`, `external` ohne Modulname und `.OBJ`-Linking (`external 'modul'` gibt es seit Etappe 17), `interrupt`-Prozeduren, `absolute`, `Mem[]`, `Port[]`, `Intr`/`MsDos` und aus `Dos` alles außer Datum, Uhrzeit, `ParamStr`/`ParamCount` und (seit Etappe 15) den Routinen für Attribute, Dateizeit, Suche, Pfade und Umgebung; die in TP 5.0 neuen `GetCBreak`, `SetCBreak`, `GetVerify`, `SetVerify` und `SwapVectors` fehlen ebenfalls. `Sound`/`NoSound` werden zu Nicht-Operationen. Aus Crt entfallen WhereX, WhereY, Window und KeyPressed (GotoXY nach Rückfrage nachgereicht, über ANSI); ReadKey arbeitet nur im Zeilenmodus. Es gibt keinen Schatten-Bildschirm, kein Cursor-Tracking und kein Raw-Mode-Terminal. Die alte Windows-Konsole ohne ANSI-Unterstützung wird nicht unterstützt. Aus TP 6.0 fehlen (seit Etappe 22a als bewusste Abweichung) die Direktiven `far`, `near` und `assembler`, die `asm`-Anweisung (alle Error 902) und Turbo Vision.
 
-**Direktiven:** Unterstützt werden `{$I datei}`, `{$I-}`/`{$I+}` mit `IOResult` sowie `{$DEFINE}`, `{$UNDEF}`, `{$IFDEF}`, `{$IFNDEF}`, `{$IFOPT}`, `{$ELSE}` und `{$ENDIF}` (`{$UNDEF}` und `{$IFOPT}` seit Etappe 1, weil TP 4.0 sie kennt). Von {$M} wird nur die Stackgröße ausgewertet (siehe Größengrenzen). Alle anderen werden ignoriert, auch `{$A-}` (TP 5.0; Records und Arrays sind immer natürlich ausgerichtet), aber für `{$IFOPT}` mitgeführt. Boolesche Ausdrücke werden immer mit Kurzschlussauswertung berechnet (entspricht `{$B-}`).
+**Direktiven:** Unterstützt werden `{$I datei}`, `{$I-}`/`{$I+}` mit `IOResult`, `{$V-}`/`{$V+}` (seit Etappe 22a), `{$APPTYPE CONSOLE|GUI}` (wie Delphi, seit Etappe 23) sowie `{$DEFINE}`, `{$UNDEF}`, `{$IFDEF}`, `{$IFNDEF}`, `{$IFOPT}`, `{$ELSE}` und `{$ENDIF}` (`{$UNDEF}` und `{$IFOPT}` seit Etappe 1, weil TP 4.0 sie kennt). Von {$M} wird nur die Stackgröße ausgewertet (siehe Größengrenzen). Alle anderen werden ignoriert, auch `{$A-}` (TP 5.0; Records und Arrays sind immer natürlich ausgerichtet), aber für `{$IFOPT}` mitgeführt. Boolesche Ausdrücke werden immer mit Kurzschlussauswertung berechnet (entspricht `{$B-}`).
 
 **Reservierte Wörter:** die von TP 4.0, zusätzlich immer `object`, `constructor`, `destructor` und `inherited` für Objekte im Stil von TP 5.5/6.0 (seit Etappe 22); ihre Verwendung als Bezeichner ist ein Compilerfehler. `virtual`, `private` und `public` sind Standarddirektiven, `Self`, `Fail` und `TypeOf` vordefinierte Bezeichner. Alle anderen später eingeführten Schlüsselwörter (`asm`, `library`, `exports`) bleiben normale Bezeichner.
 
@@ -291,6 +291,7 @@ festgelegt wurde, gilt weiter, soweit die Abschnitte oben oder
 | 21 | Scheduler entfernen | 0.5.0 |
 | 22 | Objekte im Stil von Turbo Pascal 5.5/6.0 | 0.6.0 |
 | 22a | Kompatibilität mit Turbo Pascal 6.0 | 0.6.0 |
+| 23 | Ziel `win32`: Backend-Gerüst, Encoder, PE – erstes `.exe` | 0.7.0 |
 
 ### Etappen 23–26: Natives Ziel `win32` (x86-32, PE)
 
@@ -392,33 +393,6 @@ Prüfungen: `nil` und Schreiben in die ersten 64 KB wie bisher (Windows
 hält sie ohnehin frei); `PChar`-Literale und VMTs liegen in `.rdata`, ein
 Schreibversuch wird vom Betriebssystem abgefangen (216).
 
-#### Etappe 23: Backend-Gerüst, Encoder, PE – erstes `.exe`
-
-- IR auf WASM-spezifische Annahmen prüfen und neutral machen, wo nötig
-  (z. B. `CallIndirect` = Aufruf über Code-Adresse statt Tabellenindex,
-  `FuncRef` = Adresse, `HeapBase`/`MemSize`/`Grow` als Laufzeitdienste).
-  Das WASM-Backend muss danach byte-gleiche Module liefern wie vorher
-  (Vergleichstest über alle `testdata`).
-- `obj`, `pe` und der x86-Encoder mit tabellengetriebenen Tests (Befehl →
-  erwartete Bytes, Werte aus dem Intel-Handbuch; kein externer
-  Disassembler nötig).
-- Codegenerator für eine Teilmenge: `i32`-Arithmetik und -Vergleiche,
-  Kontrollfluss aus dem CFG (direkte Sprünge, auch `goto`), lokale
-  Variablen im Frame, Aufrufe, `Halt` über `ExitProcess`, Ausgabe einer
-  Konstante über `WriteFile` auf `STD_OUTPUT_HANDLE`.
-- `{$APPTYPE}` lesen (Lexer/Compiler) und als `Subsystem` in den
-  PE-Kopf schreiben; Test: das Feld im erzeugten Kopf für CONSOLE, GUI und
-  ohne Direktive, Error 17 für einen anderen Wert, unter `wasip1` keine
-  Wirkung.
-- `compiler.TargetWin32`, CLI `pascal build -target win32` (Ausgabe
-  `name.exe`), `pascal run` lehnt `win32` ab („mit pascal build bauen und
-  direkt starten“). `pascal serve` mit `"target": "win32"` liefert die
-  `.exe` in Base64 wie bisher das Modul.
-- **Fertig, wenn:** ein Programm mit Schleife, `if` und `Halt(3)` als
-  `.exe` unter Windows (bzw. Wine) läuft und Exit-Code 3 liefert; der
-  Encoder-Test deckt alle benutzten Befehle ab; das WASM-Backend ist
-  unverändert.
-
 #### Etappe 24: Vollständiger Codegenerator
 
 - Registerzuteilung nach TinyCC-Art: Wertestapel, Werte erst bei Bedarf in
@@ -437,8 +411,11 @@ Schreibversuch wird vom Betriebssystem abgefangen (216).
   über `fild`/`fistp`.
 - Mengen mit SSE2 (`movdqu`, `pand`, `por`, `pandn`, `pxor`,
   Gleichheit über `pcmpeqb`/`pmovmskb`), `in` über `bt`.
-- Prozedurvariablen und virtuelle Methoden (Etappe 22) als echte
-  Code-Adressen (`call reg`); `nil` → Zugriffsverletzung → 216.
+- Prozedurvariablen und virtuelle Methoden (Etappe 22): Seit Etappe 23
+  rufen beide über die Funktionstabelle in `.rdata` (Index → Code-Adresse,
+  `call reg`); ob prozedurale Werte zu echten Code-Adressen werden, hier
+  entscheiden (dann ändert sich auch die IR, siehe docs/etappen.md,
+  Etappe 23). `nil` → 216.
 - `Copy`/`Fill` mit `rep movsb`/`rep stosb`.
 - **Fertig, wenn:** alle Testprogramme aus `testdata`, die nur Konsole und
   Arithmetik brauchen, unter `win32` dieselbe Ausgabe liefern wie unter

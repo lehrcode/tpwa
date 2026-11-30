@@ -31,6 +31,8 @@ func TestCLI(t *testing.T) {
 		{[]string{"build", "-target", "dos", prog}, 2, "unbekanntes Ziel"},
 		{[]string{"build", "-target", "gojs", prog}, 2, "unbekanntes Ziel"},
 		{[]string{"run", "-target", "gojs", prog}, 2, "unbekanntes Ziel"},
+		{[]string{"run", "-target", "win32", prog}, 2, "pascal build -target win32"},
+		{[]string{"check", "-target", "win32", prog}, 0, ""},
 		{[]string{"check", missing}, 1, missing + ": Error 15: File not found"},
 		{[]string{"build", missing}, 1, "Error 15"},
 		{[]string{"run", missing, "a", "b"}, 1, "Error 15"},
@@ -122,5 +124,25 @@ func TestProgramEnv(t *testing.T) {
 	host := []string{"UTC_OFFSET_MIN=0", "B=2"}
 	if got := programEnv(host, kolkata); !slices.Equal(got, host) {
 		t.Errorf("programEnv = %q", got)
+	}
+}
+
+// build -target win32 schreibt eine .exe (Etappe 23).
+func TestBuildWin32(t *testing.T) {
+	dir := t.TempDir()
+	prog := filepath.Join(dir, "p.pas")
+	if err := os.WriteFile(prog, []byte("program P; begin Halt(3) end.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	if code := run(context.Background(), []string{"build", "-target", "win32", prog}, strings.NewReader(""), &stdout, &stderr); code != 0 {
+		t.Fatalf("build = %d, %s", code, stderr.String())
+	}
+	exe, err := os.ReadFile(filepath.Join(dir, "p.exe"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.HasPrefix(exe, []byte("MZ")) {
+		t.Errorf("p.exe beginnt mit %q", exe[:min(len(exe), 2)])
 	}
 }

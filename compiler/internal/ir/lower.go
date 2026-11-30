@@ -14,6 +14,8 @@ import (
 // Options steuert das Lowering.
 type Options struct {
 	StackSize int64
+	// DataBase ist die Adresse des Datensegments; 0 heißt DefaultDataBase.
+	DataBase int64
 	// NoLines lässt die Vormerkung der Quelltextstellen weg (-nolines).
 	NoLines bool
 }
@@ -38,7 +40,7 @@ func Lower(prog *ast.Program, system *ast.Unit, info *check.Info, opts Options) 
 	l := &lowerer{
 		info:    info,
 		opts:    opts,
-		m:       &Module{StackSize: opts.StackSize, Sigs: map[string]*FuncSig{}},
+		m:       &Module{StackSize: opts.StackSize, Sigs: map[string]*FuncSig{}, DataBase: opts.DataBase},
 		funcs:   map[*types.Proc]*Func{},
 		vars:    map[*types.Var]*Var{},
 		strs:    map[string]int64{},
@@ -55,6 +57,9 @@ func Lower(prog *ast.Program, system *ast.Unit, info *check.Info, opts Options) 
 		vmts:    map[*types.Object]int64{},
 		vmtDone: map[*types.Object]bool{},
 		ctorVMT: map[*Func]*Var{},
+	}
+	if l.m.DataBase == 0 {
+		l.m.DataBase = DefaultDataBase
 	}
 	defer func() {
 		if r := recover(); r != nil {
@@ -82,7 +87,7 @@ func Lower(prog *ast.Program, system *ast.Unit, info *check.Info, opts Options) 
 			l.vmts[o] = l.alloc(8+4*int64(len(o.Virtuals)), 4, head)
 		}
 	}
-	l.roEnd = DataBase + int64(len(l.m.Data))
+	l.roEnd = l.m.DataBase + int64(len(l.m.Data))
 	name := "main"
 	if prog.Name != nil {
 		name = prog.Name.Text
@@ -138,7 +143,7 @@ func Lower(prog *ast.Program, system *ast.Unit, info *check.Info, opts Options) 
 		l.m.Table = append(l.m.Table, l.tableFunc(p))
 	}
 	// Erst jetzt steht das Datensegment fest: BSS-Adressen nachtragen.
-	l.m.BSSBase = types.AlignTo(DataBase+int64(len(l.m.Data)), 16)
+	l.m.BSSBase = types.AlignTo(l.m.DataBase+int64(len(l.m.Data)), 16)
 	for _, v := range l.bss {
 		v.Offset += l.m.BSSBase
 	}
@@ -191,7 +196,7 @@ func (l *lowerer) vmtAddr(o *types.Object) int64 {
 	if !l.vmtDone[o] {
 		l.vmtDone[o] = true
 		for i, m := range o.Virtuals {
-			binary.LittleEndian.PutUint32(l.m.Data[a-DataBase+8+4*int64(i):], uint32(l.tableIndex(m.Proc)))
+			binary.LittleEndian.PutUint32(l.m.Data[a-l.m.DataBase+8+4*int64(i):], uint32(l.tableIndex(m.Proc)))
 		}
 	}
 	return a
@@ -355,7 +360,7 @@ func (l *lowerer) alloc(size, align int64, init []byte) int64 {
 		l.m.Data = append(l.m.Data, make([]byte, need-int64(len(l.m.Data)))...)
 	}
 	copy(l.m.Data[off:], init)
-	return DataBase + off
+	return l.m.DataBase + off
 }
 
 // stringAddr legt eine Stringkonstante als ShortString (Längenbyte + Bytes)

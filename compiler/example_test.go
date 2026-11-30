@@ -55,3 +55,19 @@ func ExampleLimits() {
 	fmt.Println(err)
 	// Output: tief.pas(1,43): Error 904: Nesting too deep
 }
+
+// Mit TargetWin32 entsteht ein Windows-Programm (PE32-.exe) statt eines
+// WebAssembly-Moduls.
+func ExampleCompile_win32() {
+	src := fstest.MapFS{"hallo.pas": {Data: []byte("program Hallo; begin WriteLn('Hallo!') end.")}}
+	res, err := compiler.Compile(context.Background(), "hallo.pas", compiler.Options{
+		Target: compiler.TargetWin32,
+		FS:     src,
+	})
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	fmt.Println(string(res.Exe[:2]), len(res.Wasm))
+	// Output: MZ 0
+}

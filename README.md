@@ -68,7 +68,9 @@ end.
   Nutzbare beschreibt [docs/units.md](docs/units.md); `WhereX`, `WhereY`,
   `Window` und `KeyPressed` fehlen.
 - **Ziel:** `wasip1` (WASI Preview 1; CLI mit wazero, `node:wasi`, …; der alte
-  Name `wasi` gilt als Alias).
+  Name `wasi` gilt als Alias). Im Aufbau: `win32` erzeugt eine `.exe` für
+  Windows (x86, ab Windows 2000); bisher nur ein Teil der Sprache
+  (32-Bit-Ganzzahlen, Kontrollfluss, Aufrufe, Strings, Konsolenausgabe).
 - **Kleine Module:** Ins Modul kommt nur, was das Programm erreicht; „Hallo
   Welt“ ist rund 2,7 KB groß, mit `uses Crt, Dos` rund 8 KB.
 - **Robust für fremde Quelltexte:** einstellbare Grenzen für Quelltextmenge,
@@ -100,7 +102,7 @@ pascal run mittel.pas
 | Befehl | Wirkung |
 | --- | --- |
 | `pascal run datei.pas [arg …]` | übersetzt und führt aus (Ziel wasip1 mit wazero, Dateizugriff im Arbeitsverzeichnis) |
-| `pascal build datei.pas` | erzeugt `datei.wasm`; `-target wasip1` (Standard) oder `wasi` (Alias), `-o` für den Namen |
+| `pascal build datei.pas` | erzeugt `datei.wasm`; `-target wasip1` (Standard) oder `wasi` (Alias), mit `-target win32` `datei.exe` (im Aufbau), `-o` für den Namen |
 | `pascal check datei.pas` | prüft nur |
 | `pascal serve` | Compiler-Server: JSON-Anfragen zeilenweise auf stdin, Antworten auf stdout (siehe unten) |
 
@@ -217,10 +219,10 @@ echo '{"id": 1, "files": {"p.pas": "program P; begin WriteLn(6 * 7) end."}}' | p
 ```
 
 Anfrage: `files` (Dateiname → Quelltext, Pflicht), `main` (nötig bei mehreren
-Dateien), `target` (`"wasip1"` oder `"wasi"`), `defines`, `stack`, `limits` (die
+Dateien), `target` (`"wasip1"`, `"wasi"` oder `"win32"`), `defines`, `stack`, `limits` (die
 Felder von `compiler.Limits` in camelCase, etwa `{"maxDepth": 100}`) und
 optional `id`, die die Antwort unverändert enthält. Antwort: `wasm`
-(base64) oder `kind` mit `error`; bei `"kind": "source"` zusätzlich `file`,
+(base64; beim Ziel `win32` `exe`) oder `kind` mit `error`; bei `"kind": "source"` zusätzlich `file`,
 `line`, `column` und `code`. Weitere Arten sind `request` (kaputte Anfrage),
 `internal` und `timeout`. Fehler beenden den Server nicht; er endet am Ende
 der Eingabe. Optionen: `-timeout` je Anfrage (10 s), `-maxrequest` (64 MB je

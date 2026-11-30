@@ -517,7 +517,7 @@ func (s *fnState) builtin(at ast.Node, b *types.Builtin, args []ast.Expr) Expr {
 func (s *fnState) checkRange(dst, n Expr) {
 	s.check(Bin{Op: AndI,
 		X: Bin{Op: GtI, X: n, Y: IntConst{V: 0}},
-		Y: Bin{Op: LtI, X: dst, Y: IntConst{V: int32(s.l.roEnd)}}}, ErrNilPointer)
+		Y: s.readOnly(dst)}, ErrNilPointer)
 }
 
 // assignString weist die String-Adresse src der String-Variable dst zu.

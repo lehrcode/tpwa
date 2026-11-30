@@ -110,6 +110,75 @@ implementation
   Die Laufzeit erreicht den Host ueber external-Routinen (Etappe 17).
   Ergebnisse der WASI-Aufrufe sind Fehlernummern (errno, 0 = Erfolg). }
 
+{$IFDEF WIN32}
+{ Ziel win32 (Etappe 23): Windows-API aus kernel32.dll. Die WASI-Aufrufe
+  gibt es hier nur als Platzhalter mit ENOSYS (52), damit die Laufzeit
+  vollstaendig uebersetzt; unbenutzte entfallen (Etappe 18). Dateien,
+  Verzeichnisse, Uhr, Argumente und Umgebung folgen in Etappe 25. }
+function GetStdHandle(Kind: LongInt): LongInt; external 'kernel32.dll' name 'GetStdHandle';
+function WriteFile(Handle, Buf, Len, Done, Overlapped: LongInt): LongInt; external 'kernel32.dll' name 'WriteFile';
+function ReadFile(Handle, Buf, Len, Done, Overlapped: LongInt): LongInt; external 'kernel32.dll' name 'ReadFile';
+function VirtualAlloc(Addr, Size, AllocType, Protect: LongInt): LongInt; external 'kernel32.dll' name 'VirtualAlloc';
+procedure WinSleep(MS: LongInt); external 'kernel32.dll' name 'Sleep';
+procedure _ProcExit(Code: LongInt); external 'kernel32.dll' name 'ExitProcess';
+
+const
+  ENOSYS = 52;
+  HeapReserve = $10000000;   { 256 MB Adressraum fuer den Heap }
+  MEM_COMMIT = $1000;
+  MEM_RESERVE = $2000;
+  PAGE_NOACCESS = 1;
+  PAGE_READWRITE = 4;
+
+var
+  HeapRes: LongInt;      { reservierter Bereich, 0 = noch nicht reserviert }
+  HeapCommit: LongInt;   { davon bereitgestellt (Vielfaches von 64 KB) }
+
+{ Heap ueber VirtualAlloc; die Namen ueberdecken die Intrinsics von wasip1. }
+function _HeapBase: LongInt;
+begin
+  if HeapRes = 0 then
+    HeapRes := VirtualAlloc(0, HeapReserve, MEM_RESERVE, PAGE_NOACCESS);
+  _HeapBase := HeapRes
+end;
+
+function _MemSize: LongInt;
+begin
+  _MemSize := (_HeapBase + HeapCommit) div 65536
+end;
+
+function _MemGrow(N: LongInt): LongInt;
+begin
+  _MemGrow := -1;
+  if (N < 0) or (N > (HeapReserve - HeapCommit) div 65536) then
+    Exit;
+  if VirtualAlloc(_HeapBase + HeapCommit, N * 65536, MEM_COMMIT, PAGE_READWRITE) = 0 then
+    Exit;
+  _MemGrow := (_HeapBase + HeapCommit) div 65536;
+  HeapCommit := HeapCommit + N * 65536
+end;
+
+function _FdWrite(Fd, Iovs, IovsLen, NWritten: LongInt): LongInt; begin _FdWrite := ENOSYS end;
+function _FdRead(Fd, Iovs, IovsLen, NRead: LongInt): LongInt; begin _FdRead := ENOSYS end;
+function _FdClose(Fd: LongInt): LongInt; begin _FdClose := ENOSYS end;
+function _FdSeek(Fd: LongInt; Offset: Int64; Whence, NewOffset: LongInt): LongInt; begin _FdSeek := ENOSYS end;
+function _FdFilestatGet(Fd, Buf: LongInt): LongInt; begin _FdFilestatGet := ENOSYS end;
+function _FdFilestatSetSize(Fd: LongInt; Size: Int64): LongInt; begin _FdFilestatSetSize := ENOSYS end;
+function _PathOpen(Fd, DirFlags, Path, PathLen, OFlags: LongInt; RightsBase, RightsInheriting: Int64;
+  FdFlags, FdPtr: LongInt): LongInt; begin _PathOpen := ENOSYS end;
+function _PathUnlinkFile(Fd, Path, PathLen: LongInt): LongInt; begin _PathUnlinkFile := ENOSYS end;
+function _PathRename(Fd, OldPath, OldLen, NewFd, NewPath, NewLen: LongInt): LongInt; begin _PathRename := ENOSYS end;
+function _PathCreateDirectory(Fd, Path, PathLen: LongInt): LongInt; begin _PathCreateDirectory := ENOSYS end;
+function _PathRemoveDirectory(Fd, Path, PathLen: LongInt): LongInt; begin _PathRemoveDirectory := ENOSYS end;
+function _PathFilestatGet(Fd, Flags, Path, PathLen, Buf: LongInt): LongInt; begin _PathFilestatGet := ENOSYS end;
+function _ArgsSizesGet(Count, BufSize: LongInt): LongInt; begin _ArgsSizesGet := ENOSYS end;
+function _ArgsGet(Argv, ArgvBuf: LongInt): LongInt; begin _ArgsGet := ENOSYS end;
+function _EnvironSizesGet(Count, BufSize: LongInt): LongInt; begin _EnvironSizesGet := ENOSYS end;
+function _EnvironGet(Environ, EnvironBuf: LongInt): LongInt; begin _EnvironGet := ENOSYS end;
+function _ClockTimeGet(Id: LongInt; Precision: Int64; Time: LongInt): LongInt; begin _ClockTimeGet := ENOSYS end;
+function _PollOneoff(InPtr, OutPtr, NSubs, NEvents: LongInt): LongInt; begin _PollOneoff := ENOSYS end;
+function _FdReaddir(Fd, Buf, BufLen: LongInt; Cookie: Int64; BufUsed: LongInt): LongInt; begin _FdReaddir := ENOSYS end;
+{$ELSE}
 function _FdWrite(Fd, Iovs, IovsLen, NWritten: LongInt): LongInt; external 'wasi_snapshot_preview1' name 'fd_write';
 function _FdRead(Fd, Iovs, IovsLen, NRead: LongInt): LongInt; external 'wasi_snapshot_preview1' name 'fd_read';
 function _FdClose(Fd: LongInt): LongInt; external 'wasi_snapshot_preview1' name 'fd_close';
@@ -131,6 +200,7 @@ function _ClockTimeGet(Id: LongInt; Precision: Int64; Time: LongInt): LongInt; e
 function _PollOneoff(InPtr, OutPtr, NSubs, NEvents: LongInt): LongInt; external 'wasi_snapshot_preview1' name 'poll_oneoff';
 function _FdReaddir(Fd, Buf, BufLen: LongInt; Cookie: Int64; BufUsed: LongInt): LongInt; external 'wasi_snapshot_preview1' name 'fd_readdir';
 procedure _ProcExit(Code: LongInt); external 'wasi_snapshot_preview1' name 'proc_exit';
+{$ENDIF}
 
 
 type
@@ -1112,6 +1182,32 @@ begin
 end;
 
 
+{$IFDEF WIN32}
+{ Handle 0 bis 2 sind die Standard-Handles der Konsole (Etappe 23); andere
+  Handles folgen mit den Dateien in Etappe 25. }
+function OsHandle(Fd: LongInt): LongInt;
+begin
+  if (Fd >= 0) and (Fd <= 2) then
+    OsHandle := GetStdHandle(-10 - Fd)
+  else
+    OsHandle := Fd
+end;
+
+function SysWrite(Fd, Buf, Len: LongInt; var Done: LongInt): LongInt;
+begin
+  SysWrite := 0;
+  if WriteFile(OsHandle(Fd), Buf, Len, LongInt(@Done), 0) = 0 then
+    SysWrite := 29   { EIO }
+end;
+
+function SysRead(Fd, Buf, Len: LongInt; var Done: LongInt): LongInt;
+begin
+  SysRead := 0;
+  Done := 0;
+  if ReadFile(OsHandle(Fd), Buf, Len, LongInt(@Done), 0) = 0 then
+    SysRead := 29   { EIO; auch das Ende einer Pipe }
+end;
+{$ELSE}
 function SysWrite(Fd, Buf, Len: LongInt; var Done: LongInt): LongInt;
 begin
   SysWrite := WasiWrite(Fd, Buf, Len, Done)
@@ -1121,6 +1217,7 @@ function SysRead(Fd, Buf, Len: LongInt; var Done: LongInt): LongInt;
 begin
   SysRead := WasiRead(Fd, Buf, Len, Done)
 end;
+{$ENDIF}
 
 procedure MemGrown;
 begin
@@ -1166,6 +1263,13 @@ begin
     ArgCount := 0
 end;
 
+{$IFDEF WIN32}
+procedure _Sleep(MS: LongInt);
+begin
+  if MS > 0 then
+    WinSleep(MS)
+end;
+{$ELSE}
 { Wartet MS Millisekunden: ein Abo auf die monotone Uhr mit relativer
   Frist, poll_oneoff blockiert bis dahin. }
 procedure _Sleep(MS: LongInt);
@@ -1187,6 +1291,7 @@ begin
   Sub[6] := Trunc(T);
   if _PollOneoff(LongInt(@Sub), LongInt(@Ev), 1, LongInt(@N)) <> 0 then;
 end;
+{$ENDIF}
 
 
 

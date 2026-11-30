@@ -28,7 +28,8 @@ type Request struct {
 	Files map[string]string `json:"files"`
 	// Main ist das Hauptprogramm; ohne Angabe die einzige Datei.
 	Main string `json:"main,omitempty"`
-	// Target ist "wasip1" (Standard) oder "wasi" (Alias).
+	// Target ist "wasip1" (Standard), "wasi" (Alias) oder "win32" (Antwort
+	// in Exe statt Wasm, Etappe 23).
 	Target string `json:"target,omitempty"`
 	// Defines sind Symbole wie bei -D.
 	Defines []string `json:"defines,omitempty"`
@@ -56,11 +57,13 @@ const (
 	KindTimeout  = "timeout"  // Zeitüberschreitung oder Abbruch über ctx
 )
 
-// Response ist die Antwort auf eine Anfrage: entweder Wasm oder Kind und
-// Error (bei KindSource zusätzlich File, Line, Column und Code).
+// Response ist die Antwort auf eine Anfrage: entweder Wasm (bzw. Exe beim
+// Ziel win32) oder Kind und Error (bei KindSource zusätzlich File, Line,
+// Column und Code).
 type Response struct {
 	ID     json.RawMessage `json:"id,omitempty"`
 	Wasm   []byte          `json:"wasm,omitempty"` // in JSON base64-kodiert
+	Exe    []byte          `json:"exe,omitempty"`  // Ziel win32, base64-kodiert
 	Kind   string          `json:"kind,omitempty"`
 	Error  string          `json:"error,omitempty"`
 	File   string          `json:"file,omitempty"`
@@ -118,9 +121,9 @@ func validate(req *Request) error {
 		return fmt.Errorf("main %q steht nicht in files %q", req.Main, names)
 	}
 	switch req.Target {
-	case "", "wasip1", "wasi":
+	case "", "wasip1", "wasi", "win32":
 	default:
-		return fmt.Errorf("unbekanntes target %q (wasip1 oder wasi)", req.Target)
+		return fmt.Errorf("unbekanntes target %q (wasip1, wasi oder win32)", req.Target)
 	}
 	return nil
 }
@@ -157,9 +160,12 @@ func handle(ctx context.Context, req Request, compile compileFunc) (resp Respons
 		StackSize: req.Stack,
 		Limits:    compiler.Limits(req.Limits),
 	}
+	if req.Target == "win32" {
+		opts.Target = compiler.TargetWin32
+	}
 	res, err := compile(ctx, req.Main, opts)
 	if err == nil {
-		return Response{ID: req.ID, Wasm: res.Wasm}
+		return Response{ID: req.ID, Wasm: res.Wasm, Exe: res.Exe}
 	}
 	var d *compiler.Diagnostic
 	switch {

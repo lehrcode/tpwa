@@ -134,3 +134,25 @@ func TestInternal(t *testing.T) {
 		t.Errorf("%+v", resp)
 	}
 }
+
+// "target": "win32" liefert die .exe in exe statt wasm (Etappe 23).
+func TestWin32(t *testing.T) {
+	line := fmt.Sprintf(`{"id": 1, "files": {"hallo.pas": %q}, "target": "win32"}`, hallo)
+	resp := decodeHandle(t, line)
+	if resp.Kind != "" || len(resp.Wasm) != 0 || !bytes.HasPrefix(resp.Exe, []byte("MZ")) {
+		t.Fatalf("%+v", resp.Kind)
+	}
+	res, err := compiler.Compile(context.Background(), "hallo.pas", compiler.Options{
+		Target: compiler.TargetWin32, FS: fstest.MapFS{"hallo.pas": {Data: []byte(hallo)}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(resp.Exe, res.Exe) {
+		t.Error(".exe weicht von compiler.Compile ab")
+	}
+	out, _ := json.Marshal(resp)
+	if !strings.Contains(string(out), `"exe":"TV`) { // "MZ" base64-kodiert
+		t.Errorf("JSON %.60s…", out)
+	}
+}

@@ -97,7 +97,7 @@ Parser-Golden-Tests: `compiler/internal/parser/testdata/*.pas` → `*.ast`, neu 
 Symbol-Golden-Tests der Typprüfung: `compiler/internal/check/testdata/*.pas` → `*.sym`, neu schreiben mit
 `go test ./compiler/internal/check -update`.
 
-## Pipeline (Stand Etappe 22)
+## Pipeline (Stand Etappe 23)
 
 `source` → `lexer` → `parser` (AST) → `check` (Typprüfung, `check.Info`) → `ir.Lower` (CFG; Rümpfe lazy über Arbeitsliste, nur erreichbare) → `analysis.Prune` (erreichbare Funktionen, Etappe 18) →
 `codegen.Generate` (Ablage, Frames, Static Links; strukturierter Kontrollfluss oder Dispatch-Schleife für
@@ -113,6 +113,10 @@ Laufzeitfehler: exportierte Globale `__rt_*` plus Custom Section `tpwa.lines`, a
 `runner/rterror.go`; danach Export `_exit` (Schatten-Stack zurücksetzen, `_ErrorExit`). `_start` ist das Hauptprogramm.
 
 Ziel: `wasip1` (WASI Preview 1, seit Etappe 20; `wasi` als Alias in CLI, `serve` und `compiler.TargetWASI`).
+Ziel `win32` (im Aufbau, Etappen 23–26): `ir.Module` → `x86.Generate` (Encoder `asm.go`, Codegenerator `gen.go`, Teilmenge
+`i32`, sonst 902) → `obj.File` → `pe.Write` (PE32, `.data` als erster Abschnitt an `pe.FirstSectionVA`, daher
+`ir.Options.DataBase`). Laufzeit unter `{$IFDEF WIN32}` über `kernel32.dll`; `compiler.Result.Exe`. Tests:
+`TestProgramsWin32` (direkt unter Windows/WSL, sonst Wine).
 Die unterste Schicht von `rtl/system.pas` (Konsole, Eingabe, Uhr, Argumente, Warten: `SysWrite`, `SysRead`,
 `_Clock`, `SysArgs`, `_Sleep`) sowie Dateien und Verzeichnisse laufen über WASI-Aufrufe; Eingabe und `Delay`
 blockieren in `fd_read` bzw. `poll_oneoff`.

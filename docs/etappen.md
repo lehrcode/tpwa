@@ -2137,3 +2137,98 @@ Doku auf Redundanzen und veraltete Stellen prüfen.
     `varstreng`, `far`, `near`, `assembler`, `asm`), `TestForceFrame` auch
     über `etappe22a`; `etappe16/direktiven` prüft jetzt `VER60`. In den
     Symbol-Golden-Dateien ändert sich nur `SizeOf(Text)`.
+
+## Etappe 23: Ziel `win32` – Backend-Gerüst, Encoder, PE ✅
+
+- IR auf WASM-spezifische Annahmen prüfen und neutral machen, wo nötig
+  (z. B. `CallIndirect` = Aufruf über Code-Adresse statt Tabellenindex,
+  `FuncRef` = Adresse, `HeapBase`/`MemSize`/`Grow` als Laufzeitdienste).
+  Das WASM-Backend muss danach byte-gleiche Module liefern wie vorher
+  (Vergleichstest über alle `testdata`).
+- `obj`, `pe` und der x86-Encoder mit tabellengetriebenen Tests (Befehl →
+  erwartete Bytes, Werte aus dem Intel-Handbuch; kein externer
+  Disassembler nötig).
+- Codegenerator für eine Teilmenge: `i32`-Arithmetik und -Vergleiche,
+  Kontrollfluss aus dem CFG (direkte Sprünge, auch `goto`), lokale
+  Variablen im Frame, Aufrufe, `Halt` über `ExitProcess`, Ausgabe einer
+  Konstante über `WriteFile` auf `STD_OUTPUT_HANDLE`.
+- `{$APPTYPE}` lesen (Lexer/Compiler) und als `Subsystem` in den
+  PE-Kopf schreiben; Test: das Feld im erzeugten Kopf für CONSOLE, GUI und
+  ohne Direktive, Error 17 für einen anderen Wert, unter `wasip1` keine
+  Wirkung.
+- `compiler.TargetWin32`, CLI `pascal build -target win32` (Ausgabe
+  `name.exe`), `pascal run` lehnt `win32` ab („mit pascal build bauen und
+  direkt starten“). `pascal serve` mit `"target": "win32"` liefert die
+  `.exe` in Base64 wie bisher das Modul.
+- **Fertig, wenn:** ein Programm mit Schleife, `if` und `Halt(3)` als
+  `.exe` unter Windows (bzw. Wine) läuft und Exit-Code 3 liefert; der
+  Encoder-Test deckt alle benutzten Befehle ab; das WASM-Backend ist
+  unverändert.
+
+Die gemeinsamen Entscheidungen der Etappen 23–26 (Ziel, CPU, Windows 2000,
+Architektur `x86` → `obj` → `pe`, Speichermodell, `{$APPTYPE}`,
+`PWideChar`, Rückrufe) stehen weiter in PLAN.md.
+
+- *Erledigt (Nov 30, 2026).* Umsetzung wie geplant, mit diesen
+  Entscheidungen:
+  - **IR neutral:** Nur die Lage des Datensegments war fest
+    (`ir.DataBase`); sie ist jetzt `ir.Options.DataBase` bzw.
+    `Module.DataBase` (wasip1 weiter 65536, win32 `pe.FirstSectionVA` =
+    0x401000, weil `.data` der erste Abschnitt der `.exe` ist). Adressen von
+    Daten bleiben absolute Konstanten in der IR; die `.exe` wird nie
+    verschoben (feste Basis, keine `.reloc`). Die Schreibprüfung
+    (Etappe 19) war „Adresse < RoEnd“; unter win32 liegen Stack und Heap
+    unter dem Datensegment, deshalb dort „Adresse < 64 KB oder DataBase ≤
+    Adresse < RoEnd“ (`fnState.readOnly`). `CallIndirect` und
+    prozedurale Werte bleiben Tabellenindizes (die Tabelle in `.rdata`
+    enthält die Code-Adressen, Importe darin über eine Sprungstelle
+    `jmp [IAT]`); `HeapBase`, `MemSize` und `Grow` braucht win32 nicht,
+    weil die Laufzeit dort eigene `_HeapBase`/`_MemSize`/`_MemGrow` über
+    `VirtualAlloc` hat, die die Intrinsics überdecken.
+  - **Byte-gleiches WASM:** Alle 109 übersetzbaren Testprogramme ergeben
+    ohne Zeilentabelle (`-nolines`) dieselben Module wie vorher. Mit
+    Zeilentabelle unterscheiden sie sich nur, weil sich durch den neuen
+    `{$IFDEF WIN32}`-Teil die Zeilennummern in `rtl/system.pas`
+    verschieben (einmalige Prüfung mit Prüfsummen, kein dauerhafter
+    Test).
+  - **Pakete:** `compiler/internal/x86` (`asm.go` Encoder mit Marken und
+    Relocations, `gen.go` Codegenerator), `compiler/internal/obj`
+    (Abschnitte, Relocations `Abs32`/`Rel32`, Importe),
+    `compiler/internal/pe` (PE32: DOS-Kopf, COFF, Optional Header mit
+    Subsystem und Stack-Reserve aus `{$M}`, `.data`, `.text`, `.rdata`,
+    `.idata` mit IAT/ILT; Betriebssystem- und Subsystem-Version 5.0,
+    `NX_COMPAT`, ohne `LARGE_ADDRESS_AWARE`).
+  - **Codegenerator (Teilmenge):** `i32`-Arithmetik, Vergleiche, div/mod,
+    Schieben, Laden/Speichern mit 8/16/32 Bit, Kontrollfluss direkt aus dem
+    CFG (auch `goto`, ohne Dispatch-Schleife), Frames über `ebp` mit
+    Static Links, Stack-Proben für Frames ab 4 KB, direkte, indirekte und
+    Import-Aufrufe, `Copy` (als `memmove`) und `Fill`. Die interne
+    Aufrufkonvention entspricht `stdcall` (Argumente von rechts, der
+    Aufgerufene räumt ab, Ergebnis in `eax`; `esi`/`edi` gesichert). Alles
+    andere (`Int64`, Real, Mengen, Parameter über 32 Bit …) ergibt
+    Error 902 „win32: … ab Etappe 24“ an der Routine.
+  - **Vorläufig bis Etappe 26:** `ir.Trap` beendet mit
+    `ExitProcess(Fehlernummer)` ohne Meldung und Exit-Prozeduren; `ir.Line`
+    wird nicht ausgewertet; Zugriffsverletzung und Stapelüberlauf enden mit
+    dem Ausnahmecode von Windows.
+  - **Laufzeit:** `rtl/system.pas` hat unter `{$IFDEF WIN32}` Importe aus
+    `kernel32.dll` (`GetStdHandle`, `WriteFile`, `ReadFile`,
+    `VirtualAlloc`, `Sleep`, `ExitProcess`), die Konsole über die
+    Standard-Handles und den Heap (256 MB reserviert, Commit in 64 KB).
+    Die WASI-Aufrufe sind dort Platzhalter mit ENOSYS; Dateien, Uhr,
+    Argumente und Umgebung folgen in Etappe 25.
+  - **API und Werkzeuge:** `compiler.TargetWin32` (Wert 1),
+    `compiler.Result.Exe`, Symbol `WIN32`; CLI `pascal build -target win32`
+    schreibt `name.exe`, `pascal run` lehnt `win32` ab, `pascal check`
+    geht; `pascal serve` antwortet mit `exe` statt `wasm`.
+  - **Tests:** `TestEncode` (69 Befehle, Bytes aus dem Intel-Handbuch, beim
+    Schreiben mit GNU `as` gegengeprüft), `TestLabels`, `TestRelocs`,
+    `pe.TestWrite` (mit `debug/pe`), `compiler/etappe23_test.go`
+    (`{$APPTYPE}`, Symbol, Importe, 902), `ExampleCompile_win32`, neuer
+    Harness-Zweig `TestProgramsWin32` für `testdata/etappe23/` (`halt3`,
+    `kontrollfluss`, `daten`: dieselbe `*.out` wie unter wasip1; läuft
+    direkt unter Windows bzw. WSL, sonst mit Wine, sonst übersprungen;
+    geprüft auf Windows 11 über WSL und mit Wine 10.0), CLI und `serve`.
+    Von allen Testprogrammen übersetzen 22 schon für win32 (die übrigen
+    melden 902); davon liefern alle ohne Laufzeitfehler dieselbe Ausgabe,
+    die mit Laufzeitfehler die richtige Nummer als Exit-Code.

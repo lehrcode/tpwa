@@ -12,6 +12,20 @@ ausdrücklich genannt. Einzelheiten zu jeder Änderung stehen in
 
 ## [Unreleased]
 
+Etappe 23: Ziel `win32` im Aufbau – erste `.exe`.
+
+### Hinzugefügt
+
+- Ziel `win32` (`compiler.TargetWin32`, `pascal build -target win32`,
+  `"target": "win32"` bei `pascal serve` mit dem Feld `exe`): eigener
+  x86-Codegenerator und PE32-Schreiber ohne externe Werkzeuge. Bisher eine
+  Teilmenge (32-Bit-Ganzzahlen, Kontrollfluss, Aufrufe, Records, Strings,
+  Konsolenausgabe, Prozedurvariablen); anderes ergibt Error 902.
+  Laufzeitfehler enden vorerst nur mit der Fehlernummer als Exit-Code.
+- `{$APPTYPE CONSOLE|GUI}` wie in Delphi (PE-Subsystem; unter `wasip1` ohne
+  Wirkung).
+- Vordefiniertes Symbol `WIN32` beim Ziel `win32`.
+
 ## [0.6.0] - 2026-11-30
 
 Etappe 22: Objekte im Stil von Turbo Pascal 5.5/6.0. Etappe 22a:
