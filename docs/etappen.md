@@ -2483,7 +2483,7 @@ Architektur `x86` → `obj` → `pe`, Speichermodell, `{$APPTYPE}`,
   (rohe Escape-Sequenzen ohne VT, Speicherreserve, Stack-Überlauf),
   `docs/units.md` (`stdcall`/`cdecl`, DLL-Importe, Rückrufe, `PWideChar`,
   `StringToWideChar`/`WideCharToString`, `{$APPTYPE}`), ein kleines
-  GUI-Beispiel (Fenster mit Fensterprozedur) in `docs/`, `CHANGELOG.md`.
+  GUI-Beispiel (Fenster mit Fensterprozedur) in `demos/`, `CHANGELOG.md`.
 - **Fertig, wenn:** alle Fehler-Testprogramme unter `win32` dieselbe
   Meldung und denselben Exit-Code liefern wie unter `wasip1`; der
   Compiler als `wasip1`-Modul (bzw. `GOOS=js`) erzeugt byte-gleiche
@@ -2530,7 +2530,7 @@ Architektur `x86` → `obj` → `pe`, Speichermodell, `{$APPTYPE}`,
     übersetzt mit `cmd/pascal` als wasip1-Modul (wazero) und vergleicht
     die `.exe` byteweise mit der nativen. `compiler/etappe26_test.go`:
     Namentabelle mit und ohne `-nolines`, das GUI-Beispiel
-    `docs/fenster.pas` bleibt übersetzbar. Die Meldungsbox und das
+    `demos/fenster.pas` bleibt übersetzbar. Die Meldungsbox und das
     Beispielfenster sind von Hand zu prüfen.
 
 ## Etappe 27: `PWideChar` wie `PChar`, `LongWord`/`Cardinal`, `Integer` = `LongInt` ✅

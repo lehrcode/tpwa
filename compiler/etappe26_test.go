@@ -11,9 +11,25 @@ import (
 // etappe26: Laufzeitfehler unter win32 (docs/etappen.md, Etappe 26). Die
 // Meldungen prüft TestProgramsWin32 mit denselben *.out wie unter wasip1.
 
-// Das GUI-Beispiel docs/fenster.pas bleibt übersetzbar.
+// Das GUI-Beispiel demos/fenster.pas bleibt übersetzbar.
 func TestWin32FensterBeispiel(t *testing.T) {
-	res, err := Compile(context.Background(), "fenster.pas", Options{Target: TargetWin32, FS: os.DirFS("../docs")})
+	res, err := Compile(context.Background(), "fenster.pas", Options{Target: TargetWin32, FS: os.DirFS("../demos")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := parsePE(t, res.Exe)
+	syms, err := f.ImportedSymbols()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(syms) == 0 {
+		t.Error("keine Importe")
+	}
+}
+
+// Das Editor-Beispiel demos/notepad.pas bleibt übersetzbar.
+func TestWin32NotepadBeispiel(t *testing.T) {
+	res, err := Compile(context.Background(), "notepad.pas", Options{Target: TargetWin32, FS: os.DirFS("../demos")})
 	if err != nil {
 		t.Fatal(err)
 	}

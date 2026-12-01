@@ -74,7 +74,7 @@ end.
   Name `wasi` gilt als Alias) und `win32`: eine `.exe` für Windows ohne
   Assembler und Linker, mit Aufrufen in DLLs (`stdcall`/`cdecl`), Rückrufen,
   `PWideChar` und GUI-Programmen (`{$APPTYPE GUI}`, Beispiel
-  [docs/fenster.pas](docs/fenster.pas)). Voraussetzungen: x86-Prozessor mit
+  [demos/fenster.pas](demos/fenster.pas)). Voraussetzungen: x86-Prozessor mit
   SSE2, Windows 2000 oder neuer; Farben und Cursor der Unit `Crt` brauchen
   eine Konsole mit VT-Sequenzen (Windows 10 oder neuer).
 - **Kleine Module:** Ins Modul kommt nur, was das Programm erreicht; „Hallo

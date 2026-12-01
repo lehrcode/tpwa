@@ -37,7 +37,7 @@ Etappe 27: `PWideChar` wie `PChar`, `LongWord`/`Cardinal`, `Integer` =
   mit VT-Sequenzen). Laufzeitfehler melden sich wie unter `wasip1`
   (Exit-Prozeduren, `Runtime error NNN at datei.pas(zeile) in Routine`),
   auch für Ausnahmen von Windows; GUI-Programme zeigen die Meldung in einer
-  Meldungsbox. Beispiel mit Fenster: `docs/fenster.pas`.
+  Meldungsbox. Beispiel mit Fenster: `demos/fenster.pas`.
 - `stdcall` und `cdecl` (Delphi) hinter `external`-Routinen, eigenen
   Routinen und prozeduralen Typen: unter `win32` Aufrufe in beliebige DLLs
   und Rückrufe aus der Windows-API oder C-Bibliotheken; unter `wasip1` ohne
