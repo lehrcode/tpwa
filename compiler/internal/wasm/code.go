@@ -65,7 +65,9 @@ const (
 	OpI32Sub  byte = 0x6B
 	OpI32Mul  byte = 0x6C
 	OpI32DivS byte = 0x6D
+	OpI32DivU byte = 0x6E
 	OpI32RemS byte = 0x6F
+	OpI32RemU byte = 0x70
 	OpI32And  byte = 0x71
 	OpI32Or   byte = 0x72
 	OpI32Xor  byte = 0x73

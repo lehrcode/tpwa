@@ -122,8 +122,15 @@ func (c *checker) assignable(dst types.Type, x TypeAndValue, e ast.Expr) {
 	if types.IsPChar(dst) && x.Mode == Constant && isStringish(x.Type) {
 		c.pcharLit(e, strValue(x))
 	}
+	if types.IsPWideChar(dst) && x.Mode == Constant && isStringish(x.Type) {
+		c.pwideLit(e, strValue(x))
+	}
 	if x.Mode == Constant && types.IsOrdinal(dst) && x.Val.Kind == types.VInt {
-		if lo, hi := types.Bounds(dst); x.Val.Int < lo || x.Val.Int > hi {
+		v := x.Val.Int
+		if types.IsLongWord(dst) && types.IsInteger(x.Type) {
+			v = domainVal(x, types.LongWord) // $FFFFFFFF ist hier 4294967295
+		}
+		if lo, hi := types.Bounds(dst); v < lo || v > hi {
 			c.fail(e.Pos(), source.ErrConstOutOfRange, "")
 		}
 	}
@@ -182,8 +189,12 @@ func (c *checker) isAssignable(dst types.Type, x TypeAndValue) bool {
 			}
 		}
 		if types.IsPWideChar(d) {
-			// Etappe 25: null-basierte WideChar-Arrays
+			// Etappe 25: null-basierte WideChar-Arrays; Etappe 27: konstante
+			// Strings und Zeichen als UTF-16-Literal
 			if e, ptr := types.CharPtrElem(src); e == types.WideChar && !ptr {
+				return true
+			}
+			if x.Mode == Constant && isStringish(src) {
 				return true
 			}
 		}
@@ -210,6 +221,20 @@ func (c *checker) pcharLit(e ast.Expr, s string) {
 		}
 	}
 	c.info.PCharOrder = append(c.info.PCharOrder, s)
+}
+
+// pwideLit vermerkt einen konstanten String als PWideChar-Literal (Etappe 27).
+func (c *checker) pwideLit(e ast.Expr, s string) {
+	if _, seen := c.info.PWideLits[e]; seen {
+		return
+	}
+	c.info.PWideLits[e] = s
+	for _, o := range c.info.PWideOrder {
+		if o == s {
+			return
+		}
+	}
+	c.info.PWideOrder = append(c.info.PWideOrder, s)
 }
 
 // charPtrPair meldet, ob x und y als Paar von PChar- bzw. PWideChar-Werten
@@ -408,8 +433,11 @@ func (c *checker) intLit(e *ast.IntLit) TypeAndValue {
 		if err != nil {
 			c.fail(e.Pos(), source.ErrIntConst, "")
 		}
-		// TP-ANNAHME: $80000000..$FFFFFFFF ergeben negative LongInt-Werte.
-		return TypeAndValue{Mode: Constant, Type: types.Integer, Val: types.IntVal(int64(int32(uint32(v))))}
+		// TP-ANNAHME: $80000000..$FFFFFFFF ergeben negative LongInt-Werte;
+		// neben einem LongWord gelten sie positiv (Hex32, Etappe 27).
+		val := types.IntVal(int64(int32(uint32(v))))
+		val.Hex32 = v > types.MaxLongInt
+		return TypeAndValue{Mode: Constant, Type: types.Integer, Val: val}
 	}
 	v, err := strconv.ParseInt(e.Text, 10, 64)
 	if err != nil {
@@ -613,6 +641,11 @@ func (c *checker) unary(e *ast.UnaryExpr) TypeAndValue {
 			if x.Mode == Constant {
 				res.Mode, res.Val = Constant, types.BoolVal(x.Val.Int == 0)
 			}
+		case types.IsLongWord(x.Type):
+			res.Type = types.LongWord
+			if x.Mode == Constant {
+				res.Mode, res.Val = Constant, types.IntVal(int64(^uint32(x.Val.Int)))
+			}
 		case types.IsInteger(x.Type):
 			res.Type = intResult(x.Type, x.Type)
 			if x.Mode == Constant {
@@ -623,6 +656,10 @@ func (c *checker) unary(e *ast.UnaryExpr) TypeAndValue {
 		}
 	case lexer.Minus, lexer.Plus:
 		switch {
+		case types.IsLongWord(x.Type) && e.Op == lexer.Minus:
+			res.Type = types.Int64 // -LongWord rechnet in Int64 (Delphi)
+		case types.IsLongWord(x.Type):
+			res.Type = types.LongWord
 		case types.IsInteger(x.Type):
 			res.Type = intResult(x.Type, x.Type)
 		case types.IsReal(x.Type):
@@ -644,14 +681,64 @@ func (c *checker) unary(e *ast.UnaryExpr) TypeAndValue {
 	return res
 }
 
+// U32Value liefert den Wert einer Ganzzahlkonstante im LongWord-Zusammenhang
+// (Hex-Literale ab $80000000 positiv) und ob er in 0..2^32-1 liegt.
+func U32Value(x TypeAndValue) (int64, bool) {
+	if x.Mode != Constant || x.Val == nil || x.Val.Kind != types.VInt {
+		return 0, false
+	}
+	v := x.Val.Int
+	if x.Val.Hex32 {
+		v += 1 << 32
+	}
+	return v, v >= 0 && v <= types.MaxLongWord
+}
+
+// IntDomain liefert den Typ, in dem eine zweistellige Ganzzahloperation
+// rechnet und vergleicht (Etappe 27, Regeln von Delphi): Int64, wenn ein
+// Operand Int64 ist und kein LongWord beteiligt ist; mit LongWord LongWord,
+// wenn der andere Operand keine Werte unter 0 hat (Byte, Word, LongWord,
+// Teilbereiche ab 0, nicht-negative Konstanten), sonst Int64; ohne LongWord
+// Integer. TP-ANNAHME: Teilbereiche zählen nach ihrer Untergrenze.
+func IntDomain(x, y TypeAndValue) types.Type {
+	ux, uy := types.IsLongWord(x.Type), types.IsLongWord(y.Type)
+	if !ux && !uy {
+		return intResult(x.Type, y.Type)
+	}
+	unsigned := func(o TypeAndValue, u bool) bool {
+		if u {
+			return true
+		}
+		if o.Mode == Constant {
+			_, ok := U32Value(o)
+			return ok
+		}
+		if types.IsInt64(o.Type) {
+			return false
+		}
+		lo, _ := types.Bounds(o.Type)
+		return lo >= 0
+	}
+	if unsigned(x, ux) && unsigned(y, uy) {
+		return types.LongWord
+	}
+	return types.Int64
+}
+
+// domainVal liefert den Wert einer Konstante für die Rechnung in dom.
+func domainVal(x TypeAndValue, dom types.Type) int64 {
+	if dom == types.LongWord {
+		v, _ := U32Value(x)
+		return v
+	}
+	return x.Val.Int
+}
+
 // intResult ist der Ergebnistyp ganzzahliger Arithmetik: Int64, wenn ein
-// Operand Int64 ist, sonst wie bisher 32 Bit.
+// Operand Int64 ist, sonst 32 Bit (Integer = LongInt, Etappe 27).
 func intResult(a, b types.Type) types.Type {
-	switch {
-	case types.IsInt64(a) || types.IsInt64(b):
+	if types.IsInt64(a) || types.IsInt64(b) {
 		return types.Int64
-	case types.Is(a, types.LongInt) || types.Is(b, types.LongInt):
-		return types.LongInt
 	}
 	return types.Integer
 }
@@ -667,6 +754,18 @@ func (c *checker) checkInt(e ast.Node, v int64) *types.Value {
 // foldInt faltet a op b für den Ergebnistyp t: bei Int64 in 64 Bit mit
 // Überlaufprüfung, sonst im LongInt-Bereich (Error 76).
 func (c *checker) foldInt(e ast.Node, t types.Type, op lexer.Kind, a, b int64) *types.Value {
+	if t == types.LongWord { // modulo 2^32 wie zur Laufzeit (Etappe 27)
+		var r uint32
+		switch op {
+		case lexer.Plus:
+			r = uint32(a) + uint32(b)
+		case lexer.Minus:
+			r = uint32(a) - uint32(b)
+		default:
+			r = uint32(a) * uint32(b)
+		}
+		return types.IntVal(int64(r))
+	}
 	if !types.IsInt64(t) {
 		switch op {
 		case lexer.Plus:
@@ -733,9 +832,9 @@ func (c *checker) binary(e *ast.BinaryExpr) TypeAndValue {
 				res.Val = v
 			}
 		case types.IsInteger(x.Type) && types.IsInteger(y.Type):
-			res.Type = intResult(x.Type, y.Type)
+			res.Type = IntDomain(x, y)
 			if both {
-				res.Val = c.foldInt(at, res.Type, e.Op, x.Val.Int, y.Val.Int)
+				res.Val = c.foldInt(at, res.Type, e.Op, domainVal(x, res.Type), domainVal(y, res.Type))
 			}
 		case types.IsNumeric(x.Type) && types.IsNumeric(y.Type):
 			res.Type = types.Real
@@ -768,9 +867,33 @@ func (c *checker) binary(e *ast.BinaryExpr) TypeAndValue {
 		if !types.IsInteger(x.Type) || !types.IsInteger(y.Type) {
 			bad()
 		}
-		res.Type = intResult(x.Type, y.Type)
-		if both {
-			a, b := x.Val.Int, y.Val.Int
+		res.Type = IntDomain(x, y)
+		if e.Op == lexer.Shl || e.Op == lexer.Shr {
+			// Schieben: Typ des linken Operanden (Etappe 27)
+			res.Type = intResult(x.Type, y.Type)
+			if types.IsLongWord(x.Type) {
+				res.Type = types.LongWord
+			}
+		}
+		if both && res.Type == types.LongWord {
+			a, b := uint32(domainVal(x, res.Type)), domainVal(y, types.LongWord)
+			switch e.Op {
+			case lexer.Div, lexer.Mod:
+				if b == 0 {
+					c.fail(e.OpPos, source.ErrDivisionByZero, "")
+				}
+				if e.Op == lexer.Div {
+					res.Val = types.IntVal(int64(a / uint32(b)))
+				} else {
+					res.Val = types.IntVal(int64(a % uint32(b)))
+				}
+			case lexer.Shl:
+				res.Val = types.IntVal(int64(a << (uint64(b) & 31)))
+			default:
+				res.Val = types.IntVal(int64(a >> (uint64(b) & 31)))
+			}
+		} else if both {
+			a, b := domainVal(x, res.Type), domainVal(y, res.Type)
 			switch e.Op {
 			case lexer.Div, lexer.Mod:
 				if b == 0 {
@@ -808,12 +931,12 @@ func (c *checker) binary(e *ast.BinaryExpr) TypeAndValue {
 		case types.Is(x.Type, types.Boolean) && types.Is(y.Type, types.Boolean):
 			res.Type = types.Boolean
 		case types.IsInteger(x.Type) && types.IsInteger(y.Type):
-			res.Type = intResult(x.Type, y.Type)
+			res.Type = IntDomain(x, y)
 		default:
 			bad()
 		}
 		if both {
-			a, b := x.Val.Int, y.Val.Int
+			a, b := domainVal(x, res.Type), domainVal(y, res.Type)
 			switch e.Op {
 			case lexer.And:
 				res.Val = types.IntVal(a & b)
@@ -860,6 +983,9 @@ func (c *checker) binary(e *ast.BinaryExpr) TypeAndValue {
 			bad()
 		}
 		if both {
+			if types.IsInteger(x.Type) && types.IsInteger(y.Type) && IntDomain(x, y) == types.LongWord {
+				x.Val, y.Val = types.IntVal(domainVal(x, types.LongWord)), types.IntVal(domainVal(y, types.LongWord))
+			}
 			res.Val = types.BoolVal(compareConst(e.Op, x, y))
 		}
 	default:
@@ -867,6 +993,13 @@ func (c *checker) binary(e *ast.BinaryExpr) TypeAndValue {
 	}
 	if both && res.Val != nil {
 		res.Mode = Constant
+		// Hex-Literale ab $80000000 bleiben über gefaltete 32-Bit-Ausdrücke
+		// hinweg im LongWord-Zusammenhang positiv ($80000000 or $40000000,
+		// Etappe 27)
+		if res.Val.Kind == types.VInt && res.Type == types.Integer && res.Val.Int < 0 &&
+			(x.Val.Hex32 || y.Val.Hex32) {
+			res.Val.Hex32 = true
+		}
 	}
 	return res
 }

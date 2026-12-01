@@ -8,8 +8,8 @@ procedure Modi(a: Integer; var b: Integer; const c: TFeld; var d; const e) [leve
   param var d: untyped
   param const e: untyped
   var lokal: Real (size 8)
-function Quadrat(x: Integer): LongInt [level 1]
-  result Result: LongInt (size 4)
+function Quadrat(x: Integer): Integer [level 1]
+  result Result: Integer (size 4)
   param x: Integer (size 4)
 function Summe(const f: TFeld): Integer [level 1]
   result Result: Integer (size 4)

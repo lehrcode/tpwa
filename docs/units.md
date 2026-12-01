@@ -2,7 +2,7 @@
 
 Diese Referenz listet alles, was ein Programm aus den mitgelieferten Units
 benutzen kann: Typen, Konstanten, Variablen, Prozeduren und Funktionen. Es
-gibt vier Units:
+gibt fünf Units:
 
 | Unit | Einbinden | Inhalt |
 | --- | --- | --- |
@@ -10,6 +10,7 @@ gibt vier Units:
 | [Crt](#crt) | `uses Crt;` | Farben, Bildschirm löschen, `Delay`, `ReadKey` |
 | [Dos](#dos) | `uses Dos;` | Datum und Uhrzeit, Dateiattribute, Suche, Pfade, Umgebung |
 | [Strings](#strings) | `uses Strings;` | Routinen für nullterminierte Strings (`PChar`) wie in TP 7 |
+| [WideStrUtils](#widestrutils) | `uses WideStrUtils;` | dasselbe für `PWideChar` (UTF-16), Namen mit `W` wie in Delphi |
 
 Eigene Units sucht der Compiler im Verzeichnis des Programms und in den
 `-I`-Pfaden; eine eigene `crt.pas` dort verdeckt die eingebaute Unit.
@@ -36,10 +37,10 @@ begründet.
 | `ShortInt` | −128..127 | 1 Byte |
 | `Byte` | 0..255 | 1 Byte |
 | `SmallInt` | −32768..32767 (aus Delphi) | 2 Byte |
-| `Integer` | −2147483648..2147483647 (**Abweichung:** wie `LongInt`, TP: 16 Bit) | 4 Byte |
-| `LongInt` | −2147483648..2147483647 | 4 Byte |
+| `Integer`, `LongInt` | −2147483648..2147483647; derselbe Typ (wie Delphi, **Abweichung:** TP: `Integer` 16 Bit) | 4 Byte |
 | `Int64` | −9223372036854775808..9223372036854775807 (aus Delphi 4) | 8 Byte |
 | `Word` | 0..65535 | 2 Byte |
+| `LongWord`, `Cardinal` | 0..4294967295 (aus Delphi; derselbe Typ unter zwei Namen, siehe unten) | 4 Byte |
 | `Real`, `Double`, `Extended` | Gleitkomma doppelter Genauigkeit (**Abweichung:** alle gleich) | 8 Byte |
 | `Comp` | Real-Typ, gespeichert als 64-Bit-Ganzzahl wie in TP (siehe unten) | 8 Byte |
 | `Single` | Gleitkomma einfacher Genauigkeit | 4 Byte |
@@ -57,6 +58,30 @@ Teilbereiche belegen wie in TP 1, 2 oder 4 Byte, je nach Wertebereich.
 Jede Zuweisung an eine Variable mit 1 oder 2 Byte kürzt den Wert auf diese
 Breite, wie in TP: `Byte` 255 + 1 ergibt 0, `Word` 65535 + 1 ergibt 0,
 `SmallInt` 32767 + 1 ergibt −32768. Gerechnet wird in 32 Bit.
+
+**`LongWord` (`Cardinal`)** rechnet ohne Vorzeichen in 32 Bit (Überlauf
+modulo 2³²; Vergleiche, `div`, `mod` und `shr` ohne Vorzeichen). Gemischte
+Ausdrücke folgen Delphi:
+
+- `LongWord` mit `LongWord`, `Byte`, `Word`, einem Teilbereich ab 0 oder
+  einer nicht-negativen Konstante ergibt `LongWord`: `W + 1`, `W and $FF`
+  und `W > 0` bleiben in 32 Bit.
+- `LongWord` mit einem Typ mit Vorzeichen (`Integer`, `SmallInt`,
+  `ShortInt`), einer negativen Konstante oder `Int64` rechnet in `Int64`:
+  `W + I` kann negativ werden. `-W` ist `Int64`.
+- Konstanten: `$80000000`..`$FFFFFFFF` sind sonst wie in TP negative
+  `LongInt`-Werte, im `LongWord`-Zusammenhang (Zuweisung, Parameter,
+  Vergleich, `case`-Marke, typisierte Konstante, auch in gefalteten
+  Ausdrücken wie `$80000000 or $40000000`) aber positiv: `W := $FFFFFFFF`
+  ist 4294967295, `$FFFFFFFF = High(LongWord)` ist `True`, `$FFFFFFFF < 0`
+  ebenfalls. Eine Konstante außerhalb 0..4294967295 als `LongWord`-Wert ist
+  Error 76 (`W := -1`); Variablen werden ohne Prüfung abgeschnitten.
+- Ein Teilbereich mit Obergrenze über `MaxLongInt` (`0..$FFFFFFFF`,
+  `3000000000..4000000000`) hat den Basistyp `LongWord`. `set of LongWord`
+  und `array[LongWord]` gehen nicht (zu groß).
+- `Ord`, `Succ`, `Pred`, `Abs`, `Sqr`, `Low`, `High` liefern `LongWord`;
+  `Trunc` und `Round` liefern weiter `LongInt`. `Write`, `Read`, `Str` und
+  `Val` arbeiten ohne Vorzeichen.
 
 **`Int64`** rechnet in 64 Bit, sobald ein Operand `Int64` ist; sonst
 bleibt es bei 32 Bit (`MaxLongInt + 1` als `LongInt`-Ausdruck läuft also
@@ -416,8 +441,22 @@ in Delphi. Gedacht ist es für die `…W`-Funktionen der Windows-API
 (Etappe 25); es gibt es unter beiden Zielen. Die erweiterte Syntax gilt wie
 bei `PChar`, aber in Elementen zu 2 Byte: null-basierte `WideChar`-Arrays
 sind verträglich, `P[I]` ist das `I`-te Element, `P ± N` und `Inc`/`Dec`
-verschieben um Elemente, `P - Q` ist der Abstand in Elementen. Literale,
-`Write` und die Unit `Strings` gibt es für `PWideChar` nicht.
+verschieben um Elemente, `P - Q` ist der Abstand in Elementen.
+
+Seit Etappe 27 wie bei `PChar`:
+
+- **Literale:** Ein konstanter String oder ein Zeichen ist mit `PWideChar`
+  verträglich, als Wert, Parameter, typisierte Konstante oder Anfangswert:
+  `MessageBoxW(0, 'Text', 'Titel', 0)`, `T: PWideChar = 'Grüße';`. Der
+  Compiler legt ihn als UTF-16 mit `#0` schreibgeschützt ab (Zeichen ab
+  U+10000 als Surrogatpaar); Schreiben darüber ergibt Laufzeitfehler 216.
+  Ein `string`-Wert dagegen nicht (dafür `StringToWideChar` bzw.
+  `WStrPCopy`).
+- **`WideChar`-Arrays:** `A: array[0..4] of WideChar = 'Hallo';` – die
+  Länge in UTF-16-Elementen muss genau passen (sonst Error 26).
+- **`Write`** schreibt bis `#0` als UTF-8; die Breite zählt **Zeichen**
+  (wie bei `WideChar`, bei `PChar` dagegen Bytes); `nil` schreibt nichts.
+- **Routinen** in der Unit [WideStrUtils](#widestrutils).
 
 | Signatur | Beschreibung |
 | --- | --- |
@@ -758,6 +797,38 @@ Alle Routinen arbeiten mit Bytes; sie kennen keine UTF-8-Zeichen.
 | `StrPas(Str: PChar): string` | `PChar` → `string`, nach 255 Bytes abgeschnitten |
 | `StrNew(Str: PChar): PChar` | Kopie auf dem Heap; `nil` und `''` ergeben `nil` |
 | `StrDispose(Str: PChar)` | gibt eine Kopie aus `StrNew` frei; `nil` geht, alles außerhalb des Heaps ergibt Laufzeitfehler 204 |
+
+## WideStrUtils
+
+`uses WideStrUtils;` – die Routinen der Unit [Strings](#strings) für
+`PWideChar` (Etappe 27), mit `W` vor dem Namen wie in Delphis
+`WideStrUtils`. Längen, Größen und Positionen zählen **Elemente** zu 2 Byte
+(ein Zeichen ab U+10000 belegt zwei), als `Integer`. Groß-/Kleinschreibung
+nur für ASCII.
+
+| Signatur | Beschreibung |
+| --- | --- |
+| `WStrLen(Str: PWideChar): Integer` | Anzahl Elemente bis `#0` |
+| `WStrEnd(Str: PWideChar): PWideChar` | Zeiger auf das abschließende `#0` |
+| `WStrMove(Dest, Source: PWideChar; Count: Integer): PWideChar` | `Count` Elemente kopieren, Überlappung erlaubt; liefert `Dest` |
+| `WStrCopy(Dest, Source: PWideChar): PWideChar` | kopieren samt `#0`; liefert `Dest` |
+| `WStrECopy(Dest, Source: PWideChar): PWideChar` | wie `WStrCopy`, liefert das neue Ende von `Dest` |
+| `WStrLCopy(Dest, Source: PWideChar; MaxLen: Integer): PWideChar` | höchstens `MaxLen` Elemente, immer mit `#0` |
+| `WStrPCopy(Dest: PWideChar; Source: string): PWideChar` | `string` (UTF-8) → UTF-16 wie `StringToWideChar` |
+| `WStrCat(Dest, Source: PWideChar): PWideChar` | `Source` an `Dest` anhängen |
+| `WStrLCat(Dest, Source: PWideChar; MaxLen: Integer): PWideChar` | anhängen, `Dest` danach höchstens `MaxLen` Elemente |
+| `WStrComp(Str1, Str2: PWideChar): Integer` | vergleichen nach Elementwert: < 0, 0, > 0 |
+| `WStrIComp(Str1, Str2: PWideChar): Integer` | wie `WStrComp`, ohne Rücksicht auf ASCII-Groß-/Kleinschreibung |
+| `WStrLComp(Str1, Str2: PWideChar; MaxLen: Integer): Integer` | höchstens `MaxLen` Elemente vergleichen |
+| `WStrLIComp(Str1, Str2: PWideChar; MaxLen: Integer): Integer` | dasselbe ohne Groß-/Kleinschreibung |
+| `WStrScan(Str: PWideChar; Chr: WideChar): PWideChar` | erstes Vorkommen von `Chr` (auch `#0`) oder `nil` |
+| `WStrRScan(Str: PWideChar; Chr: WideChar): PWideChar` | letztes Vorkommen oder `nil` |
+| `WStrPos(Str1, Str2: PWideChar): PWideChar` | erstes Vorkommen von `Str2` in `Str1` oder `nil` (auch bei leerem `Str2`) |
+| `WStrUpper(Str: PWideChar): PWideChar` | in Großbuchstaben (ASCII), liefert `Str` |
+| `WStrLower(Str: PWideChar): PWideChar` | in Kleinbuchstaben (ASCII), liefert `Str` |
+| `WStrPas(Str: PWideChar): string` | UTF-16 → `string` (UTF-8) wie `WideCharToString`, nach 255 Bytes an einer Zeichengrenze abgeschnitten |
+| `WStrNew(Str: PWideChar): PWideChar` | Kopie auf dem Heap (`(WStrLen + 1) * 2` Byte); `nil` und `''` ergeben `nil` |
+| `WStrDispose(Str: PWideChar)` | gibt eine Kopie aus `WStrNew` frei; `nil` geht, alles außerhalb des Heaps ergibt Laufzeitfehler 204 |
 
 ## Laufzeitfehler
 

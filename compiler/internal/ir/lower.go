@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"math"
 	"strings"
+	"unicode/utf16"
 
 	"github.com/lehrcode/tpwa/compiler/internal/ast"
 	"github.com/lehrcode/tpwa/compiler/internal/check"
@@ -57,6 +58,7 @@ func Lower(prog *ast.Program, system *ast.Unit, info *check.Info, opts Options) 
 		table:   map[*types.Proc]int32{},
 		pending: map[*Func]bodyJob{},
 		pchars:  map[string]int64{},
+		pwides:  map[string]int64{},
 		done:    map[*Func]bool{},
 		queued:  map[*Func]bool{},
 		vmts:    map[*types.Object]int64{},
@@ -79,6 +81,15 @@ func Lower(prog *ast.Program, system *ast.Unit, info *check.Info, opts Options) 
 	// [DataBase, RoEnd) feststeht, bevor Rümpfe übersetzt werden (Etappe 19)
 	for _, lit := range info.PCharOrder {
 		l.pchars[lit] = l.alloc(int64(len(lit))+1, 1, []byte(lit+"\x00"))
+	}
+	// PWideChar-Literale als UTF-16 mit #0, ebenfalls schreibgeschützt (Etappe 27)
+	for _, lit := range info.PWideOrder {
+		units := append(utf16.Encode([]rune(lit)), 0)
+		b := make([]byte, 2*len(units))
+		for i, u := range units {
+			binary.LittleEndian.PutUint16(b[2*i:], u)
+		}
+		l.pwides[lit] = l.alloc(int64(len(b)), 2, b)
 	}
 	// VMTs ebenfalls schreibgeschützt (Etappe 22): Größe, negierte Größe,
 	// je virtueller Methode ein Tabellenindex. Die Indizes trägt vmtAddr
@@ -191,6 +202,7 @@ type lowerer struct {
 	// pchars sind die Adressen der PChar-Literale; roEnd ist das Ende ihres
 	// schreibgeschützten Bereichs ab DataBase (Etappe 19).
 	pchars  map[string]int64
+	pwides  map[string]int64 // PWideChar-Literale (Etappe 27)
 	roEnd   int64
 	pending map[*Func]bodyJob
 	queue   []*Func
@@ -509,6 +521,10 @@ func (l *lowerer) put(b []byte, at int64, t types.Type, v *types.Value) {
 		return
 	}
 	if _, ptr := t.(*types.Pointer); ptr && v.Kind == types.VString {
+		if types.IsPWideChar(t) {
+			binary.LittleEndian.PutUint32(b, uint32(l.pwides[v.Str])) // PWideChar-Literal
+			return
+		}
 		binary.LittleEndian.PutUint32(b, uint32(l.pchars[v.Str])) // PChar-Literal
 		return
 	}
@@ -1078,6 +1094,9 @@ func (s *fnState) forStmt(st *ast.ForStmt) {
 	if st.Down {
 		cmp, inc = GeI, SubI
 	}
+	if types.IsLongWord(v.Type) { // ohne Vorzeichen (Etappe 27)
+		cmp = unsignedOps[cmp]
+	}
 	var one Expr = IntConst{V: 1}
 	if v.VT == I64 {
 		cmp, inc, eq, one = Long(cmp), Long(inc), EqL, Int64Const{V: 1}
@@ -1167,6 +1186,10 @@ func (s *fnState) forIn(st *ast.ForInStmt) {
 func (s *fnState) caseStmt(st *ast.CaseStmt) {
 	sel := s.temp(types.LongInt)
 	s.emit(Set{Var: sel, Val: s.expr(st.X)})
+	ge, le := GeI, LeI
+	if types.IsLongWord(s.typeOf(st.X)) { // ohne Vorzeichen (Etappe 27)
+		ge, le = GeU, LeU
+	}
 	join := s.fn.NewBlock()
 	for _, arm := range st.Arms {
 		var test Expr
@@ -1176,8 +1199,8 @@ func (s *fnState) caseStmt(st *ast.CaseStmt) {
 			if lb.Hi != nil {
 				hi := s.l.info.Types[lb.Hi].Val.Int
 				t = Bin{Op: AndI,
-					X: Bin{Op: GeI, X: Get{Var: sel}, Y: IntConst{V: int32(lo)}},
-					Y: Bin{Op: LeI, X: Get{Var: sel}, Y: IntConst{V: int32(hi)}}}
+					X: Bin{Op: ge, X: Get{Var: sel}, Y: IntConst{V: int32(lo)}},
+					Y: Bin{Op: le, X: Get{Var: sel}, Y: IntConst{V: int32(hi)}}}
 			}
 			if test == nil {
 				test = t

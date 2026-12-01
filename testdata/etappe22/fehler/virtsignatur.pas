@@ -6,7 +6,7 @@ type
     procedure M(X: Integer); virtual;
   end;
   TB = object(TA)
-    procedure M(X: LongInt); virtual;
+    procedure M(X: Word); virtual;
   end;
 begin
 end.

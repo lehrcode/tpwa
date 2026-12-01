@@ -1,0 +1,32 @@
+0 3 2 3
+5
+2 Ha
+WStrMove: ababcd
+WStrLCopy: abc
+WStrLCopy 0: 0
+WStrPCopy: aus string – Grüße 😀
+21
+WStrCat: einszwei
+WStrLCat: einszweidrei
+WStrLCat voll: einszweidrei
+TRUE 0 TRUE TRUE TRUE
+0 TRUE TRUE
+0 TRUE 0
+0 TRUE
+WStrScan: nane
+WStrScan x: nil
+WStrScan #0: TRUE
+WStrRScan: ne
+WStrRScan x: nil
+WStrPos: nane
+WStrPos x: nil
+WStrPos leer: nil
+WStrUpper: BANANE
+WStrLower: banane
+WStrUpper Umlaut: GRößE €
+GRößE € 11
+WStrNew: kopiert 😀
+10
+WStrNew leer: nil
+WStrNew nil: nil
+254 200

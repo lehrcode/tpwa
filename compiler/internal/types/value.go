@@ -31,6 +31,9 @@ type Value struct {
 	Set   [4]uint64
 	Elems []*Value
 	Proc  *Proc
+	// Hex32: Hex-Literal $80000000..$FFFFFFFF; Int ist negativ wie in TP,
+	// im LongWord-Zusammenhang gilt Int + 2^32 (Etappe 27).
+	Hex32 bool
 }
 
 // IntVal erzeugt einen Ordinalwert.

@@ -14,9 +14,17 @@ ausdrücklich genannt. Einzelheiten zu jeder Änderung stehen in
 
 Etappen 23 bis 26: Ziel `win32` – `.exe` aus der ganzen Sprache mit
 Windows-Laufzeit, DLL-Aufrufen, Rückrufen und Laufzeitfehlermeldungen.
+Etappe 27: `PWideChar` wie `PChar`, `LongWord`/`Cardinal`, `Integer` =
+`LongInt`.
 
 ### Hinzugefügt
 
+- `LongWord` und `Cardinal` (Delphi): 32 Bit ohne Vorzeichen mit den
+  Mischregeln von Delphi; `$80000000`..`$FFFFFFFF` sind im
+  `LongWord`-Zusammenhang positiv.
+- `PWideChar` wie `PChar`: Literale (`MessageBoxW(0, 'Text', 'Titel', 0)`),
+  `WideChar`-Arrays mit String-Anfangswert, `Write`, und die neue Unit
+  `WideStrUtils` (`WStrLen`, `WStrCopy`, … – 21 Routinen).
 - Ziel `win32` (`compiler.TargetWin32`, `pascal build -target win32`,
   `"target": "win32"` bei `pascal serve` mit dem Feld `exe`): eigener
   x86-Codegenerator (Registerzuteilung über einen Wertestapel, `Int64` auf
@@ -39,6 +47,12 @@ Windows-Laufzeit, DLL-Aufrufen, Rückrufen und Laufzeitfehlermeldungen.
 - `{$APPTYPE CONSOLE|GUI}` wie in Delphi (PE-Subsystem; unter `wasip1` ohne
   Wirkung).
 - Vordefiniertes Symbol `WIN32` beim Ziel `win32`.
+
+### Geändert
+
+- `Integer` und `LongInt` sind derselbe Typ (wie Delphi): ein `Integer` geht
+  als Argument für einen `var`-Parameter vom Typ `LongInt` und umgekehrt.
+  Meldungen nennen den Typ `Integer`.
 
 ## [0.6.0] - 2026-11-30
 

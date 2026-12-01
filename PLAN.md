@@ -53,7 +53,9 @@ Wir bauen in Go **Turbo Pascal WebAssembly** (kurz **TPWA**; bis Version 0.3 hie
 | `Int64` | Delphi 4 | 64 Bit mit Vorzeichen, 8 Byte; 64-Bit-Arithmetik, sobald ein Operand `Int64` ist (Etappe 17). |
 | `external 'modul' [name 'x']` | BP 7, Delphi | Import einer Host-Funktion (unter `win32` aus einer DLL), nur einfache Typen an der Grenze (Etappen 17, 25). |
 | `stdcall`, `cdecl` | Delphi | Aufrufkonvention hinter `external`, eigenen Routinen der obersten Ebene und prozeduralen Typen; Rückrufe an die Windows-API; unter `wasip1` ohne Wirkung (Etappe 25). |
-| `PWideChar`, `StringToWideChar`, `WideCharToString` | Delphi | Nullterminierte UTF-16-Strings für die Windows-API, erweiterte Syntax wie `PChar` in Elementen (Etappe 25). |
+| `PWideChar`, `StringToWideChar`, `WideCharToString` | Delphi | Nullterminierte UTF-16-Strings für die Windows-API, erweiterte Syntax wie `PChar` in Elementen (Etappe 25); Literale, `Write`, `WideChar`-Arrays aus Strings und Unit `WideStrUtils` (Etappe 27). |
+| `LongWord`, `Cardinal` | Delphi 4 | 32 Bit ohne Vorzeichen, Mischregeln wie Delphi (Etappe 27). |
+| `Integer` = `LongInt` | Delphi | Derselbe Typ, auch für `var`-Parameter (Etappe 27). |
 | `PChar`, erweiterte Syntax, Unit `Strings` | TP 7 | Nullterminierte Strings: Literale und null-basierte `Char`-Arrays an `PChar`, `P[I]`, `P ± N`, `P - Q`, `Write`; Literale sind schreibgeschützt (Etappe 19). |
 | Initialisierte globale Variablen | Delphi | `var A: Integer = 5;` im Datensegment, beschreibbar (Etappe 19). |
 | Initialisierte lokale Variablen | eigene Erweiterung | wie global, aber bei jedem Aufruf neu gesetzt (Etappe 19). |
@@ -297,7 +299,7 @@ festgelegt wurde, gilt weiter, soweit die Abschnitte oben oder
 | 24 | Ziel `win32`: vollständiger Codegenerator | 0.7.0 |
 | 25 | Ziel `win32`: Windows-Schicht der Laufzeit, DLLs, Rückrufe | 0.7.0 |
 | 26 | Ziel `win32`: Laufzeitfehler, Exit-Prozeduren, Feinschliff | 0.7.0 |
-| 27 | `PWideChar` wie `PChar`, `LongWord`/`Cardinal`, `Integer` = `LongInt` | geplant |
+| 27 | `PWideChar` wie `PChar`, `LongWord`/`Cardinal`, `Integer` = `LongInt` | 0.7.0 |
 | 28 | Bibliotheken mit `library` und `exports` | geplant |
 
 ### Etappen 23–26: Natives Ziel `win32` (x86-32, PE) ✅
@@ -414,140 +416,6 @@ docs/etappen.md).
 **Spätere Option (nicht geplant):** Ziel `linux386` mit ELF-Ausgabe
 (`compiler/internal/elf`) und einer Laufzeitschicht über Linux-Systemaufrufe
 (`int 0x80`); der Codegenerator bleibt derselbe.
-
-### Etappe 27: `PWideChar` wie `PChar`, `LongWord`/`Cardinal`, `Integer` = `LongInt`
-
-**Ziel:** `PWideChar` bekommt dieselben Erleichterungen wie `PChar`
-(Literale, Anfangswerte, `Write`, Schreibschutz, Routinen wie in der Unit
-`Strings`), damit sich die `…W`-Funktionen der Windows-API ohne
-`StringToWideChar`-Umweg aufrufen lassen. Dazu kommt der vorzeichenlose
-32-Bit-Typ `LongWord` (Delphi), auch als `Cardinal`, für `DWORD`-Werte,
-Flags ab `$80000000`, Prüfsummen und Hashes. Außerdem werden `Integer` und
-`LongInt` derselbe Typ (wie in Delphi). Alles unter beiden Zielen.
-
-**Entscheidungen (nach Rückfrage, Dec 1, 2026):**
-
-- Beides in einer Etappe; Bibliotheken rücken auf Etappe 28.
-- Ein String-Literal als Anfangswert eines `WideChar`-Arrays muss die
-  Länge des Arrays **genau** treffen (gezählt in UTF-16-Elementen), wie
-  heute bei `Char`-Arrays (`typedConst`, Etappe 19; der damals erwogene
-  Rest mit `#0` wurde nicht umgesetzt). Sonst Error 26 wie bei `Char`.
-- `LongWord` mit den Mischregeln von Delphi (siehe unten); `Cardinal` ist
-  derselbe Typ unter zweitem Namen.
-- `Integer` und `LongInt` werden ebenso derselbe Typ (nach Rückfrage,
-  Dec 1, 2026); heute ist ein `Integer` als Argument für einen
-  `var`-Parameter vom Typ `LongInt` Error 26 (siehe unten).
-
-#### `PWideChar`
-
-Stand nach Etappe 25: `PWideChar = ^WideChar` mit `P[I]`, `P ± N`,
-`P - Q`, `Inc`/`Dec` in Elementen zu 2 Byte und null-basierten
-`WideChar`-Arrays als `PWideChar`. Neu:
-
-| Thema | Festlegung |
-| --- | --- |
-| Literale | Ein konstanter String-Ausdruck (Literal, `#`-Folge, benannte String-Konstante, `'a' + 'b'`) ist zuweisungsverträglich mit `PWideChar` – als Wert, Wertparameter (`MessageBoxW(0, 'Text', 'Titel', 0)`), typisierte Konstante und Anfangswert (`T: PWideChar = 'Hallo';`). Der Compiler wandelt UTF-8 nach UTF-16 (ab U+10000 als Surrogatpaar), hängt `#0` an und legt das Ergebnis wie die `PChar`-Literale in den schreibgeschützten Bereich vor `RoEnd` (unter beiden Zielen; unter `win32` ist das der Datenabschnitt, den Schreibschutz leistet die Prüfung im Code), auf 2 Byte ausgerichtet. Gleiche Literale dürfen sich den Speicher teilen; `''` ist ein Zeiger auf `#0`. Ohne `PWideChar`-Zusammenhang bleibt ein Literal ein String bzw. `PChar` wie bisher. |
-| Zeichenkonstanten | Eine `Char`-Konstante (`'a'`, `#65`) und eine `WideChar`-Konstante (`#$20AC`) an `PWideChar` ergeben ein Literal aus einem Element plus `#0`, wie `Char`-Konstanten bei `PChar`. |
-| Anfangswerte für `WideChar`-Arrays | `A: array[0..4] of WideChar = 'Hallo';` (typisierte Konstante oder initialisierte Variable): Länge in UTF-16-Elementen genau gleich der Array-Länge, sonst Error 26. Auch mit einer Liste `('H', 'a', …)` wie bisher. |
-| Schreibschutz | wie bei `PChar` (Etappe 19): Schreiben über einen `PWideChar` in ein Literal ergibt Runtime error 216, mit denselben Lücken. |
-| `Write`/`WriteLn` | mit `PWideChar` oder null-basiertem `WideChar`-Array: UTF-16 bis `#0` als UTF-8 ausgeben (Surrogatpaare zusammengesetzt, einzelne Surrogate als U+FFFD); Breite in Zeichen (Codepoints) wie bei `WideChar` – anders als bei `PChar`, wo sie Bytes zählt (in `docs/units.md` vermerken); `nil` schreibt nichts. Kein `Read`. |
-| Routinen | neue Unit **`WideStrUtils`** (`rtl/widestrutils.pas`, Pascal): die 21 Gegenstücke zur Unit `Strings` mit vorangestelltem `W` (`WStrLen`, `WStrEnd`, `WStrMove`, `WStrCopy`, `WStrECopy`, `WStrLCopy`, `WStrPCopy`, `WStrCat`, `WStrLCat`, `WStrComp`, `WStrIComp`, `WStrLComp`, `WStrLIComp`, `WStrScan`, `WStrRScan`, `WStrPos`, `WStrUpper`, `WStrLower`, `WStrPas`, `WStrNew`, `WStrDispose`). Längen und Größen als `Integer` in **Elementen**; `WStrScan`/`WStrRScan` mit `WideChar`; `WStrPCopy` und `WStrPas` wandeln wie `StringToWideChar`/`WideCharToString` (UTF-8 ↔ UTF-16, `WStrPas` schneidet nach 255 Bytes an einer Zeichengrenze ab); Groß-/Kleinschreibung nur ASCII; `WStrNew`/`WStrDispose` mit `(WStrLen + 1) * 2` Bytes und Runtime error 204 wie `StrDispose`. Der Unit-Name und die Namen folgen Delphis `WideStrUtils`; beim Umsetzen abgleichen, Abweichungen in den Signaturen notieren. |
-
-#### `LongWord` und `Cardinal`
-
-| Thema | Festlegung |
-| --- | --- |
-| Wertebereich, Darstellung | 0..4294967295; WASM `i32` bzw. ein 32-Bit-Register, im Speicher 4 Byte. `Cardinal` ist derselbe Typ (identisch, auch für `var`-Parameter). |
-| Art | Ganzzahl- und Ordinaltyp: Arithmetik, Bitoperationen, Vergleiche, `Inc`/`Dec`, `Succ`/`Pred`, `Ord`, `Low`/`High`, `for`, `case`, Teilbereiche. Nicht als Mengenbasis (Error wie bei anderen großen Typen). |
-| Teilbereiche, Array-Index | Ein Teilbereich, dessen Obergrenze größer als `MaxLongInt` ist (z. B. `0..$FFFFFFFF` oder `3000000000..4000000000`), hat den Basistyp `LongWord`; sonst bleibt der Basistyp wie bisher. Als Indextyp eines Arrays gehen `LongWord`-Teilbereiche, deren Array in die Größengrenze passt; `array[LongWord] of …` ist zu groß (Error 22 wie andere zu große Strukturen). |
-| `case`, `for` | `case`-Marken ab `$80000000` werden vorzeichenlos sortiert und verglichen (auch Bereiche wie `$80000000..$FFFFFFFF`). Eine `for`-Schleife bis `High(LongWord)` bzw. abwärts bis 0 endet richtig, ohne Überlauf in die Gegenrichtung (wie heute bei `MaxLongInt`). |
-| Vorzeichenlos | Vergleiche (`lt_u` usw. bzw. `jb`/`ja`), `div`/`mod` (`div_u`/`rem_u` bzw. `div`), `shr` logisch; Umwandlung nach `Int64` und Real ohne Vorzeichenerweiterung; Division durch 0 → 200. |
-| Ergebnistyp | `LongWord` mit `LongWord`, `Byte` oder `Word` → `LongWord` (Überlauf modulo 2³²). `LongWord` mit einem Typ mit Vorzeichen (`ShortInt`, `SmallInt`, `Integer`, `LongInt`) → Rechnung in `Int64`, Ergebnis `Int64` (Delphi-Regel). Mit `Int64` → `Int64`. Unäres Minus auf `LongWord` → `Int64`. **Konstanten zählen nach ihrem Wert:** Eine nicht-negative Ganzzahlkonstante neben einem `LongWord`-Operanden ist `LongWord` (wie in Delphi), damit `W + 1`, `W and $FF` oder `W > 0` in 32 Bit ohne Vorzeichen rechnen; nur eine negative Konstante (`W + (-1)`, `W > -1`) macht die Rechnung zu `Int64`. Das gilt auch für benannte untypisierte Konstanten. |
-| Standardfunktionen | `Ord`, `Succ`, `Pred`, `Low` und `High` liefern bei `LongWord` den Typ `LongWord` (`High(LongWord)` = 4294967295); `Abs` und `Sqr` auf `LongWord` liefern `LongWord` (`Sqr` modulo 2³²). `Trunc` und `Round` liefern weiter `LongInt` (Ergebnis über `MaxLongInt` ist wie bisher Runtime error 207); Real-Werte über `MaxLongInt` lassen sich deshalb nicht direkt in ein `LongWord` runden (in `docs/abweichungen.md` vermerken). |
-| Zuweisung | Variablen und Ausdrücke anderer Ganzzahltypen und `Int64` → `LongWord` implizit, abgeschnitten auf 32 Bit (kein Überlaufcheck, wie bei den übrigen Ganzzahltypen); `LongWord` → kleinere Typen abgeschnitten; `LongWord` → Real implizit (vorzeichenlos). **Konstanten** werden dagegen wie heute geprüft (`B := 300` für ein `Byte` ist Error 76): eine Konstante außerhalb 0..4294967295 als Wert für `LongWord` – Zuweisung, Wertparameter, typisierte Konstante, Anfangswert, `case`-Marke – ist Error 76 (`W := -1`, `P(-1)`, `const C: LongWord = 4294967296;`); `$80000000`..`$FFFFFFFF` sind dort erlaubt (siehe Konstanten). Ein `LongWord`-Wert über `MaxLongInt` als Konstante für `LongInt` ist ebenfalls 76. |
-| Konstanten | Ganzzahlkonstanten 2147483648..4294967295 (dezimal, heute `Int64`) und `$80000000`..`$FFFFFFFF` (heute `LongInt` mit negativem Wert) sind im `LongWord`-Zusammenhang (Zuweisung, Wertparameter, Vergleich mit einem `LongWord`, `case`-Marke, typisierte Konstante) Werte von `LongWord`; sonst bleibt alles wie bisher. Konstantenausdrücke mit `LongWord`-Operanden falten nach den Regeln oben; Überlauf außerhalb 0..2³²−1 bei expliziter `LongWord`-Konstante ist Error 76. `LongWord(x)` als Typumwandlung. |
-| Ein-/Ausgabe | `Write` (mit Breite), `Read`, `Str`, `Val` vorzeichenlos; `file of LongWord` 4 Byte. |
-| Grenze nach außen | `external`/`exports`: wie `LongInt` (`i32`); unter `win32` wie `DWORD`. |
-| Laufzeit | Bestehende Signaturen und Felder der Laufzeit bleiben unverändert (kein Umbau auf `LongWord` in dieser Etappe). |
-| Umsetzung | In der IR bleibt `LongWord` ein `i32`; neu sind nur vorzeichenlose Varianten der Vergleiche, `div`/`mod` und der Umwandlungen (Erweiterung nach `Int64` mit Nullen statt mit Vorzeichen, nach Real über `Int64`). `widen` und die Real-Umwandlung müssen dafür den Quelltyp kennen. Beide Codegeneratoren brauchen die neuen Operationen (WASM `lt_u`/`div_u`/`rem_u`/`extend_i32_u`, x86 `jb`/`ja`/`div`). |
-
-#### `Integer` = `LongInt`
-
-Heute sind `Integer` und `LongInt` zwei verschiedene Typen mit gleichem
-Bereich und gleicher Größe: Ein `Integer` als Argument für einen
-`var`-Parameter vom Typ `LongInt` (und umgekehrt) ist Error 26, ebenso
-verschiedene Parametertypen bei prozeduralen Typen und `forward`-Köpfen.
-Wie in Delphi (`LongInt = Integer`) werden beide **derselbe Typ**:
-
-| Thema | Festlegung |
-| --- | --- |
-| Identität | `Integer` und `LongInt` sind identisch – für `var`-Parameter, Zeigertypen (`^Integer` = `^LongInt`), prozedurale Typen (gleiche Signatur), `forward`- und Interface-Köpfe (131 nur noch bei echten Unterschieden), Methoden beim Überschreiben, `file of`, Mengen- und Array-Vergleiche, Typumwandlungen. Wie `Cardinal`/`LongWord`. |
-| Rechnen | Die Regel „Ergebnistyp `LongInt`, wenn ein Operand `LongInt` ist, sonst `Integer`“ entfällt; es gibt nur noch einen 32-Bit-Typ mit Vorzeichen. Ergebnisse, Bereiche, Größen und das erzeugte Modul bleiben gleich. |
-| Name | Für Meldungen und die Symbol-Golden-Tests (`*.sym`) gilt der Name, unter dem der Typ deklariert ist, bzw. ein fester Name (beim Umsetzen festlegen, Golden-Diffs prüfen); `LongInt` und `Integer` bleiben beide vordefinierte Bezeichner. |
-| Gleich wichtig | Auch `SmallInt` und `Integer` bleiben **verschieden** (`SmallInt` hat 16 Bit); nur gleich große, gleich vorzeichenbehaftete Typen werden zusammengelegt. `Word`/`LongWord` und `Byte` bleiben eigene Typen. |
-
-#### Tests
-
-- `testdata/etappe27/pwidechar_literal.pas`: Literale als Wert,
-  Wertparameter, typisierte Konstante und Anfangswert (global, lokal),
-  Zeichen ab U+10000 als Surrogatpaar (`WStrLen` zählt 2), `''`,
-  `#$20AC`, `Write` mit und ohne Breite, `nil`; Schreiben in ein Literal →
-  216.
-- `testdata/etappe27/widestrutils.pas`: alle 21 Routinen mit Grenzfällen
-  wie `testdata/etappe19/strings.pas`.
-- `testdata/etappe27/widechar_array.pas`: `array[0..4] of WideChar =
-  'Hallo'` und als initialisierte Variable; als `PWideChar` übergeben und
-  ausgegeben. Fehlertests: Literal zu kurz und zu lang (26), auch mit
-  Surrogatpaar.
-- `testdata/etappe27/longword.pas`: Grenzen (`High(LongWord)`,
-  Überlauf modulo 2³²), vorzeichenlose Vergleiche und `div`/`mod`/`shr`,
-  gemischte Ausdrücke mit `Integer` (Ergebnis `Int64`, z. B.
-  `W - I < 0` möglich), Konstanten `$FFFFFFFF` und `4294967295` im
-  `LongWord`-Zusammenhang und außerhalb, `Cardinal` als `var`-Argument
-  für `LongWord`, `for`, `case`, `Write`/`Str`/`Val`/`Read`, Datei, eine
-  kleine CRC32-Berechnung mit bekannter Prüfsumme.
-- `testdata/win32/`: `MessageBoxW` bzw. `SetEnvironmentVariableW` mit
-  Literalen statt `StringToWideChar`; `GENERIC_READ = $80000000` als
-  `LongWord`-Konstante an `CreateFileW`.
-- `testdata/etappe27/longword.pas` außerdem: `W + 1`, `W and $FF`,
-  `W > 0` bleiben `LongWord` (z. B. `High(LongWord) + 1 = 0`), `W + (-1)`
-  wird `Int64`; `case` mit Marken ab `$80000000` und Bereich
-  `$80000000..$FFFFFFFF`; `for` bis `High(LongWord)` und abwärts bis 0;
-  Teilbereich `0..$FFFFFFFF` und `3000000000..4000000000`;
-  `Ord`/`Succ`/`Pred`/`Abs`/`Sqr` mit `LongWord`.
-- `testdata/etappe27/integer_longint.pas`: `Integer`-Variable an
-  `var`-Parameter `LongInt` und umgekehrt, `^Integer` an `^LongInt`,
-  prozedurale Typen mit `Integer`/`LongInt` in der Signatur zuweisbar,
-  `forward` mit `Integer` und Definition mit `LongInt`; Ausgabe gleich
-  unter beiden Zielen.
-- Fehlertests: `set of LongWord`, `const C: LongWord = -1;` und
-  `= 4294967296`, `W := -1`, `P(-1)` für einen `LongWord`-Wertparameter
-  (76), String-Variable an `PWideChar` (26), `SmallInt` an
-  `var`-Parameter `Integer` (weiter 26), `array[LongWord] of Byte` (22).
-- Alle neuen Programme unter `wasip1` und `win32` mit gleicher Ausgabe;
-  der Compiler als `wasip1`-Modul erzeugt byte-gleiche `.exe`
-  (`TestWin32ExeFromWasmCompiler`); `GOOS=js` baut weiter.
-
-#### Doku
-
-- `PLAN.md`: Tabelle der Erweiterungen (`LongWord`/`Cardinal` aus Delphi,
-  Literale und `WideStrUtils` bei `PWideChar`), Typabbildung.
-- `docs/units.md`: Abschnitt `PWideChar` erweitert, Unit `WideStrUtils`,
-  `LongWord`/`Cardinal` in den Grundtypen mit den Mischregeln.
-- `docs/abweichungen.md`: Zeilen für Etappe 27 (Delphi-Regeln für
-  gemischte Ausdrücke, Konstanten im `LongWord`-Zusammenhang, Literale als
-  UTF-16, Namen in `WideStrUtils`, Real → `LongWord` nur bis `MaxLongInt` über `Trunc`/`Round`);
-  die Zeile zu `PWideChar` aus Etappe 25 anpassen; die Zeile „Ganzzahltypen“
-  (Etappen 1, 14): `Integer` ist `LongInt`, die Ergebnistyp-Regel entfällt.
-- `CLAUDE.md`: Typabbildung (`Integer, LongInt` ein Typ, `LongWord`/
-  `Cardinal` als `i32` ohne Vorzeichen).
-- `README.md`, `CLAUDE.md`, `CHANGELOG.md`; `vscode/` (Typnamen).
-
-**Fertig, wenn:** Windows-API-Aufrufe mit `PWideChar`-Literalen und
-`LongWord`-Flags ohne Umwege funktionieren; `WideStrUtils` ist vollständig;
-`LongWord` rechnet und vergleicht vorzeichenlos nach den Mischregeln;
-`Integer` und `LongInt` sind derselbe Typ; alle bisherigen Tests sind unter
-beiden Zielen grün.
 
 ### Etappe 28: Bibliotheken mit `library` und `exports`
 

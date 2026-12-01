@@ -228,7 +228,7 @@ func (s *fnState) builtin(at ast.Node, b *types.Builtin, args []ast.Expr) Expr {
 		case types.IsReal(s.typeOf(x)):
 			str = s.rtlString("_RealStr", s.value(x, types.Real), width, prec)
 		default:
-			str = s.rtlString("_IntStr", widen(s.expr(x)), width)
+			str = s.rtlString("_IntStr", s.value(x, types.Int64), width)
 		}
 		s.assignString(args[1], str)
 		return nil
@@ -245,6 +245,9 @@ func (s *fnState) builtin(at ast.Node, b *types.Builtin, args []ast.Expr) Expr {
 		case types.IsInt64(t):
 			r = s.rtlValue("_ValInt64", types.Int64, s.strAddr(args[0]), Addr{Var: code})
 			from = types.Int64
+		case types.IsLongWord(t): // 0..4294967295 (Etappe 27)
+			r = s.rtlValue("_ValLongWord", types.LongWord, s.strAddr(args[0]), Addr{Var: code})
+			from = types.LongWord
 		default:
 			r = s.rtlValue("_ValInt", types.LongInt, s.strAddr(args[0]), Addr{Var: code})
 		}
@@ -570,6 +573,8 @@ func (s *fnState) write(args []ast.Expr, ln bool) {
 			s.callRtl("_WriteReal", nil, f, s.value(x, types.Real), width, prec)
 		case types.IsPChar(t), types.IsZeroCharArray(t):
 			s.callRtl("_WritePChar", nil, f, s.pcharOperand(x), width)
+		case types.IsCharPtr(t), types.IsWideCharArray0(t): // PWideChar (Etappe 27)
+			s.callRtl("_WritePWideChar", nil, f, s.pcharOperand(x), width)
 		case types.Is(t, types.Char):
 			s.callRtl("_WriteChar", nil, f, s.expr(x), width)
 		case types.Is(t, types.WideChar):
@@ -577,7 +582,7 @@ func (s *fnState) write(args []ast.Expr, ln bool) {
 		case types.Is(t, types.Boolean):
 			s.callRtl("_WriteBool", nil, f, s.expr(x), width)
 		default:
-			s.callRtl("_WriteInt", nil, f, widen(s.expr(x)), width)
+			s.callRtl("_WriteInt", nil, f, s.value(x, types.Int64), width)
 		}
 	}
 	if ln {
@@ -608,8 +613,8 @@ func (s *fnState) read(args []ast.Expr, ln bool) {
 			s.storeTo(a, s.rtlValue("_ReadChar", types.Char, f))
 		case types.Is(t, types.WideChar):
 			s.storeTo(a, s.coerce(s.rtlValue("_ReadWideChar", types.LongInt, f), types.LongInt, t))
-		case types.IsInt64(t):
-			s.storeTo(a, s.rtlValue("_ReadInt64", types.Int64, f))
+		case types.IsInt64(t), types.IsLongWord(t): // LongWord: untere 32 Bit (Etappe 27)
+			s.storeTo(a, s.coerce(s.rtlValue("_ReadInt64", types.Int64, f), types.Int64, t))
 		default:
 			s.storeTo(a, s.coerce(s.rtlValue("_ReadInt", types.LongInt, f), types.LongInt, t))
 		}

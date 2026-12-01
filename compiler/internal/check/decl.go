@@ -4,6 +4,7 @@ import (
 	"github.com/lehrcode/tpwa/compiler/internal/ast"
 	"github.com/lehrcode/tpwa/compiler/internal/source"
 	"github.com/lehrcode/tpwa/compiler/internal/types"
+	"unicode/utf16"
 )
 
 var noPos source.Pos
@@ -76,6 +77,24 @@ func (c *checker) typedConst(t types.Type, e ast.Expr) *types.Value {
 				}
 			}
 		}
+		// Ein String belegt ein WideChar-Array, wenn seine Länge in
+		// UTF-16-Elementen genau passt (Etappe 27).
+		if types.Is(t.Elem, types.WideChar) {
+			if _, isList := e.(*ast.ConstList); !isList {
+				x := c.expr(e)
+				if x.Mode == Constant && x.Val.Kind == types.VString {
+					units := utf16.Encode([]rune(x.Val.Str))
+					if int64(len(units)) != t.Len() {
+						c.fail(e.Pos(), source.ErrTypeMismatch, "%d elements expected", t.Len())
+					}
+					elems := make([]*types.Value, len(units))
+					for i, u := range units {
+						elems[i] = types.IntVal(int64(u))
+					}
+					return &types.Value{Kind: types.VList, Elems: elems}
+				}
+			}
+		}
 		var elems []ast.Expr
 		switch e := e.(type) {
 		case *ast.ConstList:
@@ -117,8 +136,8 @@ func (c *checker) typedConst(t types.Type, e ast.Expr) *types.Value {
 		x = c.wideLiteral(x, e)
 	}
 	c.assignable(t, x, e)
-	if types.IsPChar(t) && isStringish(x.Type) {
-		return types.StrVal(strValue(x)) // Literal im Datensegment (Etappe 19)
+	if types.IsCharPtr(t) && isStringish(x.Type) {
+		return types.StrVal(strValue(x)) // Literal im Datensegment (Etappe 19, PWideChar 27)
 	}
 	if types.IsString(t) && types.Is(x.Type, types.WideChar) {
 		return types.StrVal(WideString(x.Val.Int))
@@ -245,6 +264,22 @@ func (c *checker) typeExpr(e ast.TypeExpr) types.Type {
 		}
 		if !types.IsOrdinal(lo.Type) || !types.IsOrdinal(hi.Type) {
 			c.fail(e.Pos(), source.ErrInvalidSubrangeBase, "")
+		}
+		// Teilbereich von LongWord (Etappe 27): eine Grenze ist LongWord, oder
+		// die Obergrenze liegt über MaxLongInt und die Untergrenze nicht unter 0
+		// (0..$FFFFFFFF, 3000000000..4000000000).
+		if types.IsInteger(lo.Type) && types.IsInteger(hi.Type) {
+			lv, lok := U32Value(lo)
+			hv, hok := U32Value(hi)
+			if types.IsLongWord(lo.Type) || types.IsLongWord(hi.Type) || (lok && hok && hv > types.MaxLongInt) {
+				if !lok || !hok {
+					c.fail(e.Pos(), source.ErrConstOutOfRange, "")
+				}
+				if lv > hv {
+					c.fail(e.Hi.Pos(), source.ErrLowerGtUpper, "")
+				}
+				return &types.Subrange{Base: types.LongWord, Lo: lv, Hi: hv}
+			}
 		}
 		if types.IsInt64(lo.Type) || types.IsInt64(hi.Type) {
 			c.fail(e.Pos(), source.ErrOrdinalTypeExpected, "") // kein Teilbereich von Int64

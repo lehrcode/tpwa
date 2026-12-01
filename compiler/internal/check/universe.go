@@ -150,10 +150,15 @@ func newUniverse() *types.Scope {
 	u := types.NewScope(types.UniverseScope, nil, nil)
 	for _, t := range []*types.Basic{
 		types.Boolean, types.Char, types.WideChar, types.ShortInt, types.Byte, types.SmallInt, types.Integer, types.Word,
-		types.LongInt, types.Int64, types.Real, types.Single, types.Double, types.Extended, types.Comp,
+		types.Int64, types.Real, types.Single, types.Double, types.Extended, types.Comp,
 	} {
 		u.Insert(types.NewTypeName(lower(t.String()), t.String(), noPos, t))
 	}
+	// LongInt ist derselbe Typ wie Integer, Cardinal derselbe wie LongWord
+	// (Etappe 27, wie Delphi)
+	u.Insert(types.NewTypeName("longint", "LongInt", noPos, types.Integer))
+	u.Insert(types.NewTypeName("longword", "LongWord", noPos, types.LongWord))
+	u.Insert(types.NewTypeName("cardinal", "Cardinal", noPos, types.LongWord))
 	u.Insert(types.NewTypeName("text", "Text", noPos, types.Text))
 	u.Insert(types.NewTypeName("pointer", "Pointer", noPos, types.PointerType))
 

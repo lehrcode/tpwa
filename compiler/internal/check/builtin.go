@@ -201,6 +201,9 @@ func (c *checker) builtin(id *ast.Ident, b *types.Builtin, args []ast.Expr, rpar
 		x := c.numExpr(args[0])
 		if types.IsInteger(x.Type) {
 			res := val(intResult(x.Type, x.Type))
+			if types.IsLongWord(x.Type) {
+				res = val(types.LongWord) // Etappe 27
+			}
 			if b.ID == BAbs && x.Mode == Constant {
 				v := x.Val.Int
 				if v < 0 {
@@ -267,6 +270,9 @@ func (c *checker) builtin(id *ast.Ident, b *types.Builtin, args []ast.Expr, rpar
 		t := types.Type(types.LongInt)
 		if types.IsInt64(x.Type) {
 			t = types.Int64
+		}
+		if types.IsLongWord(x.Type) {
+			t = types.LongWord // Etappe 27
 		}
 		if x.Mode == Constant {
 			return TypeAndValue{Mode: Constant, Type: t, Val: x.Val}
@@ -637,7 +643,8 @@ func (c *checker) write(args []ast.Expr, ln bool) {
 			c.formatted(a, func(x TypeAndValue, e ast.Expr) {
 				switch {
 				case types.IsInteger(x.Type), types.IsReal(x.Type), isStringish(x.Type), types.Is(x.Type, types.Boolean),
-					types.IsPChar(x.Type), types.IsZeroCharArray(x.Type): // PChar bis #0 (Etappe 19)
+					types.IsPChar(x.Type), types.IsZeroCharArray(x.Type), // PChar bis #0 (Etappe 19)
+					types.IsPWideChar(x.Type), types.IsWideCharArray0(x.Type): // PWideChar (Etappe 27)
 				default:
 					c.fail(e.Pos(), source.ErrCannotReadWrite, "")
 				}

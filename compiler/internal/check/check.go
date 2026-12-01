@@ -91,6 +91,10 @@ type Info struct {
 	// im schreibgeschützten Anfang des Datensegments).
 	PCharLits  map[ast.Expr]string
 	PCharOrder []string
+	// PWideLits und PWideOrder: dasselbe für PWideChar (Etappe 27); der
+	// Text ist UTF-8, ir legt ihn als UTF-16 mit #0 ab.
+	PWideLits  map[ast.Expr]string
+	PWideOrder []string
 	// ProcRefs sind Bezeichner, die eine Routine als Wert bezeichnen (@P,
 	// Zuweisung an eine Prozedurvariable, typisierte Konstanten).
 	ProcRefs map[ast.Expr]*types.Proc
@@ -159,6 +163,7 @@ func Check(file ast.File, conf Config) (info *Info, err error) {
 			Calls:     map[ast.Expr]*Call{},
 			ProcRefs:  map[ast.Expr]*types.Proc{},
 			PCharLits: map[ast.Expr]string{},
+			PWideLits: map[ast.Expr]string{},
 			WithRecs:  map[*ast.Ident]ast.Expr{},
 			Self:      map[*types.Proc]*ast.Ident{},
 			Procs:     map[*ast.ProcDecl]*types.Proc{},

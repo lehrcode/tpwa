@@ -57,6 +57,15 @@ func CompBits(x float64) int64 {
 // coerce wandelt einen Wert vom Typ from in den Typ to: Ganzzahl nach Real,
 // Kürzung auf 8 bzw. 16 Bit, Int64 ↔ 32 Bit (PLAN.md, Festlegungen).
 func (s *fnState) coerce(x Expr, from, to types.Type) Expr {
+	if types.IsLongWord(from) && x.VT() == I32 && (types.IsReal(to) || types.IsInt64(to)) {
+		// LongWord: mit Nullen auf 64 Bit erweitern (Etappe 27)
+		if c, ok := x.(IntConst); ok {
+			x = Int64Const{V: int64(uint32(c.V))}
+		} else {
+			x = Un{Op: ExtU64, X: x}
+		}
+		from = types.Int64
+	}
 	wide := x.VT() == I64
 	if types.IsReal(to) {
 		switch {
@@ -177,6 +186,9 @@ func (s *fnState) expr(e ast.Expr) Expr {
 	if lit, ok := s.l.info.PCharLits[e]; ok { // String als PChar (Etappe 19)
 		return IntConst{V: int32(s.l.pchars[lit])}
 	}
+	if lit, ok := s.l.info.PWideLits[e]; ok { // String als PWideChar (Etappe 27)
+		return IntConst{V: int32(s.l.pwides[lit])}
+	}
 	if tv.Mode == check.Constant {
 		if c := constant(tv); c != nil {
 			return c
@@ -258,6 +270,9 @@ func (s *fnState) unary(e *ast.UnaryExpr) Expr {
 		}
 		return Bin{Op: XorI, X: x, Y: IntConst{V: -1}}
 	case lexer.Minus:
+		if types.IsLongWord(t) { // -LongWord rechnet in Int64 (Etappe 27)
+			return Bin{Op: SubL, X: Int64Const{V: 0}, Y: s.value(e.X, types.Int64)}
+		}
 		x := s.expr(e.X)
 		if types.IsReal(t) {
 			return Un{Op: NegF, X: x}
@@ -363,6 +378,8 @@ func (s *fnState) binary(e *ast.BinaryExpr) Expr {
 		r := s.temp(types.Integer)
 		s.callRtl("_StrCmp", r, s.strAddr(e.X), s.strAddr(e.Y))
 		return Bin{Op: intOps[e.Op], X: Get{Var: r}, Y: IntConst{V: 0}}
+	case types.IsInteger(xt) && types.IsInteger(yt) && e.Op != lexer.Slash && s.intDomain(e) != nil:
+		return s.intBinary(e, s.intDomain(e))
 	case types.IsOrdinal(xt) && types.IsOrdinal(yt) && e.Op != lexer.Slash,
 		!types.IsNumeric(xt) && !types.IsNumeric(yt): // Zeiger
 		x, y := s.expr(e.X), s.expr(e.Y)
@@ -394,6 +411,50 @@ func (s *fnState) binary(e *ast.BinaryExpr) Expr {
 		}
 		return Bin{Op: realOps[e.Op], X: x, Y: y}
 	}
+}
+
+// unsignedOps sind die Operationen ohne Vorzeichen für LongWord (Etappe 27).
+var unsignedOps = map[Op]Op{DivI: DivU, RemI: RemU, LtI: LtU, LeI: LeU, GtI: GtU, GeI: GeU}
+
+// intDomain liefert für Ganzzahloperationen mit LongWord den Typ der
+// Rechnung (check.IntDomain; bei shl/shr der Ergebnistyp), sonst nil: Dann
+// gilt der bisherige Weg über die Werttypen.
+func (s *fnState) intDomain(e *ast.BinaryExpr) types.Type {
+	tx, ty := s.l.info.Types[e.X], s.l.info.Types[e.Y]
+	if !types.IsLongWord(tx.Type) && !types.IsLongWord(ty.Type) {
+		return nil
+	}
+	if e.Op == lexer.Shl || e.Op == lexer.Shr {
+		return s.typeOf(e)
+	}
+	return check.IntDomain(tx, ty)
+}
+
+// intBinary übersetzt eine Ganzzahloperation mit LongWord: in Int64 (beide
+// Operanden nach ihrem Typ erweitert) oder in 32 Bit ohne Vorzeichen.
+func (s *fnState) intBinary(e *ast.BinaryExpr, dom types.Type) Expr {
+	op := intOps[e.Op]
+	if types.IsInt64(dom) {
+		x, y := s.value(e.X, types.Int64), s.value(e.Y, types.Int64)
+		if e.Op == lexer.Div || e.Op == lexer.Mod {
+			if c, ok := y.(Int64Const); !ok || c.V == 0 {
+				y = s.keep(y)
+				s.check(Un{Op: EqzL, X: y}, ErrDivByZero)
+			}
+		}
+		return Bin{Op: Long(op), X: x, Y: y}
+	}
+	x, y := s.i32(e.X), s.i32(e.Y)
+	if u, ok := unsignedOps[op]; ok {
+		op = u
+	}
+	if e.Op == lexer.Div || e.Op == lexer.Mod {
+		if c, ok := y.(IntConst); !ok || c.V == 0 {
+			y = s.keep(y)
+			s.check(Un{Op: EqzI, X: y}, ErrDivByZero)
+		}
+	}
+	return Bin{Op: op, X: x, Y: y}
 }
 
 // pcharOperand liefert einen Operanden neben einem PChar: ein null-basiertes

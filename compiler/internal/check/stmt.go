@@ -164,6 +164,8 @@ func truncate(t types.Type, v int64) int64 {
 		return int64(uint16(v))
 	case t.Size() == 8:
 		return v
+	case lo >= 0: // LongWord (Etappe 27)
+		return int64(uint32(v))
 	}
 	return int64(int32(v))
 }
@@ -245,6 +247,11 @@ func (c *checker) stmt(s ast.Stmt) {
 					}
 					if !types.IsOrdinal(k.Type) || !compatible(x.Type, k.Type) {
 						c.fail(e.Pos(), source.ErrCaseConstType, "")
+					}
+					if types.IsLongWord(x.Type) {
+						if _, ok := U32Value(k); !ok {
+							c.fail(e.Pos(), source.ErrConstOutOfRange, "")
+						}
 					}
 				}
 			}

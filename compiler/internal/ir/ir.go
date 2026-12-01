@@ -210,6 +210,13 @@ const (
 	LToF  // i64 → f64
 	FToL  // f64 → i64 wie beim Speichern von Comp (gerundet, außerhalb $8000000000000000)
 	ToF32 // f64 → f32 (Single an external-Routinen)
+	// 32 Bit ohne Vorzeichen (LongWord, Etappe 27); Vergleiche liefern i32
+	LtU
+	LeU
+	GtU
+	GeU
+	DivU
+	RemU
 )
 
 // Long liefert zur 32-Bit-Ganzzahloperation op die 64-Bit-Variante.
@@ -230,6 +237,7 @@ var opNames = [...]string{
 	"eqz", "fneg", "fabs", "fsqrt", "ftrunc", "itof", "ftoi", "ext8", "ext16", "f32", "ext64s", "ext64u",
 	"ladd", "lsub", "lmul", "ldiv", "lrem", "land", "lor", "lxor", "lshl", "lshr",
 	"leq", "lne", "llt", "lle", "lgt", "lge", "leqz", "wrap", "ltof", "ftol", "tof32",
+	"ltu", "leu", "gtu", "geu", "divu", "remu",
 }
 
 func (o Op) String() string { return opNames[o] }

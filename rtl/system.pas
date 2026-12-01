@@ -947,6 +947,22 @@ begin
     _ValInt := V
 end;
 
+{ Val fuer LongWord (Etappe 27): 0..4294967295, auch hexadezimal; sonst
+  Code wie bei LongInt. }
+function _ValLongWord(const S: string; var Code: Integer): LongInt;
+var
+  V: Int64;
+begin
+  _ValLongWord := 0;
+  V := _ValInt64(S, Code);
+  if Code <> 0 then
+    Exit;
+  if (V < 0) or (V > 4294967295) then
+    Code := Length(S)
+  else
+    _ValLongWord := V     { untere 32 Bit }
+end;
+
 function Pow10(N: LongInt): Real;
 var
   R: Real;
@@ -2061,6 +2077,66 @@ begin
     PutChar(F, ' ');
   for I := 0 to N - 1 do
     PutChar(F, P[I])
+end;
+
+{ Write mit PWideChar oder null-basiertem WideChar-Array (Etappe 27): UTF-16
+  bis #0 als UTF-8, Surrogatpaare zusammengesetzt, einzelne als U+FFFD;
+  die Breite zaehlt Zeichen. }
+procedure _WritePWideChar(var F: TTextRec; P: PWideChar; Width: LongInt);
+var
+  I, N, K: LongInt;
+  C, D: LongInt;
+begin
+  if not CheckMode(F.Mode, fmOutput) then
+    Exit;
+  N := 0;   { Zeichen }
+  I := 0;
+  if P <> nil then
+    while Ord(P[I]) <> 0 do
+    begin
+      C := Ord(P[I]);
+      Inc(I);
+      if (C >= $D800) and (C <= $DBFF) and (Ord(P[I]) >= $DC00) and (Ord(P[I]) <= $DFFF) then
+        Inc(I);
+      Inc(N)
+    end;
+  for K := N + 1 to Width do
+    PutChar(F, ' ');
+  I := 0;
+  if P <> nil then
+    while Ord(P[I]) <> 0 do
+    begin
+      C := Ord(P[I]);
+      Inc(I);
+      D := Ord(P[I]);
+      if (C >= $D800) and (C <= $DBFF) and (D >= $DC00) and (D <= $DFFF) then
+      begin
+        C := $10000 + (C - $D800) shl 10 + (D - $DC00);
+        Inc(I)
+      end
+      else if (C >= $D800) and (C <= $DFFF) then
+        C := $FFFD;
+      if C < $80 then
+        PutChar(F, Chr(C))
+      else if C < $800 then
+      begin
+        PutChar(F, Chr($C0 or C shr 6));
+        PutChar(F, Chr($80 or C and $3F))
+      end
+      else if C < $10000 then
+      begin
+        PutChar(F, Chr($E0 or C shr 12));
+        PutChar(F, Chr($80 or (C shr 6) and $3F));
+        PutChar(F, Chr($80 or C and $3F))
+      end
+      else
+      begin
+        PutChar(F, Chr($F0 or C shr 18));
+        PutChar(F, Chr($80 or (C shr 12) and $3F));
+        PutChar(F, Chr($80 or (C shr 6) and $3F));
+        PutChar(F, Chr($80 or C and $3F))
+      end
+    end
 end;
 
 procedure _WriteChar(var F: TTextRec; C: Char; Width: LongInt);

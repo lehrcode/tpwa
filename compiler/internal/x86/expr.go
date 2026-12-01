@@ -36,7 +36,7 @@ func (g *gen) eval(e ir.Expr) *val {
 		return g.frameBaseVal(e.F)
 	case ir.Bin:
 		switch {
-		case e.Op <= ir.GeI:
+		case e.Op <= ir.GeI, e.Op >= ir.LtU && e.Op <= ir.RemU:
 			return g.binI(e.Op, g.eval(e.X), g.eval(e.Y))
 		case e.Op >= ir.AddF && e.Op <= ir.GeF:
 			return g.binF(e.Op, g.eval(e.X), g.eval(e.Y))
@@ -107,6 +107,7 @@ var aluOps = map[ir.Op]Alu{ir.AddI: ADD, ir.SubI: SUB, ir.AndI: AND, ir.OrI: OR,
 
 var cmpConds = map[ir.Op]Cond{
 	ir.EqI: CondE, ir.NeI: CondNE, ir.LtI: CondL, ir.LeI: CondLE, ir.GtI: CondG, ir.GeI: CondGE,
+	ir.LtU: CondB, ir.LeU: CondBE, ir.GtU: CondA, ir.GeU: CondAE,
 }
 
 // swapCond ist die Bedingung bei vertauschten Operanden.
@@ -149,6 +150,8 @@ func (g *gen) binI(op ir.Op, x, y *val) *val {
 	switch op {
 	case ir.DivI, ir.RemI:
 		return g.divI(op, x, y)
+	case ir.DivU, ir.RemU:
+		return g.divU(op, x, y)
 	case ir.ShlI, ir.ShrI:
 		sh := SHL
 		if op == ir.ShrI {
@@ -287,6 +290,27 @@ func (g *gen) divI(op ir.Op, x, y *val) *val {
 	a.Bind(done)
 	g.release(y)
 	if op == ir.DivI {
+		g.release(d)
+		return x
+	}
+	g.release(x)
+	return d
+}
+
+// divU: div und mod ohne Vorzeichen (LongWord, Etappe 27): edx = 0, div.
+func (g *gen) divU(op ir.Op, x, y *val) *val {
+	a := &g.a
+	g.fix(x, EAX)
+	pin(x)
+	g.evict(EDX)
+	d := g.regVal(EDX)
+	pin(d)
+	ry := g.toReg(y, maskAll&^(bit(EAX)|bit(EDX)))
+	unpin(x, d)
+	a.AluRR(XOR, EDX, EDX)
+	a.Div(ry)
+	g.release(y)
+	if op == ir.DivU {
 		g.release(d)
 		return x
 	}

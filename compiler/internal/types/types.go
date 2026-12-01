@@ -58,9 +58,9 @@ const (
 	KShortInt
 	KByte
 	KSmallInt
-	KInteger
+	KInteger // auch LongInt (Etappe 27)
 	KWord
-	KLongInt
+	KLongWord // auch Cardinal (Etappe 27)
 	KInt64
 	KReal
 	KSingle
@@ -88,7 +88,8 @@ func (b *Basic) IsInteger() bool { return b.Kind >= KShortInt && b.Kind <= KInt6
 func (b *Basic) IsReal() bool { return b.Kind >= KReal }
 
 // Vordefinierte Typen. Integer hat den Bereich von LongInt (PLAN.md,
-// Festlegungen zu Wertebereichen); SmallInt und Word belegen wie in TP 2 Byte.
+// Festlegungen zu Wertebereichen) und ist seit Etappe 27 derselbe Typ wie
+// LongInt (wie in Delphi); SmallInt und Word belegen wie in TP 2 Byte.
 var (
 	Boolean  = &Basic{Kind: KBoolean, name: "Boolean", size: 1, Lo: 0, Hi: 1}
 	Char     = &Basic{Kind: KChar, name: "Char", size: 1, Lo: 0, Hi: 255}
@@ -98,7 +99,8 @@ var (
 	SmallInt = &Basic{Kind: KSmallInt, name: "SmallInt", size: 2, Lo: -32768, Hi: 32767}
 	Integer  = &Basic{Kind: KInteger, name: "Integer", size: 4, Lo: MinLongInt, Hi: MaxLongInt}
 	Word     = &Basic{Kind: KWord, name: "Word", size: 2, Lo: 0, Hi: 65535}
-	LongInt  = &Basic{Kind: KLongInt, name: "LongInt", size: 4, Lo: MinLongInt, Hi: MaxLongInt}
+	LongWord = &Basic{Kind: KLongWord, name: "LongWord", size: 4, Lo: 0, Hi: MaxLongWord}
+	LongInt  = Integer // derselbe Typ unter zweitem Namen (Etappe 27)
 	Int64    = &Basic{Kind: KInt64, name: "Int64", size: 8, Lo: math.MinInt64, Hi: math.MaxInt64}
 	Real     = &Basic{Kind: KReal, name: "Real", size: 8}
 	Single   = &Basic{Kind: KSingle, name: "Single", size: 4}
@@ -112,6 +114,9 @@ const (
 	MinLongInt = -1 << 31
 	MaxLongInt = 1<<31 - 1
 )
+
+// MaxLongWord ist der größte Wert von LongWord (Etappe 27).
+const MaxLongWord = 1<<32 - 1
 
 // MaxStructSize ist die größte erlaubte Struktur (2 GB, PLAN.md Größengrenzen).
 const MaxStructSize = 1<<31 - 1
@@ -660,6 +665,12 @@ func CharPtrElem(t Type) (elem Type, ptr bool) {
 	return nil, false
 }
 
+// IsWideCharArray0 meldet null-basierte WideChar-Arrays (wie PWideChar).
+func IsWideCharArray0(t Type) bool {
+	el, ptr := CharPtrElem(t)
+	return el == WideChar && !ptr
+}
+
 // IsCharPtr meldet PChar und PWideChar.
 func IsCharPtr(t Type) bool { return IsPChar(t) || IsPWideChar(t) }
 
@@ -672,6 +683,10 @@ func IsZeroCharArray(t Type) bool {
 
 // IsInt64 meldet Int64 (und Teilbereiche davon, die es nicht gibt).
 func IsInt64(t Type) bool { return Underlying(t) == Int64 }
+
+// IsLongWord meldet LongWord (Cardinal) und seine Teilbereiche: 32 Bit ohne
+// Vorzeichen (Etappe 27).
+func IsLongWord(t Type) bool { return Underlying(t) == LongWord }
 
 // IsReal meldet Gleitkommatypen.
 func IsReal(t Type) bool {

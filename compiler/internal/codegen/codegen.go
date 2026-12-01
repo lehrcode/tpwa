@@ -487,6 +487,8 @@ var binOps = map[ir.Op]byte{
 	ir.ShlI: wasm.OpI32Shl, ir.ShrI: wasm.OpI32ShrU,
 	ir.EqI: wasm.OpI32Eq, ir.NeI: wasm.OpI32Ne, ir.LtI: wasm.OpI32LtS, ir.LeI: wasm.OpI32LeS,
 	ir.GtI: wasm.OpI32GtS, ir.GeI: wasm.OpI32GeS,
+	ir.LtU: wasm.OpI32LtU, ir.LeU: wasm.OpI32LeU, ir.GtU: wasm.OpI32GtU, ir.GeU: wasm.OpI32GeU,
+	ir.DivU: wasm.OpI32DivU, ir.RemU: wasm.OpI32RemU,
 	ir.AddF: wasm.OpF64Add, ir.SubF: wasm.OpF64Sub, ir.MulF: wasm.OpF64Mul, ir.DivF: wasm.OpF64Div,
 	ir.EqF: wasm.OpF64Eq, ir.NeF: wasm.OpF64Ne, ir.LtF: wasm.OpF64Lt, ir.LeF: wasm.OpF64Le,
 	ir.GtF: wasm.OpF64Gt, ir.GeF: wasm.OpF64Ge,
