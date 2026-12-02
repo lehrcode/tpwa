@@ -12,6 +12,8 @@ ausdrücklich genannt. Einzelheiten zu jeder Änderung stehen in
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-02
+
 Etappe 28: leere Klammern `()` und Unit `Windows`.
 
 ### Hinzugefügt
@@ -350,7 +352,8 @@ Erste Version: Etappen 0 bis 13.
 - Dokumentation: README, Referenz der Units (`docs/units.md`), Abweichungen
   von TP (`docs/abweichungen.md`), MIT-Lizenz.
 
-[Unreleased]: https://github.com/lehrcode/tpwa/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/lehrcode/tpwa/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/lehrcode/tpwa/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/lehrcode/tpwa/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/lehrcode/tpwa/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/lehrcode/tpwa/compare/v0.4.0...v0.5.0
