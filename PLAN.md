@@ -56,6 +56,8 @@ Wir bauen in Go **Turbo Pascal WebAssembly** (kurz **TPWA**; bis Version 0.3 hie
 | `PWideChar`, `StringToWideChar`, `WideCharToString` | Delphi | Nullterminierte UTF-16-Strings für die Windows-API, erweiterte Syntax wie `PChar` in Elementen (Etappe 25); Literale, `Write`, `WideChar`-Arrays aus Strings und Unit `WideStrUtils` (Etappe 27). |
 | `LongWord`, `Cardinal` | Delphi 4 | 32 Bit ohne Vorzeichen, Mischregeln wie Delphi (Etappe 27). |
 | `Integer` = `LongInt` | Delphi | Derselbe Typ, auch für `var`-Parameter (Etappe 27). |
+| Leere Klammern `()` | Delphi | Bei Deklaration und Aufruf parameterloser Routinen und in prozeduralen Typen; mit `()` wird immer aufgerufen (Etappe 28). |
+| Unit `Windows` | Delphi | Nur `win32`: Windows-API für Fenster, Nachrichten, Menüs, Schriften, Dateien; nur `…W`-Namen (Etappe 28). |
 | `PChar`, erweiterte Syntax, Unit `Strings` | TP 7 | Nullterminierte Strings: Literale und null-basierte `Char`-Arrays an `PChar`, `P[I]`, `P ± N`, `P - Q`, `Write`; Literale sind schreibgeschützt (Etappe 19). |
 | Initialisierte globale Variablen | Delphi | `var A: Integer = 5;` im Datensegment, beschreibbar (Etappe 19). |
 | Initialisierte lokale Variablen | eigene Erweiterung | wie global, aber bei jedem Aufruf neu gesetzt (Etappe 19). |
@@ -300,7 +302,7 @@ festgelegt wurde, gilt weiter, soweit die Abschnitte oben oder
 | 25 | Ziel `win32`: Windows-Schicht der Laufzeit, DLLs, Rückrufe | 0.7.0 |
 | 26 | Ziel `win32`: Laufzeitfehler, Exit-Prozeduren, Feinschliff | 0.7.0 |
 | 27 | `PWideChar` wie `PChar`, `LongWord`/`Cardinal`, `Integer` = `LongInt` | 0.7.0 |
-| 28 | Leere Klammern `()` und Unit `Windows` | geplant |
+| 28 | Leere Klammern `()` und Unit `Windows` | 0.8.0 |
 | 29 | Bibliotheken mit `library` und `exports` | geplant |
 
 ### Etappen 23–26: Natives Ziel `win32` (x86-32, PE) ✅
@@ -417,108 +419,6 @@ docs/etappen.md).
 **Spätere Option (nicht geplant):** Ziel `linux386` mit ELF-Ausgabe
 (`compiler/internal/elf`) und einer Laufzeitschicht über Linux-Systemaufrufe
 (`int 0x80`); der Codegenerator bleibt derselbe.
-
-### Etappe 28: Leere Klammern `()` und Unit `Windows`
-
-**Ziel:** Zwei Erleichterungen, vor allem für Programme mit der
-Windows-API: Routinen ohne Parameter dürfen wie in Delphi (und C) mit
-leeren Klammern deklariert und aufgerufen werden, und eine eingebaute Unit
-`Windows` bringt die wichtigsten Deklarationen für Fenster und Nachrichten
-mit, sodass die Demos `demos/fenster.pas` und `demos/notepad.pas` (bis auf
-die Standarddialoge) ohne eigene `external`-Liste auskommen.
-
-**Entscheidungen (nach Rückfrage, Dec 2, 2026):**
-
-- Leere Klammern unter beiden Zielen.
-- Die Unit `Windows` gibt es nur beim Ziel `win32`. Unter `wasip1` ist sie
-  nicht vorhanden: `uses Windows` meldet denselben Fehler wie jede fehlende
-  Unit (`Error 15: File not found (Windows.pas)`). Eine eigene `windows.pas`
-  im Programmverzeichnis oder in einem `-I`-Pfad ist unter beiden Zielen
-  möglich und verdeckt unter `win32` die eingebaute (wie bei `Crt`).
-- Nur die `…W`-Namen der API (`MessageBoxW`, `CreateWindowExW`), keine
-  Namen ohne Suffix und keine `…A`-Funktionen; Funktionen ohne
-  A/W-Variante behalten ihren Namen (`ShowWindow`, `TranslateMessage`).
-- `BOOL = LongInt` (keine neuen Booleschen Typen): `if
-  SetWindowTextW(...) <> 0 then`.
-- Umfang dieser Etappe: Fenster und Nachrichten (`user32.dll`, dazu
-  `GetModuleHandleW` aus `kernel32.dll`) und – nach zweiter Rückfrage,
-  damit `demos/notepad.pas` umgestellt werden kann – alles, was der
-  Editor aus `user32.dll`, `gdi32.dll` und `kernel32.dll` braucht: Menüs,
-  Edit-Steuerelement, Zwischenablage, Tastenzustand, Schriften, Dateien
-  und die Umwandlung UTF-8 ↔ UTF-16. Übriges GDI, Prozess/Konsole und
-  weitere Dateifunktionen folgen bei Bedarf später.
-- Die Standarddialoge aus `comdlg32.dll` (`GetOpenFileNameW`,
-  `GetSaveFileNameW`, `ChooseFontW` mit `TOpenFileName`/`TChooseFont`)
-  gehören **nicht** in die Unit; `demos/notepad.pas` deklariert sie weiter
-  selbst (Delphi hätte dafür die Unit `CommDlg`).
-
-#### Leere Klammern
-
-| Thema | Festlegung |
-| --- | --- |
-| Deklaration | `procedure P();`, `function F(): Integer;` ist dasselbe wie ohne Klammern: in Programmen und Units, bei `forward`, im Interface, bei `external`, bei Methoden, Konstruktoren und Destruktoren im Objekttyp und bei ihrer Implementierung (`procedure TObj.M();`), in prozeduralen Typen (`procedure()`, `function(): Integer`, auch mit `stdcall`/`cdecl`). Kopf und Definition passen zueinander, ob mit oder ohne `()` (kein Error 131). |
-| Aufruf | `P()`, `F()`, `Obj.M()`, `Self.M()`, `inherited M()`, `Obj.Init()`, `New(P, Init())`, `Dispose(P, Done())`, Prozedurvariable `PV()`, Funktionsvariable `X := FV()`. |
-| Prozedurale Werte | Ohne Klammern bleibt alles wie in TP 5.0: `PV := Proc` weist die Routine zu, bei einer Funktion als Wert eines prozeduralen Typs ebenso. Mit Klammern wird **immer aufgerufen**: `PV := GetProc()` weist das Ergebnis von `GetProc` zu; `PV := Proc()` mit einer Prozedur `Proc` ist ein Fehler (kein Wert, Error 42 wie heute bei einem Prozeduraufruf im Ausdruck). `@F()` ist ein Fehler (Adresse eines Ergebnisses). |
-| Standardroutinen | Alle Standardroutinen, die sich ohne Argumente aufrufen lassen, nehmen auch `()`: `WriteLn()`, `ReadLn()`, `Random()`, `ParamCount()`, `Halt()`, `Exit()`, `Break()`, `Continue()`, `ClrScr()`, `IOResult()` usw. |
-| Fehler | `()` bei einer Routine mit Pflichtparametern: dieselbe Meldung wie bei zu wenigen Argumenten heute. `()` hinter einer Variablen, die keine Routine ist, hinter einem Typ (Typumwandlung braucht ein Argument) oder einer Konstanten: Error 42 bzw. die bisherige Meldung für den Fall. |
-| Herkunft | Wie in Delphi (Erweiterung gegenüber TP 6.0); in `docs/abweichungen.md` und der Tabelle der Erweiterungen eintragen. |
-
-#### Unit `Windows`
-
-| Thema | Festlegung |
-| --- | --- |
-| Datei und Suche | `rtl/win32/windows.pas`, eingebettet wie die übrigen Units, aber nur beim Ziel `win32` im Suchpfad – nach Programmverzeichnis und `-I`, wie `crt.pas`. Unter `wasip1` liegt sie nicht im Suchpfad. |
-| Typen | `DWORD`, `UINT`, `WPARAM` = `LongWord`; `LPARAM`, `LRESULT`, `BOOL` = `LongInt`; `ATOM` = `Word`; `THandle`, `HWND`, `HINST`, `HMODULE`, `HICON`, `HCURSOR`, `HBRUSH`, `HMENU`, `HDC` = `LongWord`; `TPoint`, `TRect`, `TMsg`, `TWndClassW`, `TWndClassExW`, `TPaintStruct`, `TCreateStructW` mit Feldnamen wie in Delphi; `PRect` usw. wo die API Zeiger nimmt; `TWndProc = function(Wnd: HWND; Msg: UINT; WParam: WPARAM; LParam: LPARAM): LRESULT; stdcall;`, `TTimerProc`. |
-| Funktionen (`user32.dll`) | Fensterklassen und Fenster: `RegisterClassW`, `RegisterClassExW`, `UnregisterClassW`, `CreateWindowExW`, `DestroyWindow`, `ShowWindow`, `UpdateWindow`, `MoveWindow`, `SetWindowPos`, `GetClientRect`, `GetWindowRect`, `InvalidateRect`, `SetWindowTextW`, `GetWindowTextW`, `GetWindowTextLengthW`, `EnableWindow`, `SetFocus`, `GetDlgItem`, `GetWindowLongW`, `SetWindowLongW`. Nachrichten: `GetMessageW`, `PeekMessageW`, `TranslateMessage`, `DispatchMessageW`, `PostMessageW`, `SendMessageW`, `PostQuitMessage`, `DefWindowProcW`. Zeichnen im Rahmen von `WM_PAINT` (alles in `user32.dll`): `BeginPaint`, `EndPaint`, `DrawTextW`, `FillRect`, `GetSysColorBrush`. Sonstiges: `MessageBoxW`, `MessageBeep`, `LoadCursorW`, `LoadIconW`, `SetTimer`, `KillTimer`, `GetSystemMetrics`, `GetKeyState`. Menüs: `CreateMenu`, `CreatePopupMenu`, `AppendMenuW`, `SetMenu`, `DrawMenuBar`, `EnableMenuItem`, `CheckMenuItem`. Zwischenablage: `IsClipboardFormatAvailable`. |
-| Funktionen (`gdi32.dll`) | Schriften: `CreateFontW`, `CreateFontIndirectW`, `DeleteObject`, `GetObjectW` mit `TLogFontW` (`LOGFONTW`, 92 Byte). |
-| Funktionen (`kernel32.dll`) | `GetModuleHandleW`; Dateien: `CreateFileW`, `ReadFile`, `WriteFile`, `GetFileSize`, `CloseHandle`; Umwandlung: `MultiByteToWideChar`, `WideCharToMultiByte`. |
-| Konstanten | `WM_*` (u. a. `CREATE`, `DESTROY`, `CLOSE`, `QUIT`, `PAINT`, `SIZE`, `COMMAND`, `TIMER`, `KEYDOWN`, `KEYUP`, `CHAR`, `MOUSEMOVE`, `LBUTTONDOWN`/`UP`, `RBUTTONDOWN`/`UP`, `SETTEXT`, `USER`), `WS_*` und `WS_EX_*` (die üblichen), `CS_*`, `CW_USEDEFAULT`, `SW_*`, `MB_*` und `ID*`-Ergebnisse, `IDC_*`, `IDI_*`, `COLOR_*`, `DT_*`, `PM_*`, `GWL_*`, `SM_*`, `SWP_*`, häufige `VK_*`; für Steuerelemente `ES_*`, `EM_*`, `EN_*` und `WM_CUT`/`COPY`/`PASTE`/`CLEAR`/`UNDO`; Menüs `MF_*`, `WM_INITMENUPOPUP`; Zwischenablage `CF_TEXT`, `CF_UNICODETEXT`; Schriften `FW_*`, `DEFAULT_CHARSET`, `WM_SETFONT`; Dateien `GENERIC_*`, `FILE_SHARE_*`, `CREATE_*`, `OPEN_*`, `FILE_ATTRIBUTE_NORMAL`, `INVALID_HANDLE_VALUE`; `CP_UTF8`. Werte ab `$80000000` als `LongWord`-Konstanten (Etappe 27). |
-| Hilfsroutinen | In Pascal in der Unit: `LoWord`, `HiWord`, `MakeLong`, `MakeIntResourceW` (wie Delphi). |
-| Typen an der Grenze | Alle Deklarationen mit `stdcall` und einfachen Typen; Strings über `PWideChar` (Literale seit Etappe 27). |
-
-#### Tests
-
-- `testdata/etappe28/klammern.pas` (beide Ziele): Deklaration und Aufruf
-  mit `()` bei Prozeduren, Funktionen, `forward`, Interface einer Unit,
-  Methoden, Konstruktoren (`New(P, Init())`), `inherited M()`,
-  prozeduralen Typen und Variablen (`PV := Proc` vs. `PV := GetProc()`),
-  Standardroutinen (`WriteLn()`, `Random()`, `ParamCount()`).
-- Fehlertests: `PV := Proc()` mit einer Prozedur, `P()` mit
-  Pflichtparametern, `X()` mit einer Variablen, `Integer()`, `@F()`;
-  Parser-Golden-Test für `()` in Kopf und prozeduralem Typ.
-- `testdata/etappe28/fehler/windows.pas` (nur wasip1): `uses Windows` →
-  Error 15. `testdata/etappe28/eigene/` (beide Ziele): eine eigene
-  `windows.pas` im Programmverzeichnis wird gefunden.
-- `testdata/win32/fenster_nachrichten.pas`: Konsolenprogramm, das mit der
-  Unit `Windows` eine Fensterklasse registriert, ein unsichtbares Fenster
-  anlegt, Nachrichten an die eigene Fensterprozedur schickt (`SendMessageW`,
-  `PostMessageW`, `SetTimer` mit kurzem Intervall), sie über eine
-  `PeekMessageW`-Schleife abholt, `SetWindowTextW`/`GetWindowTextW` prüft
-  und das Fenster wieder schließt; Ausgabe über `WriteLn` (läuft unter
-  Windows und Wine ohne Bedienung). `MessageBoxW` nur übersetzt.
-- `demos/fenster.pas` mit `uses Windows` neu geschrieben, weiter in
-  `TestWin32FensterBeispiel` übersetzt.
-- `demos/notepad.pas` auf `uses Windows` umgestellt: eigene Typen,
-  Konstanten und `external`-Deklarationen für `user32`, `gdi32` und
-  `kernel32` entfallen, nur die `comdlg32`-Dialoge mit ihren Records bleiben
-  im Programm; weiter übersetzt im bestehenden Test, Verhalten von Hand
-  geprüft (Öffnen, Speichern, Schrift, Menüs).
-
-#### Doku
-
-- `PLAN.md`: Tabelle der Erweiterungen (leere Klammern, Unit `Windows`).
-- `docs/units.md`: leere Klammern bei Routinen; Abschnitt Unit `Windows`
-  (Typen, Funktionen, Konstanten, Beispiel), Hinweis „nur `win32`“.
-- `docs/abweichungen.md`: leere Klammern (Delphi), Unit `Windows` (Umfang,
-  nur `…W`, `BOOL = LongInt`, nur `win32`).
-- `README.md`, `CLAUDE.md`, `CHANGELOG.md`; `vscode/` falls nötig.
-
-**Fertig, wenn:** Routinen und prozedurale Typen mit `()` unter beiden
-Zielen übersetzen und sich wie ohne Klammern verhalten (mit `()` wird immer
-aufgerufen); `demos/fenster.pas` kommt mit `uses Windows` ohne eigene
-`external`-Deklarationen aus, `demos/notepad.pas` nur noch mit denen für
-`comdlg32`; alle bisherigen Tests sind unter beiden
-Zielen grün.
 
 ### Etappe 29: Bibliotheken mit `library` und `exports`
 

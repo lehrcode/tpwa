@@ -2,7 +2,7 @@
 
 Diese Referenz listet alles, was ein Programm aus den mitgelieferten Units
 benutzen kann: Typen, Konstanten, Variablen, Prozeduren und Funktionen. Es
-gibt fünf Units:
+gibt sechs Units, davon eine nur beim Ziel `win32`:
 
 | Unit | Einbinden | Inhalt |
 | --- | --- | --- |
@@ -11,6 +11,7 @@ gibt fünf Units:
 | [Dos](#dos) | `uses Dos;` | Datum und Uhrzeit, Dateiattribute, Suche, Pfade, Umgebung |
 | [Strings](#strings) | `uses Strings;` | Routinen für nullterminierte Strings (`PChar`) wie in TP 7 |
 | [WideStrUtils](#widestrutils) | `uses WideStrUtils;` | dasselbe für `PWideChar` (UTF-16), Namen mit `W` wie in Delphi |
+| [Windows](#windows) | `uses Windows;` (nur `win32`) | Windows-API für Fenster und Nachrichten, Menüs, Schriften, Dateien |
 
 Eigene Units sucht der Compiler im Verzeichnis des Programms und in den
 `-I`-Pfaden; eine eigene `crt.pas` dort verdeckt die eingebaute Unit.
@@ -187,6 +188,15 @@ end.
   wandelt zurück. Ein Aufruf über `nil` ergibt Laufzeitfehler 216.
 - Typisierte Konstanten dürfen Routinen enthalten:
   `const Ops: array[1..2] of TBinOp = (Plus, Minus);`.
+- **Leere Klammern** (wie in Delphi, Etappe 28): Routinen ohne Parameter
+  dürfen mit `()` deklariert und aufgerufen werden – `procedure P();`,
+  `function F(): Integer;`, `P()`, `X := F()`, `Obj.M()`,
+  `New(P, Init())`, `inherited M()`, `WriteLn()`, `Random()`, auch in
+  prozeduralen Typen (`procedure()`, `function(): Integer`). Kopf und
+  Definition passen mit und ohne `()` zueinander. Mit `()` wird **immer
+  aufgerufen**: `PV := Waehle()` weist das Ergebnis der Funktion `Waehle`
+  zu, `PV := Waehle` die Funktion selbst (Error 26, wenn sie nicht zum Typ
+  passt), `PV := Proc()` mit einer Prozedur ist Error 143.
 
 ### Konstanten
 
@@ -829,6 +839,35 @@ nur für ASCII.
 | `WStrPas(Str: PWideChar): string` | UTF-16 → `string` (UTF-8) wie `WideCharToString`, nach 255 Bytes an einer Zeichengrenze abgeschnitten |
 | `WStrNew(Str: PWideChar): PWideChar` | Kopie auf dem Heap (`(WStrLen + 1) * 2` Byte); `nil` und `''` ergeben `nil` |
 | `WStrDispose(Str: PWideChar)` | gibt eine Kopie aus `WStrNew` frei; `nil` geht, alles außerhalb des Heaps ergibt Laufzeitfehler 204 |
+
+## Windows
+
+`uses Windows;` – nur beim Ziel `win32` (Etappe 28); unter `wasip1` gibt es
+die Unit nicht (`Error 15: File not found (Windows.pas)`). Eine eigene
+`windows.pas` im Programmverzeichnis oder in einem `-I`-Pfad verdeckt sie.
+Die Unit deklariert die wichtigsten Teile der Windows-API mit `stdcall`;
+Feldnamen wie in Delphi, Strings über `PWideChar` (Literale gehen direkt).
+**Abweichungen von Delphis `Windows`:** nur die `…W`-Funktionen (keine
+Namen ohne Suffix, keine `…A`), `BOOL = LongInt` (also
+`if SetWindowTextW(W, 'x') <> 0 then`), deutlich kleinerer Umfang, und
+`LoadCursorW`/`LoadIconW` brauchen `MakeIntResourceW(IDC_ARROW)`, weil
+`IDC_*`/`IDI_*` hier Zahlen sind.
+
+| Bereich | Inhalt |
+| --- | --- |
+| Typen | `DWORD`, `UINT`, `WPARAM`, `THandle`, `HWND`, `HINST`, `HMODULE`, `HICON`, `HCURSOR`, `HBRUSH`, `HMENU`, `HDC`, `HFONT`, `HGDIOBJ` = `LongWord`; `BOOL`, `LPARAM`, `LRESULT` = `LongInt`; `ATOM` = `Word`; `TPoint`, `TRect`, `TMsg`, `TWndClassW`, `TWndClassExW`, `TCreateStructW`, `TPaintStruct`, `TLogFontW` (mit `P…`-Zeigertypen); `TWndProc`, `TTimerProc` (`stdcall`) |
+| Fenster | `RegisterClassW`, `RegisterClassExW`, `UnregisterClassW`, `CreateWindowExW`, `DestroyWindow`, `ShowWindow`, `UpdateWindow`, `MoveWindow`, `SetWindowPos`, `GetClientRect`, `GetWindowRect`, `InvalidateRect`, `SetWindowTextW`, `GetWindowTextW`, `GetWindowTextLengthW`, `EnableWindow`, `SetFocus`, `GetDlgItem`, `GetWindowLongW`, `SetWindowLongW` |
+| Nachrichten | `GetMessageW`, `PeekMessageW`, `TranslateMessage`, `DispatchMessageW`, `PostMessageW`, `SendMessageW`, `PostQuitMessage`, `DefWindowProcW`, `SetTimer`, `KillTimer` |
+| Zeichnen bei `WM_PAINT` | `BeginPaint`, `EndPaint`, `DrawTextW`, `FillRect`, `GetSysColorBrush` |
+| Sonstiges | `MessageBoxW`, `MessageBeep`, `LoadCursorW`, `LoadIconW`, `GetSystemMetrics`, `GetKeyState`, Menüs (`CreateMenu`, `CreatePopupMenu`, `AppendMenuW`, `SetMenu`, `DrawMenuBar`, `EnableMenuItem`, `CheckMenuItem`), `IsClipboardFormatAvailable` |
+| Schriften (`gdi32`) | `CreateFontW`, `CreateFontIndirectW`, `DeleteObject`, `GetObjectW` |
+| `kernel32` | `GetModuleHandleW`, `CreateFileW`, `ReadFile`, `WriteFile`, `GetFileSize`, `CloseHandle`, `MultiByteToWideChar`, `WideCharToMultiByte` |
+| Hilfsroutinen | `LoWord`, `HiWord`, `MakeLong`, `MakeIntResourceW` |
+| Konstanten | `WM_*`, `WS_*`, `WS_EX_*`, `CS_*`, `CW_USEDEFAULT`, `SW_*`, `SWP_*`, `MB_*`, `ID*`, `IDC_*`, `IDI_*`, `COLOR_*`, `DT_*`, `PM_*`, `GWL_*`, `SM_*`, `VK_*`, `ES_*`, `EM_*`, `EN_*`, `MF_*`, `CF_TEXT`, `CF_UNICODETEXT`, `FW_*`, Zeichensätze und Schriftqualität, `GENERIC_*`, `FILE_SHARE_*`, `CREATE_*`, `OPEN_*`, `FILE_ATTRIBUTE_NORMAL`, `INVALID_HANDLE_VALUE`, `CP_ACP`, `CP_UTF8` |
+
+Beispiele: [demos/fenster.pas](../demos/fenster.pas) (Fenster mit
+Fensterprozedur) und [demos/notepad.pas](../demos/notepad.pas) (Editor;
+deklariert nur die Standarddialoge aus `comdlg32.dll` selbst).
 
 ## Laufzeitfehler
 

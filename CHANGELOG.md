@@ -12,6 +12,17 @@ ausdrücklich genannt. Einzelheiten zu jeder Änderung stehen in
 
 ## [Unreleased]
 
+Etappe 28: leere Klammern `()` und Unit `Windows`.
+
+### Hinzugefügt
+
+- Leere Klammern wie in Delphi: `procedure P();`, `P()`, `X := F()`,
+  `Obj.M()`, `New(P, Init())`, `WriteLn()`, prozedurale Typen
+  `procedure()`; mit `()` wird immer aufgerufen (`PV := GetProc()`).
+- Unit `Windows` (nur beim Ziel `win32`): Fenster und Nachrichten,
+  Menüs, Schriften, Dateien und UTF-8/UTF-16-Umwandlung der Windows-API,
+  nur `…W`-Namen. `demos/fenster.pas` und `demos/notepad.pas` benutzen sie.
+
 ## [0.7.0] - 2026-12-01
 
 Etappen 23 bis 26: Ziel `win32` – `.exe` aus der ganzen Sprache mit

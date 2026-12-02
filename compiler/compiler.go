@@ -275,12 +275,17 @@ func compile(ctx context.Context, mainFile string, opts Options, emit bool) (res
 
 // loadUnits sucht und parst alle Units, die von file aus per uses erreichbar
 // sind: zuerst im Verzeichnis des Programms, dann in den IncludePaths, zuletzt
-// unter den eingebetteten Laufzeit-Units (Crt, Dos). Dateinamen sind der
+// unter den eingebetteten Laufzeit-Units (Crt, Dos …; beim Ziel win32 auch
+// rtl/win32/ mit der Unit Windows). Dateinamen sind der
 // Unit-Name mit .pas; Groß-/Kleinschreibung ist egal.
 func loadUnits(ctx context.Context, file ast.File, loader *source.Loader, dir string, opts Options) (map[string]*ast.Unit, map[*ast.Unit]bool, error) {
 	units := map[string]*ast.Unit{}
 	embedded := map[*ast.Unit]bool{}
 	rtlLoader := source.NewLoader(rtl.FS, nil)
+	if opts.Target == TargetWin32 {
+		// Units nur für win32 (Etappe 28: Windows) liegen in rtl/win32/
+		rtlLoader.IncludePaths = []string{"win32"}
+	}
 	var queue []*ast.Ident
 	addUses := func(f ast.File) {
 		switch f := f.(type) {

@@ -449,6 +449,10 @@ func (p *parser) external() *ast.External {
 
 func (p *parser) params() []*ast.ParamGroup {
 	p.expect(lexer.LParen)
+	if p.got(lexer.RParen) {
+		// leere Klammern wie in Delphi (Etappe 28): keine Parameter
+		return []*ast.ParamGroup{}
+	}
 	var gs []*ast.ParamGroup
 	for {
 		g := &ast.ParamGroup{Base: ast.At(p.tok.Pos)}
@@ -1095,9 +1099,12 @@ func (p *parser) designator() ast.Expr {
 			x = &ast.DerefExpr{Base: ast.At(start), X: x}
 		case lexer.LParen:
 			p.next()
-			c := &ast.CallExpr{Base: ast.At(start), Fun: x, Args: []ast.Expr{p.arg()}}
-			for p.got(lexer.Comma) {
-				c.Args = append(c.Args, p.arg())
+			c := &ast.CallExpr{Base: ast.At(start), Fun: x}
+			if p.tok.Kind != lexer.RParen { // leere Klammern: Aufruf ohne Argumente (Etappe 28)
+				c.Args = []ast.Expr{p.arg()}
+				for p.got(lexer.Comma) {
+					c.Args = append(c.Args, p.arg())
+				}
 			}
 			c.Rparen = p.tok.Pos
 			p.expect(lexer.RParen)

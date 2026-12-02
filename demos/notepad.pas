@@ -1,7 +1,7 @@
 program Notepad;
 {$APPTYPE GUI}
 { TPWA-Notepad: ein Text-Editor nach dem Vorbild des alten notepad.exe,
-  nur fuer das Ziel win32 (Etappe 25-27):
+  nur fuer das Ziel win32 (Etappen 25-28):
 
     pascal build -target win32 demos/notepad.pas
     demos\notepad.exe [datei]
@@ -13,112 +13,50 @@ program Notepad;
   (kernel32.dll), Text UTF-8 <-> UTF-16 ueber MultiByteToWideChar/
   WideCharToMultiByte (die Strings von TPWA sind auf 255 Byte begrenzt,
   deshalb Puffer im Heap). Die Fensterprozedur ist ein stdcall-Rueckruf,
-  Texte an die ...W-Funktionen sind PWideChar-Literale bzw. Puffer. }
+  Texte an die ...W-Funktionen sind PWideChar-Literale bzw. Puffer. Die
+  Windows-API kommt aus der Unit Windows (Etappe 28); nur die
+  Standarddialoge aus comdlg32.dll deklariert das Programm selbst. }
+
+uses Windows;
+
 
 type
-  TWndProc = function(Wnd, Msg, WParam, LParam: LongInt): LongInt; stdcall;
-  TWndClass = record
-    Style: LongInt;
-    WndProc: TWndProc;
-    ClsExtra, WndExtra: LongInt;
-    Instance, Icon, Cursor, Background: LongInt;
-    MenuName, ClassName: PWideChar;
-  end;
-  TMsg = record
-    Wnd, Message, WParam, LParam, Time, X, Y: LongInt;
-  end;
   { OPENFILENAMEW (comdlg32), 88 Byte; Word-Felder richten sich natuerlich aus }
   TOpenFileName = record
-    StructSize, Owner, Instance: LongWord;
+    StructSize: DWORD;
+    Owner: HWND;
+    Instance: HINST;
     Filter, CustomFilter: PWideChar;
-    MaxCustomFilter, FilterIndex: LongWord;
+    MaxCustomFilter, FilterIndex: DWORD;
     FileName: PWideChar;
-    MaxFileName: LongWord;
+    MaxFileName: DWORD;
     FileTitle: PWideChar;
-    MaxFileTitle: LongWord;
+    MaxFileTitle: DWORD;
     InitialDir, Title: PWideChar;
-    Flags: LongWord;
+    Flags: DWORD;
     FileOffset, FileExtension: Word;
     DefExt: PWideChar;
-    CustData: LongInt;
+    CustData: LPARAM;
     Hook, TemplateName, Reserved: Pointer;
-    Reserved2, FlagsEx: LongWord;
-  end;
-  { LOGFONTW (gdi32), 92 Byte }
-  TLogFont = record
-    Height, Width, Escapement, Orientation, Weight: LongInt;
-    Italic, Underline, StrikeOut, CharSet: Byte;
-    OutPrecision, ClipPrecision, Quality, PitchAndFamily: Byte;
-    FaceName: array[0..31] of WideChar;
+    Reserved2, FlagsEx: DWORD;
   end;
   { CHOOSEFONTW (comdlg32), 60 Byte }
   TChooseFont = record
-    StructSize, Owner, DC: LongWord;
-    LogFont: ^TLogFont;
-    PointSize, Flags, Colors, CustData: LongWord;
+    StructSize: DWORD;
+    Owner: HWND;
+    DC: HDC;
+    LogFont: PLogFontW;
+    PointSize, Flags, Colors: DWORD;
+    CustData: LPARAM;
     Hook, TemplateName: Pointer;
-    Instance: LongWord;
+    Instance: HINST;
     Style: PWideChar;
     FontType: Word;
     SizeMin, SizeMax: LongInt;
   end;
 
 const
-  { Fensterstile und -meldungen }
-  WS_OVERLAPPEDWINDOW = $00CF0000;
-  WS_CHILD = $40000000;
-  WS_VISIBLE = $10000000;
-  WS_VSCROLL = $00200000;
-  WS_HSCROLL = $00100000;
-  WS_EX_CLIENTEDGE = $00000200;
-  ES_MULTILINE = $0004;
-  ES_AUTOVSCROLL = $0040;
-  ES_AUTOHSCROLL = $0080;
-  ES_WANTRETURN = $1000;
-  ES_NOHIDESEL = $0100;
-  WM_CREATE = $0001;
-  WM_DESTROY = $0002;
-  WM_SIZE = $0005;
-  WM_SETFOCUS = $0007;
-  WM_CLOSE = $0010;
-  WM_SETFONT = $0030;
-  WM_KEYDOWN = $0100;
-  WM_COMMAND = $0111;
-  WM_INITMENUPOPUP = $0117;
-  EN_CHANGE = $0300;
-  WM_GETTEXT = $000D;
-  WM_SETTEXT = $000C;
-  WM_GETTEXTLENGTH = $000E;
-  EM_GETSEL = $00B0;
-  EM_SETSEL = $00B1;
-  EM_GETMODIFY = $00B8;
-  EM_SETMODIFY = $00B9;
-  EM_CANUNDO = $00C6;
-  WM_CUT = $0300;
-  WM_COPY = $0301;
-  WM_PASTE = $0302;
-  WM_CLEAR = $0303;
-  WM_UNDO = $0304;
-  GWL_STYLE = -16;
-  SWP_NOSIZE = $0001;
-  SWP_NOMOVE = $0002;
-  SWP_NOZORDER = $0004;
-  SWP_FRAMECHANGED = $0020;
-  CW_USEDEFAULT = LongInt($80000000);
-  SW_SHOWNORMAL = 1;
-  IDC_ARROW = 32512;
-  IDI_APPLICATION = 32512;
-  COLOR_WINDOW = 5;
-  VK_CONTROL = $11;
-  { Menue }
-  MF_STRING = $0000;
-  MF_POPUP = $0010;
-  MF_SEPARATOR = $0800;
-  MF_ENABLED = $0000;
-  MF_GRAYED = $0001;
-  MF_CHECKED = $0008;
-  MF_UNCHECKED = $0000;
-  MF_BYCOMMAND = $0000;
+  { Menuebefehle und Steuerelement }
   ID_FILE_NEW = 1001;
   ID_FILE_OPEN = 1002;
   ID_FILE_SAVE = 1003;
@@ -134,103 +72,26 @@ const
   ID_FORMAT_FONT = 1022;
   ID_HELP_ABOUT = 1031;
   EDIT_ID = 100;
-  { Datei-Dialogs und Datei-I/O }
+  { Datei- und Schrift-Dialog (comdlg32) }
   OFN_HIDEREADONLY = $0004;
   OFN_OVERWRITEPROMPT = $0002;
   OFN_PATHMUSTEXIST = $0800;
   OFN_FILEMUSTEXIST = $1000;
-  GENERIC_READ = $80000000;
-  GENERIC_WRITE = $40000000;
-  FILE_SHARE_READ = 1;
-  CREATE_ALWAYS = 2;
-  OPEN_EXISTING = 3;
-  FILE_ATTRIBUTE_NORMAL = $80;
-  INVALID_HANDLE_VALUE = $FFFFFFFF;
-  CP_UTF8 = 65001;
-  { Meldungsboxen }
-  MB_OK = $0000;
-  MB_YESNOCANCEL = $0003;
-  MB_ICONWARNING = $0030;
-  MB_ICONINFORMATION = $0040;
-  IDYES = 6;
-  IDNO = 7;
-  IDCANCEL = 2;
-  CF_TEXT = 1;
-  { Schrift-Dialog }
   CF_SCREENFONTS = $0001;
   CF_INITTOLOGFONTSTRUCT = $0040;
-  FW_NORMAL = 400;
-  DEFAULT_CHARSET = 1;
 
   TextFilter: PWideChar = 'Textdateien (*.txt)'#0'*.txt'#0'Alle Dateien (*.*)'#0'*.*'#0;
 
-{ user32.dll }
-function RegisterClassW(var WC: TWndClass): Word; external 'user32' name 'RegisterClassW';
-function CreateWindowExW(ExStyle: LongInt; ClassName, Title: PWideChar; Style, X, Y, W, H,
-  Parent, Menu, Instance, Param: LongInt): LongInt; external 'user32' name 'CreateWindowExW';
-function ShowWindow(Wnd, Cmd: LongInt): LongInt; external 'user32' name 'ShowWindow';
-function UpdateWindow(Wnd: LongInt): LongInt; external 'user32' name 'UpdateWindow';
-function GetMessageW(var Msg: TMsg; Wnd, First, Last: LongInt): LongInt; external 'user32' name 'GetMessageW';
-function TranslateMessage(var Msg: TMsg): LongInt; external 'user32' name 'TranslateMessage';
-function DispatchMessageW(var Msg: TMsg): LongInt; external 'user32' name 'DispatchMessageW';
-function DefWindowProcW(Wnd, Msg, WParam, LParam: LongInt): LongInt; external 'user32' name 'DefWindowProcW';
-procedure PostQuitMessage(Code: LongInt); external 'user32' name 'PostQuitMessage';
-procedure DestroyWindow(Wnd: LongInt); external 'user32' name 'DestroyWindow';
-function LoadCursorW(Instance, Name: LongInt): LongInt; external 'user32' name 'LoadCursorW';
-function LoadIconW(Instance, Name: LongInt): LongInt; external 'user32' name 'LoadIconW';
-function MessageBoxW(Wnd: LongInt; Text, Caption: PWideChar; Flags: LongWord): LongInt;
-  external 'user32' name 'MessageBoxW';
-function SendMessageW(Wnd, Msg, WParam, LParam: LongInt): LongInt; external 'user32' name 'SendMessageW';
-function SetWindowTextW(Wnd: LongInt; Text: PWideChar): LongInt; external 'user32' name 'SetWindowTextW';
-function SetFocus(Wnd: LongInt): LongInt; external 'user32' name 'SetFocus';
-function MoveWindow(Wnd, X, Y, W, H: LongInt; Repaint: LongInt): LongInt; external 'user32' name 'MoveWindow';
-function SetWindowPos(Wnd, After, X, Y, CX, CY, Flags: LongInt): LongInt; external 'user32' name 'SetWindowPos';
-function GetWindowLongW(Wnd, Index: LongInt): LongInt; external 'user32' name 'GetWindowLongW';
-function SetWindowLongW(Wnd, Index, NewLong: LongInt): LongInt; external 'user32' name 'SetWindowLongW';
-function InvalidateRect(Wnd: LongInt; Rect: Pointer; Erase: LongInt): LongInt; external 'user32' name 'InvalidateRect';
-function GetKeyState(Key: LongInt): Integer; external 'user32' name 'GetKeyState';
-function IsClipboardFormatAvailable(Format: LongWord): LongInt; external 'user32' name 'IsClipboardFormatAvailable';
-function CreateMenu: LongInt; external 'user32' name 'CreateMenu';
-function CreatePopupMenu: LongInt; external 'user32' name 'CreatePopupMenu';
-function AppendMenuW(Menu: LongInt; Flags: LongWord; IdNewItem: LongInt; Item: PWideChar): LongInt;
-  external 'user32' name 'AppendMenuW';
-function SetMenu(Wnd, Menu: LongInt): LongInt; external 'user32' name 'SetMenu';
-function DrawMenuBar(Wnd: LongInt): LongInt; external 'user32' name 'DrawMenuBar';
-function EnableMenuItem(Menu: LongInt; Id, Flags: LongWord): LongInt; external 'user32' name 'EnableMenuItem';
-function CheckMenuItem(Menu: LongInt; Id, Flags: LongWord): LongInt; external 'user32' name 'CheckMenuItem';
-
-{ gdi32.dll }
-function CreateFontW(Height, Width, Escapement, Orientation, Weight: LongInt;
-  Italic, Underline, StrikeOut, CharSet, OutPrecision, ClipPrecision, Quality, PitchAndFamily: Byte;
-  FaceName: PWideChar): LongInt; external 'gdi32' name 'CreateFontW';
-function CreateFontIndirectW(var LogFont: TLogFont): LongInt; external 'gdi32' name 'CreateFontIndirectW';
-function DeleteObject(Obj: LongInt): LongInt; external 'gdi32' name 'DeleteObject';
-function GetObjectW(Obj, Size: LongInt; Buf: Pointer): LongInt; external 'gdi32' name 'GetObjectW';
-
-{ kernel32.dll }
-function GetModuleHandleW(Name: PWideChar): LongInt; external 'kernel32' name 'GetModuleHandleW';
-function CreateFileW(Name: PWideChar; Access, Share: LongWord; Security: Pointer;
-  Disposition, Flags: LongWord; Template: LongWord): LongWord; external 'kernel32' name 'CreateFileW';
-function ReadFile(Handle: LongWord; Buf: Pointer; Len: LongWord; var Done: LongWord;
-  Overlapped: Pointer): LongWord; external 'kernel32' name 'ReadFile';
-function WriteFile(Handle: LongWord; Buf: Pointer; Len: LongWord; var Done: LongWord;
-  Overlapped: Pointer): LongWord; external 'kernel32' name 'WriteFile';
-function GetFileSize(Handle: LongWord; High: Pointer): LongWord; external 'kernel32' name 'GetFileSize';
-function CloseHandle(Handle: LongWord): LongWord; external 'kernel32' name 'CloseHandle';
-function MultiByteToWideChar(CodePage, Flags: LongWord; MB: PChar; MBBytes: LongInt;
-  W: PWideChar; WSize: LongInt): LongInt; external 'kernel32' name 'MultiByteToWideChar';
-function WideCharToMultiByte(CodePage, Flags: LongWord; W: PWideChar; WChars: LongInt;
-  MB: PChar; MBBytes: LongInt; DefaultChar: PChar; UsedDefault: Pointer): LongInt;
-  external 'kernel32' name 'WideCharToMultiByte';
-
 { comdlg32.dll }
-function GetOpenFileNameW(var OFN: TOpenFileName): LongInt; external 'comdlg32' name 'GetOpenFileNameW';
-function GetSaveFileNameW(var OFN: TOpenFileName): LongInt; external 'comdlg32' name 'GetSaveFileNameW';
-function ChooseFontW(var CF: TChooseFont): LongInt; external 'comdlg32' name 'ChooseFontW';
+function GetOpenFileNameW(var OFN: TOpenFileName): BOOL; stdcall; external 'comdlg32' name 'GetOpenFileNameW';
+function GetSaveFileNameW(var OFN: TOpenFileName): BOOL; stdcall; external 'comdlg32' name 'GetSaveFileNameW';
+function ChooseFontW(var CF: TChooseFont): BOOL; stdcall; external 'comdlg32' name 'ChooseFontW';
 
 var
-  MainWnd, EditWnd, HInstance, Font: LongInt;
-  Menu, FileMenu, EditMenu, FormatMenu, HelpMenu: LongInt;
+  MainWnd, EditWnd: HWND;
+  HInstance: HINST;
+  Font: HFONT;
+  Menu, FileMenu, EditMenu, FormatMenu, HelpMenu: HMENU;
   FileName: string;                          { UTF-8, nur fuer die Titelleiste }
   WideName: array[0..259] of WideChar;       { aktueller Dateiname als UTF-16 }
   TitleBuf: array[0..319] of WideChar;
@@ -292,7 +153,8 @@ end;
 { Datei WideName als UTF-8 lesen und in das EDIT-Feld laden }
 function ReadFileIntoEdit: Boolean;
 var
-  H, Done: LongWord;
+  H: THandle;
+  Done: DWORD;
   Size, Need: LongInt;
   Buf, WBuf: Pointer;
 begin
@@ -331,7 +193,8 @@ end;
   werden wie bei notepad.exe auf CRLF normalisiert }
 function WriteEditToFile: Boolean;
 var
-  H, Done, BNeed: LongWord;
+  H: THandle;
+  Done, BNeed: DWORD;
   Len, I, J, Extra, BufSize: LongInt;
   Buf, Buf2, WBuf: Pointer;
 begin
@@ -503,8 +366,8 @@ end;
 procedure ChooseEditorFont;
 var
   CF: TChooseFont;
-  LF: TLogFont;
-  NewFont: LongInt;
+  LF: TLogFontW;
+  NewFont: HFONT;
 begin
   GetObjectW(Font, SizeOf(LF), @LF);
   FillChar(CF, SizeOf(CF), 0);
@@ -523,7 +386,7 @@ begin
 end;
 
 { Menueeintraege beim Oeffnen des Menues grau/aktiv schalten }
-procedure UpdateMenuState(Popup: LongInt);
+procedure UpdateMenuState(Popup: HMENU);
 var
   Sel: LongInt;
 begin
@@ -534,7 +397,7 @@ begin
   else
     EnableMenuItem(EditMenu, ID_EDIT_UNDO, MF_BYCOMMAND or MF_GRAYED);
   Sel := SendMessageW(EditWnd, EM_GETSEL, 0, 0);
-  if ((Sel shr 16) and $FFFF) > (Sel and $FFFF) then
+  if HiWord(Sel) > LoWord(Sel) then
   begin
     EnableMenuItem(EditMenu, ID_EDIT_CUT, MF_BYCOMMAND or MF_ENABLED);
     EnableMenuItem(EditMenu, ID_EDIT_COPY, MF_BYCOMMAND or MF_ENABLED);
@@ -584,7 +447,7 @@ begin
   DrawMenuBar(MainWnd)
 end;
 
-function WindowProc(Wnd, Msg, WParam, LParam: LongInt): LongInt; stdcall;
+function WindowProc(Wnd: HWND; Msg: UINT; WParam: WPARAM; LParam: LPARAM): LRESULT; stdcall;
 begin
   WindowProc := 0;
   case Msg of
@@ -593,12 +456,12 @@ begin
         EditWnd := CreateWindowExW(WS_EX_CLIENTEDGE, 'Edit', nil,
           WS_CHILD or WS_VISIBLE or WS_VSCROLL or WS_HSCROLL or
           ES_MULTILINE or ES_AUTOVSCROLL or ES_AUTOHSCROLL or ES_WANTRETURN or ES_NOHIDESEL,
-          0, 0, 0, 0, Wnd, EDIT_ID, HInstance, 0);
+          0, 0, 0, 0, Wnd, EDIT_ID, HInstance, nil);
         SendMessageW(EditWnd, WM_SETFONT, Font, 1)
       end;
     WM_SIZE:
       if EditWnd <> 0 then
-        MoveWindow(EditWnd, 0, 0, LParam and $FFFF, (LParam shr 16) and $FFFF, 1);
+        MoveWindow(EditWnd, 0, 0, LoWord(LParam), HiWord(LParam), 1);
     WM_SETFOCUS:
       if EditWnd <> 0 then
         SetFocus(EditWnd);
@@ -607,14 +470,14 @@ begin
     WM_COMMAND:
       if LParam = EditWnd then
       begin
-        if ((WParam shr 16) and $FFFF) = EN_CHANGE then
+        if HiWord(WParam) = EN_CHANGE then
         begin
           Modified := True;
           UpdateTitle
         end
       end
       else
-        case WParam and $FFFF of
+        case LoWord(WParam) of
           ID_FILE_NEW: CmdNew;
           ID_FILE_OPEN: CmdOpen;
           ID_FILE_SAVE: CmdSave;
@@ -645,7 +508,7 @@ begin
 end;
 
 var
-  WC: TWndClass;
+  WC: TWndClassW;
   Msg: TMsg;
   ClassName, Title: array[0..31] of WideChar;
 begin
@@ -653,16 +516,16 @@ begin
   Font := CreateFontW(-12, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET,
     0, 0, 0, 0, 'Consolas');
   FillChar(WC, SizeOf(WC), 0);
-  WC.WndProc := WindowProc;
-  WC.Instance := HInstance;
-  WC.Icon := LoadIconW(0, IDI_APPLICATION);
-  WC.Cursor := LoadCursorW(0, IDC_ARROW);
-  WC.Background := COLOR_WINDOW + 1;
-  WC.ClassName := StringToWideChar('TPWA-Notepad', ClassName, 32);
+  WC.lpfnWndProc := WindowProc;
+  WC.hInstance := HInstance;
+  WC.hIcon := LoadIconW(0, MakeIntResourceW(IDI_APPLICATION));
+  WC.hCursor := LoadCursorW(0, MakeIntResourceW(IDC_ARROW));
+  WC.hbrBackground := COLOR_WINDOW + 1;
+  WC.lpszClassName := StringToWideChar('TPWA-Notepad', ClassName, 32);
   if RegisterClassW(WC) = 0 then
     Halt(1);
   MainWnd := CreateWindowExW(0, ClassName, StringToWideChar('TPWA-Notepad', Title, 32),
-    WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, 640, 480, 0, 0, HInstance, 0);
+    WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, 640, 480, 0, 0, HInstance, nil);
   if MainWnd = 0 then
     Halt(2);
   BuildMenu;
@@ -685,10 +548,10 @@ begin
   { Meldeschleife; Strg+Taste wie die Menuebefehle behandeln }
   while GetMessageW(Msg, 0, 0, 0) > 0 do
   begin
-    if (Msg.Message = WM_KEYDOWN) and ((GetKeyState(VK_CONTROL) and $8000) <> 0) and
-      ((Msg.Wnd = MainWnd) or (Msg.Wnd = EditWnd)) then
+    if (Msg.message = WM_KEYDOWN) and ((GetKeyState(VK_CONTROL) and $8000) <> 0) and
+      ((Msg.hwnd = MainWnd) or (Msg.hwnd = EditWnd)) then
     begin
-      case Msg.WParam of
+      case Msg.wParam of
         Ord('N'): CmdNew;
         Ord('O'): CmdOpen;
         Ord('S'): CmdSave;

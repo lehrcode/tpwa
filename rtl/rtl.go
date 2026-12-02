@@ -5,7 +5,9 @@ package rtl
 
 import "embed"
 
-// FS enthält die Pascal-Quelltexte der Laufzeit-Units, z. B. "system.pas".
+// FS enthält die Pascal-Quelltexte der Laufzeit-Units, z. B. "system.pas";
+// unter win32/ die Units, die es nur beim Ziel win32 gibt (Etappe 28:
+// windows.pas).
 //
-//go:embed *.pas
+//go:embed *.pas win32/*.pas
 var FS embed.FS

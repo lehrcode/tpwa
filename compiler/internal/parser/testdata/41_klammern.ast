@@ -1,0 +1,4 @@
+(program klammern
+  (type t (function-type (params) (result integer)))
+  (procedure p (params) (begin (empty)))
+  (begin (call p) (call writeln)))

@@ -66,7 +66,8 @@ Standardroutinen oder `rtl/*.pas` mitpflegen. `docs/objekte.md` beschreibt die O
   Funktionsergebnisse wie Delphi 1.0, `WideChar` (Delphi 2.0), `SmallInt`, `Int64`, `external`, `PChar` mit erweiterter Syntax
   und Unit `Strings` (TP 7), initialisierte Variablen (global wie Delphi, lokal je Aufruf als eigene Erweiterung),
   `public` (TP 7) bei Objekten, `stdcall`/`cdecl` und `PWideChar` mit `StringToWideChar`/`WideCharToString`
-  (Delphi, Etappe 25), `PWideChar`-Literale und Unit `WideStrUtils`, `LongWord`/`Cardinal` (Etappe 27). `{$V-}` (lockere String-`var`-Parameter) und `SetTextBuf` wirken seit Etappe 22a;
+  (Delphi, Etappe 25), `PWideChar`-Literale und Unit `WideStrUtils`, `LongWord`/`Cardinal` (Etappe 27), leere
+  Klammern `()` und Unit `Windows` (nur win32, `rtl/win32/windows.pas`, Etappe 28). `{$V-}` (lockere String-`var`-Parameter) und `SetTextBuf` wirken seit Etappe 22a;
   `TextRec`/`FileRec` der Unit Dos sind die Laufzeit-Records `_TTextRec`/`_TFileRec` aus dem Interface von `rtl/system.pas`.
 - **Objekte (Etappe 22, TP 5.5):** `types.Object`/`types.Method`, Methoden stehen in keinem Scope (`Proc.Method`,
   `Proc.Self`). `check/object.go`: Auflösung ohne Präfix with → lokale Bezeichner → Felder/Methoden über Self →

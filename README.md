@@ -54,6 +54,7 @@ end.
   `const`-Parameter, `for … in`, Funktionen mit Record- oder
   Array-Ergebnis, `SmallInt`, `WideChar`, `LongWord`/`Cardinal` (32 Bit
   ohne Vorzeichen) und `PWideChar` mit Literalen und Unit `WideStrUtils`;
+  leere Klammern `P()` wie in Delphi;
   `Integer` und `LongInt` sind wie in Delphi derselbe Typ.
 - **Unicode:** Texte sind UTF-8, `string` bleibt der ShortString mit 255
   Bytes. Ein `WideChar` hält ein Zeichen bis U+FFFF (`W := 'ä'`,
@@ -67,7 +68,8 @@ end.
 - **Units:** `System`, `Crt` (Farben, `ClrScr`, `GotoXY`, `Delay`, `ReadKey`
   zeilenweise), `Dos` (Datum und Uhrzeit in Ortszeit, Suche, Pfade,
   Umgebung, `TextRec`/`FileRec`), `Strings` (wie in TP 7) und
-  `WideStrUtils` (dasselbe für `PWideChar`). Alles
+  `WideStrUtils` (dasselbe für `PWideChar`), unter `win32` dazu `Windows`
+  (Fenster, Nachrichten, Menüs). Alles
   Nutzbare beschreibt [docs/units.md](docs/units.md); `WhereX`, `WhereY`,
   `Window` und `KeyPressed` fehlen.
 - **Ziel:** `wasip1` (WASI Preview 1; CLI mit wazero, `node:wasi`, …; der alte
@@ -281,7 +283,7 @@ mit Speichergrenze und automatischem Neustart betreiben.
 
 | Datei | Inhalt |
 | --- | --- |
-| [docs/units.md](docs/units.md) | Referenz der Units System, Crt, Dos, Strings und WideStrUtils: Typen, Routinen, Laufzeitfehler |
+| [docs/units.md](docs/units.md) | Referenz der Units System, Crt, Dos, Strings, WideStrUtils und Windows: Typen, Routinen, Laufzeitfehler |
 | [docs/objekte.md](docs/objekte.md) | Objekte: Vererbung, virtuelle Methoden, Konstruktoren, `New`/`Dispose`, Layout |
 | [docs/abweichungen.md](docs/abweichungen.md) | Wo und warum TPWA von Turbo Pascal 6.0 abweicht, nach Themen |
 | [CHANGELOG.md](CHANGELOG.md) | Änderungen je Version |
