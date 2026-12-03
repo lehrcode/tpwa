@@ -131,7 +131,7 @@ func (d dumper) object(indent int, o *types.Object) {
 func structure(t types.Type) string {
 	switch t := t.(type) {
 	case *types.Enum:
-		return "(" + strings.Join(t.Names, ", ") + ")"
+		return t.Structure()
 	case *types.Subrange:
 		return fmt.Sprintf("%s..%s", types.FormatOrd(t.Base, t.Lo), types.FormatOrd(t.Base, t.Hi))
 	case *types.String:

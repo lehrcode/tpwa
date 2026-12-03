@@ -292,8 +292,35 @@ func (s *fnState) builtin(at ast.Node, b *types.Builtin, args []ast.Expr) Expr {
 		s.terminate(Unreachable{})
 		return nil
 	case check.BExit:
+		if len(args) == 1 { // Exit(Wert): Ergebnis setzen (Etappe 29)
+			r := s.variable(s.fn.Proc.Result, at.Pos())
+			s.assignTo(r.Type, Addr{Var: r}, r, args[0])
+		}
 		s.jump(s.exit)
 		return nil
+	case check.BInclude, check.BExclude:
+		// ein Bit der Menge setzen bzw. löschen; außerhalb 0..255 nichts
+		// (wie S := S + [X], Etappe 29)
+		set := s.keep(s.target(args[0]))
+		x := s.keep(s.i32(args[1]))
+		then, join := s.fn.NewBlock(), s.fn.NewBlock()
+		s.branch(Un{Op: EqzI, X: Bin{Op: AndI, X: x, Y: IntConst{V: ^255}}}, then, join)
+		s.cur = then
+		byteAddr := s.keep(Bin{Op: AddI, X: set, Y: Bin{Op: ShrI, X: x, Y: IntConst{V: 3}}})
+		bit := Bin{Op: ShlI, X: IntConst{V: 1}, Y: Bin{Op: AndI, X: x, Y: IntConst{V: 7}}}
+		var v Expr = Bin{Op: OrI, X: Load{Addr: byteAddr, Mem: MemU8}, Y: bit}
+		if b.ID == check.BExclude {
+			v = Bin{Op: AndI, X: Load{Addr: byteAddr, Mem: MemU8}, Y: Bin{Op: XorI, X: bit, Y: IntConst{V: -1}}}
+		}
+		s.emit(Store{Addr: byteAddr, Mem: MemU8, Val: v})
+		s.jump(join)
+		s.cur = join
+		return nil
+	case check.BAssigned:
+		if _, ok := s.typeOf(args[0]).(*types.ProcType); ok {
+			return Bin{Op: NeI, X: s.procValue(args[0]), Y: IntConst{V: 0}}
+		}
+		return Bin{Op: NeI, X: s.expr(args[0]), Y: IntConst{V: 0}}
 	case check.BBreak:
 		s.jump(s.breaks[len(s.breaks)-1])
 		return nil
@@ -579,7 +606,7 @@ func (s *fnState) write(args []ast.Expr, ln bool) {
 			s.callRtl("_WriteChar", nil, f, s.expr(x), width)
 		case types.Is(t, types.WideChar):
 			s.callRtl("_WriteWideChar", nil, f, s.expr(x), width)
-		case types.Is(t, types.Boolean):
+		case types.IsBool(t):
 			s.callRtl("_WriteBool", nil, f, s.expr(x), width)
 		default:
 			s.callRtl("_WriteInt", nil, f, s.value(x, types.Int64), width)

@@ -12,6 +12,26 @@ ausdrücklich genannt. Einzelheiten zu jeder Änderung stehen in
 
 ## [Unreleased]
 
+Etappe 29: `LongBool` und kleine Sprachmittel aus TP 7 und Delphi.
+
+### Hinzugefügt
+
+- `LongBool` (Delphi): Wahrheitswert mit 4 Byte wie `BOOL` der
+  Windows-API, jeder Wert ungleich 0 ist `True`.
+- `Exit(Wert)` (Delphi 2009), `Assigned` (BP 7), `Include`/`Exclude`
+  (TP 7), Aufzählungen mit festen Werten (`(Rot = 1, Gruen, Blau = 4)`,
+  Delphi 6).
+- Unit `Windows`: `IsWindow`, `IsWindowVisible`, `EnumWindows`.
+
+### Geändert
+
+- **Inkompatibel:** In der Unit `Windows` ist `BOOL` jetzt `LongBool` statt
+  `LongInt`: `if not ShowWindow(…)`, `InvalidateRect(W, nil, True)`;
+  Vergleiche wie `SetWindowTextW(…) <> 0` übersetzen nicht mehr.
+  `GetMessageW` liefert weiter `LongInt`.
+- `Boolean`-Ergebnisse externer Funktionen und `Boolean`-Parameter eigener
+  `stdcall`/`cdecl`-Routinen zählen nur das unterste Byte (wie `bool` in C).
+
 ## [0.8.0] - 2026-12-02
 
 Etappe 28: leere Klammern `()` und Unit `Windows`.

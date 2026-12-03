@@ -52,7 +52,8 @@ type BasicKind int
 
 // Vordefinierte einfache Typen.
 const (
-	KBoolean BasicKind = iota
+	KBoolean  BasicKind = iota
+	KLongBool           // Etappe 29
 	KChar
 	KWideChar
 	KShortInt
@@ -92,6 +93,7 @@ func (b *Basic) IsReal() bool { return b.Kind >= KReal }
 // LongInt (wie in Delphi); SmallInt und Word belegen wie in TP 2 Byte.
 var (
 	Boolean  = &Basic{Kind: KBoolean, name: "Boolean", size: 1, Lo: 0, Hi: 1}
+	LongBool = &Basic{Kind: KLongBool, name: "LongBool", size: 4, Lo: 0, Hi: 1}
 	Char     = &Basic{Kind: KChar, name: "Char", size: 1, Lo: 0, Hi: 255}
 	WideChar = &Basic{Kind: KWideChar, name: "WideChar", size: 2, Lo: 0, Hi: 0xFFFF}
 	ShortInt = &Basic{Kind: KShortInt, name: "ShortInt", size: 1, Lo: -128, Hi: 127}
@@ -124,26 +126,44 @@ const MaxStructSize = 1<<31 - 1
 // ---------------------------------------------------------------------------
 // Aufzählungen und Teilbereiche
 
-// Enum ist ein Aufzählungstyp.
+// Enum ist ein Aufzählungstyp. Values[i] ist der Wert von Names[i]: ohne
+// feste Werte i, mit festen Werten (Delphi 6, Etappe 29) beliebig, auch
+// doppelt oder negativ; Lo und Hi sind der kleinste und der größte Wert.
 type Enum struct {
 	named
-	Names []string
+	Names    []string
+	Values   []int64
+	Lo, Hi   int64
+	Explicit bool // mindestens ein fester Wert
 }
 
 func (e *Enum) String() string {
 	if e.name != "" {
 		return e.name
 	}
-	return "(" + strings.Join(e.Names, ", ") + ")"
+	return e.Structure()
 }
 
-// Size: 1 Byte, wenn alle Werte in 0..255 passen, 2 Byte bis 65535, sonst 4
-// (wie TP).
+// Structure schreibt die Aufzählung aus, mit festen Werten als Name = Wert.
+func (e *Enum) Structure() string {
+	parts := make([]string, len(e.Names))
+	for i, n := range e.Names {
+		parts[i] = n
+		if e.Explicit {
+			parts[i] = fmt.Sprintf("%s = %d", n, e.Values[i])
+		}
+	}
+	return "(" + strings.Join(parts, ", ") + ")"
+}
+
+// Size richtet sich wie bei Teilbereichen nach dem Wertebereich: 1 Byte,
+// wenn alle Werte in 0..255 oder -128..127 passen, 2 Byte in 0..65535 oder
+// -32768..32767, sonst 4 (ohne feste Werte wie in TP).
 func (e *Enum) Size() int64 {
 	switch {
-	case len(e.Names) <= 256:
+	case (e.Lo >= 0 && e.Hi <= 255) || (e.Lo >= -128 && e.Hi <= 127):
 		return 1
-	case len(e.Names) <= 65536:
+	case (e.Lo >= 0 && e.Hi <= 65535) || (e.Lo >= -32768 && e.Hi <= 32767):
 		return 2
 	}
 	return 4
@@ -182,8 +202,10 @@ func (s *Subrange) Align() int64 { return s.Size() }
 func FormatOrd(t Type, v int64) string {
 	switch t := Underlying(t).(type) {
 	case *Enum:
-		if v >= 0 && v < int64(len(t.Names)) {
-			return t.Names[v]
+		for i, x := range t.Values {
+			if x == v {
+				return t.Names[i]
+			}
 		}
 	case *Basic:
 		switch t.Kind {
@@ -197,7 +219,7 @@ func FormatOrd(t Type, v int64) string {
 				return fmt.Sprintf("'%c'", rune(v))
 			}
 			return fmt.Sprintf("#$%04X", v)
-		case KBoolean:
+		case KBoolean, KLongBool:
 			if v == 0 {
 				return "False"
 			}
@@ -684,6 +706,9 @@ func IsZeroCharArray(t Type) bool {
 // IsInt64 meldet Int64 (und Teilbereiche davon, die es nicht gibt).
 func IsInt64(t Type) bool { return Underlying(t) == Int64 }
 
+// IsBool meldet Boolean und LongBool (Etappe 29).
+func IsBool(t Type) bool { return Is(t, Boolean) || Is(t, LongBool) }
+
 // IsLongWord meldet LongWord (Cardinal) und seine Teilbereiche: 32 Bit ohne
 // Vorzeichen (Etappe 27).
 func IsLongWord(t Type) bool { return Underlying(t) == LongWord }
@@ -709,7 +734,7 @@ func Bounds(t Type) (lo, hi int64) {
 	case *Subrange:
 		return t.Lo, t.Hi
 	case *Enum:
-		return 0, int64(len(t.Names)) - 1
+		return t.Lo, t.Hi
 	case *Basic:
 		return t.Lo, t.Hi
 	}

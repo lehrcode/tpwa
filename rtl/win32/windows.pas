@@ -2,9 +2,10 @@
   der Windows-API fuer Fenster und Nachrichten (user32.dll), dazu Schriften
   (gdi32.dll), Dateien und die Umwandlung UTF-8 <-> UTF-16 (kernel32.dll).
   Nur beim Ziel win32 vorhanden. Feldnamen wie in Delphi; nur die
-  ...W-Funktionen (Strings als PWideChar, UTF-16). BOOL ist LongInt
-  (0 = falsch). Typen und Konstanten an der Grenze: LongWord fuer Handles,
-  DWORD, UINT und WPARAM; LongInt fuer LPARAM, LRESULT und BOOL. }
+  ...W-Funktionen (Strings als PWideChar, UTF-16). BOOL ist LongBool
+  (Etappe 29; jeder Wert ungleich 0 ist True), GetMessageW liefert aber
+  LongInt (-1 = Fehler). Typen an der Grenze: LongWord fuer Handles,
+  DWORD, UINT und WPARAM; LongInt fuer LPARAM und LRESULT. }
 unit Windows;
 
 interface
@@ -12,7 +13,7 @@ interface
 type
   DWORD = LongWord;
   UINT = LongWord;
-  BOOL = LongInt;
+  BOOL = LongBool;
   WPARAM = LongWord;
   LPARAM = LongInt;
   LRESULT = LongInt;
@@ -51,6 +52,7 @@ type
 
   TWndProc = function(Wnd: HWND; Msg: UINT; WParam: WPARAM; LParam: LPARAM): LRESULT; stdcall;
   TTimerProc = procedure(Wnd: HWND; Msg: UINT; IDEvent: UINT; Time: DWORD); stdcall;
+  TEnumWindowsProc = function(Wnd: HWND; LParam: LPARAM): BOOL; stdcall;
 
   TWndClassW = record
     style: UINT;
@@ -410,6 +412,10 @@ function CreateWindowExW(ExStyle: DWORD; ClassName, WindowName: PWideChar; Style
   X, Y, Width, Height: LongInt; Parent: HWND; Menu: HMENU; Instance: HINST; Param: Pointer): HWND; stdcall;
   external 'user32.dll' name 'CreateWindowExW';
 function DestroyWindow(Wnd: HWND): BOOL; stdcall; external 'user32.dll' name 'DestroyWindow';
+function IsWindow(Wnd: HWND): BOOL; stdcall; external 'user32.dll' name 'IsWindow';
+function IsWindowVisible(Wnd: HWND): BOOL; stdcall; external 'user32.dll' name 'IsWindowVisible';
+function EnumWindows(EnumFunc: TEnumWindowsProc; LParam: LPARAM): BOOL; stdcall;
+  external 'user32.dll' name 'EnumWindows';
 function ShowWindow(Wnd: HWND; CmdShow: LongInt): BOOL; stdcall; external 'user32.dll' name 'ShowWindow';
 function UpdateWindow(Wnd: HWND): BOOL; stdcall; external 'user32.dll' name 'UpdateWindow';
 function MoveWindow(Wnd: HWND; X, Y, Width, Height: LongInt; Repaint: BOOL): BOOL; stdcall;
@@ -432,7 +438,8 @@ function SetWindowLongW(Wnd: HWND; Index: LongInt; NewLong: LongInt): LongInt; s
   external 'user32.dll' name 'SetWindowLongW';
 
 { Nachrichten }
-function GetMessageW(var Msg: TMsg; Wnd: HWND; FilterMin, FilterMax: UINT): BOOL; stdcall;
+{ GetMessageW liefert LongInt statt BOOL: -1 bedeutet Fehler }
+function GetMessageW(var Msg: TMsg; Wnd: HWND; FilterMin, FilterMax: UINT): LongInt; stdcall;
   external 'user32.dll' name 'GetMessageW';
 function PeekMessageW(var Msg: TMsg; Wnd: HWND; FilterMin, FilterMax, RemoveMsg: UINT): BOOL; stdcall;
   external 'user32.dll' name 'PeekMessageW';

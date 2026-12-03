@@ -65,8 +65,42 @@ func (c *checker) builtin(id *ast.Ident, b *types.Builtin, args []ast.Expr, rpar
 		}
 		return none
 	case BExit:
-		count(0, 0)
+		// Exit(Wert) in Funktionen wie Result := Wert (Delphi 2009, Etappe 29)
+		p := c.proc
+		if p != nil && p.IsFunc && (p.Method == nil || p.Method.Kind != types.MConstructor) {
+			count(0, 1)
+			if len(args) == 1 {
+				c.assignable(p.Sig.Result, c.expr(args[0]), args[0])
+			}
+		} else {
+			count(0, 0)
+		}
 		return none
+	case BInclude, BExclude:
+		// Include(S, X), Exclude(S, X) (TP 7, Etappe 29)
+		count(2, 2)
+		s := c.varArg(args[0])
+		set, ok := s.Type.(*types.Set)
+		if !ok {
+			c.fail(args[0].Pos(), source.ErrTypeMismatch, "set expected")
+		}
+		x := c.expr(args[1])
+		if set.Elem != nil {
+			c.assignable(set.Elem, x, args[1])
+		} else if !types.IsOrdinal(x.Type) {
+			c.fail(args[1].Pos(), source.ErrOrdinalExprExpected, "")
+		}
+		return none
+	case BAssigned:
+		// Assigned(P) für Zeiger und Prozedurvariablen (BP 7, Etappe 29)
+		count(1, 1)
+		x := c.exprNoCall(args[0])
+		_, isPtr := x.Type.(*types.Pointer)
+		_, isProc := x.Type.(*types.ProcType)
+		if !isPtr && !isProc || x.Mode == Constant || x.Mode == NoValue {
+			c.fail(args[0].Pos(), source.ErrTypeMismatch, "")
+		}
+		return val(types.Boolean)
 	case BBreak, BContinue:
 		count(0, 0)
 		if c.loops == 0 {
@@ -642,7 +676,7 @@ func (c *checker) write(args []ast.Expr, ln bool) {
 		for _, a := range rest {
 			c.formatted(a, func(x TypeAndValue, e ast.Expr) {
 				switch {
-				case types.IsInteger(x.Type), types.IsReal(x.Type), isStringish(x.Type), types.Is(x.Type, types.Boolean),
+				case types.IsInteger(x.Type), types.IsReal(x.Type), isStringish(x.Type), types.IsBool(x.Type),
 					types.IsPChar(x.Type), types.IsZeroCharArray(x.Type), // PChar bis #0 (Etappe 19)
 					types.IsPWideChar(x.Type), types.IsWideCharArray0(x.Type): // PWideChar (Etappe 27)
 				default:

@@ -249,7 +249,14 @@ func typeSx(t TypeExpr) sx {
 	case *SubrangeType:
 		return l("..", exprSx(t.Lo), exprSx(t.Hi))
 	case *EnumType:
-		return la("enum", idents(t.Names))
+		kids := make([]sx, len(t.Names))
+		for i, id := range t.Names {
+			kids[i] = a(id.Name)
+			if t.Values[i] != nil {
+				kids[i] = l("=", a(id.Name), exprSx(t.Values[i]))
+			}
+		}
+		return l("enum", kids...)
 	case *ArrayType:
 		idx := make([]sx, len(t.Index))
 		for i, it := range t.Index {

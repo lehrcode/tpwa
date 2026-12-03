@@ -182,6 +182,15 @@ func constant(tv check.TypeAndValue) Expr {
 // expr übersetzt einen skalaren Ausdruck. Aufrufe werden als Anweisungen
 // vorgezogen; der Ausdruck selbst bleibt frei von Seiteneffekten.
 func (s *fnState) expr(e ast.Expr) Expr {
+	x := s.expr0(e)
+	if tv := s.l.info.Types[e]; tv.Mode != check.Constant && types.Is(tv.Type, types.LongBool) {
+		// LongBool: jeder Wert ungleich 0 ist True; beim Lesen auf 0/1 (Etappe 29)
+		return Bin{Op: NeI, X: x, Y: IntConst{V: 0}}
+	}
+	return x
+}
+
+func (s *fnState) expr0(e ast.Expr) Expr {
 	tv := s.l.info.Types[e]
 	if lit, ok := s.l.info.PCharLits[e]; ok { // String als PChar (Etappe 19)
 		return IntConst{V: int32(s.l.pchars[lit])}
@@ -262,7 +271,7 @@ func (s *fnState) unary(e *ast.UnaryExpr) Expr {
 	switch e.Op {
 	case lexer.Not:
 		x := s.expr(e.X)
-		if types.Is(t, types.Boolean) {
+		if types.IsBool(t) {
 			return Un{Op: EqzI, X: x}
 		}
 		if x.VT() == I64 {
@@ -805,6 +814,9 @@ func (s *fnState) emitIndirect(call *check.Call, args []ast.Expr, dst *Var) {
 		in = append(in, a)
 	}
 	s.emit(CallIndirect{Sig: s.l.funcSig(call.Sig), Index: Get{Var: idx}, Args: in, Dst: dst, Pos: s.at})
+	if call.Sig.Conv != types.ConvDefault {
+		s.normalizeBool(call.Sig, dst) // möglicherweise fremder Code (Etappe 29)
+	}
 }
 
 // emitCall erzeugt den Aufruf; dst nimmt das Ergebnis auf (bei Aggregaten

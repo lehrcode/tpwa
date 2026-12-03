@@ -522,7 +522,19 @@ func (p *parser) typeExpr() ast.TypeExpr {
 		return &ast.PointerType{Base: ast.At(pos), Elem: p.namedType()}
 	case lexer.LParen:
 		p.next()
-		t := &ast.EnumType{Base: ast.At(pos), Names: p.identList()}
+		// Aufzählung, Namen mit festem Wert wie in Delphi 6 (Etappe 29)
+		t := &ast.EnumType{Base: ast.At(pos)}
+		for {
+			t.Names = append(t.Names, p.ident())
+			var v ast.Expr
+			if p.got(lexer.Eq) {
+				v = p.expr()
+			}
+			t.Values = append(t.Values, v)
+			if !p.got(lexer.Comma) {
+				break
+			}
+		}
 		p.expect(lexer.RParen)
 		return t
 	case lexer.Packed:

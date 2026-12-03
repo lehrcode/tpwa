@@ -101,6 +101,9 @@ const (
 	BTypeOf
 	BFail
 	BSetTextBuf // Etappe 22a
+	BInclude    // Etappe 29 (TP 7)
+	BExclude
+	BAssigned // Etappe 29 (BP 7, Delphi)
 	bUnsupported
 )
 
@@ -112,6 +115,7 @@ var builtinProcs = []struct {
 	{"Write", BWrite, false}, {"WriteLn", BWriteLn, false}, {"Read", BRead, false}, {"ReadLn", BReadLn, false},
 	{"Inc", BInc, false}, {"Dec", BDec, false}, {"New", BNew, false}, {"Dispose", BDispose, false},
 	{"GetMem", BGetMem, false}, {"FreeMem", BFreeMem, false}, {"Mark", BMark, false}, {"Release", BRelease, false},
+	{"Include", BInclude, false}, {"Exclude", BExclude, false}, {"Assigned", BAssigned, true},
 	{"Halt", BHalt, false}, {"Exit", BExit, false}, {"Break", BBreak, false}, {"Continue", BContinue, false},
 	{"Assign", BAssign, false}, {"Reset", BReset, false}, {"Rewrite", BRewrite, false}, {"Append", BAppend, false},
 	{"Close", BClose, false}, {"Erase", BErase, false}, {"Rename", BRename, false}, {"Flush", BFlush, false},
@@ -149,7 +153,7 @@ var unsupported = []string{
 func newUniverse() *types.Scope {
 	u := types.NewScope(types.UniverseScope, nil, nil)
 	for _, t := range []*types.Basic{
-		types.Boolean, types.Char, types.WideChar, types.ShortInt, types.Byte, types.SmallInt, types.Integer, types.Word,
+		types.Boolean, types.LongBool, types.Char, types.WideChar, types.ShortInt, types.Byte, types.SmallInt, types.Integer, types.Word,
 		types.Int64, types.Real, types.Single, types.Double, types.Extended, types.Comp,
 	} {
 		u.Insert(types.NewTypeName(lower(t.String()), t.String(), noPos, t))

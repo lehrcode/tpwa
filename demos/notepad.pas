@@ -138,13 +138,13 @@ begin
   if Save then
   begin
     OFN.Flags := OFN_HIDEREADONLY or OFN_OVERWRITEPROMPT;
-    if GetSaveFileNameW(OFN) = 0 then
+    if not GetSaveFileNameW(OFN) then
       Exit
   end
   else
   begin
     OFN.Flags := OFN_HIDEREADONLY or OFN_PATHMUSTEXIST or OFN_FILEMUSTEXIST;
-    if GetOpenFileNameW(OFN) = 0 then
+    if not GetOpenFileNameW(OFN) then
       Exit
   end;
   ChooseFileName := True
@@ -168,7 +168,7 @@ begin
   Size := LongInt(GetFileSize(H, nil));
   GetMem(Buf, Size + 1);
   Done := 0;
-  if (Size > 0) and (ReadFile(H, Buf, Size, Done, nil) = 0) then
+  if (Size > 0) and not ReadFile(H, Buf, Size, Done, nil) then
   begin
     CloseHandle(H);
     FreeMem(Buf, Size + 1);
@@ -240,7 +240,7 @@ begin
     Exit
   end;
   Done := 0;
-  if (BNeed > 0) and (WriteFile(H, Buf, BNeed, Done, nil) = 0) then
+  if (BNeed > 0) and not WriteFile(H, Buf, BNeed, Done, nil) then
   begin
     CloseHandle(H);
     FreeMem(Buf, BufSize);
@@ -354,7 +354,7 @@ begin
     Style := Style or WS_HSCROLL;
   SetWindowLongW(EditWnd, GWL_STYLE, Style);
   SetWindowPos(EditWnd, 0, 0, 0, 0, 0, SWP_NOMOVE or SWP_NOSIZE or SWP_NOZORDER or SWP_FRAMECHANGED);
-  InvalidateRect(EditWnd, nil, 1);
+  InvalidateRect(EditWnd, nil, True);
   if WordWrap then
     Flags := MF_BYCOMMAND or MF_CHECKED
   else
@@ -375,7 +375,7 @@ begin
   CF.Owner := MainWnd;
   CF.LogFont := @LF;
   CF.Flags := CF_SCREENFONTS or CF_INITTOLOGFONTSTRUCT;
-  if ChooseFontW(CF) = 0 then
+  if not ChooseFontW(CF) then
     Exit;
   NewFont := CreateFontIndirectW(LF);
   if NewFont = 0 then
@@ -409,7 +409,7 @@ begin
     EnableMenuItem(EditMenu, ID_EDIT_COPY, MF_BYCOMMAND or MF_GRAYED);
     EnableMenuItem(EditMenu, ID_EDIT_DELETE, MF_BYCOMMAND or MF_GRAYED)
   end;
-  if IsClipboardFormatAvailable(CF_TEXT) <> 0 then
+  if IsClipboardFormatAvailable(CF_TEXT) then
     EnableMenuItem(EditMenu, ID_EDIT_PASTE, MF_BYCOMMAND or MF_ENABLED)
   else
     EnableMenuItem(EditMenu, ID_EDIT_PASTE, MF_BYCOMMAND or MF_GRAYED)
@@ -461,7 +461,7 @@ begin
       end;
     WM_SIZE:
       if EditWnd <> 0 then
-        MoveWindow(EditWnd, 0, 0, LoWord(LParam), HiWord(LParam), 1);
+        MoveWindow(EditWnd, 0, 0, LoWord(LParam), HiWord(LParam), True);
     WM_SETFOCUS:
       if EditWnd <> 0 then
         SetFocus(EditWnd);

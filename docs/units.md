@@ -33,6 +33,7 @@ begründet.
 | Typ | Wertebereich | Größe |
 | --- | --- | --- |
 | `Boolean` | `False`, `True` | 1 Byte |
+| `LongBool` | `False`, `True`; jeder Wert ungleich 0 ist `True` (aus Delphi, für `BOOL` der Windows-API, siehe unten) | 4 Byte |
 | `Char` | ein Byte, `#0`..`#255` | 1 Byte |
 | `WideChar` | ein Unicode-Zeichen, `#0`..`#$FFFF` (siehe unten; aus Delphi) | 2 Byte |
 | `ShortInt` | −128..127 | 1 Byte |
@@ -55,6 +56,28 @@ Dazu die Typkonstruktoren der Sprache: `string` und `string[n]` (immer
 `file of T`, `^T`, Aufzählungen, Teilbereiche und prozedurale Typen
 (`procedure(…)`, `function(…): T`, 4 Byte; siehe unten). Aufzählungen und
 Teilbereiche belegen wie in TP 1, 2 oder 4 Byte, je nach Wertebereich.
+
+**Aufzählungen mit festen Werten** (Delphi 6, Etappe 29):
+`type TFarbe = (Rot = 1, Gruen, Blau = 4, Weiss = 7);` – ohne Angabe gilt
+Vorgänger + 1 (`Gruen` = 2), der erste Name ohne Angabe ist 0. Werte dürfen
+negativ sein, sich wiederholen oder einen früheren Namen nennen
+(`(X = 5, Y = X)`). `Low`/`High` sind der kleinste und größte Wert, auch
+Werte dazwischen ohne Namen gehören zum Typ (`TFarbe(3)`); `Succ`/`Pred`,
+`Inc`/`Dec` und `for` laufen über alle Ordinalwerte. Größe nach dem
+Wertebereich, Mengen nur, wenn er in 0..255 liegt.
+
+**`LongBool`** (Etappe 29) ist ein Wahrheitswert mit 4 Byte wie `BOOL` der
+Windows-API: Jeder Wert ungleich 0 gilt als `True`; beim Lesen wird
+normalisiert, danach verhält er sich wie `Boolean` (`Ord` 0 oder 1,
+`Write` `TRUE`/`FALSE`, `not`, `and`, `or`, `xor`, Vergleiche auch
+gemischt). `True` wird als 1 gespeichert. `Boolean` und `LongBool` sind in
+beide Richtungen zuweisbar; `var`-Parameter verlangen den gleichen Typ.
+`LongBool(x)` wandelt einen Ordinalwert um (ungleich 0 → `True`). Nicht als
+Mengenbasis, Array-Index, `for`-Laufvariable oder `case`-Selektor.
+Faustregel an DLL-Grenzen: `LongBool` für `BOOL` der Windows-API,
+`Boolean` für `bool` aus C – bei `Boolean`-Ergebnissen externer Funktionen
+und `Boolean`-Parametern eigener `stdcall`/`cdecl`-Routinen zählt nur das
+unterste Byte.
 
 Jede Zuweisung an eine Variable mit 1 oder 2 Byte kürzt den Wert auf diese
 Breite, wie in TP: `Byte` 255 + 1 ergibt 0, `Word` 65535 + 1 ergibt 0,
@@ -370,6 +393,8 @@ Mit einer `Char`-Laufvariable läuft `for c in s` weiter über die Bytes.
 | `Chr(N: Byte): Char` | Zeichen mit dem Code `N`. |
 | `Succ(X)`, `Pred(X)` | Nachfolger bzw. Vorgänger, im selben Typ. |
 | `Odd(N): Boolean` | `True`, wenn `N` ungerade ist. |
+| `Include(var S: set of T; X: T)` | Nimmt `X` in die Menge `S` auf (TP 7, Etappe 29); außerhalb 0..255 ohne Wirkung. |
+| `Exclude(var S: set of T; X: T)` | Nimmt `X` aus der Menge `S` heraus (TP 7, Etappe 29). |
 | `Inc(var X [; N: LongInt])` | Erhöht `X` um 1 bzw. `N`. |
 | `Dec(var X [; N: LongInt])` | Vermindert `X` um 1 bzw. `N`. |
 | `Hi(N): Byte` | Bits 8..15: `Hi($1234)` = `$12`. |
@@ -401,6 +426,7 @@ Mit einer `Char`-Laufvariable läuft `for c in s` weiter über die Bytes.
 | `Ofs(X): LongInt` | Adresse von `X` als Zahl. |
 | `Seg(X): Word` | Immer 0 (es gibt keine Segmente). |
 | `Ptr(Seg, Ofs): Pointer` | Zeiger auf die Adresse `Ofs`; `Seg` wird ignoriert. |
+| `Assigned(P): Boolean` | `True`, wenn der Zeiger oder die Prozedurvariable `P` nicht `nil` ist (BP 7, Delphi; Etappe 29); eine Prozedurvariable wird dabei nicht aufgerufen. |
 
 Jeder Zugriff über einen `nil`-Zeiger ergibt Laufzeitfehler 216, ebenso
 jedes Schreiben über einen Zeiger in ein `PChar`-Literal (siehe unten).
@@ -516,7 +542,7 @@ Literal setzt nur den Zeiger; der Text bleibt schreibgeschützt.
 | --- | --- |
 | `Halt[(Code: Word)]` | Beendet das Programm: setzt `ExitCode` auf `Code` (Standard 0), ruft die Exit-Prozeduren, schreibt `Output` und gibt `ExitCode` als Exit-Code zurück. |
 | `RunError[(Code: Word)]` | Beendet das Programm mit Laufzeitfehler `Code` (Standard 0) an der Stelle des Aufrufs. |
-| `Exit` | Verlässt die aktuelle Prozedur oder Funktion; im Hauptprogramm endet das Programm. |
+| `Exit[(Wert)]` | Verlässt die aktuelle Prozedur oder Funktion; im Hauptprogramm endet das Programm. In Funktionen setzt `Exit(Wert)` vorher das Ergebnis wie `Result := Wert` (Delphi 2009, Etappe 29); sonst ist ein Wert ein Fehler. |
 | `Break` | Verlässt die innerste Schleife (Erweiterung aus TP 7). |
 | `Continue` | Springt zum nächsten Durchlauf der innersten Schleife (Erweiterung aus TP 7). |
 | `ParamCount: Integer` | Anzahl der Kommandozeilenargumente. |
@@ -848,15 +874,16 @@ die Unit nicht (`Error 15: File not found (Windows.pas)`). Eine eigene
 Die Unit deklariert die wichtigsten Teile der Windows-API mit `stdcall`;
 Feldnamen wie in Delphi, Strings über `PWideChar` (Literale gehen direkt).
 **Abweichungen von Delphis `Windows`:** nur die `…W`-Funktionen (keine
-Namen ohne Suffix, keine `…A`), `BOOL = LongInt` (also
-`if SetWindowTextW(W, 'x') <> 0 then`), deutlich kleinerer Umfang, und
+Namen ohne Suffix, keine `…A`), `BOOL = LongBool` (seit Etappe 29, also
+`if not ShowWindow(…) then`, `InvalidateRect(W, nil, True)`), aber
+`GetMessageW` liefert `LongInt` (−1 = Fehler), deutlich kleinerer Umfang, und
 `LoadCursorW`/`LoadIconW` brauchen `MakeIntResourceW(IDC_ARROW)`, weil
 `IDC_*`/`IDI_*` hier Zahlen sind.
 
 | Bereich | Inhalt |
 | --- | --- |
-| Typen | `DWORD`, `UINT`, `WPARAM`, `THandle`, `HWND`, `HINST`, `HMODULE`, `HICON`, `HCURSOR`, `HBRUSH`, `HMENU`, `HDC`, `HFONT`, `HGDIOBJ` = `LongWord`; `BOOL`, `LPARAM`, `LRESULT` = `LongInt`; `ATOM` = `Word`; `TPoint`, `TRect`, `TMsg`, `TWndClassW`, `TWndClassExW`, `TCreateStructW`, `TPaintStruct`, `TLogFontW` (mit `P…`-Zeigertypen); `TWndProc`, `TTimerProc` (`stdcall`) |
-| Fenster | `RegisterClassW`, `RegisterClassExW`, `UnregisterClassW`, `CreateWindowExW`, `DestroyWindow`, `ShowWindow`, `UpdateWindow`, `MoveWindow`, `SetWindowPos`, `GetClientRect`, `GetWindowRect`, `InvalidateRect`, `SetWindowTextW`, `GetWindowTextW`, `GetWindowTextLengthW`, `EnableWindow`, `SetFocus`, `GetDlgItem`, `GetWindowLongW`, `SetWindowLongW` |
+| Typen | `DWORD`, `UINT`, `WPARAM`, `THandle`, `HWND`, `HINST`, `HMODULE`, `HICON`, `HCURSOR`, `HBRUSH`, `HMENU`, `HDC`, `HFONT`, `HGDIOBJ` = `LongWord`; `BOOL` = `LongBool`; `LPARAM`, `LRESULT` = `LongInt`; `ATOM` = `Word`; `TPoint`, `TRect`, `TMsg`, `TWndClassW`, `TWndClassExW`, `TCreateStructW`, `TPaintStruct`, `TLogFontW` (mit `P…`-Zeigertypen); `TWndProc`, `TTimerProc` (`stdcall`) |
+| Fenster | `RegisterClassW`, `RegisterClassExW`, `UnregisterClassW`, `CreateWindowExW`, `DestroyWindow`, `IsWindow`, `IsWindowVisible`, `EnumWindows` (Rückruf `TEnumWindowsProc`), `ShowWindow`, `UpdateWindow`, `MoveWindow`, `SetWindowPos`, `GetClientRect`, `GetWindowRect`, `InvalidateRect`, `SetWindowTextW`, `GetWindowTextW`, `GetWindowTextLengthW`, `EnableWindow`, `SetFocus`, `GetDlgItem`, `GetWindowLongW`, `SetWindowLongW` |
 | Nachrichten | `GetMessageW`, `PeekMessageW`, `TranslateMessage`, `DispatchMessageW`, `PostMessageW`, `SendMessageW`, `PostQuitMessage`, `DefWindowProcW`, `SetTimer`, `KillTimer` |
 | Zeichnen bei `WM_PAINT` | `BeginPaint`, `EndPaint`, `DrawTextW`, `FillRect`, `GetSysColorBrush` |
 | Sonstiges | `MessageBoxW`, `MessageBeep`, `LoadCursorW`, `LoadIconW`, `GetSystemMetrics`, `GetKeyState`, Menüs (`CreateMenu`, `CreatePopupMenu`, `AppendMenuW`, `SetMenu`, `DrawMenuBar`, `EnableMenuItem`, `CheckMenuItem`), `IsClipboardFormatAvailable` |

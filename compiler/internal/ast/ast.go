@@ -250,10 +250,12 @@ type SubrangeType struct {
 	Lo, Hi Expr
 }
 
-// EnumType ist (a, b, c).
+// EnumType ist (a, b, c); Values[i] ist der feste Wert von Names[i]
+// (a = 1, Etappe 29) oder nil.
 type EnumType struct {
 	Base
-	Names []*Ident
+	Names  []*Ident
+	Values []Expr
 }
 
 // ArrayType ist [packed] array[I1, I2] of Elem.

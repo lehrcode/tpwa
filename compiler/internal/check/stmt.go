@@ -164,6 +164,11 @@ func truncate(t types.Type, v int64) int64 {
 		return int64(uint16(v))
 	case t.Size() == 8:
 		return v
+	case types.Is(t, types.LongBool): // jeder Wert ungleich 0 ist True (Etappe 29)
+		if v != 0 {
+			return 1
+		}
+		return 0
 	case lo >= 0: // LongWord (Etappe 27)
 		return int64(uint32(v))
 	}
@@ -180,7 +185,7 @@ func (c *checker) compound(s *ast.CompoundStmt) {
 }
 
 func (c *checker) cond(e ast.Expr) {
-	if x := c.expr(e); !types.Is(x.Type, types.Boolean) {
+	if x := c.expr(e); !types.IsBool(x.Type) {
 		c.fail(e.Pos(), source.ErrBoolExprExpected, "")
 	}
 }
@@ -232,7 +237,7 @@ func (c *checker) stmt(s ast.Stmt) {
 		}
 	case *ast.CaseStmt:
 		x := c.expr(s.X)
-		if !types.IsOrdinal(x.Type) || types.IsInt64(x.Type) {
+		if !types.IsOrdinal(x.Type) || types.IsInt64(x.Type) || types.Is(x.Type, types.LongBool) {
 			c.fail(s.X.Pos(), source.ErrOrdinalExprExpected, "")
 		}
 		for _, arm := range s.Arms {
@@ -272,7 +277,7 @@ func (c *checker) stmt(s ast.Stmt) {
 		c.cond(s.Cond)
 	case *ast.ForStmt:
 		v := c.forVar(s.Var)
-		if !types.IsOrdinal(v.Type) {
+		if !types.IsOrdinal(v.Type) || types.Is(v.Type, types.LongBool) {
 			c.fail(s.Var.Pos(), source.ErrOrdinalVarExpected, "")
 		}
 		c.assignable(v.Type, c.expr(s.From), s.From)

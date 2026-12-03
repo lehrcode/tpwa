@@ -31,6 +31,9 @@ func host(t types.Type) types.Type {
 	if b, ok := t.(*types.Basic); ok && b.IsInteger() && b.Kind != types.KInt64 {
 		return types.LongInt
 	}
+	if t == types.LongBool {
+		return types.Boolean // verträglich mit Boolean (Etappe 29)
+	}
 	return t
 }
 
@@ -636,7 +639,7 @@ func (c *checker) unary(e *ast.UnaryExpr) TypeAndValue {
 	switch e.Op {
 	case lexer.Not:
 		switch {
-		case types.Is(x.Type, types.Boolean):
+		case types.IsBool(x.Type):
 			res.Type = types.Boolean
 			if x.Mode == Constant {
 				res.Mode, res.Val = Constant, types.BoolVal(x.Val.Int == 0)
@@ -928,7 +931,7 @@ func (c *checker) binary(e *ast.BinaryExpr) TypeAndValue {
 		}
 	case lexer.And, lexer.Or, lexer.Xor:
 		switch {
-		case types.Is(x.Type, types.Boolean) && types.Is(y.Type, types.Boolean):
+		case types.IsBool(x.Type) && types.IsBool(y.Type):
 			res.Type = types.Boolean
 		case types.IsInteger(x.Type) && types.IsInteger(y.Type):
 			res.Type = IntDomain(x, y)

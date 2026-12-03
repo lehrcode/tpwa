@@ -299,11 +299,36 @@ func (c *checker) typeExpr(e ast.TypeExpr) types.Type {
 		return &types.Subrange{Base: base, Lo: lo.Val.Int, Hi: hi.Val.Int}
 	case *ast.EnumType:
 		t := &types.Enum{}
+		next := int64(0)
 		for i, id := range e.Names {
+			v := next
+			if e.Values[i] != nil {
+				// fester Wert (Delphi 6, Etappe 29): Ganzzahl oder ein früherer
+				// Name derselben Aufzählung
+				x := c.constExpr(e.Values[i])
+				if x.Val == nil || x.Val.Kind != types.VInt || (!types.IsInteger(x.Type) && x.Type != types.Type(t)) {
+					c.fail(e.Values[i].Pos(), source.ErrIntConstExpected, "")
+				}
+				v = x.Val.Int
+				if v < types.MinLongInt || v > types.MaxLongInt {
+					c.fail(e.Values[i].Pos(), source.ErrConstOutOfRange, "")
+				}
+				t.Explicit = true
+			} else if v > types.MaxLongInt {
+				c.fail(id.Pos(), source.ErrConstOutOfRange, "")
+			}
+			if i == 0 || v < t.Lo {
+				t.Lo = v
+			}
+			if i == 0 || v > t.Hi {
+				t.Hi = v
+			}
 			t.Names = append(t.Names, id.Text)
-			k := types.NewConst(id.Name, id.Text, id.Pos(), t, types.IntVal(int64(i)))
+			t.Values = append(t.Values, v)
+			k := types.NewConst(id.Name, id.Text, id.Pos(), t, types.IntVal(v))
 			k.EnumMember = true
 			c.declare(id, k)
+			next = v + 1
 		}
 		return t
 	case *ast.ArrayType:
@@ -318,7 +343,7 @@ func (c *checker) typeExpr(e ast.TypeExpr) types.Type {
 		return r
 	case *ast.SetType:
 		elem := c.typeExpr(e.Elem)
-		if !types.IsOrdinal(elem) || types.IsInt64(elem) {
+		if !types.IsOrdinal(elem) || types.IsInt64(elem) || types.Is(elem, types.LongBool) {
 			c.fail(e.Elem.Pos(), source.ErrOrdinalTypeExpected, "")
 		}
 		if lo, hi := types.Bounds(elem); lo < 0 || hi > 255 {
@@ -370,7 +395,7 @@ func (c *checker) typeExpr(e ast.TypeExpr) types.Type {
 
 func (c *checker) arrayType(e *ast.ArrayType, dim int) types.Type {
 	idx := c.typeExpr(e.Index[dim])
-	if !types.IsOrdinal(idx) || types.IsInt64(idx) {
+	if !types.IsOrdinal(idx) || types.IsInt64(idx) || types.Is(idx, types.LongBool) {
 		c.fail(e.Index[dim].Pos(), source.ErrOrdinalTypeExpected, "")
 	}
 	var elem types.Type

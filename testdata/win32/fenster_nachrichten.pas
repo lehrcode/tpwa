@@ -69,11 +69,11 @@ begin
   WriteLn('Ergebnis ', R);
   N := GetWindowTextW(Wnd, Buf, 64);
   WriteLn(N, ' ', Buf, ' ', GetWindowTextLengthW(Wnd));
-  WriteLn(SetWindowTextW(Wnd, 'neu') <> 0);
+  WriteLn(SetWindowTextW(Wnd, 'neu'));
   GetWindowTextW(Wnd, Buf, 64);
   WriteLn(Buf);
   PostMessageW(Wnd, WM_ZAEHLE, 1, 2);
-  while PeekMessageW(Msg, 0, 0, 0, PM_REMOVE) <> 0 do
+  while PeekMessageW(Msg, 0, 0, 0, PM_REMOVE) do
   begin
     TranslateMessage(Msg);
     DispatchMessageW(Msg)
@@ -86,5 +86,5 @@ begin
     DispatchMessageW(Msg)
   end;
   WriteLn('WM_QUIT ', Msg.wParam, ' ', Msg.message = WM_QUIT);
-  WriteLn(UnregisterClassW('TPWATest', WC.hInstance) <> 0)
+  WriteLn(UnregisterClassW('TPWATest', WC.hInstance))
 end.

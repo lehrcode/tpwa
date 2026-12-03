@@ -774,6 +774,16 @@ func (l *lowerer) body(f *Func, p *types.Proc, stmts []ast.Stmt) {
 	if p != nil && p.Method != nil && p.Method.Kind == types.MConstructor {
 		s.ctorPrologue(p)
 	}
+	if p != nil && p.Sig.Conv != types.ConvDefault {
+		// Boolean-Parameter eines Rückrufs: fremder Code übergibt beliebige
+		// obere Bits; nur das unterste Byte zählt (Etappe 29)
+		for _, prm := range p.Sig.Params {
+			if prm.Mode != types.ByVar && types.Is(prm.Type, types.Boolean) {
+				v := s.l.vars[prm.Var]
+				s.emit(Set{Var: v, Val: lowByteBool(Get{Var: v})})
+			}
+		}
+	}
 	s.localInits(p)
 	for _, st := range stmts {
 		s.stmt(st)
@@ -1230,7 +1240,7 @@ func isBoolOp(e ast.Expr, info *check.Info) (*ast.BinaryExpr, bool) {
 	if !ok || (b.Op != lexAnd && b.Op != lexOr) {
 		return nil, false
 	}
-	return b, types.Is(info.Types[b.X].Type, types.Boolean)
+	return b, types.IsBool(info.Types[b.X].Type)
 }
 
 // cond übersetzt eine Bedingung als Sprung nach then oder els und schließt
@@ -1398,6 +1408,21 @@ func (s *fnState) emitHostCall(p *types.Proc, h *Host, args []ast.Expr, dst *Var
 		in = append(in, toBoundary(s.arg(args[i], prm.Mode, prm.Type), h.Params[i]))
 	}
 	s.emit(HostCall{Fn: h, Args: in, Dst: dst})
+	s.normalizeBool(p.Sig, dst)
+}
+
+// lowByteBool ist ein Boolean aus fremdem Code: nur das unterste Byte
+// zählt, wie bei bool in C (Etappe 29).
+func lowByteBool(x Expr) Expr {
+	return Bin{Op: NeI, X: Bin{Op: AndI, X: x, Y: IntConst{V: 255}}, Y: IntConst{V: 0}}
+}
+
+// normalizeBool normalisiert das Boolean-Ergebnis eines Aufrufs in fremden
+// Code (external, prozeduraler Typ mit stdcall/cdecl) in dst (Etappe 29).
+func (s *fnState) normalizeBool(sig *types.Signature, dst *Var) {
+	if dst != nil && types.Is(sig.Result, types.Boolean) {
+		s.emit(Set{Var: dst, Val: lowByteBool(Get{Var: dst})})
+	}
 }
 
 // toBoundary wandelt ein Argument in das Format der Grenze vt: Single als

@@ -1,0 +1,1 @@
+(program werte (type t (enum (= a 1) b (= c a) (= d (+ 2 5)))) (begin (empty)))
