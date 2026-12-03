@@ -264,7 +264,7 @@ Eine Prozedur mit `goto` wird als Dispatch-Schleife übersetzt (`loop` + `br_tab
 
 ## Etappen mit Akzeptanzkriterien
 
-Neunundzwanzig Etappen (0 bis 28). Jede endet mit grünen Tests und einem Commit; die nächste beginnt erst danach. Nach jeder Etappe kurz berichten und auf Freigabe warten.
+Einunddreißig Etappen (0 bis 30). Jede endet mit grünen Tests und einem Commit; die nächste beginnt erst danach. Nach jeder Etappe kurz berichten und auf Freigabe warten.
 
 Erledigte Etappen stehen mit allen Entscheidungen, Umsetzungsnotizen und Tests in
 [docs/etappen.md](docs/etappen.md); hier bleibt nur die Übersicht. Was dort
@@ -303,7 +303,8 @@ festgelegt wurde, gilt weiter, soweit die Abschnitte oben oder
 | 26 | Ziel `win32`: Laufzeitfehler, Exit-Prozeduren, Feinschliff | 0.7.0 |
 | 27 | `PWideChar` wie `PChar`, `LongWord`/`Cardinal`, `Integer` = `LongInt` | 0.7.0 |
 | 28 | Leere Klammern `()` und Unit `Windows` | 0.8.0 |
-| 29 | Bibliotheken mit `library` und `exports` | geplant |
+| 29 | `LongBool` und kleine Sprachmittel aus TP 7 und Delphi | geplant |
+| 30 | Bibliotheken mit `library` und `exports` | geplant |
 
 ### Etappen 23–26: Natives Ziel `win32` (x86-32, PE) ✅
 
@@ -420,7 +421,140 @@ docs/etappen.md).
 (`compiler/internal/elf`) und einer Laufzeitschicht über Linux-Systemaufrufe
 (`int 0x80`); der Codegenerator bleibt derselbe.
 
-### Etappe 29: Bibliotheken mit `library` und `exports`
+### Etappe 29: `LongBool` und kleine Sprachmittel aus TP 7 und Delphi
+
+**Ziel:** Der `BOOL`-Typ der Windows-API lässt sich ohne `<> 0` benutzen,
+und einige kleine, oft vermisste Sprachmittel kommen dazu: `Exit(Wert)`,
+`Assigned`, `Include`/`Exclude` und Aufzählungen mit festen Werten. Alles
+unter beiden Zielen.
+
+**Entscheidungen (nach Rückfrage, Dec 2, 2026):**
+
+- Neuer Typ `LongBool` (Delphi) mit 4 Byte; `Boolean` bleibt 1 Byte (ein
+  4-Byte-`Boolean` wurde verworfen: Speicherbedarf großer Arrays,
+  `FillChar`-Muster, Abweichung von TP/Delphi, C-`bool`). Kein `ByteBool`
+  und `WordBool`.
+- Die Unit `Windows` setzt `BOOL = LongBool` (inkompatibel für Programme,
+  die heute `BOOL`-Ergebnisse mit `<> 0` vergleichen).
+- Dazu `Exit(Wert)` (Delphi 2009), `Assigned` (BP 7/Delphi),
+  `Include`/`Exclude` (TP 7) und Aufzählungen mit festen Werten
+  (Delphi 6). **Nicht** aufgenommen: Binärliterale (`%1010`) und
+  Zifferntrenner (`1_000_000`).
+- Bibliotheken rücken auf Etappe 30.
+
+#### `LongBool`
+
+| Thema | Festlegung |
+| --- | --- |
+| Darstellung | 4 Byte, Ausrichtung 4; als Wert `i32` bzw. 32-Bit-Register, wie `BOOL` der Windows-API. |
+| Wahrheitswert | Jeder Wert ungleich 0 ist `True`. Beim **Lesen** wird normalisiert (`i32.ne 0` bzw. `test r, r` / `setne`), danach gilt wie bei `Boolean` 0 oder 1. Damit sind `-1` der API und `FillChar`-Muster unproblematisch. |
+| Schreiben | `True` wird als 1 gespeichert (`TRUE` in Windows), `False` als 0. |
+| Verträglichkeit | `Boolean` ↔ `LongBool` in beide Richtungen implizit bei Zuweisungen, Wertparametern, Ergebnissen, typisierten Konstanten und Anfangswerten. `var`-Parameter verlangen den gleichen Typ. `LongBool(x)` als Typumwandlung aus Ordinalwerten (ungleich 0 → `True`). |
+| Ausdrücke | in `if`, `while`, `until`, mit `not`, `and`, `or`, `xor` (Ergebnis `Boolean`, Kurzschluss wie bei `Boolean`); Vergleiche `=`, `<>` vergleichen die Wahrheitswerte (`LongBool(2) = True` ist wahr), auch gemischt mit `Boolean`. |
+| Weiteres | `Ord` liefert 0 oder 1; `Low`/`High` sind `False`/`True`; `Write`/`Str` geben `TRUE`/`FALSE` aus; `SizeOf(LongBool)` = 4; `file of LongBool` 4 Byte. Nicht als Mengenbasis, Array-Index, `for`-Laufvariable oder `case`-Selektor (Fehler wie bei Real-Typen), damit es einfach bleibt. |
+| Aufrufgrenze | wie `LongInt` (`i32`) bei `external`, `stdcall`/`cdecl`-Rückrufen und später `exports`; das Ergebnis einer externen Funktion wird erst beim Lesen normalisiert. |
+
+**`Boolean` an der Aufrufgrenze (kleine Zugabe):** Liefert eine externe
+Funktion `Boolean`, nimmt der Compiler wie in C nur das unterste Byte
+(`test al, al` / `setne` unter `win32`, `i32.and 0xFF` + `ne 0` unter
+`wasip1`); C-Compiler lassen die oberen Bits von `eax` bei `bool`
+undefiniert. Ebenso werden `Boolean`-**Parameter** beim Eintritt in eine
+eigene `stdcall`/`cdecl`-Routine normalisiert (unterstes Byte, 0 → `False`,
+sonst `True`), weil fremder Code sie bei Rückrufen mit beliebigen oberen
+Bits oder anderen Werten als 1 übergeben kann; Routinen ohne
+`stdcall`/`cdecl` bleiben unverändert. In die andere Richtung übergibt TPWA
+`Boolean` immer als 0 oder 1 im vollen 32-Bit-Wort (Parameter an externe
+Funktionen, Ergebnisse eigener Rückrufe). Faustregel in der Doku:
+`LongBool` für `BOOL` der Windows-API, `Boolean` für `bool` aus C.
+
+**Unit `Windows`:** `BOOL = LongBool`; alle Funktionen mit `BOOL` bleiben,
+wie sie sind, und werden dadurch direkt benutzbar (`if not ShowWindow(…)`,
+`InvalidateRect(W, nil, True)`); die `BOOL`-Felder in `TPaintStruct` usw.
+passen weiter. **Ausnahme:** `GetMessageW` liefert `LongInt` (Wert `-1`
+bedeutet Fehler). `demos/fenster.pas`, `demos/notepad.pas` und
+`testdata/win32/*` anpassen.
+
+#### `Exit(Wert)`
+
+- In Funktionen: `Exit(X)` setzt das Ergebnis wie `Result := X` (gleiche
+  Verträglichkeitsregeln) und verlässt die Funktion; Exit-Prozeduren,
+  `Fail` usw. unverändert.
+- In Prozeduren, Konstruktoren, Destruktoren und im Hauptprogramm ist ein
+  Wert ein Fehler (Error 122 bzw. passende TP-Nummer prüfen); `Exit()`
+  mit leeren Klammern ist wie `Exit` (Etappe 28).
+- In verschachtelten Routinen gilt es für die eigene Routine.
+
+#### `Assigned`
+
+`Assigned(P)` für Zeiger, typisierte Zeiger, `PChar`/`PWideChar`,
+Objektzeiger und Prozedurvariablen: `True`, wenn nicht `nil` (bei
+Prozedurvariablen wie `@P <> nil`, ohne Aufruf). Andere Argumente → Error
+26. Auch als Konstantenausdruck nicht (immer zur Laufzeit).
+
+#### `Include` und `Exclude`
+
+`Include(S, X)` und `Exclude(S, X)` (TP 7): `S` eine Mengenvariable
+(auch Feld, Array-Element, `var`-Parameter), `X` verträglich mit der
+Basis; setzt bzw. löscht genau ein Bit (unter `win32` `bts`/`btr`, unter
+`wasip1` Laden–Oder/Und–Speichern). Liegt `X` außerhalb der Basis, wie bei
+`S := S + [X]` (keine Bereichsprüfung). Nicht mit Konstanten oder
+Ausdrücken als `S` (Error 122).
+
+#### Aufzählungen mit festen Werten
+
+```pascal
+type
+  TFarbe = (Rot = 1, Gruen, Blau = 4, Weiss = 7);   { Gruen = 2 }
+```
+
+| Thema | Festlegung |
+| --- | --- |
+| Werte | `Name = Konstantenausdruck` (Ganzzahl, auch negativ, auch ein früherer Name derselben Aufzählung); ohne Angabe Vorgänger + 1, der erste 0. Doppelte Werte sind erlaubt (wie Delphi). |
+| Wertebereich | `Low` = kleinster, `High` = größter Wert; dazwischen sind auch nicht benannte Werte gültig (`TFarbe(3)`). Speichergröße nach dem Bereich wie bei Teilbereichen (1, 2 oder 4 Byte, Etappe 14). |
+| Verhalten | Ordinaltyp: `Ord`, `Succ`/`Pred` (über Lücken hinweg auf den nächsten Ordinalwert), `Inc`/`Dec`, `for` (über alle Werte von `Low` bis `High`, auch Lücken), `case`, Array-Index (`Low..High`), Teilbereiche. Mengen nur, wenn der Bereich in 0..255 liegt. |
+| Ohne feste Werte | unverändert. |
+
+#### Tests
+
+- `testdata/etappe29/longbool.pas`: Zuweisungen in beide Richtungen,
+  `LongBool(2)`, `LongBool(-1)` und ein `FillChar`-Muster als `True`,
+  Vergleiche gemischt mit `Boolean`, `not`/`and`/`or`/`xor`, `Ord`,
+  `Write`, `SizeOf`, Record mit `LongBool`-Feld, `var`-Parameter, Datei.
+- `testdata/etappe29/exitwert.pas`, `assigned.pas`, `inclexcl.pas`,
+  `aufzaehlung.pas` (Lücken, doppelte und negative Werte, `Succ`/`Pred`,
+  `for`, `case`, Array-Index, Menge, Größe 1/2/4 Byte).
+- `testdata/win32/`: `ShowWindow`/`IsWindow` mit `LongBool` in `if`;
+  Rückruf `EnumWindows` mit `LongBool`-Ergebnis; `GetMessageW` mit
+  `LongInt`. Ein `cdecl`-Rückruf mit `Boolean`-Parameter, der über eine
+  Prozedurvariable mit einem Wert wie `$102` aufgerufen wird (Typumwandlung
+  auf einen prozeduralen Typ mit `LongInt`-Parameter), sieht `False`; mit
+  `$01` bzw. `$FF` `True`. Ein Aufruf einer C-Funktion mit `bool`-Ergebnis (wenn eine
+  passende in `msvcrt.dll` fehlt: nur der Codegenerator-Test auf
+  `test al, al`).
+- Fehlertests: `Exit(1)` in einer Prozedur, `Assigned(5)`, `Include` auf
+  eine Konstante, `set of LongBool`, `case` über `LongBool`, Menge über
+  eine Aufzählung mit Werten über 255, `LongBool` an `var Boolean`.
+- Alle neuen Programme unter `wasip1` und `win32` mit gleicher Ausgabe.
+
+#### Doku
+
+- `PLAN.md`: Tabelle der Erweiterungen (`LongBool`, `Exit(Wert)`,
+  `Assigned`, Aufzählungen mit Werten aus Delphi; `Include`/`Exclude` aus
+  TP 7), Typabbildung (`LongBool`).
+- `docs/units.md`: Grundtypen, Standardroutinen, Unit `Windows` (`BOOL`,
+  `GetMessageW`), Faustregel `LongBool`/`Boolean` an DLL-Grenzen.
+- `docs/abweichungen.md`: Zeilen für Etappe 29 (Normalisierung beim Lesen,
+  `Ord(LongBool)`, Einschränkungen, Ergebnis-Normalisierung von `Boolean`
+  über das unterste Byte).
+- `README.md`, `CLAUDE.md`, `CHANGELOG.md` (**inkompatibel:** `BOOL` in der
+  Unit `Windows`); `vscode/` (Typname `LongBool`, `Assigned`, `Include`,
+  `Exclude`).
+
+**Fertig, wenn:** die Demos ohne `<> 0` bei `BOOL` auskommen; `LongBool`
+verhält sich wie festgelegt; die vier kleinen Sprachmittel funktionieren;
+alle bisherigen Tests sind unter beiden Zielen grün.
+
+### Etappe 30: Bibliotheken mit `library` und `exports`
 
 **Ziel:** Aus Pascal-Quelltext entsteht ein WASM-Modul, dessen Routinen ein
 Host (Go, `node:wasi`, wasmtime …) aufrufen kann. Baut auf `Int64` und den
@@ -565,7 +699,7 @@ fmt.Println(int32(r[0]))               // 49
   das Modul als Reactor laden (`_initialize` zuerst).
 - `docs/units.md` oder neues `docs/bibliotheken.md`: Aufrufkonvention,
   Typen, Layout von Strings und Records, Initialisierung, Fehlerverhalten.
-- `docs/abweichungen.md`: Zeilen für Etappe 29 (Verhalten von `Halt` und
+- `docs/abweichungen.md`: Zeilen für Etappe 30 (Verhalten von `Halt` und
   Laufzeitfehlern, Leeren der Ausgabe, Exportnamen).
 - `CLAUDE.md`, `CHANGELOG.md`.
 
