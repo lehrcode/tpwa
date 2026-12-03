@@ -885,12 +885,12 @@ Namen ohne Suffix, keine `…A`), `BOOL = LongBool` (seit Etappe 29, also
 | Typen | `DWORD`, `UINT`, `WPARAM`, `THandle`, `HWND`, `HINST`, `HMODULE`, `HICON`, `HCURSOR`, `HBRUSH`, `HMENU`, `HDC`, `HFONT`, `HGDIOBJ` = `LongWord`; `BOOL` = `LongBool`; `LPARAM`, `LRESULT` = `LongInt`; `ATOM` = `Word`; `TPoint`, `TRect`, `TMsg`, `TWndClassW`, `TWndClassExW`, `TCreateStructW`, `TPaintStruct`, `TLogFontW` (mit `P…`-Zeigertypen); `TWndProc`, `TTimerProc` (`stdcall`) |
 | Fenster | `RegisterClassW`, `RegisterClassExW`, `UnregisterClassW`, `CreateWindowExW`, `DestroyWindow`, `IsWindow`, `IsWindowVisible`, `EnumWindows` (Rückruf `TEnumWindowsProc`), `ShowWindow`, `UpdateWindow`, `MoveWindow`, `SetWindowPos`, `GetClientRect`, `GetWindowRect`, `InvalidateRect`, `SetWindowTextW`, `GetWindowTextW`, `GetWindowTextLengthW`, `EnableWindow`, `SetFocus`, `GetDlgItem`, `GetWindowLongW`, `SetWindowLongW` |
 | Nachrichten | `GetMessageW`, `PeekMessageW`, `TranslateMessage`, `DispatchMessageW`, `PostMessageW`, `SendMessageW`, `PostQuitMessage`, `DefWindowProcW`, `SetTimer`, `KillTimer` |
-| Zeichnen bei `WM_PAINT` | `BeginPaint`, `EndPaint`, `DrawTextW`, `FillRect`, `GetSysColorBrush` |
+| Zeichnen bei `WM_PAINT` | `BeginPaint`, `EndPaint`, `DrawTextW`, `FillRect`, `GetSysColorBrush`; Gerätekontext `GetDC`, `ReleaseDC` |
 | Sonstiges | `MessageBoxW`, `MessageBeep`, `LoadCursorW`, `LoadIconW`, `GetSystemMetrics`, `GetKeyState`, Menüs (`CreateMenu`, `CreatePopupMenu`, `AppendMenuW`, `SetMenu`, `DrawMenuBar`, `EnableMenuItem`, `CheckMenuItem`), `IsClipboardFormatAvailable` |
-| Schriften (`gdi32`) | `CreateFontW`, `CreateFontIndirectW`, `DeleteObject`, `GetObjectW` |
-| `kernel32` | `GetModuleHandleW`, `CreateFileW`, `ReadFile`, `WriteFile`, `GetFileSize`, `CloseHandle`, `MultiByteToWideChar`, `WideCharToMultiByte` |
+| Schriften (`gdi32`) | `CreateFontW`, `CreateFontIndirectW`, `DeleteObject`, `GetObjectW`, `GetDeviceCaps` (z. B. `LOGPIXELSY` für die DPI) |
+| `kernel32` | `GetModuleHandleW`, `GetVersion`, `LoadLibraryW`, `FreeLibrary`, `GetProcAddress` (Funktionen dynamisch laden, z. B. `SetProcessDPIAware` erst ab Vista), `MulDiv`, `CreateFileW`, `ReadFile`, `WriteFile`, `GetFileSize`, `CloseHandle`, `MultiByteToWideChar`, `WideCharToMultiByte` |
 | Hilfsroutinen | `LoWord`, `HiWord`, `MakeLong`, `MakeIntResourceW` |
-| Konstanten | `WM_*`, `WS_*`, `WS_EX_*`, `CS_*`, `CW_USEDEFAULT`, `SW_*`, `SWP_*`, `MB_*`, `ID*`, `IDC_*`, `IDI_*`, `COLOR_*`, `DT_*`, `PM_*`, `GWL_*`, `SM_*`, `VK_*`, `ES_*`, `EM_*`, `EN_*`, `MF_*`, `CF_TEXT`, `CF_UNICODETEXT`, `FW_*`, Zeichensätze und Schriftqualität, `GENERIC_*`, `FILE_SHARE_*`, `CREATE_*`, `OPEN_*`, `FILE_ATTRIBUTE_NORMAL`, `INVALID_HANDLE_VALUE`, `CP_ACP`, `CP_UTF8` |
+| Konstanten | `WM_*`, `WS_*`, `WS_EX_*`, `CS_*`, `CW_USEDEFAULT`, `SW_*`, `SWP_*`, `MB_*`, `ID*`, `IDC_*`, `IDI_*`, `COLOR_*`, `DT_*`, `PM_*`, `GWL_*`, `SM_*`, `VK_*`, `ES_*`, `EM_*`, `EN_*`, `MF_*`, `CF_TEXT`, `CF_UNICODETEXT`, `FW_*`, Zeichensätze und Schriftqualität, `GENERIC_*`, `FILE_SHARE_*`, `CREATE_*`, `OPEN_*`, `FILE_ATTRIBUTE_NORMAL`, `INVALID_HANDLE_VALUE`, `CP_ACP`, `CP_UTF8`, `HORZRES`, `VERTRES`, `LOGPIXELSX`, `LOGPIXELSY` |
 
 Beispiele: [demos/fenster.pas](../demos/fenster.pas) (Fenster mit
 Fensterprozedur) und [demos/notepad.pas](../demos/notepad.pas) (Editor;

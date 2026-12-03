@@ -15,7 +15,10 @@ program Notepad;
   deshalb Puffer im Heap). Die Fensterprozedur ist ein stdcall-Rueckruf,
   Texte an die ...W-Funktionen sind PWideChar-Literale bzw. Puffer. Die
   Windows-API kommt aus der Unit Windows (Etappe 28); nur die
-  Standarddialoge aus comdlg32.dll deklariert das Programm selbst. }
+  Standarddialoge aus comdlg32.dll deklariert das Programm selbst.
+  Ab Windows Vista meldet sich das Programm ueber SetProcessDPIAware als
+  DPI-bewusst (dynamisch geladen, die Funktion fehlt vor Vista) und
+  skaliert Schrift und Fenstergroesse nach den DPI des Bildschirms. }
 
 uses Windows;
 
@@ -415,6 +418,58 @@ begin
     EnableMenuItem(EditMenu, ID_EDIT_PASTE, MF_BYCOMMAND or MF_GRAYED)
 end;
 
+{ ab Windows Vista: DPI-bewusst, damit Windows die Fenster nicht unscharf
+  hochskaliert. SetProcessDPIAware gibt es erst ab Vista, deshalb ueber
+  LoadLibraryW und GetProcAddress statt als external (wie die Laufzeit es
+  fuer MessageBoxW tut). Vor dem ersten Fenster aufrufen. }
+type
+  TSetProcessDPIAware = function(): BOOL; stdcall;
+
+procedure MakeDpiAware;
+var
+  User32: HMODULE;
+  SetAware: TSetProcessDPIAware;
+begin
+  if Lo(GetVersion) < 6 then
+    Exit;                                     { vor Vista: nichts zu tun }
+  User32 := LoadLibraryW('user32.dll');
+  if User32 = 0 then
+    Exit;
+  SetAware := TSetProcessDPIAware(GetProcAddress(User32, 'SetProcessDPIAware'));
+  if Assigned(SetAware) then
+    SetAware();
+  FreeLibrary(User32)
+end;
+
+var
+  DpiX, DpiY: LongInt;                        { Bildpunkte je Zoll, 96 = 100 % }
+
+{ DPI des Bildschirms lesen (nach MakeDpiAware, sonst meldet Windows 96) }
+procedure ReadDpi;
+var
+  DC: HDC;
+begin
+  DC := GetDC(0);
+  DpiX := GetDeviceCaps(DC, LOGPIXELSX);
+  DpiY := GetDeviceCaps(DC, LOGPIXELSY);
+  ReleaseDC(0, DC);
+  if DpiX <= 0 then
+    DpiX := 96;
+  if DpiY <= 0 then
+    DpiY := 96
+end;
+
+{ Pixelwerte fuer 96 DPI auf die tatsaechlichen DPI umrechnen }
+function ScaleX(V: LongInt): LongInt;
+begin
+  ScaleX := MulDiv(V, DpiX, 96)
+end;
+
+function ScaleY(V: LongInt): LongInt;
+begin
+  ScaleY := MulDiv(V, DpiY, 96)
+end;
+
 procedure BuildMenu;
 begin
   Menu := CreateMenu;
@@ -512,8 +567,10 @@ var
   Msg: TMsg;
   ClassName, Title: array[0..31] of WideChar;
 begin
+  MakeDpiAware;
+  ReadDpi;
   HInstance := GetModuleHandleW(nil);
-  Font := CreateFontW(-12, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET,
+  Font := CreateFontW(ScaleY(-12), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET,
     0, 0, 0, 0, 'Consolas');
   FillChar(WC, SizeOf(WC), 0);
   WC.lpfnWndProc := WindowProc;
@@ -525,7 +582,7 @@ begin
   if RegisterClassW(WC) = 0 then
     Halt(1);
   MainWnd := CreateWindowExW(0, ClassName, StringToWideChar('TPWA-Notepad', Title, 32),
-    WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, 640, 480, 0, 0, HInstance, nil);
+    WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, ScaleX(640), ScaleY(480), 0, 0, HInstance, nil);
   if MainWnd = 0 then
     Halt(2);
   BuildMenu;

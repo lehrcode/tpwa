@@ -395,6 +395,12 @@ const
   FILE_ATTRIBUTE_NORMAL = $00000080;
   INVALID_HANDLE_VALUE = $FFFFFFFF;
 
+  { GetDeviceCaps }
+  HORZRES = 8;
+  VERTRES = 10;
+  LOGPIXELSX = 88;
+  LOGPIXELSY = 90;
+
   { Codeseiten }
   CP_ACP = 0;
   CP_UTF8 = 65001;
@@ -460,6 +466,8 @@ function DrawTextW(DC: HDC; Text: PWideChar; Count: LongInt; var Rect: TRect; Fo
   external 'user32.dll' name 'DrawTextW';
 function FillRect(DC: HDC; const Rect: TRect; Brush: HBRUSH): LongInt; stdcall; external 'user32.dll' name 'FillRect';
 function GetSysColorBrush(Index: LongInt): HBRUSH; stdcall; external 'user32.dll' name 'GetSysColorBrush';
+function GetDC(Wnd: HWND): HDC; stdcall; external 'user32.dll' name 'GetDC';
+function ReleaseDC(Wnd: HWND; DC: HDC): LongInt; stdcall; external 'user32.dll' name 'ReleaseDC';
 
 { Sonstiges }
 function MessageBoxW(Wnd: HWND; Text, Caption: PWideChar; Typ: UINT): LongInt; stdcall;
@@ -498,10 +506,19 @@ function CreateFontIndirectW(const LogFont: TLogFontW): HFONT; stdcall;
 function DeleteObject(Obj: HGDIOBJ): BOOL; stdcall; external 'gdi32.dll' name 'DeleteObject';
 function GetObjectW(Obj: HGDIOBJ; Count: LongInt; Buffer: Pointer): LongInt; stdcall;
   external 'gdi32.dll' name 'GetObjectW';
+function GetDeviceCaps(DC: HDC; Index: LongInt): LongInt; stdcall; external 'gdi32.dll' name 'GetDeviceCaps';
 
 { ---------------------------------------------------------- kernel32.dll }
 
 function GetModuleHandleW(ModuleName: PWideChar): HMODULE; stdcall; external 'kernel32.dll' name 'GetModuleHandleW';
+{ Version: Lo(GetVersion) ist die Hauptversion (6 = Vista und neuer; ohne
+  Manifest meldet Windows 8 und neuer 6.2) }
+function GetVersion: DWORD; stdcall; external 'kernel32.dll' name 'GetVersion';
+function LoadLibraryW(LibFileName: PWideChar): HMODULE; stdcall; external 'kernel32.dll' name 'LoadLibraryW';
+function FreeLibrary(LibModule: HMODULE): BOOL; stdcall; external 'kernel32.dll' name 'FreeLibrary';
+function GetProcAddress(Module: HMODULE; ProcName: PChar): Pointer; stdcall;
+  external 'kernel32.dll' name 'GetProcAddress';
+function MulDiv(Number, Numerator, Denominator: LongInt): LongInt; stdcall; external 'kernel32.dll' name 'MulDiv';
 function CreateFileW(FileName: PWideChar; DesiredAccess, ShareMode: DWORD; SecurityAttributes: Pointer;
   CreationDisposition, FlagsAndAttributes: DWORD; TemplateFile: THandle): THandle; stdcall;
   external 'kernel32.dll' name 'CreateFileW';

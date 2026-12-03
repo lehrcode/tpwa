@@ -21,7 +21,12 @@ Etappe 29: `LongBool` und kleine Sprachmittel aus TP 7 und Delphi.
 - `Exit(Wert)` (Delphi 2009), `Assigned` (BP 7), `Include`/`Exclude`
   (TP 7), Aufzählungen mit festen Werten (`(Rot = 1, Gruen, Blau = 4)`,
   Delphi 6).
-- Unit `Windows`: `IsWindow`, `IsWindowVisible`, `EnumWindows`.
+- Unit `Windows`: `IsWindow`, `IsWindowVisible`, `EnumWindows`, `GetDC`,
+  `ReleaseDC`, `GetDeviceCaps`, `GetVersion`, `LoadLibraryW`,
+  `FreeLibrary`, `GetProcAddress`, `MulDiv`.
+- `demos/notepad.pas` meldet sich ab Windows Vista über
+  `SetProcessDPIAware` (dynamisch geladen) als DPI-bewusst und skaliert
+  Schrift und Fenstergröße nach den DPI des Bildschirms.
 
 ### Geändert
 
