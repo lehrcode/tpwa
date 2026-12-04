@@ -69,7 +69,8 @@ Standardroutinen oder `rtl/*.pas` mitpflegen. `docs/objekte.md` beschreibt die O
   `public` (TP 7) bei Objekten, `stdcall`/`cdecl` und `PWideChar` mit `StringToWideChar`/`WideCharToString`
   (Delphi, Etappe 25), `PWideChar`-Literale und Unit `WideStrUtils`, `LongWord`/`Cardinal` (Etappe 27), leere
   Klammern `()` und Unit `Windows` (nur win32, `rtl/win32/windows.pas`, Etappe 28), `LongBool`, `Exit(Wert)`,
-  `Assigned`, `Include`/`Exclude`, Aufzählungen mit festen Werten (Etappe 29). `{$V-}` (lockere String-`var`-Parameter) und `SetTextBuf` wirken seit Etappe 22a;
+  `Assigned`, `Include`/`Exclude`, Aufzählungen mit festen Werten (Etappe 29), Ressourcen `{$R}`, `{$ICON}`,
+  `{$MANIFEST}` (nur win32), `{$INCLUDE}` und `HInstance` (Etappe 30). `{$V-}` (lockere String-`var`-Parameter) und `SetTextBuf` wirken seit Etappe 22a;
   `TextRec`/`FileRec` der Unit Dos sind die Laufzeit-Records `_TTextRec`/`_TFileRec` aus dem Interface von `rtl/system.pas`.
 - **Objekte (Etappe 22, TP 5.5):** `types.Object`/`types.Method`, Methoden stehen in keinem Scope (`Proc.Method`,
   `Proc.Self`). `check/object.go`: Auflösung ohne Präfix with → lokale Bezeichner → Felder/Methoden über Self →
@@ -127,7 +128,10 @@ wie `stdcall`, Gleitkomma SSE2, Ergebnis in `eax`/`edx:eax`/`ST0`) → `obj.File
 Abschnitt an `pe.FirstSectionVA`, daher `ir.Options.DataBase`; `ir.Options.Win32`: Importe aus DLLs, Single/Comp an der
 Grenze, `Func.Conv`/`FuncSig.Cdecl`/`Host.Cdecl`). Laufzeit unter `{$IFDEF WIN32}` über `kernel32.dll` (native Pfade,
 UTF-16 an der Grenze, GUI ohne Input/Output); Testprogramme nur für win32 unter `testdata/win32/`;
-`compiler.Result.Exe`. Tests: `TestCompileWin32`, `TestProgramsWin32` (direkt unter Windows/WSL, sonst Wine; Ausnahmen in
+`compiler.Result.Exe`. Ressourcen (Etappe 30): der Lexer merkt sich `{$R}`/`{$ICON}`/`{$MANIFEST}`
+(`lexer.Resource`), `compiler/resources.go` liest sie nur für win32 (Units, dann Programm; Fehler 914/915),
+`pe/res.go` zerlegt `.res`/`.ico`, `pe/rsrc.go` schreibt `.rsrc` als letzten Abschnitt; Tests mit `.err` unter
+`testdata/win32/` prüft `TestErrorsWin32`. Tests: `TestCompileWin32`, `TestProgramsWin32` (direkt unter Windows/WSL, sonst Wine; Ausnahmen in
 `win32Skip`).
 Die unterste Schicht von `rtl/system.pas` (Konsole, Eingabe, Uhr, Argumente, Warten: `SysWrite`, `SysRead`,
 `_Clock`, `SysArgs`, `_Sleep`) sowie Dateien und Verzeichnisse laufen über WASI-Aufrufe (unter win32 über die

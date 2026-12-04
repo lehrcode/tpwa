@@ -104,6 +104,50 @@ func TestCompileWin32(t *testing.T) {
 	}
 }
 
+// TestErrorsWin32 prüft die Compilerfehler der Programme unter win32/ mit
+// einer *.err für das Ziel win32 (Etappe 30: Ressourcen); -update schreibt
+// sie neu.
+func TestErrorsWin32(t *testing.T) {
+	win32 := func(ctx context.Context, f string, o compiler.Options) (*compiler.Result, error) {
+		o.Target = compiler.TargetWin32
+		return compiler.Compile(ctx, f, o)
+	}
+	h := harness{fsys: os.DirFS("testdata"), dir: "testdata", compile: win32, update: *update, win32: true}
+	cases, err := h.cases()
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, c := range cases {
+		base := strings.TrimSuffix(c, ".pas")
+		if !strings.HasPrefix(c, "win32/") || !exists(h.fsys, base+".err") {
+			continue
+		}
+		n++
+		t.Run(base, func(t *testing.T) {
+			if err := h.check(t.Context(), c, ""); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	if n == 0 {
+		t.Fatal("keine Fehlertests unter win32/")
+	}
+}
+
+// TestResourcesWASI übersetzt das Programm mit Ressourcen für wasip1: Die
+// Direktiven sind dort ohne Wirkung (Etappe 30).
+func TestResourcesWASI(t *testing.T) {
+	h := harness{fsys: os.DirFS("testdata"), compile: compiler.Compile}
+	got, kind, err := h.result(t.Context(), "win32/ressourcen.pas", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if kind != ".out" || got != "keine Ressourcen unter wasip1\n" {
+		t.Errorf("%s: %q", kind, got)
+	}
+}
+
 type runExe func(t *testing.T, exe, stdin []byte, args []string) (string, error)
 
 var (
@@ -227,7 +271,7 @@ func TestWin32ExeFromWasmCompiler(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, p := range []string{"etappe24/register", "etappe22/figuren", "etappe5/stapel202", "win32/dllaufruf", "etappe15/findfirst"} {
+	for _, p := range []string{"etappe24/register", "etappe22/figuren", "etappe5/stapel202", "win32/dllaufruf", "etappe15/findfirst", "win32/ressourcen"} {
 		var stderr bytes.Buffer
 		cfg := wazero.NewModuleConfig().WithStderr(&stderr).
 			WithArgs("pascal", "build", "-target", "win32", "-o", "/out/p.exe", "/src/"+p+".pas").

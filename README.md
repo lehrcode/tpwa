@@ -77,7 +77,9 @@ end.
   Name `wasi` gilt als Alias) und `win32`: eine `.exe` für Windows ohne
   Assembler und Linker, mit Aufrufen in DLLs (`stdcall`/`cdecl`), Rückrufen,
   `PWideChar` und GUI-Programmen (`{$APPTYPE GUI}`, Beispiel
-  [demos/fenster.pas](demos/fenster.pas)). Voraussetzungen: x86-Prozessor mit
+  [demos/fenster.pas](demos/fenster.pas)) sowie Ressourcen: `.res`-Dateien
+  mit `{$R}`, Programmsymbol mit `{$ICON}` und Manifest (etwa für
+  DPI-Bewusstsein) mit `{$MANIFEST}`. Voraussetzungen: x86-Prozessor mit
   SSE2, Windows 2000 oder neuer; Farben und Cursor der Unit `Crt` brauchen
   eine Konsole mit VT-Sequenzen (Windows 10 oder neuer).
 - **Kleine Module:** Ins Modul kommt nur, was das Programm erreicht; „Hallo
@@ -227,7 +229,8 @@ echo '{"id": 1, "files": {"p.pas": "program P; begin WriteLn(6 * 7) end."}}' | p
 {"id":1,"wasm":"AGFzbQEAAAAB…"}
 ```
 
-Anfrage: `files` (Dateiname → Quelltext, Pflicht), `main` (nötig bei mehreren
+Anfrage: `files` (Dateiname → Quelltext, Pflicht), `binaryFiles` (Dateiname →
+Inhalt in Base64, etwa `.res`/`.ico` für `{$R}`/`{$ICON}`), `main` (nötig bei mehreren
 Dateien), `target` (`"wasip1"`, `"wasi"` oder `"win32"`), `defines`, `stack`, `limits` (die
 Felder von `compiler.Limits` in camelCase, etwa `{"maxDepth": 100}`) und
 optional `id`, die die Antwort unverändert enthält. Antwort: `wasm`

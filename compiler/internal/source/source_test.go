@@ -143,3 +143,26 @@ func TestBidiChars(t *testing.T) {
 		t.Errorf("U+200E: %v", err)
 	}
 }
+
+// noRoot ist ein FS, dessen Wurzel sich nicht auflisten lässt, wie unter
+// WASI mit vorab geöffneten Verzeichnissen.
+type noRoot struct{ fstest.MapFS }
+
+func (f noRoot) Open(name string) (fs.File, error) {
+	if name == "." {
+		return nil, fs.ErrPermission
+	}
+	return f.MapFS.Open(name)
+}
+
+func TestResolveUnlistableRoot(t *testing.T) {
+	l := NewLoader(noRoot{fstest.MapFS{"src/a/p.pas": {}, "src/inc.pas": {}, "src/a/Teil.pas": {}}}, nil)
+	for name, want := range map[string]string{"../inc.pas": "src/inc.pas", "teil.pas": "src/a/Teil.pas"} {
+		if got, err := l.Resolve(name, "src/a"); err != nil || got != want {
+			t.Errorf("%s: %q, %v", name, got, err)
+		}
+	}
+	if _, err := l.Resolve("fehlt.pas", "src/a"); err == nil {
+		t.Error("fehlt.pas gefunden")
+	}
+}

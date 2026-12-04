@@ -1,0 +1,3 @@
+aus teil.pas
+aus "mit leer.inc"
+{$I-} bleibt der Schalter

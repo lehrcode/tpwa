@@ -269,6 +269,64 @@ func TestInclude(t *testing.T) {
 	}
 }
 
+func TestIncludeLongForm(t *testing.T) {
+	files := fstest.MapFS{
+		"main.pas":        {Data: []byte("a {$INCLUDE teil} b {$include 'mit leer.inc'} c")},
+		"teil.pas":        {Data: []byte("x")},
+		"mit leer.inc":    {Data: []byte("y")},
+		"lib/ignored.pas": {Data: []byte("nicht gelesen")},
+	}
+	toks, _, err := lexAll(t, "", files, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := showAll(toks), "id:a id:x id:b id:y id:c"; got != want {
+		t.Errorf("\n got: %s\nwant: %s", got, want)
+	}
+}
+
+func TestResourceDirectives(t *testing.T) {
+	files := fstest.MapFS{
+		"sub/main.pas": {Data: []byte("{$R+}{$IFOPT R+}a{$ENDIF}{$R -}{$IFOPT R-}b{$ENDIF}\n" +
+			"{$R *.res}{$R *}{$RESOURCE extra}{$R 'mit leer.res'}{$R grafik\\bild.dat}\n" +
+			"{$ICON prog}{$MANIFEST app}{$IFDEF NOPE}{$R nie.res}{$ENDIF}")},
+	}
+	l, err := New(source.NewLoader(files, nil), "sub/main.pas", source.NewDefines())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var toks []Token
+	for {
+		tok, err := l.Next()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tok.Kind == EOF {
+			break
+		}
+		toks = append(toks, tok)
+	}
+	if got := showAll(toks); got != "id:a id:b" {
+		t.Errorf("Tokens %s", got)
+	}
+	var got []string
+	for _, r := range l.Resources() {
+		got = append(got, fmt.Sprintf("%d:%s:%s:%s", r.Kind, r.Dir, r.Name, r.Pos))
+	}
+	want := []string{
+		"0:sub:main.res:sub/main.pas(2,1)",
+		"0:sub:main.res:sub/main.pas(2,11)",
+		"0:sub:extra.res:sub/main.pas(2,17)",
+		"0:sub:mit leer.res:sub/main.pas(2,34)",
+		`0:sub:grafik\bild.dat:sub/main.pas(2,53)`,
+		"1:sub:prog.ico:sub/main.pas(3,1)",
+		"2:sub:app.manifest:sub/main.pas(3,13)",
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("\n got: %s\nwant: %s", strings.Join(got, "\n      "), strings.Join(want, "\n      "))
+	}
+}
+
 func TestErrors(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -310,6 +368,13 @@ func TestErrors(t *testing.T) {
 		{"include fehlt", nil, "a {$I fehlt}", "main.pas(1,3): Error 15: File not found (fehlt.pas)"},
 		{"include ohne namen", nil, "{$I}", "main.pas(1,1): Error 14: Invalid file name"},
 		{"include mit laufwerk", nil, `{$I C:\TP\X.INC}`, `main.pas(1,1): Error 14: Invalid file name (C:\TP\X.INC)`},
+		{"include+", nil, "{$INCLUDE+}", "main.pas(1,1): Error 17: Invalid compiler directive (file name expected)"},
+		{"include lang fehlt", nil, "{$INCLUDE fehlt}", "main.pas(1,1): Error 15: File not found (fehlt.pas)"},
+		{"include hochkomma offen", nil, "{$I 'abc}", "main.pas(1,1): Error 14: Invalid file name ('abc)"},
+		{"r ohne namen", nil, "{$R ''}", "main.pas(1,1): Error 14: Invalid file name"},
+		{"icon schalter", nil, "{$ICON-}", "main.pas(1,1): Error 17: Invalid compiler directive (file name expected)"},
+		{"manifest ohne namen", nil, "{$MANIFEST}", "main.pas(1,1): Error 14: Invalid file name"},
+		{"resource schalter", nil, "{$RESOURCE +}", "main.pas(1,1): Error 17: Invalid compiler directive (file name expected)"},
 		{"rekursives include", fstest.MapFS{"main.pas": {Data: []byte("{$I main.pas}")}}, "", "main.pas(1,1): Error 9: Too many nested files (circular include of main.pas)"},
 		{"zyklus über zwei dateien", fstest.MapFS{
 			"main.pas": {Data: []byte("{$I a.inc}")},

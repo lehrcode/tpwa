@@ -13,6 +13,7 @@ ausdrücklich genannt. Einzelheiten zu jeder Änderung stehen in
 ## [Unreleased]
 
 Etappe 29: `LongBool` und kleine Sprachmittel aus TP 7 und Delphi.
+Etappe 30: Ressourcen in der `.exe`.
 
 ### Hinzugefügt
 
@@ -24,9 +25,23 @@ Etappe 29: `LongBool` und kleine Sprachmittel aus TP 7 und Delphi.
 - Unit `Windows`: `IsWindow`, `IsWindowVisible`, `EnumWindows`, `GetDC`,
   `ReleaseDC`, `GetDeviceCaps`, `GetVersion`, `LoadLibraryW`,
   `FreeLibrary`, `GetProcAddress`, `MulDiv`.
-- `demos/notepad.pas` meldet sich ab Windows Vista über
-  `SetProcessDPIAware` (dynamisch geladen) als DPI-bewusst und skaliert
-  Schrift und Fenstergröße nach den DPI des Bildschirms.
+- Ressourcen unter `win32`: `{$R datei}`/`{$RESOURCE datei}` bindet
+  32-Bit-`.res`-Dateien ein (wie Delphi, auch `{$R *.res}`), `{$ICON datei}`
+  ein Programmsymbol (`MAINICON`) aus einer `.ico`-Datei und
+  `{$MANIFEST datei}` ein Anwendungsmanifest (beides eigene Erweiterungen).
+  Unter `wasip1` werden die Direktiven übergangen. Neue Fehler 914
+  (ungültige Ressourcendatei) und 915 (doppelte Ressource), neue Grenze
+  `compiler.Limits.MaxResourceBytes`.
+- `{$INCLUDE datei}` als lange Form von `{$I datei}`; Dateinamen mit
+  Leerzeichen in Hochkommas.
+- `HInstance` (Delphi) in der System-Unit unter `win32`; Unit `Windows`:
+  `LoadImageW`, `DestroyIcon`, `LoadStringW`, `FindResourceW`,
+  `LoadResource`, `LockResource`, `SizeofResource`, `RT_*`.
+- `pascal serve`: Feld `binaryFiles` für binäre Dateien (Base64).
+- `demos/notepad.pas` und `demos/fenster.pas` bringen Symbol
+  (`demos/tpwa.ico`) und Manifest (`demos/tpwa.manifest`: DPI-bewusst,
+  Common Controls 6) mit; Notepad skaliert Schrift und Fenstergröße nach
+  den DPI des Bildschirms.
 
 ### Geändert
 
@@ -36,6 +51,12 @@ Etappe 29: `LongBool` und kleine Sprachmittel aus TP 7 und Delphi.
   `GetMessageW` liefert weiter `LongInt`.
 - `Boolean`-Ergebnisse externer Funktionen und `Boolean`-Parameter eigener
   `stdcall`/`cdecl`-Routinen zählen nur das unterste Byte (wie `bool` in C).
+
+### Behoben
+
+- Der Compiler als WASM-Modul (`pascal` unter wasmtime oder wazero) fand
+  `{$I}`-Dateien und Units neben dem Programm nicht, weil sich die Wurzel
+  unter WASI nicht auflisten lässt.
 
 ## [0.8.0] - 2026-12-02
 

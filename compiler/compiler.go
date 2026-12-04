@@ -125,6 +125,9 @@ type Limits struct {
 	// MaxStackSize begrenzt die Größe des Schatten-Stacks aus {$M}
 	// (Error 17) bzw. Options.StackSize (Fehler ohne Diagnostic) (256 MB).
 	MaxStackSize int
+	// MaxResourceBytes begrenzt die Summe der Dateien aus {$R}, {$ICON}
+	// und {$MANIFEST} (nur Ziel win32; 16 MB; Error 905).
+	MaxResourceBytes int
 }
 
 // Result ist das Ergebnis einer erfolgreichen Übersetzung.
@@ -226,14 +229,25 @@ func compile(ctx context.Context, mainFile string, opts Options, emit bool) (res
 	if err != nil {
 		return nil, err
 	}
-	units, embedded, err := loadUnits(ctx, file, loader, path.Dir(mainFile), opts)
+	// Ressourcen in Übersetzungsreihenfolge: erst die Units, dann das Programm
+	var resRefs []resourceRef
+	units, embedded, err := loadUnits(ctx, file, loader, path.Dir(mainFile), opts, &resRefs)
 	if err != nil {
 		return nil, diagnostic(err)
 	}
+	resRefs = addResources(resRefs, lx, loader)
 	info, err := check.Check(file, check.Config{System: system, Units: units, Embedded: embedded,
 		MaxStaticData: lim.MaxStaticData, Ctx: ctx})
 	if err != nil {
 		return nil, diagnostic(err)
+	}
+	// Ressourcen nur unter win32; unter wasip1 werden die Dateien nicht
+	// gelesen (Etappe 30).
+	var resources []pe.Resource
+	if opts.Target == TargetWin32 {
+		if resources, err = loadResources(resRefs, lim.MaxResourceBytes); err != nil {
+			return nil, diagnostic(err)
+		}
 	}
 	if !emit {
 		return nil, nil
@@ -264,7 +278,7 @@ func compile(ctx context.Context, mainFile string, opts Options, emit bool) (res
 		return nil, err
 	}
 	if opts.Target == TargetWin32 {
-		return compileWin32(m, lx.AppType(), opts.NoLines)
+		return compileWin32(m, lx.AppType(), opts.NoLines, resources)
 	}
 	wasm := codegen.Generate(m, codegen.Options{ForceFrame: opts.forceFrame, NoLines: opts.NoLines})
 	if opts.inspect != nil {
@@ -278,7 +292,7 @@ func compile(ctx context.Context, mainFile string, opts Options, emit bool) (res
 // unter den eingebetteten Laufzeit-Units (Crt, Dos …; beim Ziel win32 auch
 // rtl/win32/ mit der Unit Windows). Dateinamen sind der
 // Unit-Name mit .pas; Groß-/Kleinschreibung ist egal.
-func loadUnits(ctx context.Context, file ast.File, loader *source.Loader, dir string, opts Options) (map[string]*ast.Unit, map[*ast.Unit]bool, error) {
+func loadUnits(ctx context.Context, file ast.File, loader *source.Loader, dir string, opts Options, res *[]resourceRef) (map[string]*ast.Unit, map[*ast.Unit]bool, error) {
 	units := map[string]*ast.Unit{}
 	embedded := map[*ast.Unit]bool{}
 	rtlLoader := source.NewLoader(rtl.FS, nil)
@@ -326,6 +340,7 @@ func loadUnits(ctx context.Context, file ast.File, loader *source.Loader, dir st
 		if err != nil {
 			return nil, nil, err
 		}
+		*res = addResources(*res, lx, l)
 		u, ok := f.(*ast.Unit)
 		if !ok {
 			return nil, nil, source.Errorf(f.Pos(), source.ErrUnitExpected, "")
@@ -354,8 +369,9 @@ func targetSymbol(t Target) string {
 }
 
 // compileWin32 erzeugt aus der IR eine .exe (Etappe 23): x86-Code als
-// obj.File, daraus PE32. appType ist CONSOLE, GUI oder leer ({$APPTYPE}).
-func compileWin32(m *ir.Module, appType string, noLines bool) (*Result, error) {
+// obj.File, daraus PE32. appType ist CONSOLE, GUI oder leer ({$APPTYPE});
+// resources kommen nach .rsrc (Etappe 30).
+func compileWin32(m *ir.Module, appType string, noLines bool, resources []pe.Resource) (*Result, error) {
 	f, err := x86.Generate(m, x86.Options{NoLines: noLines})
 	if err != nil {
 		return nil, diagnostic(err)
@@ -364,7 +380,7 @@ func compileWin32(m *ir.Module, appType string, noLines bool) (*Result, error) {
 	if appType == "GUI" {
 		sub = pe.SubsystemGUI
 	}
-	exe, err := pe.Write(f, pe.Options{Subsystem: sub, StackReserve: uint32(m.StackSize)})
+	exe, err := pe.Write(f, pe.Options{Subsystem: sub, StackReserve: uint32(m.StackSize), Resources: resources})
 	if err != nil {
 		return nil, err
 	}

@@ -1,0 +1,17 @@
+String 1: Hallo aus der Zeichenkettentabelle
+String 2: Grüße, Ressource Nr. 2
+String 3: (fehlt)
+TEXT GRUSS: Benutzerdefinierte Ressource
+RCDATA 300: 10 Byte: 1 0 2 0 3 0 4 0 5 0
+RCDATA ZAHLEN: 8 Byte: 1 0 0 0 2 0 0 0
+RCDATA 301: nicht gefunden
+MAINICON: TRUE
+16x16: TRUE
+48x48: TRUE
+Gruppe: TRUE
+RT_ICON 1: TRUE
+RT_ICON 2: TRUE
+RT_ICON 3: TRUE
+RT_ICON 4: FALSE
+Manifest: <?xml version="1.0" encoding="UTF-8" s
+HInstance: TRUE

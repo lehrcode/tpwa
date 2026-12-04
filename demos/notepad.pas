@@ -1,5 +1,7 @@
 program Notepad;
 {$APPTYPE GUI}
+{$ICON tpwa}
+{$MANIFEST tpwa}
 { TPWA-Notepad: ein Text-Editor nach dem Vorbild des alten notepad.exe,
   nur fuer das Ziel win32 (Etappen 25-28):
 
@@ -16,8 +18,9 @@ program Notepad;
   Texte an die ...W-Funktionen sind PWideChar-Literale bzw. Puffer. Die
   Windows-API kommt aus der Unit Windows (Etappe 28); nur die
   Standarddialoge aus comdlg32.dll deklariert das Programm selbst.
-  Ab Windows Vista meldet sich das Programm ueber SetProcessDPIAware als
-  DPI-bewusst (dynamisch geladen, die Funktion fehlt vor Vista) und
+  Symbol (tpwa.ico) und Manifest (tpwa.manifest) kommen als Ressourcen in
+  die .exe (Etappe 30): Das Manifest meldet das Programm als DPI-bewusst
+  und waehlt die Steuerelemente im Stil der Windows-Version; das Programm
   skaliert Schrift und Fenstergroesse nach den DPI des Bildschirms. }
 
 uses Windows;
@@ -92,7 +95,6 @@ function ChooseFontW(var CF: TChooseFont): BOOL; stdcall; external 'comdlg32' na
 
 var
   MainWnd, EditWnd: HWND;
-  HInstance: HINST;
   Font: HFONT;
   Menu, FileMenu, EditMenu, FormatMenu, HelpMenu: HMENU;
   FileName: string;                          { UTF-8, nur fuer die Titelleiste }
@@ -418,33 +420,10 @@ begin
     EnableMenuItem(EditMenu, ID_EDIT_PASTE, MF_BYCOMMAND or MF_GRAYED)
 end;
 
-{ ab Windows Vista: DPI-bewusst, damit Windows die Fenster nicht unscharf
-  hochskaliert. SetProcessDPIAware gibt es erst ab Vista, deshalb ueber
-  LoadLibraryW und GetProcAddress statt als external (wie die Laufzeit es
-  fuer MessageBoxW tut). Vor dem ersten Fenster aufrufen. }
-type
-  TSetProcessDPIAware = function(): BOOL; stdcall;
-
-procedure MakeDpiAware;
-var
-  User32: HMODULE;
-  SetAware: TSetProcessDPIAware;
-begin
-  if Lo(GetVersion) < 6 then
-    Exit;                                     { vor Vista: nichts zu tun }
-  User32 := LoadLibraryW('user32.dll');
-  if User32 = 0 then
-    Exit;
-  SetAware := TSetProcessDPIAware(GetProcAddress(User32, 'SetProcessDPIAware'));
-  if Assigned(SetAware) then
-    SetAware();
-  FreeLibrary(User32)
-end;
-
 var
   DpiX, DpiY: LongInt;                        { Bildpunkte je Zoll, 96 = 100 % }
 
-{ DPI des Bildschirms lesen (nach MakeDpiAware, sonst meldet Windows 96) }
+{ DPI des Bildschirms lesen (ohne dpiAware im Manifest meldet Windows 96) }
 procedure ReadDpi;
 var
   DC: HDC;
@@ -567,15 +546,13 @@ var
   Msg: TMsg;
   ClassName, Title: array[0..31] of WideChar;
 begin
-  MakeDpiAware;
   ReadDpi;
-  HInstance := GetModuleHandleW(nil);
   Font := CreateFontW(ScaleY(-12), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET,
     0, 0, 0, 0, 'Consolas');
   FillChar(WC, SizeOf(WC), 0);
   WC.lpfnWndProc := WindowProc;
   WC.hInstance := HInstance;
-  WC.hIcon := LoadIconW(0, MakeIntResourceW(IDI_APPLICATION));
+  WC.hIcon := LoadIconW(HInstance, 'MAINICON');
   WC.hCursor := LoadCursorW(0, MakeIntResourceW(IDC_ARROW));
   WC.hbrBackground := COLOR_WINDOW + 1;
   WC.lpszClassName := StringToWideChar('TPWA-Notepad', ClassName, 32);

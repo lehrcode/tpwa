@@ -1,7 +1,8 @@
 // Package pe schreibt aus einem obj.File eine PE32-Datei für Windows
 // (Ziel win32, Etappe 23): feste Basisadresse 0x400000 ohne .reloc, die
 // Abschnitte in der Reihenfolge des obj.File ab ImageBase + 0x1000, dahinter
-// ein Abschnitt .idata mit den Importen. IMAGE_FILE_LARGE_ADDRESS_AWARE ist
+// ein Abschnitt .idata mit den Importen und, falls es Ressourcen gibt
+// (Etappe 30), zuletzt .rsrc. IMAGE_FILE_LARGE_ADDRESS_AWARE ist
 // nicht gesetzt, damit Adressen als LongInt positiv bleiben (PLAN.md).
 package pe
 
@@ -34,6 +35,10 @@ type Options struct {
 	// StackReserve ist die Größe des Stacks in Byte (SizeOfStackReserve);
 	// 0 = 1 MB.
 	StackReserve uint32
+	// Resources sind die Ressourcen der .exe, geordnet nach SortResources
+	// und ohne doppelte Einträge; ohne Ressourcen gibt es keinen
+	// Abschnitt .rsrc.
+	Resources []Resource
 }
 
 func align(v, a int64) int64 { return (v + a - 1) / a * a }
@@ -59,6 +64,10 @@ func Write(f *obj.File, opts Options) ([]byte, error) {
 	if len(f.Imports) > 0 {
 		secs = append(secs, idata)
 	}
+	rsrc := &obj.Section{Name: ".rsrc"}
+	if len(opts.Resources) > 0 {
+		secs = append(secs, rsrc)
+	}
 	nsec := int64(len(secs))
 	headers := align(0x40+4+20+224+40*nsec, FileAlign)
 	if headers > SectionAlign {
@@ -72,16 +81,25 @@ func Write(f *obj.File, opts Options) ([]byte, error) {
 	for i, s := range secs {
 		lay[i] = layout{sec: s, rva: rva}
 		size := s.Size()
-		if s == idata {
+		switch s {
+		case idata:
 			size = importSize(f.Imports)
+		case rsrc:
+			size = int64(len(buildRsrc(opts.Resources, 0)))
 		}
 		rva += align(max(size, 1), SectionAlign)
 	}
 	iat := map[*obj.Import]int64{}
 	var dirImport, dirIAT [2]uint32
-	if len(f.Imports) > 0 {
-		base := lay[nsec-1].rva
-		idata.Data, iat, dirImport, dirIAT = buildImports(f.Imports, base)
+	var dirRsrc [2]uint32
+	for _, l := range lay {
+		switch l.sec {
+		case idata:
+			idata.Data, iat, dirImport, dirIAT = buildImports(f.Imports, l.rva)
+		case rsrc:
+			rsrc.Data = buildRsrc(opts.Resources, uint32(l.rva))
+			dirRsrc = [2]uint32{uint32(l.rva), uint32(len(rsrc.Data))}
+		}
 	}
 	imageSize := rva
 
@@ -192,6 +210,8 @@ func Write(f *obj.File, opts Options) ([]byte, error) {
 	dir := o[96:]
 	le.PutUint32(dir[1*8:], dirImport[0])
 	le.PutUint32(dir[1*8+4:], dirImport[1])
+	le.PutUint32(dir[2*8:], dirRsrc[0])
+	le.PutUint32(dir[2*8+4:], dirRsrc[1])
 	le.PutUint32(dir[12*8:], dirIAT[0])
 	le.PutUint32(dir[12*8+4:], dirIAT[1])
 	p += 224

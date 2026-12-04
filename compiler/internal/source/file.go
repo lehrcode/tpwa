@@ -210,10 +210,16 @@ func lookupFold(fsys fs.FS, p string) (string, bool) {
 	parts := strings.Split(p, "/")
 	for i, part := range parts {
 		entries, err := fs.ReadDir(fsys, cur)
-		if err != nil {
-			return "", false
-		}
 		match := ""
+		if err != nil {
+			// Nicht lesbares Verzeichnis (etwa die Wurzel unter WASI, die
+			// nur aus vorab geöffneten Verzeichnissen besteht): nur der
+			// exakte Name
+			if _, err := fs.Stat(fsys, path.Join(cur, part)); err != nil {
+				return "", false
+			}
+			match = part
+		}
 		for _, e := range entries {
 			if e.Name() == part {
 				match = part

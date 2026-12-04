@@ -73,6 +73,11 @@ var
     unterdrueckt die Meldung. }
   ExitProc: Pointer;
   ErrorAddr: Pointer;
+{$IFDEF WIN32}
+  { Handle des Programms wie in Delphi (Etappe 30), beim Start mit
+    GetModuleHandleW(nil) gesetzt; etwa fuer LoadIconW(HInstance, 'MAINICON') }
+  HInstance: LongWord;
+{$ENDIF}
 
 { Uhr in Nanosekunden: Id 0 = Echtzeit seit 1. 1. 1970 (UTC), 1 = monoton. }
 function _Clock(Id: LongInt): Real;
@@ -3766,6 +3771,7 @@ begin
   else
     InitConsole;
   LastOut := #10;
+  HInstance := GetModuleHandleW(0);
   if SetUnhandledExceptionFilter(ExceptionFilter) = 0 then;
 {$ENDIF}
 end.

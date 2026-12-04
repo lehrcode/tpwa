@@ -29,6 +29,8 @@ type
   HDC = LongWord;
   HFONT = LongWord;
   HGDIOBJ = LongWord;
+  HRSRC = LongWord;
+  HGLOBAL = LongWord;
 
   PPoint = ^TPoint;
   TPoint = record
@@ -248,6 +250,33 @@ const
   IDI_WARNING = 32515;
   IDI_INFORMATION = 32516;
 
+  { Ressourcentypen (mit MakeIntResourceW an FindResourceW, Etappe 30) }
+  RT_CURSOR = 1;
+  RT_BITMAP = 2;
+  RT_ICON = 3;
+  RT_MENU = 4;
+  RT_DIALOG = 5;
+  RT_STRING = 6;
+  RT_FONTDIR = 7;
+  RT_FONT = 8;
+  RT_ACCELERATOR = 9;
+  RT_RCDATA = 10;
+  RT_MESSAGETABLE = 11;
+  RT_GROUP_CURSOR = 12;
+  RT_GROUP_ICON = 14;
+  RT_VERSION = 16;
+  RT_HTML = 23;
+  RT_MANIFEST = 24;
+
+  { LoadImageW }
+  IMAGE_BITMAP = 0;
+  IMAGE_ICON = 1;
+  IMAGE_CURSOR = 2;
+  LR_DEFAULTCOLOR = $0000;
+  LR_LOADFROMFILE = $0010;
+  LR_DEFAULTSIZE = $0040;
+  LR_SHARED = $8000;
+
   { Systemfarben (COLOR_x + 1 als hbrBackground) }
   COLOR_BACKGROUND = 1;
   COLOR_WINDOW = 5;
@@ -281,6 +310,10 @@ const
   GWL_USERDATA = -21;
   SM_CXSCREEN = 0;
   SM_CYSCREEN = 1;
+  SM_CXICON = 11;
+  SM_CYICON = 12;
+  SM_CXSMICON = 49;
+  SM_CYSMICON = 50;
 
   { Tasten }
   VK_BACK = $08;
@@ -476,6 +509,11 @@ function MessageBeep(Typ: UINT): BOOL; stdcall; external 'user32.dll' name 'Mess
 function LoadCursorW(Instance: HINST; CursorName: PWideChar): HCURSOR; stdcall;
   external 'user32.dll' name 'LoadCursorW';
 function LoadIconW(Instance: HINST; IconName: PWideChar): HICON; stdcall; external 'user32.dll' name 'LoadIconW';
+function LoadImageW(Instance: HINST; Name: PWideChar; Typ: UINT; CX, CY: LongInt; Flags: UINT): THandle; stdcall;
+  external 'user32.dll' name 'LoadImageW';
+function DestroyIcon(Icon: HICON): BOOL; stdcall; external 'user32.dll' name 'DestroyIcon';
+function LoadStringW(Instance: HINST; ID: UINT; Buffer: PWideChar; BufferMax: LongInt): LongInt; stdcall;
+  external 'user32.dll' name 'LoadStringW';
 function SetTimer(Wnd: HWND; IDEvent, Elapse: UINT; TimerFunc: TTimerProc): UINT; stdcall;
   external 'user32.dll' name 'SetTimer';
 function KillTimer(Wnd: HWND; IDEvent: UINT): BOOL; stdcall; external 'user32.dll' name 'KillTimer';
@@ -513,6 +551,12 @@ function GetDeviceCaps(DC: HDC; Index: LongInt): LongInt; stdcall; external 'gdi
 function GetModuleHandleW(ModuleName: PWideChar): HMODULE; stdcall; external 'kernel32.dll' name 'GetModuleHandleW';
 { Version: Lo(GetVersion) ist die Hauptversion (6 = Vista und neuer; ohne
   Manifest meldet Windows 8 und neuer 6.2) }
+function FindResourceW(Module: HMODULE; Name, Typ: PWideChar): HRSRC; stdcall;
+  external 'kernel32.dll' name 'FindResourceW';
+function LoadResource(Module: HMODULE; ResInfo: HRSRC): HGLOBAL; stdcall; external 'kernel32.dll' name 'LoadResource';
+function LockResource(ResData: HGLOBAL): Pointer; stdcall; external 'kernel32.dll' name 'LockResource';
+function SizeofResource(Module: HMODULE; ResInfo: HRSRC): DWORD; stdcall;
+  external 'kernel32.dll' name 'SizeofResource';
 function GetVersion: DWORD; stdcall; external 'kernel32.dll' name 'GetVersion';
 function LoadLibraryW(LibFileName: PWideChar): HMODULE; stdcall; external 'kernel32.dll' name 'LoadLibraryW';
 function FreeLibrary(LibModule: HMODULE): BOOL; stdcall; external 'kernel32.dll' name 'FreeLibrary';

@@ -2,8 +2,8 @@
 // (pascal serve, docs/etappen.md, Etappe 13): eine Anfrage mit Quelltexten lesen und
 // prüfen, mit compiler.Compile übersetzen und die Antwort bauen.
 //
-// Quelltexte kommen ausschließlich aus der Anfrage (Feld files, als
-// fstest.MapFS); Hostdateien sind nicht erreichbar. Das Paket hat keinen
+// Quelltexte kommen ausschließlich aus der Anfrage (Felder files und
+// binaryFiles, als fstest.MapFS); Hostdateien sind nicht erreichbar. Das Paket hat keinen
 // globalen Zustand und darf aus mehreren Goroutinen benutzt werden.
 package compilereq
 
@@ -26,6 +26,9 @@ type Request struct {
 	ID json.RawMessage `json:"id,omitempty"`
 	// Files bildet Dateinamen (relativ, mit "/") auf Quelltexte ab.
 	Files map[string]string `json:"files"`
+	// BinaryFiles bildet Dateinamen auf binäre Inhalte ab (in JSON als
+	// Base64), etwa .res- und .ico-Dateien für {$R} und {$ICON} (Etappe 30).
+	BinaryFiles map[string][]byte `json:"binaryFiles,omitempty"`
 	// Main ist das Hauptprogramm; ohne Angabe die einzige Datei.
 	Main string `json:"main,omitempty"`
 	// Target ist "wasip1" (Standard), "wasi" (Alias) oder "win32" (Antwort
@@ -47,6 +50,8 @@ type Limits struct {
 	MaxTokens      int   `json:"maxTokens,omitempty"`
 	MaxStaticData  int64 `json:"maxStaticData,omitempty"`
 	MaxStackSize   int   `json:"maxStackSize,omitempty"`
+	// MaxResourceBytes begrenzt die Ressourcendateien (Etappe 30).
+	MaxResourceBytes int `json:"maxResourceBytes,omitempty"`
 }
 
 // Arten von Fehlern in Response.Kind; leer bei Erfolg.
@@ -104,6 +109,14 @@ func validate(req *Request) error {
 			return fmt.Errorf("ungültiger Dateiname %q (relativ, mit /, ohne ..)", name)
 		}
 	}
+	for name := range req.BinaryFiles {
+		if !fs.ValidPath(name) || name == "." {
+			return fmt.Errorf("ungültiger Dateiname %q (relativ, mit /, ohne ..)", name)
+		}
+		if _, ok := req.Files[name]; ok {
+			return fmt.Errorf("%q steht in files und binaryFiles", name)
+		}
+	}
 	if req.Main == "" {
 		if len(req.Files) > 1 {
 			return errors.New("main fehlt (mehrere Dateien in files)")
@@ -153,6 +166,9 @@ func handle(ctx context.Context, req Request, compile compileFunc) (resp Respons
 	files := fstest.MapFS{}
 	for name, text := range req.Files {
 		files[name] = &fstest.MapFile{Data: []byte(text)}
+	}
+	for name, data := range req.BinaryFiles {
+		files[name] = &fstest.MapFile{Data: data}
 	}
 	opts := compiler.Options{
 		FS:        files,

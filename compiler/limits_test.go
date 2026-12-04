@@ -234,6 +234,30 @@ func TestLimitsConfigurable(t *testing.T) {
 	if _, err := Compile(context.Background(), "main.pas", Options{FS: src, Limits: Limits{MaxIncludes: -1}}); err != nil {
 		t.Error(err)
 	}
+	// Ressourcen (Etappe 30): nur unter win32 gelesen und gezählt
+	manifest := []byte(`<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0"/>`)
+	src = fstest.MapFS{
+		"main.pas":     {Data: []byte("program P; {$MANIFEST app} begin end.")},
+		"app.manifest": {Data: manifest},
+	}
+	for _, tt := range []struct {
+		target Target
+		max    int
+		code   int
+	}{
+		{TargetWin32, 0, 0},
+		{TargetWin32, len(manifest), 0},
+		{TargetWin32, len(manifest) - 1, 905},
+		{TargetWin32, -1, 0},
+		{TargetWASIP1, 1, 0},
+	} {
+		_, err := Compile(context.Background(), "main.pas", Options{Target: tt.target, FS: src, Limits: Limits{MaxResourceBytes: tt.max}})
+		if tt.code == 0 && err != nil {
+			t.Errorf("MaxResourceBytes %d: %v", tt.max, err)
+		} else if tt.code != 0 {
+			wantDiag(t, err, tt.code)
+		}
+	}
 	// Options.StackSize über der Grenze ist ein Fehler ohne Diagnostic
 	if _, err, _ := compileSrc(t, "program P; begin end.", Options{StackSize: 1 << 29}); err == nil || errors.As(err, new(*Diagnostic)) {
 		t.Errorf("StackSize: err = %v", err)

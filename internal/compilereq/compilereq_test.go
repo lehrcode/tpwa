@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -132,6 +133,40 @@ func TestInternal(t *testing.T) {
 	resp = handle(context.Background(), Request{Files: map[string]string{"p.pas": hallo}}, panicky)
 	if resp.Kind != KindInternal || !strings.Contains(resp.Error, "au") {
 		t.Errorf("%+v", resp)
+	}
+}
+
+// binaryFiles nimmt binäre Dateien auf, etwa ein Symbol für {$ICON}
+// (Etappe 30).
+func TestBinaryFiles(t *testing.T) {
+	icon, err := os.ReadFile("../../testdata/etappe30/test.ico")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := "program P; {$ICON prog} begin end."
+	line, _ := json.Marshal(map[string]any{"files": map[string]string{"p.pas": src},
+		"binaryFiles": map[string][]byte{"prog.ico": icon}, "target": "win32"})
+	resp := decodeHandle(t, string(line))
+	if resp.Kind != "" || !bytes.HasPrefix(resp.Exe, []byte("MZ")) {
+		t.Fatalf("%s %s", resp.Kind, resp.Error)
+	}
+	res, err := compiler.Compile(context.Background(), "p.pas", compiler.Options{Target: compiler.TargetWin32,
+		FS: fstest.MapFS{"p.pas": {Data: []byte(src)}, "prog.ico": {Data: icon}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(resp.Exe, res.Exe) || !bytes.Contains(res.Exe, icon[len(icon)-64:]) {
+		t.Error(".exe weicht ab oder enthält das Symbol nicht")
+	}
+	// ohne die Datei: Error 15
+	resp = decodeHandle(t, fmt.Sprintf(`{"files": {"p.pas": %q}, "target": "win32"}`, src))
+	if resp.Code != 15 {
+		t.Errorf("ohne Symbol: %+v", resp)
+	}
+	// Name doppelt
+	resp = decodeHandle(t, `{"files": {"p.pas": "x"}, "binaryFiles": {"p.pas": "AA=="}}`)
+	if resp.Kind != KindRequest {
+		t.Errorf("doppelter Name: %+v", resp)
 	}
 }
 

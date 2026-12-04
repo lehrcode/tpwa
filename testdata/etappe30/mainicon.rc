@@ -1,0 +1,4 @@
+// Quelle von mainicon.res: ein Symbol MAINICON (Fehlertest, Etappe 30)
+//   i686-w64-mingw32-windres --preprocessor=cpp -O res mainicon.rc mainicon.res
+LANGUAGE 0, 0
+MAINICON ICON "test.ico"

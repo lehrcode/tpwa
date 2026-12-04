@@ -1,0 +1,7 @@
+// Quelle von doppelt.res: dieselbe Ressource 300 wie in test.res (Fehlertest, Etappe 30)
+//   i686-w64-mingw32-windres --preprocessor=cpp -O res doppelt.rc doppelt.res
+LANGUAGE 0, 0
+300 RCDATA
+BEGIN
+  9
+END

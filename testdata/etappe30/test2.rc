@@ -1,0 +1,7 @@
+// Quelle von test2.res (Etappe 30): eine Ressource in englischer Sprache
+//   i686-w64-mingw32-windres --preprocessor=cpp -O res test2.rc test2.res
+LANGUAGE 9, 1
+ZAHLEN RCDATA
+BEGIN
+  1L, 2L
+END

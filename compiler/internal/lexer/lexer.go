@@ -50,6 +50,7 @@ type Lexer struct {
 	switches  map[byte]bool
 	stackSize int
 	appType   string // CONSOLE oder GUI aus {$APPTYPE}, sonst ""
+	resources []Resource
 	typeMode  bool
 	prev      Kind
 }
@@ -102,6 +103,36 @@ func (l *Lexer) StackSize() int { return l.stackSize }
 // AppType liefert CONSOLE oder GUI aus der letzten {$APPTYPE}-Direktive
 // (wie Delphi, Etappe 23), sonst "".
 func (l *Lexer) AppType() string { return l.appType }
+
+// ResourceKind unterscheidet die Direktiven, die Ressourcen einbinden
+// (Etappe 30).
+type ResourceKind int
+
+const (
+	// ResFile ist eine .res-Datei aus {$R datei} oder {$RESOURCE datei}.
+	ResFile ResourceKind = iota
+	// ResIcon ist eine .ico-Datei aus {$ICON datei}.
+	ResIcon
+	// ResManifest ist ein Anwendungsmanifest aus {$MANIFEST datei}.
+	ResManifest
+)
+
+// Resource ist eine Direktive, die eine Ressourcendatei einbindet. Der Lexer
+// liest die Datei nicht; das tut der Compiler nur für das Ziel win32.
+type Resource struct {
+	Kind ResourceKind
+	// Name ist der Dateiname wie im Quelltext, mit Standardendung und
+	// aufgelöstem "*".
+	Name string
+	// Dir ist das Verzeichnis der Datei mit der Direktive (für
+	// source.Loader.Resolve).
+	Dir string
+	// Pos ist die Stelle der Direktive.
+	Pos source.Pos
+}
+
+// Resources liefert die Ressourcen-Direktiven in Quelltextreihenfolge.
+func (l *Lexer) Resources() []Resource { return l.resources }
 
 func (l *Lexer) cur() *fileState { return l.files[len(l.files)-1] }
 
@@ -514,8 +545,23 @@ func (l *Lexer) directive(text string, pos source.Pos) error {
 			}
 			t = t[1:]
 		}
-	case name == "I":
-		return l.include(arg, pos)
+	case name == "I" || name == "INCLUDE":
+		if name == "INCLUDE" && isSwitchArg(arg) {
+			return bad("file name expected")
+		}
+		file, err := fileArg(arg, pos)
+		if err != nil {
+			return err
+		}
+		return l.include(file, pos)
+	case name == "R" && isSwitchArg(arg):
+		// {$R +} mit Leerzeichen: der Schalter der Bereichsprüfung
+		l.switches['R'] = arg == "+"
+	case name == "R" || name == "RESOURCE" || name == "ICON" || name == "MANIFEST":
+		if isSwitchArg(arg) {
+			return bad("file name expected")
+		}
+		return l.resource(name, arg, pos)
 	case name == "M":
 		first, _, _ := strings.Cut(arg, ",")
 		v, ok := parseNumber(strings.TrimSpace(first))
@@ -536,6 +582,55 @@ func (l *Lexer) directive(text string, pos source.Pos) error {
 		l.appType = t
 	}
 	// Alle übrigen Direktiven werden ignoriert.
+	return nil
+}
+
+// isSwitchArg meldet, ob das Argument einer Direktive nur "+" oder "-" ist.
+func isSwitchArg(arg string) bool { return arg == "+" || arg == "-" }
+
+// fileArg liefert den Dateinamen im Argument einer Direktive: in Hochkommas
+// (für Namen mit Leerzeichen, ” steht für ein Hochkomma) oder unverändert.
+func fileArg(arg string, pos source.Pos) (string, error) {
+	if !strings.HasPrefix(arg, "'") {
+		return arg, nil
+	}
+	if len(arg) < 2 || !strings.HasSuffix(arg, "'") {
+		return "", source.Errorf(pos, source.ErrInvalidFileName, "%s", arg)
+	}
+	return strings.ReplaceAll(arg[1:len(arg)-1], "''", "'"), nil
+}
+
+// resourceExt ist die Standardendung je Ressourcen-Direktive.
+var resourceExt = map[string]string{"R": ".res", "RESOURCE": ".res", "ICON": ".ico", "MANIFEST": ".manifest"}
+
+// resource merkt sich eine Ressourcen-Direktive (Etappe 30). Ohne Endung
+// gilt die Standardendung; ein "*" am Anfang steht wie in Delphi für den
+// Namen der Datei mit der Direktive ohne Endung ({$R *.res}).
+func (l *Lexer) resource(directive, arg string, pos source.Pos) error {
+	name, err := fileArg(arg, pos)
+	if err != nil {
+		return err
+	}
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return source.Errorf(pos, source.ErrInvalidFileName, "")
+	}
+	cur := l.cur().f.Name
+	if strings.HasPrefix(name, "*") {
+		base := path.Base(cur)
+		name = strings.TrimSuffix(base, path.Ext(base)) + name[1:]
+	}
+	if path.Ext(strings.ReplaceAll(name, `\`, "/")) == "" {
+		name += resourceExt[directive]
+	}
+	kind := ResFile
+	switch directive {
+	case "ICON":
+		kind = ResIcon
+	case "MANIFEST":
+		kind = ResManifest
+	}
+	l.resources = append(l.resources, Resource{Kind: kind, Name: name, Dir: path.Dir(cur), Pos: pos})
 	return nil
 }
 

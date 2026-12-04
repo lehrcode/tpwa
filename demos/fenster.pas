@@ -1,10 +1,13 @@
 program Fenster;
 {$APPTYPE GUI}
+{$ICON tpwa}
+{$MANIFEST tpwa}
 { Ein Fenster mit Fensterprozedur unter win32 (TPWA, Etappen 26-28):
     pascal build -target win32 demos/fenster.pas
   Die Windows-API kommt aus der Unit Windows, Texte gehen als
   PWideChar-Literale an die ...W-Funktionen, die Fensterprozedur ist ein
-  stdcall-Rueckruf. }
+  stdcall-Rueckruf. Symbol und Manifest (DPI, Steuerelemente) kommen als
+  Ressourcen aus tpwa.ico und tpwa.manifest (Etappe 30). }
 
 uses Windows;
 
@@ -40,7 +43,8 @@ begin
   FillChar(WC, SizeOf(WC), 0);
   WC.style := CS_HREDRAW or CS_VREDRAW;
   WC.lpfnWndProc := WindowProc;
-  WC.hInstance := GetModuleHandleW(nil);
+  WC.hInstance := HInstance;
+  WC.hIcon := LoadIconW(HInstance, 'MAINICON');
   WC.hCursor := LoadCursorW(0, MakeIntResourceW(IDC_ARROW));
   WC.hbrBackground := COLOR_WINDOW + 1;
   WC.lpszClassName := 'TPWAFenster';

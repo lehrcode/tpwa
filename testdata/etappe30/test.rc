@@ -1,0 +1,20 @@
+// Quelle von test.res (Etappe 30), übersetzt mit
+//   i686-w64-mingw32-windres --preprocessor=cpp -O res -c 65001 test.rc test.res
+#pragma code_page(65001)
+LANGUAGE 0, 0
+
+STRINGTABLE
+BEGIN
+  1 "Hallo aus der Zeichenkettentabelle"
+  2 "Grüße, Ressource Nr. 2"
+END
+
+GRUSS TEXT
+BEGIN
+  "Benutzerdefinierte Ressource\0"
+END
+
+300 RCDATA
+BEGIN
+  1, 2, 3, 4, 5
+END

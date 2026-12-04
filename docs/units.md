@@ -241,6 +241,7 @@ end.
 | `ExitCode` | `Integer` | Exit-Code des Programms; setzt `Halt(n)` bzw. ein Laufzeitfehler (die Fehlernummer). Eine Exit-Prozedur darf ihn ändern; im Hauptprogramm gesetzt zählt er nicht, weil das Programmende wie `Halt(0)` wirkt |
 | `ExitProc` | `Pointer` | Kette der Exit-Prozeduren (siehe Programmablauf), anfangs `nil` |
 | `ErrorAddr` | `Pointer` | In einer Exit-Prozedur: nach einem Laufzeitfehler nicht `nil` (**Abweichung:** die Zeilennummer statt einer Adresse), sonst `nil`. Auf `nil` gesetzt, unterbleibt die Meldung „Runtime error …“ |
+| `HInstance` | `LongWord` | Nur `win32` (wie Delphi, Etappe 30): Handle des Programms (`GetModuleHandleW(nil)`), etwa für `LoadIconW(HInstance, 'MAINICON')` und die anderen Ressourcen-Routinen der Unit `Windows` |
 
 ### Ein- und Ausgabe mit Text
 
@@ -655,6 +656,71 @@ end;
 `Input` und `Output`: `Read` ergibt E/A-Fehler 104, `Write` 105; Dateien
 gehen normal.
 
+### Ressourcen
+
+Programme für `win32` können Ressourcen in die `.exe` mitnehmen (Etappe 30).
+Unter `wasip1` werden die Direktiven angenommen und übergangen (die Dateien
+werden nicht einmal gesucht), damit derselbe Quelltext für beide Ziele
+übersetzt.
+
+| Direktive | Wirkung |
+| --- | --- |
+| `{$R datei}`, `{$RESOURCE datei}` | bindet eine 32-Bit-`.res`-Datei ein (aus `rc.exe`, `windres -O res`, `brcc32`); ohne Endung `.res`. `{$R *.res}` (oder `{$R *}`) ist wie in Delphi die `.res` mit dem Namen der Quelltextdatei. `{$R+}`/`{$R-}` (auch `{$R +}`) bleibt der Schalter der Bereichsprüfung. Mehrfach erlaubt, auch in Units. |
+| `{$ICON datei}` | bindet eine `.ico`-Datei als Programmsymbol ein (eigene Erweiterung): jedes Bild als `RT_ICON`, dazu die Gruppe `MAINICON` wie in Delphi. Ohne Endung `.ico`. |
+| `{$MANIFEST datei}` | bindet ein Anwendungsmanifest ein (eigene Erweiterung): `RT_MANIFEST` Nummer 1. Ohne Endung `.manifest`. Die Datei muss wohlgeformtes XML sein. |
+| `{$INCLUDE datei}` | lange Form von `{$I datei}` (unter beiden Zielen) |
+
+Dateinamen werden wie bei `{$I}` relativ zur Datei mit der Direktive und in
+den `-I`-Pfaden gesucht; `\` gilt als `/`, Namen mit Leerzeichen stehen in
+Hochkommas (`{$R 'mein programm.res'}`). Fehler: 15 (Datei fehlt), 914
+(ungültige Datei, etwa eine 16-Bit-`.res` aus Windows 3.x), 915 (dieselbe
+Ressource zweimal, etwa zwei `{$ICON}` im Programm und in einer Unit oder
+eine `.res` mit `MAINICON` neben `{$ICON}`), 905 (mehr als 16 MB
+Ressourcen).
+
+**Eigene Ressourcen** schreibt man als `.rc`-Datei und übersetzt sie mit
+`windres` (MinGW, Binutils) oder `rc.exe` (Windows SDK):
+
+```c
+// texte.rc
+LANGUAGE 0, 0
+STRINGTABLE
+BEGIN
+  1 "Hallo"
+END
+DATEN RCDATA "daten.bin"
+```
+
+```bash
+x86_64-w64-mingw32-windres -O res -c 65001 texte.rc texte.res
+```
+
+```pascal
+{$R texte}
+uses Windows;
+var
+  Puffer: array[0..255] of WideChar;
+begin
+  if LoadStringW(HInstance, 1, @Puffer[0], 256) > 0 then
+    WriteLn(WideCharToString(@Puffer[0]))
+end.
+```
+
+**Symbol:** Der Explorer zeigt die erste Symbolgruppe als Programmsymbol;
+mit `{$ICON}` ist das `MAINICON`. Fensterklassen laden es mit
+`LoadIconW(HInstance, 'MAINICON')`. PNG-Bilder im `.ico` zeigt Windows erst
+ab Vista; für Windows 2000/XP braucht es BMP-Bilder (16×16 und 32×32,
+256 Farben bzw. 32 Bit mit Alphakanal ab XP).
+
+**Manifest:** Vorlage ist [demos/tpwa.manifest](../demos/tpwa.manifest):
+DPI-Bewusstsein (`dpiAware` `true/pm`, `dpiAwareness` `PerMonitorV2`),
+Steuerelemente im Stil der Windows-Version (Common Controls 6.0),
+`supportedOS` für Vista bis Windows 10/11 und
+`requestedExecutionLevel asInvoker` (ohne Administratorrechte). Mit
+`dpiAware` skaliert Windows das Fenster nicht mehr unscharf hoch; das
+Programm muss Schrift und Größen selbst nach `GetDeviceCaps(DC,
+LOGPIXELSY)` umrechnen (siehe `demos/notepad.pas`).
+
 ### Nicht vorhanden
 
 Diese Bezeichner der System-Unit von TP setzen das Speichermodell von
@@ -878,23 +944,25 @@ Namen ohne Suffix, keine `…A`), `BOOL = LongBool` (seit Etappe 29, also
 `if not ShowWindow(…) then`, `InvalidateRect(W, nil, True)`), aber
 `GetMessageW` liefert `LongInt` (−1 = Fehler), deutlich kleinerer Umfang, und
 `LoadCursorW`/`LoadIconW` brauchen `MakeIntResourceW(IDC_ARROW)`, weil
-`IDC_*`/`IDI_*` hier Zahlen sind.
+`IDC_*`/`IDI_*` hier Zahlen sind (ebenso `RT_*` bei `FindResourceW`).
 
 | Bereich | Inhalt |
 | --- | --- |
-| Typen | `DWORD`, `UINT`, `WPARAM`, `THandle`, `HWND`, `HINST`, `HMODULE`, `HICON`, `HCURSOR`, `HBRUSH`, `HMENU`, `HDC`, `HFONT`, `HGDIOBJ` = `LongWord`; `BOOL` = `LongBool`; `LPARAM`, `LRESULT` = `LongInt`; `ATOM` = `Word`; `TPoint`, `TRect`, `TMsg`, `TWndClassW`, `TWndClassExW`, `TCreateStructW`, `TPaintStruct`, `TLogFontW` (mit `P…`-Zeigertypen); `TWndProc`, `TTimerProc` (`stdcall`) |
+| Typen | `DWORD`, `UINT`, `WPARAM`, `THandle`, `HWND`, `HINST`, `HMODULE`, `HICON`, `HCURSOR`, `HBRUSH`, `HMENU`, `HDC`, `HFONT`, `HGDIOBJ`, `HRSRC`, `HGLOBAL` = `LongWord`; `BOOL` = `LongBool`; `LPARAM`, `LRESULT` = `LongInt`; `ATOM` = `Word`; `TPoint`, `TRect`, `TMsg`, `TWndClassW`, `TWndClassExW`, `TCreateStructW`, `TPaintStruct`, `TLogFontW` (mit `P…`-Zeigertypen); `TWndProc`, `TTimerProc` (`stdcall`) |
 | Fenster | `RegisterClassW`, `RegisterClassExW`, `UnregisterClassW`, `CreateWindowExW`, `DestroyWindow`, `IsWindow`, `IsWindowVisible`, `EnumWindows` (Rückruf `TEnumWindowsProc`), `ShowWindow`, `UpdateWindow`, `MoveWindow`, `SetWindowPos`, `GetClientRect`, `GetWindowRect`, `InvalidateRect`, `SetWindowTextW`, `GetWindowTextW`, `GetWindowTextLengthW`, `EnableWindow`, `SetFocus`, `GetDlgItem`, `GetWindowLongW`, `SetWindowLongW` |
 | Nachrichten | `GetMessageW`, `PeekMessageW`, `TranslateMessage`, `DispatchMessageW`, `PostMessageW`, `SendMessageW`, `PostQuitMessage`, `DefWindowProcW`, `SetTimer`, `KillTimer` |
 | Zeichnen bei `WM_PAINT` | `BeginPaint`, `EndPaint`, `DrawTextW`, `FillRect`, `GetSysColorBrush`; Gerätekontext `GetDC`, `ReleaseDC` |
-| Sonstiges | `MessageBoxW`, `MessageBeep`, `LoadCursorW`, `LoadIconW`, `GetSystemMetrics`, `GetKeyState`, Menüs (`CreateMenu`, `CreatePopupMenu`, `AppendMenuW`, `SetMenu`, `DrawMenuBar`, `EnableMenuItem`, `CheckMenuItem`), `IsClipboardFormatAvailable` |
+| Ressourcen | `LoadIconW`, `LoadImageW` (`IMAGE_*`, `LR_*`), `DestroyIcon`, `LoadStringW`, `FindResourceW`, `LoadResource`, `LockResource`, `SizeofResource`, `RT_*` (siehe [Ressourcen](#ressourcen)) |
+| Sonstiges | `MessageBoxW`, `MessageBeep`, `LoadCursorW`, `GetSystemMetrics`, `GetKeyState`, Menüs (`CreateMenu`, `CreatePopupMenu`, `AppendMenuW`, `SetMenu`, `DrawMenuBar`, `EnableMenuItem`, `CheckMenuItem`), `IsClipboardFormatAvailable` |
 | Schriften (`gdi32`) | `CreateFontW`, `CreateFontIndirectW`, `DeleteObject`, `GetObjectW`, `GetDeviceCaps` (z. B. `LOGPIXELSY` für die DPI) |
-| `kernel32` | `GetModuleHandleW`, `GetVersion`, `LoadLibraryW`, `FreeLibrary`, `GetProcAddress` (Funktionen dynamisch laden, z. B. `SetProcessDPIAware` erst ab Vista), `MulDiv`, `CreateFileW`, `ReadFile`, `WriteFile`, `GetFileSize`, `CloseHandle`, `MultiByteToWideChar`, `WideCharToMultiByte` |
+| `kernel32` | `GetModuleHandleW`, `GetVersion`, `LoadLibraryW`, `FreeLibrary`, `GetProcAddress` (Funktionen dynamisch laden, die es nicht in jeder Windows-Version gibt), `MulDiv`, `CreateFileW`, `ReadFile`, `WriteFile`, `GetFileSize`, `CloseHandle`, `MultiByteToWideChar`, `WideCharToMultiByte` |
 | Hilfsroutinen | `LoWord`, `HiWord`, `MakeLong`, `MakeIntResourceW` |
 | Konstanten | `WM_*`, `WS_*`, `WS_EX_*`, `CS_*`, `CW_USEDEFAULT`, `SW_*`, `SWP_*`, `MB_*`, `ID*`, `IDC_*`, `IDI_*`, `COLOR_*`, `DT_*`, `PM_*`, `GWL_*`, `SM_*`, `VK_*`, `ES_*`, `EM_*`, `EN_*`, `MF_*`, `CF_TEXT`, `CF_UNICODETEXT`, `FW_*`, Zeichensätze und Schriftqualität, `GENERIC_*`, `FILE_SHARE_*`, `CREATE_*`, `OPEN_*`, `FILE_ATTRIBUTE_NORMAL`, `INVALID_HANDLE_VALUE`, `CP_ACP`, `CP_UTF8`, `HORZRES`, `VERTRES`, `LOGPIXELSX`, `LOGPIXELSY` |
 
 Beispiele: [demos/fenster.pas](../demos/fenster.pas) (Fenster mit
 Fensterprozedur) und [demos/notepad.pas](../demos/notepad.pas) (Editor;
-deklariert nur die Standarddialoge aus `comdlg32.dll` selbst).
+deklariert nur die Standarddialoge aus `comdlg32.dll` selbst); beide mit
+Symbol und Manifest aus `demos/tpwa.ico` und `demos/tpwa.manifest`.
 
 ## Laufzeitfehler
 

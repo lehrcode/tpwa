@@ -135,6 +135,8 @@ const (
 	ErrOneVarInit        = 911
 	ErrReduceVisibility  = 912
 	ErrNeedConstructor   = 913
+	ErrInvalidResource   = 914
+	ErrDuplicateResource = 915
 )
 
 var messages = map[int]string{
@@ -223,6 +225,8 @@ var messages = map[int]string{
 	ErrFailOutside:         "Fail only allowed within constructors",
 	ErrReduceVisibility:    "Cannot reduce visibility of virtual method",
 	ErrNeedConstructor:     "Object type with virtual methods needs a constructor",
+	ErrInvalidResource:     "Invalid resource file",
+	ErrDuplicateResource:   "Duplicate resource",
 	ErrSyntax:              "Syntax error",
 	ErrRealConst:           "Error in real constant",
 	ErrIntConst:            "Error in integer constant",

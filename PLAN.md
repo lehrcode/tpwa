@@ -20,7 +20,7 @@ Wir bauen in Go **Turbo Pascal WebAssembly** (kurz **TPWA**; bis Version 0.3 hie
 
 **Weggelassen:** `Graph` (BGI), `Printer`, `Overlay`, `Turbo3`, `Graph3`, `inline(...)`, `external` ohne Modulname und `.OBJ`-Linking (`external 'modul'` gibt es seit Etappe 17), `interrupt`-Prozeduren, `absolute`, `Mem[]`, `Port[]`, `Intr`/`MsDos` und aus `Dos` alles außer Datum, Uhrzeit, `ParamStr`/`ParamCount` und (seit Etappe 15) den Routinen für Attribute, Dateizeit, Suche, Pfade und Umgebung; die in TP 5.0 neuen `GetCBreak`, `SetCBreak`, `GetVerify`, `SetVerify` und `SwapVectors` fehlen ebenfalls. `Sound`/`NoSound` werden zu Nicht-Operationen. Aus Crt entfallen WhereX, WhereY, Window und KeyPressed (GotoXY nach Rückfrage nachgereicht, über ANSI); ReadKey arbeitet nur im Zeilenmodus. Es gibt keinen Schatten-Bildschirm, kein Cursor-Tracking und kein Raw-Mode-Terminal. Die alte Windows-Konsole ohne ANSI-Unterstützung wird nicht unterstützt. Aus TP 6.0 fehlen (seit Etappe 22a als bewusste Abweichung) die Direktiven `far`, `near` und `assembler`, die `asm`-Anweisung (alle Error 902) und Turbo Vision.
 
-**Direktiven:** Unterstützt werden `{$I datei}`, `{$I-}`/`{$I+}` mit `IOResult`, `{$V-}`/`{$V+}` (seit Etappe 22a), `{$APPTYPE CONSOLE|GUI}` (wie Delphi, seit Etappe 23) sowie `{$DEFINE}`, `{$UNDEF}`, `{$IFDEF}`, `{$IFNDEF}`, `{$IFOPT}`, `{$ELSE}` und `{$ENDIF}` (`{$UNDEF}` und `{$IFOPT}` seit Etappe 1, weil TP 4.0 sie kennt). Von {$M} wird nur die Stackgröße ausgewertet (siehe Größengrenzen). Alle anderen werden ignoriert, auch `{$A-}` (TP 5.0; Records und Arrays sind immer natürlich ausgerichtet), aber für `{$IFOPT}` mitgeführt. Boolesche Ausdrücke werden immer mit Kurzschlussauswertung berechnet (entspricht `{$B-}`).
+**Direktiven:** Unterstützt werden `{$I datei}` (auch `{$INCLUDE datei}` wie Delphi, seit Etappe 30), `{$I-}`/`{$I+}` mit `IOResult`, `{$V-}`/`{$V+}` (seit Etappe 22a), `{$APPTYPE CONSOLE|GUI}` (wie Delphi, seit Etappe 23), die Ressourcen-Direktiven `{$R datei}`/`{$RESOURCE datei}`, `{$ICON datei}` und `{$MANIFEST datei}` (nur `win32`, unter `wasip1` übergangen; seit Etappe 30) sowie `{$DEFINE}`, `{$UNDEF}`, `{$IFDEF}`, `{$IFNDEF}`, `{$IFOPT}`, `{$ELSE}` und `{$ENDIF}` (`{$UNDEF}` und `{$IFOPT}` seit Etappe 1, weil TP 4.0 sie kennt). Von {$M} wird nur die Stackgröße ausgewertet (siehe Größengrenzen). Alle anderen werden ignoriert, auch `{$A-}` (TP 5.0; Records und Arrays sind immer natürlich ausgerichtet), aber für `{$IFOPT}` mitgeführt. Boolesche Ausdrücke werden immer mit Kurzschlussauswertung berechnet (entspricht `{$B-}`).
 
 **Reservierte Wörter:** die von TP 4.0, zusätzlich immer `object`, `constructor`, `destructor` und `inherited` für Objekte im Stil von TP 5.5/6.0 (seit Etappe 22); ihre Verwendung als Bezeichner ist ein Compilerfehler. `virtual`, `private` und `public` sind Standarddirektiven, `Self`, `Fail` und `TypeOf` vordefinierte Bezeichner. Alle anderen später eingeführten Schlüsselwörter (`asm`, `library`, `exports`) bleiben normale Bezeichner.
 
@@ -63,6 +63,8 @@ Wir bauen in Go **Turbo Pascal WebAssembly** (kurz **TPWA**; bis Version 0.3 hie
 | `Assigned` | BP 7, Delphi | Zeiger oder Prozedurvariable ungleich `nil` (Etappe 29). |
 | `Include`, `Exclude` | TP 7 | Ein Element in eine Mengenvariable aufnehmen bzw. herausnehmen (Etappe 29). |
 | Aufzählungen mit festen Werten | Delphi 6 | `(Rot = 1, Gruen, Blau = 4)` (Etappe 29). |
+| `{$R datei}`, `{$INCLUDE datei}`, `HInstance` | Delphi | 32-Bit-`.res`-Dateien in die `.exe` (nur `win32`, `{$R *.res}`); lange Form von `{$I}`; Handle des Programms (nur `win32`) (Etappe 30). |
+| `{$ICON datei}`, `{$MANIFEST datei}` | eigene Erweiterung | Programmsymbol (`MAINICON`) aus einer `.ico`-Datei und Anwendungsmanifest, nur `win32` (Etappe 30). |
 | `PChar`, erweiterte Syntax, Unit `Strings` | TP 7 | Nullterminierte Strings: Literale und null-basierte `Char`-Arrays an `PChar`, `P[I]`, `P ± N`, `P - Q`, `Write`; Literale sind schreibgeschützt (Etappe 19). |
 | Initialisierte globale Variablen | Delphi | `var A: Integer = 5;` im Datensegment, beschreibbar (Etappe 19). |
 | Initialisierte lokale Variablen | eigene Erweiterung | wie global, aber bei jedem Aufruf neu gesetzt (Etappe 19). |
@@ -309,7 +311,7 @@ festgelegt wurde, gilt weiter, soweit die Abschnitte oben oder
 | 27 | `PWideChar` wie `PChar`, `LongWord`/`Cardinal`, `Integer` = `LongInt` | 0.7.0 |
 | 28 | Leere Klammern `()` und Unit `Windows` | 0.8.0 |
 | 29 | `LongBool` und kleine Sprachmittel aus TP 7 und Delphi | 0.9.0 |
-| 30 | Ressourcen in der `.exe`: `{$R}`, `{$ICON}`, `{$MANIFEST}`, `{$INCLUDE}` | geplant |
+| 30 | Ressourcen in der `.exe`: `{$R}`, `{$ICON}`, `{$MANIFEST}`, `{$INCLUDE}` | 0.9.0 |
 | 31 | Bibliotheken mit `library` und `exports` | geplant |
 
 ### Etappen 23–26: Natives Ziel `win32` (x86-32, PE) ✅
@@ -350,7 +352,7 @@ ir.Module ──┤
   damit später ein Ziel Linux/ELF (i386) dazukommen kann: Er erzeugt
   Abschnitte, Symbole und Relocations; PE ist nur eine Ausgabe dafür.
 - Etappe 22 (Objekte) kommt vorher; Bibliotheken (`library`/`exports`)
-  rücken ans Ende (heute Etappe 29, weiterhin nur `wasip1`).
+  rücken ans Ende (heute Etappe 31, weiterhin nur `wasip1`).
 
 **Ergänzt (nach Rückfrage, Nov 30, 2026):**
 
@@ -395,7 +397,7 @@ ir.Module ──┤
 ir.Module ──► x86 (Befehlsauswahl, Register, Frames)  ──► obj.File
                                                           (Abschnitte .text/.rdata/.data/.bss,
                                                            Symbole, Relocations, Importe)
-obj.File  ──► pe   (PE32-.exe, Importtabelle)          [später: elf]
+obj.File  ──► pe   (PE32-.exe, Importtabelle, .rsrc)   [später: elf]
 ```
 
 - `compiler/internal/x86`: Encoder (Befehle → Bytes) und Codegenerator aus
@@ -405,7 +407,10 @@ obj.File  ──► pe   (PE32-.exe, Importtabelle)          [später: elf]
   Relocations absolut/relativ, Importe als Modul + Name).
 - `compiler/internal/pe`: schreibt aus `obj.File` eine PE32-Datei (feste
   Basisadresse 0x400000, keine `.reloc` nötig, `IMAGE_FILE_LARGE_ADDRESS_AWARE`
-  **nicht** gesetzt, damit Adressen als `LongInt` positiv bleiben).
+  **nicht** gesetzt, damit Adressen als `LongInt` positiv bleiben). Seit
+  Etappe 30 auch Ressourcen: `.res`/`.ico`/Manifest lesen (`pe/res.go`) und
+  als letzten Abschnitt `.rsrc` schreiben (`pe/rsrc.go`); gesammelt und
+  geprüft werden sie in `compiler/resources.go`.
 - Die Laufzeit bleibt eine Pascal-Unit; nur ihre unterste Schicht hat je
   Ziel eine eigene Fassung (`{$IFDEF WASIP1}` / `{$IFDEF WIN32}`), siehe
   Etappe 25. Vordefiniertes Symbol `WIN32`; `TPWA`, `VER60` usw. bleiben.
@@ -426,153 +431,6 @@ docs/etappen.md).
 **Spätere Option (nicht geplant):** Ziel `linux386` mit ELF-Ausgabe
 (`compiler/internal/elf`) und einer Laufzeitschicht über Linux-Systemaufrufe
 (`int 0x80`); der Codegenerator bleibt derselbe.
-
-### Etappe 30: Ressourcen in der `.exe` – `{$R}`, `{$ICON}`, `{$MANIFEST}`, `{$INCLUDE}`
-
-**Ziel:** Programme für `win32` können Ressourcen mitbringen: fertige
-`.res`-Dateien (wie in TPW, BP 7 und Delphi), ein Programmsymbol direkt aus
-einer `.ico`-Datei und ein Windows-Manifest (z. B. DPI-Bewusstsein,
-Common Controls v6, unterstützte Windows-Versionen). Damit werden die Demos
-unter Windows 10/11 scharf statt hochskaliert angezeigt, ohne
-`SetProcessDPIAware` dynamisch zu laden. Dazu `{$INCLUDE}` als lange Form
-von `{$I}`.
-
-**Entscheidungen (nach Rückfrage, Dec 3, 2026):**
-
-- Neue Direktiven `{$R datei}` (auch `{$RESOURCE datei}`), `{$ICON datei}`,
-  `{$MANIFEST datei}` und `{$INCLUDE datei}`. `{$ICON}` und `{$MANIFEST}`
-  sind eigene Erweiterungen (Delphi nimmt dafür `.res`-Dateien bzw.
-  Projektoptionen); `{$R}` und `{$INCLUDE}` wie Delphi.
-- Etappe vor den Bibliotheken; diese rücken auf Etappe 31.
-
-#### Direktiven
-
-| Direktive | Festlegung |
-| --- | --- |
-| `{$INCLUDE datei}` | gleichbedeutend mit `{$I datei}` (Suche, `.pas` ohne Endung, Error 9 bei Zyklus, Grenzen). `{$I+}`/`{$I-}` bleiben der Schalter für die E/A-Prüfung; `{$INCLUDE+}` ist ein Fehler in der Direktive. Unter beiden Zielen. |
-| `{$R datei}`, `{$RESOURCE datei}` | bindet eine 32-Bit-`.res`-Datei ein. Ohne Endung wird `.res` angenommen; `{$R *.res}` (bzw. `*`) bedeutet wie in Delphi „Name der aktuellen Quelltextdatei mit `.res`“. `{$R+}`/`{$R-}` bleibt der (wirkungslose, für `{$IFOPT}` mitgeführte) Schalter der Bereichsprüfung: Ein Argument, das nur aus `+` oder `-` besteht, ist der Schalter, alles andere ein Dateiname. Mehrfach erlaubt, auch in Units. |
-| `{$ICON datei}` | bindet eine `.ico`-Datei als Programmsymbol ein (Gruppe `MAINICON`, siehe unten). Ohne Endung `.ico`. Höchstens einmal je Programm. |
-| `{$MANIFEST datei}` | bindet eine XML-Datei als Anwendungsmanifest ein (`RT_MANIFEST`, ID 1). Ohne Endung `.manifest`. Höchstens einmal je Programm. |
-| Dateinamen | wie bei `{$I}`: relativ zur Datei mit der Direktive, über das `fs.FS` der Optionen, `\` gilt als `/`; Namen mit Leerzeichen in Hochkommas (`{$R 'mein programm.res'}`). Fehlt die Datei: Error 15 („File not found“), ungültiger Name: Error 14. |
-| Ziel `wasip1` | `{$R}`, `{$ICON}` und `{$MANIFEST}` werden angenommen und ohne Wirkung übergangen (die Dateien werden nicht gelesen), damit derselbe Quelltext für beide Ziele übersetzt. |
-| Bibliotheken, Units | In Units erlaubt (Delphi-Units bringen oft `{$R}` mit); gesammelt wird über das ganze Programm in Übersetzungsreihenfolge. `{$ICON}`/`{$MANIFEST}` in mehreren Units: neue Nummer 915 („Duplicate resource“). |
-
-#### Ressourcen
-
-- **`.res`-Format:** das 32-Bit-Format von `rc.exe`, `windres -O res` und
-  `brcc32`: Folge von Einträgen aus Kopf (`DataSize`, `HeaderSize`, Typ
-  und Name jeweils als `0xFFFF`+Nummer oder UTF-16-Zeichenkette, auf 4 Byte
-  ausgerichtet, `DataVersion`, `MemoryFlags`, `LanguageId`, `Version`,
-  `Characteristics`) und Daten (auf 4 Byte aufgefüllt); der erste, leere
-  Eintrag wird übersprungen. 16-Bit-`.res` (Windows 3.x) und fehlerhafte
-  Dateien: neue Nummer 914 („Invalid resource file“, mit Dateiname und
-  Grund). Typen und Inhalte werden nicht geprüft, nur übernommen.
-- **`{$ICON}`:** Die `.ico`-Datei (Kopf `ICONDIR`, je Bild ein
-  `ICONDIRENTRY` mit Größe und Lage) wird zerlegt: jedes Bild als
-  `RT_ICON` (3) mit fortlaufenden Nummern ab der kleinsten freien
-  (Zusammenstöße mit Symbolen aus `.res`-Dateien vermeiden), dazu eine
-  `RT_GROUP_ICON` (14) namens `MAINICON` (wie Delphi) mit `GRPICONDIR` und
-  `GRPICONDIRENTRY` (Verweis über die Nummer statt Dateilage). Der Explorer
-  zeigt die erste Symbolgruppe als Programmsymbol; benannte Einträge stehen
-  vor nummerierten, `MAINICON` liegt damit vorn. PNG-Bilder im `.ico` sind
-  erlaubt (ab Vista); für Windows 2000/XP braucht es BMP-Bilder (Doku).
-  Ungültige `.ico`: 914.
-- **`{$MANIFEST}`:** Inhalt unverändert als `RT_MANIFEST` (24), Nummer 1
-  (`CREATEPROCESS_MANIFEST_RESOURCE_ID`), Sprache neutral (0). Der Compiler
-  prüft nur, ob die Datei wohlgeformtes XML ist (`encoding/xml`), sonst 914.
-- **Zusammenführen:** Alle Ressourcen (aus `.res`, `{$ICON}`,
-  `{$MANIFEST}`) bilden eine Menge aus (Typ, Name, Sprache); doppelte
-  Einträge sind Error 915 mit Typ, Name und den beiden Quellen. Die
-  Reihenfolge der Ausgabe ist sortiert und damit deterministisch.
-- **Grenzen:** Ressourcen zählen für eine neue Grenze
-  `compiler.Limits.MaxResourceBytes` (Vorgabe 16 MB, `pascal serve`:
-  `maxResourceBytes`).
-
-#### PE-Ausgabe
-
-- Neuer Abschnitt `.rsrc` (initialisierte Daten, nur lesbar) als letzter
-  Abschnitt, Eintrag `IMAGE_DIRECTORY_ENTRY_RESOURCE` (Index 2) im
-  Datenverzeichnis.
-- Aufbau wie von Windows verlangt: Verzeichnisbaum mit drei Ebenen (Typ →
-  Name → Sprache) aus `IMAGE_RESOURCE_DIRECTORY` und
-  `IMAGE_RESOURCE_DIRECTORY_ENTRY`; in jeder Ebene erst die benannten
-  Einträge (aufsteigend, Vergleich ohne Rücksicht auf Groß-/Kleinschreibung
-  bei ASCII), dann die nummerierten (aufsteigend); Namen als
-  `IMAGE_RESOURCE_DIR_STRING_U` (Länge + UTF-16); Blätter
-  `IMAGE_RESOURCE_DATA_ENTRY` (RVA, Größe, Codepage 0); Daten auf 8 Byte
-  ausgerichtet.
-- Neues Paket oder Datei `compiler/internal/pe/rsrc.go` mit eigenen
-  Tests (Baum für bekannte Eingaben Byte für Byte; Rundweg: `.res` lesen →
-  `.rsrc` schreiben → mit eigenem kleinem Leser wieder auslesen).
-- Ohne Ressourcen bleibt die `.exe` wie bisher (kein leerer `.rsrc`).
-
-#### Laufzeit und Unit `Windows`
-
-- **`HInstance`** (Delphi) als Variable der System-Unit unter `win32`
-  (Handle des Programms, `GetModuleHandleW(nil)` beim Start), damit
-  `LoadIconW(HInstance, 'MAINICON')` ohne eigenen Aufruf geht. Unter
-  `wasip1` nicht vorhanden.
-- Unit `Windows`: `LoadImageW`, `LR_*`/`IMAGE_ICON`, `LoadStringW`,
-  `FindResourceW`/`LoadResource`/`LockResource`/`SizeofResource` und die
-  `RT_*`-Nummern, soweit für die Tests und Demos nötig.
-
-#### Demos
-
-- `demos/notepad.pas` und `demos/fenster.pas` bekommen `{$ICON …}` (ein
-  kleines, selbst erstelltes Symbol unter `demos/`, mit BMP-Bildern
-  16×16 und 32×32, damit es auch unter Windows 2000 erscheint) und
-  `{$MANIFEST …}` mit einer Beispieldatei `demos/tpwa.manifest`:
-  `dpiAware` `true/pm` und `dpiAwareness` `PerMonitorV2`, Common Controls v6
-  (`Microsoft.Windows.Common-Controls` 6.0.0.0), `supportedOS` für
-  Vista bis Windows 10/11, `requestedExecutionLevel asInvoker`. Das
-  dynamische `SetProcessDPIAware` in `notepad.pas` entfällt; die Umrechnung
-  von Schrift und Fenstergröße über `GetDeviceCaps` bleibt.
-- Fensterklassen laden das Symbol mit `LoadIconW(HInstance, 'MAINICON')`.
-
-#### Tests
-
-- Lexer: `{$INCLUDE}` wie `{$I}`, `{$R+}`/`{$R-}` als Schalter,
-  `{$R datei}`/`{$R *.res}`/`{$R 'mit leer.res'}` als Dateien,
-  `{$INCLUDE+}` als Fehler.
-- `pe`: Ressourcenbaum (Reihenfolge benannt/nummeriert, Namen, Sprache,
-  Ausrichtung), Datenverzeichnis, keine `.rsrc` ohne Ressourcen.
-- `testdata/etappe30/`: kleine `.res` (mit `windres`/`rc.exe` einmalig
-  erzeugt und eingecheckt, Quelle `.rc` daneben; enthält eine
-  Zeichenkettentabelle und eine benutzerdefinierte Ressource), `.ico` mit
-  zwei BMP-Bildern und einem PNG-Bild, ein Manifest. Programme unter
-  `win32` lesen ihre eigenen Ressourcen (`LoadStringW`,
-  `FindResourceW`/`LoadResource`, `LoadIconW(HInstance, 'MAINICON')` ≠ 0)
-  und geben das Ergebnis aus; dasselbe Programm unter `wasip1` übersetzt
-  ohne Fehler (Direktiven übergangen).
-- Fehlertests: fehlende Datei (15), 16-Bit-`.res` und kaputte `.res`
-  (914), kaputte `.ico` (914), nicht wohlgeformtes Manifest (914), zwei
-  `{$ICON}` (915), `.res` mit `MAINICON` plus `{$ICON}` (915), doppelte
-  Ressource aus zwei `.res` (915), `MaxResourceBytes` überschritten.
-- `pascal serve`: neues Feld für Binärdateien (z. B. `"binaryFiles":
-  {"name": "<base64>"}`), weil `files` nur Text (UTF-8) aufnimmt; Test mit
-  `{$ICON}`.
-- Die `.exe` aus dem Compiler als WASM-Modul bleibt byte-gleich mit der
-  nativen, auch mit Ressourcen.
-- Von Hand: Explorer zeigt das Symbol; Notepad und Fenster sind bei 125 %
-  scharf; Steuerelemente erscheinen im Stil von Windows 10/11.
-
-#### Doku
-
-- `PLAN.md`: Direktiven-Absatz (`{$INCLUDE}`, `{$R}`, `{$ICON}`,
-  `{$MANIFEST}`), Architektur (`.rsrc`), Tabelle der Erweiterungen.
-- `docs/units.md`: Abschnitt „Ressourcen“ mit Beispielen (`.rc` → `.res`
-  mit `windres`/`rc.exe`, `{$ICON}`, Manifest-Vorlage für DPI und Common
-  Controls), `HInstance`.
-- `docs/abweichungen.md`: Zeilen für Etappe 30 (`{$ICON}`/`{$MANIFEST}` als
-  Erweiterungen, `MAINICON`, keine 16-Bit-`.res`, Direktiven unter
-  `wasip1` ohne Wirkung, keine Prüfung der Ressourceninhalte).
-- `README.md`, `CLAUDE.md`, `CHANGELOG.md`, `vscode/` (Direktiven im
-  Highlighting, falls dort einzeln aufgeführt).
-
-**Fertig, wenn:** eine `.exe` mit `.res`-Ressourcen, Symbol und Manifest
-entsteht, die ihre Ressourcen zur Laufzeit findet; die Demos sind mit
-Manifest unter Windows 11 bei 125 % scharf; `{$INCLUDE}` funktioniert unter
-beiden Zielen; alle bisherigen Tests sind grün.
 
 ### Etappe 31: Bibliotheken mit `library` und `exports`
 
