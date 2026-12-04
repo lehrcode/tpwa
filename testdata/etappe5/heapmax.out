@@ -1,0 +1,4 @@
+MemAvail: 100000, MaxAvail: 100000
+10 Bloecke, Rest 0
+nach FreeMem: 10000
+Runtime error 203 at heapmax.pas(18) in HeapMax

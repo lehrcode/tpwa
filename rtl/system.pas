@@ -128,6 +128,11 @@ function _TzOffsetMin: LongInt;
 
 implementation
 
+var
+  { Obergrenze des Heaps in Byte (heapmax, dritter Wert von $M); -1 ohne
+    Angabe. Der Compiler traegt den Wert im Datensegment ein. }
+  _HeapMax: LongInt = -1;
+
 { ------------------------------------------------------------ Importe
 
   Die Laufzeit erreicht den Host ueber external-Routinen (Etappe 17).
@@ -181,7 +186,7 @@ function GetConsoleMode(Handle, Mode: LongInt): LongInt; external 'kernel32.dll'
 function SetConsoleMode(Handle, Mode: LongInt): LongInt; external 'kernel32.dll' name 'SetConsoleMode';
 
 const
-  HeapReserve = $10000000;   { 256 MB Adressraum fuer den Heap }
+  HeapReserve = $10000000;   { 256 MB Adressraum fuer den Heap ohne heapmax }
   MEM_COMMIT = $1000;
   MEM_RESERVE = $2000;
   PAGE_NOACCESS = 1;
@@ -189,13 +194,21 @@ const
 
 var
   HeapRes: LongInt;      { reservierter Bereich, 0 = noch nicht reserviert }
+  HeapResSize: LongInt;  { seine Groesse: heapmax auf 64 KB aufgerundet, sonst HeapReserve }
   HeapCommit: LongInt;   { davon bereitgestellt (Vielfaches von 64 KB) }
 
 { Heap ueber VirtualAlloc; die Namen ueberdecken die Intrinsics von wasip1. }
 function _HeapBase: LongInt;
 begin
   if HeapRes = 0 then
-    HeapRes := VirtualAlloc(0, HeapReserve, MEM_RESERVE, PAGE_NOACCESS);
+  begin
+    HeapResSize := HeapReserve;
+    if _HeapMax >= 0 then
+      HeapResSize := (_HeapMax + 65535) div 65536 * 65536;
+    if HeapResSize = 0 then
+      HeapResSize := 65536;   { VirtualAlloc braucht mindestens eine Seite }
+    HeapRes := VirtualAlloc(0, HeapResSize, MEM_RESERVE, PAGE_NOACCESS)
+  end;
   _HeapBase := HeapRes
 end;
 
@@ -207,7 +220,7 @@ end;
 function _MemGrow(N: LongInt): LongInt;
 begin
   _MemGrow := -1;
-  if (N < 0) or (N > (HeapReserve - HeapCommit) div 65536) then
+  if (N < 0) or (N > (HeapResSize - HeapCommit) div 65536) then
     Exit;
   if VirtualAlloc(_HeapBase + HeapCommit, N * 65536, MEM_COMMIT, PAGE_READWRITE) = 0 then
     Exit;
@@ -253,8 +266,8 @@ type
   TTextRec = _TTextRec;
 
 const
-  { Obergrenze des Heaps, damit Adressen als LongInt positiv bleiben. }
-  HeapLimit = $7FFF0000;
+  { hoechste Adresse des Heaps, damit Adressen als LongInt positiv bleiben }
+  HeapTop = $7FFF0000;
   PageSize = 65536;
 
   _FileRecSize = SizeOf(TFileRec);
@@ -287,6 +300,7 @@ var
   EnvN, EnvPtrs: LongInt;
   HeapPtr: LongInt;      { erste Adresse oberhalb aller vergebenen Bloecke }
   HeapEnd: LongInt;      { Ende des vorhandenen Speichers }
+  HeapLimit: LongInt;    { Obergrenze: HeapTop, unter win32 das Ende der Reserve, mit heapmax enger }
   FreeList: PFreeBlock;  { freie Bloecke unterhalb von HeapPtr, nach Adresse sortiert }
 
 { ------------------------------------------------------------------ Heap }
@@ -3746,6 +3760,12 @@ end;
 begin
   HeapPtr := _HeapBase;
   HeapEnd := _MemSize * PageSize;
+  HeapLimit := HeapTop;
+{$IFDEF WIN32}
+  HeapLimit := HeapPtr + HeapResSize;
+{$ENDIF}
+  if (_HeapMax >= 0) and (_HeapMax < HeapLimit - HeapPtr) then
+    HeapLimit := HeapPtr + _HeapMax;
   FreeList := nil;
   InOutRes := 0;
   CurDir := '';

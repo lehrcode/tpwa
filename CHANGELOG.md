@@ -17,6 +17,12 @@ ausdrücklich genannt. Einzelheiten zu jeder Änderung stehen in
 - **Inkompatibel:** `pascal build` legt die Ausgabe wie `go build` im
   aktuellen Verzeichnis an statt neben der Quelldatei
   (`pascal build proj/notepad.pas` erzeugt `./notepad.wasm`).
+- **Inkompatibel:** `{$M stack,heapmin,heapmax}` wertet jetzt auch
+  `heapmax` aus und begrenzt den Heap unter beiden Zielen wörtlich
+  (`{$M 16384,0,655360}` ergibt 640 KB Heap wie unter DOS). Unter `win32`
+  bestimmt `heapmax` auch den reservierten Adressraum (sonst 256 MB);
+  `heapmin` wird nur geprüft. `MemAvail`/`MaxAvail` zählen unter `win32`
+  jetzt nur bis zum Ende der Reserve.
 - `pascal build -o datei.exe` ohne `-target` übersetzt für `win32`,
   `-o datei.wasm` für `wasip1`; ein angegebenes `-target` hat Vorrang.
 

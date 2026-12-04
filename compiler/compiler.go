@@ -264,6 +264,9 @@ func compile(ctx context.Context, mainFile string, opts Options, emit bool) (res
 		stack = 1 << 20
 	}
 	irOpts := ir.Options{StackSize: stack, NoLines: opts.NoLines}
+	if h := lx.HeapMax(); h >= 0 {
+		irOpts.HeapMax, irOpts.HasHeapMax = int64(h), true
+	}
 	if opts.Target == TargetWin32 {
 		irOpts.DataBase = pe.FirstSectionVA // .data ist der erste Abschnitt der .exe
 		irOpts.Win32 = true

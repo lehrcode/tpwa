@@ -15,6 +15,10 @@ import (
 // Options steuert das Lowering.
 type Options struct {
 	StackSize int64
+	// HeapMax ist heapmax aus {$M} in Byte, falls HasHeapMax; die IR trägt
+	// ihn in die Variable _HeapMax der Laufzeit ein.
+	HeapMax    int64
+	HasHeapMax bool
 	// DataBase ist die Adresse des Datensegments; 0 heißt DefaultDataBase.
 	DataBase int64
 	// NoLines lässt die Vormerkung der Quelltextstellen weg (-nolines).
@@ -166,6 +170,11 @@ func Lower(prog *ast.Program, system *ast.Unit, info *check.Info, opts Options) 
 	// Funktionstabelle in der Reihenfolge der ersten Verwendung
 	for _, p := range l.tableProcs {
 		l.m.Table = append(l.m.Table, l.tableFunc(p))
+	}
+	// heapmax aus {$M} in die initialisierte Variable _HeapMax der Laufzeit
+	if system != nil && l.opts.HasHeapMax {
+		v := l.rtlVar("_HeapMax")
+		binary.LittleEndian.PutUint32(l.m.Data[v.Offset-l.m.DataBase:], uint32(l.opts.HeapMax))
 	}
 	// Erst jetzt steht das Datensegment fest: BSS-Adressen nachtragen.
 	l.m.BSSBase = types.AlignTo(l.m.DataBase+int64(len(l.m.Data)), 16)

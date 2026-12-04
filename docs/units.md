@@ -416,7 +416,7 @@ Mit einer `Char`-Laufvariable läuft `for c in s` weiter über die Bytes.
 | `FreeMem(var P: Pointer; Size: LongInt)` | Gibt `Size` Bytes frei. Eine Adresse außerhalb des Heaps (globale oder lokale Variable, Literal) ergibt Laufzeitfehler 204, wie bei `Dispose`. |
 | `Mark(var P: Pointer)` | Merkt sich den aktuellen Stand des Heaps. |
 | `Release(var P: Pointer)` | Gibt alles frei, was nach dem zugehörigen `Mark` angelegt wurde. |
-| `MemAvail: LongInt` | Freier Heap-Speicher insgesamt in Byte. |
+| `MemAvail: LongInt` | Freier Heap-Speicher insgesamt in Byte (bis zur Obergrenze: `heapmax` aus `{$M stack,heapmin,heapmax}`, sonst knapp 2 GB, unter `win32` 256 MB). |
 | `MaxAvail: LongInt` | Größter zusammenhängender freier Block in Byte. |
 | `SizeOf(X): Integer` | Größe eines Typs oder einer Variablen in Byte (siehe Tabelle der Typen; `string` = 256). Bei Objekten mit VMT ist `SizeOf(X)` die Größe des tatsächlichen Typs. |
 | `TypeOf(X): Pointer` | Adresse der VMT eines Objekttyps bzw. VMT-Feld einer Objektvariable (TP 5.5). |

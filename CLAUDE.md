@@ -57,7 +57,8 @@ Standardroutinen oder `rtl/*.pas` mitpflegen. `docs/objekte.md` beschreibt die O
 - **Linearer Speicher:** Seite ab Adresse 0 bleibt frei; jedes `p^` prüft lesend auf `nil`, schreibend auf `< RoEnd` (Runtime error 216) → `PChar`-Literale
   (`DataBase` bis `RoEnd`, schreibgeschützt) → Datensegment (typisierte Konstanten, initialisierte globale Variablen, im Modul) → BSS (globale Variablen, nicht im Modul) →
   Schatten-Stack (wächst nach unten, Standard 1 MB, `-stack`/`{$M}`, Überlauf = Runtime error 202) →
-  Heap (Free-List, `memory.grow`, erschöpft = Runtime error 203).
+  Heap (Free-List, `memory.grow`, erschöpft = Runtime error 203; Obergrenze `heapmax` aus `{$M}` über `_HeapMax`, unter win32 auch die
+  Größe der `VirtualAlloc`-Reserve, sonst 256 MB).
 - Einzelne Struktur höchstens 2 GB; die 64-KB-Grenze von TP entfällt.
 - **Prozeduren:** Skalare ohne Adressbedarf sind WASM-Locals; `var`-Parameter als Adresse; Wertparameter vom Typ
   Record/Array/String/Menge kopiert der Aufgerufene; verschachtelte Prozeduren bekommen einen Static Link als

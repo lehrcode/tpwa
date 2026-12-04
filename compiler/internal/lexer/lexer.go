@@ -11,6 +11,11 @@ import (
 	"github.com/lehrcode/tpwa/compiler/internal/source"
 )
 
+// MaxHeapSize ist der größte Wert für heapmax in {$M} (1,5 GB): Der Heap
+// liegt unter 2 GB, damit Adressen als LongInt positiv bleiben, und unter
+// win32 brauchen Code, Stack und DLLs ebenfalls Adressraum.
+const MaxHeapSize = 1536 << 20
+
 // maxIncludeDepth begrenzt die Verschachtelung von {$I}-Dateien (fängt auch
 // rekursive Includes ab).
 const maxIncludeDepth = 16
@@ -49,6 +54,7 @@ type Lexer struct {
 	cond      source.Conditionals
 	switches  map[byte]bool
 	stackSize int
+	heapMax   int    // heapmax aus {$M}, -1 ohne Angabe
 	appType   string // CONSOLE oder GUI aus {$APPTYPE}, sonst ""
 	resources []Resource
 	typeMode  bool
@@ -83,6 +89,7 @@ func New(loader *source.Loader, name string, defines source.Defines) (*Lexer, er
 		files:    []*fileState{{f: f, line: 1}},
 		defines:  defines.Clone(),
 		switches: map[byte]bool{},
+		heapMax:  -1,
 		prev:     -1,
 	}
 	for k, v := range defaultSwitches {
@@ -99,6 +106,10 @@ func (l *Lexer) SetTypeMode(on bool) { l.typeMode = on }
 
 // StackSize liefert den ersten Wert der letzten {$M}-Direktive, sonst 0.
 func (l *Lexer) StackSize() int { return l.stackSize }
+
+// HeapMax liefert den dritten Wert (heapmax) der letzten {$M}-Direktive,
+// -1 ohne Angabe.
+func (l *Lexer) HeapMax() int { return l.heapMax }
 
 // AppType liefert CONSOLE oder GUI aus der letzten {$APPTYPE}-Direktive
 // (wie Delphi, Etappe 23), sonst "".
@@ -563,8 +574,12 @@ func (l *Lexer) directive(text string, pos source.Pos) error {
 		}
 		return l.resource(name, arg, pos)
 	case name == "M":
-		first, _, _ := strings.Cut(arg, ",")
-		v, ok := parseNumber(strings.TrimSpace(first))
+		// {$M stack,heapmin,heapmax}; heapmin wird nur geprüft
+		parts := strings.Split(arg, ",")
+		if len(parts) > 3 {
+			return bad("{$M stack,heapmin,heapmax} expected")
+		}
+		v, ok := parseNumber(strings.TrimSpace(parts[0]))
 		if !ok || v <= 0 {
 			return bad("stack size expected")
 		}
@@ -573,7 +588,24 @@ func (l *Lexer) directive(text string, pos source.Pos) error {
 		if max := l.loader.StackLimit(); max >= 0 && v > max {
 			return bad("stack size above " + strconv.Itoa(max))
 		}
-		l.stackSize = v
+		heapMin, heapMax := 0, -1
+		if len(parts) >= 2 {
+			if heapMin, ok = parseNumber(strings.TrimSpace(parts[1])); !ok || heapMin < 0 {
+				return bad("heap size expected")
+			}
+		}
+		if len(parts) == 3 {
+			if heapMax, ok = parseNumber(strings.TrimSpace(parts[2])); !ok || heapMax < 0 {
+				return bad("heap size expected")
+			}
+			if heapMin > heapMax {
+				return bad("heapmin above heapmax")
+			}
+			if heapMax > MaxHeapSize {
+				return bad("heap size above " + strconv.Itoa(MaxHeapSize))
+			}
+		}
+		l.stackSize, l.heapMax = v, heapMax
 	case name == "APPTYPE":
 		t := strings.ToUpper(arg)
 		if t != "CONSOLE" && t != "GUI" {

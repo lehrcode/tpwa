@@ -243,6 +243,27 @@ func TestStackSize(t *testing.T) {
 	}
 }
 
+func TestHeapMax(t *testing.T) {
+	for src, want := range map[string]int{
+		"a":                        -1,
+		"{$M 16384}":               -1,
+		"{$M 16384,0}":             -1,
+		"{$M 16384,0,655360}":      655360,
+		"{$M 16384, 1000, $10000}": 0x10000,
+		"{$M 1,0,0}":               0,
+		"{$M 1,0,5}{$M 2}":         -1,
+		"{$M 1,0,1610612736}":      MaxHeapSize,
+	} {
+		_, l, err := lexAll(t, src, nil, nil)
+		if err != nil {
+			t.Fatalf("%q: %v", src, err)
+		}
+		if l.HeapMax() != want {
+			t.Errorf("%q: HeapMax = %d, want %d", src, l.HeapMax(), want)
+		}
+	}
+}
+
 func TestInclude(t *testing.T) {
 	files := fstest.MapFS{
 		"main.pas":        {Data: []byte("a {$I teil} b {$I SUB\\INNER.INC} c {$I global.inc} d")},
@@ -365,6 +386,11 @@ func TestErrors(t *testing.T) {
 		{"define ohne symbol", nil, "{$DEFINE}", "main.pas(1,1): Error 17: Invalid compiler directive (conditional symbol expected)"},
 		{"ifopt unbekannt", nil, "{$IFOPT Q+}", "main.pas(1,1): Error 17: Invalid compiler directive (unknown switch Q)"},
 		{"m ohne zahl", nil, "{$M x}", "main.pas(1,1): Error 17: Invalid compiler directive (stack size expected)"},
+		{"m heapmin falsch", nil, "{$M 1,x,5}", "main.pas(1,1): Error 17: Invalid compiler directive (heap size expected)"},
+		{"m heapmax negativ", nil, "{$M 1,0,-5}", "main.pas(1,1): Error 17: Invalid compiler directive (heap size expected)"},
+		{"m heapmin über heapmax", nil, "{$M 1,10,5}", "main.pas(1,1): Error 17: Invalid compiler directive (heapmin above heapmax)"},
+		{"m heap zu groß", nil, "{$M 1,0,1610612737}", "main.pas(1,1): Error 17: Invalid compiler directive (heap size above 1610612736)"},
+		{"m vier werte", nil, "{$M 1,0,5,7}", "main.pas(1,1): Error 17: Invalid compiler directive ({$M stack,heapmin,heapmax} expected)"},
 		{"include fehlt", nil, "a {$I fehlt}", "main.pas(1,3): Error 15: File not found (fehlt.pas)"},
 		{"include ohne namen", nil, "{$I}", "main.pas(1,1): Error 14: Invalid file name"},
 		{"include mit laufwerk", nil, `{$I C:\TP\X.INC}`, `main.pas(1,1): Error 14: Invalid file name (C:\TP\X.INC)`},
