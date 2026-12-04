@@ -12,6 +12,8 @@ ausdrücklich genannt. Einzelheiten zu jeder Änderung stehen in
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-04
+
 Etappe 29: `LongBool` und kleine Sprachmittel aus TP 7 und Delphi.
 Etappe 30: Ressourcen in der `.exe`.
 
@@ -398,7 +400,8 @@ Erste Version: Etappen 0 bis 13.
 - Dokumentation: README, Referenz der Units (`docs/units.md`), Abweichungen
   von TP (`docs/abweichungen.md`), MIT-Lizenz.
 
-[Unreleased]: https://github.com/lehrcode/tpwa/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/lehrcode/tpwa/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/lehrcode/tpwa/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/lehrcode/tpwa/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/lehrcode/tpwa/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/lehrcode/tpwa/compare/v0.5.0...v0.6.0
