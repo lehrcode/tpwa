@@ -50,6 +50,7 @@ import (
 	"github.com/lehrcode/tpwa/compiler/internal/codegen"
 	"github.com/lehrcode/tpwa/compiler/internal/ir"
 	"github.com/lehrcode/tpwa/compiler/internal/lexer"
+	"github.com/lehrcode/tpwa/compiler/internal/opt"
 	"github.com/lehrcode/tpwa/compiler/internal/parser"
 	"github.com/lehrcode/tpwa/compiler/internal/pe"
 	"github.com/lehrcode/tpwa/compiler/internal/source"
@@ -89,6 +90,9 @@ type Options struct {
 	StackSize int
 	// NoLines lässt Zeilentabelle und Name Section weg.
 	NoLines bool
+	// NoOptimize schaltet die IR-Optimierungen ab (Konstantenfaltung und
+	// -ausbreitung, Etappe 32); Voreinstellung ist an.
+	NoOptimize bool
 	// Limits begrenzt Arbeit und Speicher der Übersetzung, etwa für
 	// Quelltexte aus fremder Hand; der Nullwert sind sichere Voreinstellungen.
 	Limits Limits
@@ -277,6 +281,11 @@ func compile(ctx context.Context, mainFile string, opts Options, emit bool) (res
 	}
 	// Nur erreichbare Routinen ins Modul (docs/etappen.md, Etappe 18)
 	analysis.Prune(m)
+	// Konstantenfaltung und -ausbreitung auf der IR (Etappe 32); wirkt für
+	// beide Ziele, weil beide Backends dieselbe IR konsumieren.
+	if !opts.NoOptimize {
+		opt.Optimize(m)
+	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}

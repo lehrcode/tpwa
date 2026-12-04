@@ -186,3 +186,32 @@ func TestTarget(t *testing.T) {
 		t.Errorf("Target(2): err = %v, want Fehler „unbekanntes Ziel“", err)
 	}
 }
+
+// TestNoOptimize: Mit und ohne IR-Optimierung (Etappe 32) muss die Ausgabe
+// gleich sein.
+func TestNoOptimize(t *testing.T) {
+	src := fstest.MapFS{"p.pas": {Data: []byte(`program P;
+var i, s: Integer;
+begin
+  s := 0;
+  for i := 1 to 10 do s := s + i * 2;
+  WriteLn(s, ' ', 6 * 7, ' ', 1.5 + 2.25:0:2)
+end.
+`)}}
+	var want string
+	for _, no := range []bool{false, true} {
+		res, err := Compile(context.Background(), "p.pas", Options{FS: src, NoOptimize: no})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out bytes.Buffer
+		if _, err := runner.Run(context.Background(), res.Wasm, runner.Options{Stdout: &out}); err != nil {
+			t.Fatal(err)
+		}
+		if want == "" {
+			want = out.String()
+		} else if out.String() != want {
+			t.Errorf("NoOptimize=%v: %q, want %q", no, out.String(), want)
+		}
+	}
+}

@@ -38,6 +38,8 @@ type Request struct {
 	Defines []string `json:"defines,omitempty"`
 	// Stack ist die Größe des Schatten-Stacks in Byte (0 = {$M} oder 1 MB).
 	Stack int `json:"stack,omitempty"`
+	// NoOptimize schaltet die IR-Optimierung ab (Konstantenfaltung, Etappe 32).
+	NoOptimize bool `json:"noOptimize,omitempty"`
 	// Limits sind die Grenzen der Übersetzung (0 = Voreinstellung, -1 = aus).
 	Limits Limits `json:"limits,omitempty"`
 }
@@ -171,10 +173,11 @@ func handle(ctx context.Context, req Request, compile compileFunc) (resp Respons
 		files[name] = &fstest.MapFile{Data: data}
 	}
 	opts := compiler.Options{
-		FS:        files,
-		Defines:   req.Defines,
-		StackSize: req.Stack,
-		Limits:    compiler.Limits(req.Limits),
+		FS:         files,
+		Defines:    req.Defines,
+		StackSize:  req.Stack,
+		NoOptimize: req.NoOptimize,
+		Limits:     compiler.Limits(req.Limits),
 	}
 	if req.Target == "win32" {
 		opts.Target = compiler.TargetWin32

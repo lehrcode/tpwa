@@ -40,6 +40,8 @@ func TestCLI(t *testing.T) {
 		{[]string{"check", "-target", "wasip1", prog}, 0, ""},
 		{[]string{"check", "-target", "wasi", prog}, 0, ""},
 		{[]string{"run", "-I", dir, "-D", "X", "-stack", "65536", "-nolines", prog}, 0, ""},
+		{[]string{"run", "-noopt", prog}, 0, ""},
+		{[]string{"build", "-noopt", prog}, 0, ""},
 	}
 	for _, tt := range tests {
 		var stdout, stderr bytes.Buffer

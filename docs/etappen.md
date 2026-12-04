@@ -3224,3 +3224,41 @@ beiden Zielen; alle bisherigen Tests sind grün.
     mit `i686-w64-mingw32-windres --preprocessor=cpp -O res`.
   - **Offen (von Hand):** Explorer-Symbol und Schärfe der Demos bei 125 %
     unter Windows 10/11 ansehen.
+
+## Etappe 32: Erste Optimierungen auf der IR – Konstantenfaltung und -ausbreitung ✅
+
+**Ziel:** Erste semantikerhaltende Optimierungen, die für beide Ziele (wasip1
+und win32) gleichermaßen wirken, weil sie auf der gemeinsamen IR vor den
+Backends laufen. PLAN.md sagte bisher „Es gibt keine Optimierungen“.
+
+- **Neues Paket `compiler/internal/opt`** mit `Optimize(m *ir.Module)`: Pro
+  Funktion ein Worklist über die Basisblöcke. Phase 1 berechnet den konstanten
+  Zustand am Eingang jedes Blocks (Transferfunktion: `Set` mit konstant
+  gefaltetem Wert setzt die Konstante, sonst NAC), Phase 2 schreibt die Blöcke
+  einmalig um. Zweiphasig, weil der Zustand in Schleifen erst NAC werden kann,
+  nachdem ein Block schon besucht wurde.
+- **Lattice:** pro Variable UNDEF (noch kein Pfad) > Konstante > NAC (nicht
+  konstant). **Wichtig:** Am Funktionsanfang sind alle weiterverfolgten
+  Variablen NAC, nicht UNDEF – Parameter haben einen definierten, aber
+  unbekannten Wert; mit UNDEF würde der Join an Verzweigungen Konstanten von
+  einem Ast auf Pfade propagieren, auf denen die Variable nie gesetzt wurde
+  (Fehler gefunden durch `TestForceFrame`, `testdata/etappe4/reals.pas`).
+- **Weiterverfolgung nur für sichere Variablen:** skalar, nicht `Addressed`,
+  nicht `Global`/`Indirect`, `Owner` = die Funktion selbst. Solche Variablen
+  liegen spätestens als WASM-Local vor und sind außerhalb der Funktion (Aufrufe,
+  `Store`, innere Prozeduren) nicht erreichbar.
+- **Faltung mit WASM-Semantik:** Wrapping bei Ganzzahlen, Shift-Zähler modulo
+  Wortbreite, `shr` logisch, Gleitkomma IEEE-754 (Vergleiche liefern i32, auch
+  bei i64/f64-Operanden). Nicht gefaltet werden Operationen, die in WASM einen
+  Trap auslösen: Division/Rem durch 0 und MinInt/-1, `FToInt`/`FToL` mit NaN
+  oder außerhalb des Zielbereichs – das Laufzeitfehler-Verhalten bleibt damit
+  gleich.
+- **Verzweigungen** mit konstanter Bedingung werden zum `Jump` gefaltet.
+- **Wiring:** Aufruf in `compiler.Compile` nach `analysis.Prune`, vor dem
+  Backend. Abschaltbar: `Options.NoOptimize`, CLI `-noopt` (build/run),
+  `"noOptimize": true` im Server-Protokoll (`compilereq`).
+- **Tests:** Unit-Tests in `opt` (Faltung, Ausbreitung, Branch-Faltung,
+  Division durch 0, MinInt/-1, Shifts, Vergleiche, Schleifen-NAC, Ext8/FToInt/
+  Sqrt, FToInt außerhalb des Bereichs, Addressed-Variablen); dazu der gesamte
+  Bestand: `go test ./...` (alle `testdata/`-Programme byte-identisch),
+  `TestForceFrame`, Fuzzing `FuzzCompile` (60 s, 1,3 Mio. Execs ohne Fund).
