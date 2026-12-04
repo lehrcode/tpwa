@@ -5,8 +5,8 @@ program Notepad;
 { TPWA-Notepad: ein Text-Editor nach dem Vorbild des alten notepad.exe,
   nur fuer das Ziel win32 (Etappen 25-28):
 
-    pascal build -target win32 demos/notepad.pas
-    demos\notepad.exe [datei]
+    pascal build -o notepad.exe demos/notepad.pas
+    notepad.exe [datei]
 
   Aufbau wie das alte Notepad: ein Fenster mit Menue und einem
   mehrzeiligen EDIT-Steuerelement, das den ganzen Clientbereich fuellt.

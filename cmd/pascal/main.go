@@ -1,6 +1,6 @@
 // Command pascal übersetzt Turbo-Pascal-Programme nach WebAssembly und führt sie aus.
 //
-//	pascal build [Optionen] datei.pas        übersetzt nach datei.wasm
+//	pascal build [Optionen] datei.pas        übersetzt nach datei.wasm (im aktuellen Verzeichnis)
 //	pascal run   [Optionen] datei.pas [arg…] übersetzt und führt in wazero aus
 //	pascal check [Optionen] datei.pas        prüft nur
 //	pascal serve [Optionen]                  Compiler-Server (JSON-Zeilen auf stdin/stdout)
@@ -85,9 +85,9 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	)
 	fl.Var(&includes, "I", "Suchpfad für Units und {$I} (mehrfach möglich)")
 	fl.Var(&defines, "D", "Symbol wie {$DEFINE} setzen (mehrfach möglich)")
-	fl.StringVar(&target, "target", target, "Ziel: wasip1, wasi (Alias) oder win32 (.exe, nur build und check)")
+	fl.StringVar(&target, "target", target, "Ziel: wasip1, wasi (Alias) oder win32 (.exe, nur build und check);\nbei build ohne -target bestimmt die Endung von -o das Ziel (.exe = win32, .wasm = wasip1)")
 	if cmd == "build" {
-		fl.StringVar(&out, "o", "", "Ausgabedatei (Standard: datei.wasm bzw. datei.exe)")
+		fl.StringVar(&out, "o", "", "Ausgabedatei (Standard: datei.wasm bzw. datei.exe im aktuellen Verzeichnis)")
 	}
 	if cmd != "check" {
 		fl.IntVar(&stack, "stack", 0, "Größe des Schatten-Stacks in Byte (0 = {$M} oder 1 MB)")
@@ -104,6 +104,15 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		return 2
 	}
 	mainFile := fl.Arg(0)
+	// Ohne -target bestimmt bei build die Endung der Ausgabedatei das Ziel.
+	if cmd == "build" && out != "" && !flagSet(fl, "target") {
+		switch strings.ToLower(filepath.Ext(out)) {
+		case ".exe":
+			target = "win32"
+		case ".wasm":
+			target = "wasip1"
+		}
+	}
 
 	opts := compiler.Options{Defines: defines, StackSize: stack, NoLines: noLines}
 	switch target {
@@ -146,7 +155,9 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 			data, ext = res.Exe, ".exe"
 		}
 		if out == "" {
-			out = strings.TrimSuffix(mainFile, filepath.Ext(mainFile)) + ext
+			// wie go build: ins aktuelle Verzeichnis, nicht neben die Quelle
+			base := filepath.Base(mainFile)
+			out = strings.TrimSuffix(base, filepath.Ext(base)) + ext
 		}
 		if err := os.WriteFile(out, data, 0o755); err != nil {
 			fmt.Fprintln(stderr, "pascal:", err)
@@ -172,6 +183,13 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		}
 	}
 	return code
+}
+
+// flagSet meldet, ob die Option name auf der Kommandozeile stand.
+func flagSet(fl *flag.FlagSet, name string) bool {
+	set := false
+	fl.Visit(func(f *flag.Flag) { set = set || f.Name == name })
+	return set
 }
 
 // programEnv ist die Umgebung für "pascal run": die des Hosts, wie bei einem

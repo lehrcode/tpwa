@@ -12,6 +12,14 @@ ausdrücklich genannt. Einzelheiten zu jeder Änderung stehen in
 
 ## [Unreleased]
 
+### Geändert
+
+- **Inkompatibel:** `pascal build` legt die Ausgabe wie `go build` im
+  aktuellen Verzeichnis an statt neben der Quelldatei
+  (`pascal build proj/notepad.pas` erzeugt `./notepad.wasm`).
+- `pascal build -o datei.exe` ohne `-target` übersetzt für `win32`,
+  `-o datei.wasm` für `wasip1`; ein angegebenes `-target` hat Vorrang.
+
 ## [0.9.0] - 2026-12-04
 
 Etappe 29: `LongBool` und kleine Sprachmittel aus TP 7 und Delphi.

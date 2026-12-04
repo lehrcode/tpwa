@@ -113,7 +113,7 @@ pascal run mittel.pas
 | Befehl | Wirkung |
 | --- | --- |
 | `pascal run datei.pas [arg …]` | übersetzt und führt aus (Ziel wasip1 mit wazero, Dateizugriff im Arbeitsverzeichnis) |
-| `pascal build datei.pas` | erzeugt `datei.wasm`; `-target wasip1` (Standard) oder `wasi` (Alias), mit `-target win32` `datei.exe`, `-o` für den Namen |
+| `pascal build datei.pas` | erzeugt `datei.wasm` im aktuellen Verzeichnis (wie `go build`); `-target wasip1` (Standard) oder `wasi` (Alias), mit `-target win32` `datei.exe`; `-o` für den Namen, ohne `-target` bestimmt dessen Endung das Ziel (`.exe` = `win32`, `.wasm` = `wasip1`) |
 | `pascal check datei.pas` | prüft nur |
 | `pascal serve` | Compiler-Server: JSON-Anfragen zeilenweise auf stdin, Antworten auf stdout (siehe unten) |
 

@@ -88,11 +88,17 @@ func TestCLIRunAndBuild(t *testing.T) {
 	if code != 4 || stdout.String() != "Hallo\n" || stderr.Len() != 0 {
 		t.Errorf("run = %d, stdout %q, stderr %q", code, stdout.String(), stderr.String())
 	}
+	// die Ausgabe landet wie bei go build im aktuellen Verzeichnis
+	work := t.TempDir()
+	t.Chdir(work)
 	code = run(context.Background(), []string{"build", prog}, strings.NewReader(""), &stdout, &stderr)
 	if code != 0 {
 		t.Fatalf("build = %d: %s", code, stderr.String())
 	}
-	wasm, err := os.ReadFile(filepath.Join(dir, "gruss.wasm"))
+	if _, err := os.Stat(filepath.Join(dir, "gruss.wasm")); err == nil {
+		t.Error("gruss.wasm neben der Quelle statt im aktuellen Verzeichnis")
+	}
+	wasm, err := os.ReadFile(filepath.Join(work, "gruss.wasm"))
 	if err != nil || len(wasm) < 8 || string(wasm[:4]) != "\x00asm" {
 		t.Errorf("gruss.wasm: %v, %d Bytes", err, len(wasm))
 	}
@@ -135,6 +141,7 @@ func TestBuildWin32(t *testing.T) {
 		t.Fatal(err)
 	}
 	var stdout, stderr bytes.Buffer
+	t.Chdir(dir)
 	if code := run(context.Background(), []string{"build", "-target", "win32", prog}, strings.NewReader(""), &stdout, &stderr); code != 0 {
 		t.Fatalf("build = %d, %s", code, stderr.String())
 	}
@@ -144,5 +151,36 @@ func TestBuildWin32(t *testing.T) {
 	}
 	if !bytes.HasPrefix(exe, []byte("MZ")) {
 		t.Errorf("p.exe beginnt mit %q", exe[:min(len(exe), 2)])
+	}
+}
+
+// Ohne -target bestimmt die Endung von -o das Ziel; -target hat Vorrang.
+func TestBuildTargetFromExt(t *testing.T) {
+	dir := t.TempDir()
+	prog := filepath.Join(dir, "p.pas")
+	if err := os.WriteFile(prog, []byte("program P; begin end.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		args []string
+		want string // Anfang der Datei
+	}{
+		{[]string{"-o", "a.exe"}, "MZ"},
+		{[]string{"-o", "b.EXE"}, "MZ"},
+		{[]string{"-o", "c.wasm"}, "\x00asm"},
+		{[]string{"-o", "d.bin"}, "\x00asm"},
+		{[]string{"-target", "wasip1", "-o", "e.exe"}, "\x00asm"},
+		{[]string{"-target", "win32", "-o", "f.wasm"}, "MZ"},
+	} {
+		out := filepath.Join(dir, tt.args[len(tt.args)-1])
+		args := append(append([]string{"build"}, tt.args[:len(tt.args)-1]...), out, prog)
+		var stdout, stderr bytes.Buffer
+		if code := run(context.Background(), args, strings.NewReader(""), &stdout, &stderr); code != 0 {
+			t.Fatalf("%v = %d: %s", tt.args, code, stderr.String())
+		}
+		data, err := os.ReadFile(out)
+		if err != nil || !bytes.HasPrefix(data, []byte(tt.want)) {
+			t.Errorf("%v: %v, Anfang %q", tt.args, err, data[:min(len(data), 4)])
+		}
 	}
 }
