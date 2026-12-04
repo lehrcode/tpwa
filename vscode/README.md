@@ -17,7 +17,7 @@ Zum Packen wird `vsce` (npm) gebraucht:
 ```bash
 cd vscode
 npm install -g @vscode/vsce
-vsce package          # erzeugt tpwa-pascal-0.9.0.vsix
+vsce package          # erzeugt tpwa-pascal-0.9.1.vsix
 ```
 
 Im VS Code dann „Extensions“ → „…“ → „Aus VSIX installieren …“ und die
