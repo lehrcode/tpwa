@@ -119,7 +119,7 @@ pascal run mittel.pas
 
 Weitere Optionen: `-I pfad` (Units und Include-Dateien), `-D symbol`
 (`{$DEFINE}`), `-stack n` (Schatten-Stack in Byte), `-nolines` (ohne
-Zeilentabelle). Fehler erscheinen wie in Turbo Pascal, etwa
+Zeilentabelle), `-noopt` (ohne IR-Optimierung, siehe Etappe 32). Fehler erscheinen wie in Turbo Pascal, etwa
 `mittel.pas(15,5): Error 85: ";" expected` für ein fehlendes Semikolon in
 Zeile 14 oder `Runtime error 200 at mittel.pas(23) in Mittelwert`, wenn die
 Abfrage `Anzahl > 0` fehlte und durch 0 geteilt würde.
@@ -231,7 +231,7 @@ echo '{"id": 1, "files": {"p.pas": "program P; begin WriteLn(6 * 7) end."}}' | p
 
 Anfrage: `files` (Dateiname → Quelltext, Pflicht), `binaryFiles` (Dateiname →
 Inhalt in Base64, etwa `.res`/`.ico` für `{$R}`/`{$ICON}`), `main` (nötig bei mehreren
-Dateien), `target` (`"wasip1"`, `"wasi"` oder `"win32"`), `defines`, `stack`, `limits` (die
+Dateien), `target` (`"wasip1"`, `"wasi"` oder `"win32"`), `defines`, `stack`, `noOptimize`, `limits` (die
 Felder von `compiler.Limits` in camelCase, etwa `{"maxDepth": 100}`) und
 optional `id`, die die Antwort unverändert enthält. Antwort: `wasm`
 (base64; beim Ziel `win32` `exe`) oder `kind` mit `error`; bei `"kind": "source"` zusätzlich `file`,

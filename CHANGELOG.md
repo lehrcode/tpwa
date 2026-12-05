@@ -12,6 +12,25 @@ ausdrücklich genannt. Einzelheiten zu jeder Änderung stehen in
 
 ## [Unreleased]
 
+### Hinzugefügt
+
+- Erste Optimierungen auf der IR (Etappe 32): Konstantenfaltung und
+  -ausbreitung über den Kontrollflussgraphen jeder Funktion, inklusive Faltung
+  von Verzweigungen mit konstanter Bedingung. Wirkt für beide Ziele (`wasip1`
+  und `win32`), da beide Backends dieselbe IR konsumieren. Abschaltbar mit
+  `pascal build/run -noopt`, in der Go-API mit `Options.NoOptimize`, im
+  Server-Protokoll mit `"noOptimize": true`. Operationen, die in WASM einen
+  Trap auslösen (Division durch 0, `FToInt` außerhalb des Bereichs), werden
+  nicht gefaltet.
+- Etappe 32b: algebraische Identitäten und Stärkereduzierung
+  (`x*2^k` → `shl`, `x div 1` → `x`, `x mod 1` → 0, vorzeichenloses
+  `divu 2^k` → `shr`), Entfernen toter `Set`-Anweisungen auf lokalen
+  Variablen und nicht erreichbarer Blöcke.
+- Etappe 32c: Common Subexpression Elimination (Value-Numbering über den CFG,
+  `compiler/internal/opt/cse.go`): gleiche Ausdrücke werden nur einmal
+  berechnet. Invalidation bei `Set` (betroffene Variable), bei Speicherzugriff
+  und Aufrufen (Loads, HeapBase/MemSize, Addressed-/Globale Variablen).
+
 ## [0.9.1] - 2026-12-04
 
 ### Geändert
