@@ -3257,6 +3257,18 @@ Backends laufen. PLAN.md sagte bisher „Es gibt keine Optimierungen“.
 - **Wiring:** Aufruf in `compiler.Compile` nach `analysis.Prune`, vor dem
   Backend. Abschaltbar: `Options.NoOptimize`, CLI `-noopt` (build/run),
   `"noOptimize": true` im Server-Protokoll (`compilereq`).
+- **Etappe 32b:** `reduceBin` mit Identitäten/Stärkereduzierung in `foldBin`
+  (konstante Operanden falten zuerst, sonst Reduktion; `x*2^k` → `shl`,
+  `divu 2^k` → `shr`, `x div 1`/`x*1`/`x+0` → `x`, `x mod 1` → 0; vorzeichen-
+  behaftetes `div 2^k` bewusst nicht, da die IR nur logisches `shr` kennt).
+  `dce` entfernt `Set`s auf Variablen, die in der Funktion nirgends gelesen
+  werden – nur echte Locals (`localTo`: Owner = f, nicht Addressed, nicht
+  Global/Indirect), denn Globale wie `Done`/`ExitCode` werden von anderen
+  Funktionen gelesen; `Trap.CodeVar` und `f.Result` gelten als gelesen.
+  `pruneBlocks` entfernt nach der Branch-Faltung nicht erreichbare Blöcke.
+  Zwei Regressionen wurden über `TestPrograms`/`TestForceFrame` gefunden und
+  gefixt: DCE darf keine globalen/fremden Variablen entfernen, und
+  `Trap.CodeVar` ist ein Lesezugriff.
 - **Tests:** Unit-Tests in `opt` (Faltung, Ausbreitung, Branch-Faltung,
   Division durch 0, MinInt/-1, Shifts, Vergleiche, Schleifen-NAC, Ext8/FToInt/
   Sqrt, FToInt außerhalb des Bereichs, Addressed-Variablen); dazu der gesamte

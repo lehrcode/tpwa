@@ -313,7 +313,7 @@ festgelegt wurde, gilt weiter, soweit die Abschnitte oben oder
 | 29 | `LongBool` und kleine Sprachmittel aus TP 7 und Delphi | 0.9.0 |
 | 30 | Ressourcen in der `.exe`: `{$R}`, `{$ICON}`, `{$MANIFEST}`, `{$INCLUDE}` | 0.9.0 |
 | 31 | Bibliotheken mit `library` und `exports` | geplant |
-| 32 | Erste Optimierungen: Konstantenfaltung und -ausbreitung auf der IR | Unreleased |
+| 32 | Erste Optimierungen auf der IR: Konstantenfaltung/-ausbreitung (32a), Identitäten, Stärkereduzierung, DCE (32b) | Unreleased |
 
 ### Etappen 23–26: Natives Ziel `win32` (x86-32, PE) ✅
 

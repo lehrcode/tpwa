@@ -1,6 +1,8 @@
 // Package opt wendet Optimierungen auf der IR an (Etappe 32): Konstanten-
 // faltung und -ausbreitung \u00fcber den Kontrollflussgraphen jeder Funktion,
-// dazu Faltung von Verzweigungen mit konstanter Bedingung. Der Pass arbeitet
+// dazu Faltung von Verzweigungen mit konstanter Bedingung, algebraische
+// Identitäten und Stärkereduzierung (Etappe 32b), Entfernen toter
+// Set-Anweisungen und toter Blöcke. Der Pass arbeitet
 // nach dem Lowering und vor der Codegenerierung, wirkt also f\u00fcr beide Ziele
 // (wasip1 und win32) gleich.
 //
@@ -31,7 +33,132 @@ func Optimize(m *ir.Module) {
 			continue
 		}
 		foldFunc(f)
+		dce(f)
+		pruneBlocks(f)
 	}
+}
+
+// dce entfernt Set-Anweisungen, deren Variable in der Funktion nirgends
+// gelesen wird (Get oder Addr; das Ergebnis f.Result gilt als gelesen).
+// Ausdrücke sind seiteneffektfrei, das Entfernen ist daher sicher. Läuft bis
+// zum Fixpunkt, weil ein entferntes Set ein weiteres Get eliminieren kann.
+func dce(f *ir.Func) {
+	for changed := true; changed; {
+		changed = false
+		read := map[*ir.Var]bool{}
+		if f.Result != nil {
+			read[f.Result] = true
+		}
+		var walk func(e ir.Expr)
+		walk = func(e ir.Expr) {
+			switch v := e.(type) {
+			case ir.Get:
+				read[v.Var] = true
+			case ir.Addr:
+				read[v.Var] = true
+			case ir.Bin:
+				walk(v.X)
+				walk(v.Y)
+			case ir.Un:
+				walk(v.X)
+			case ir.Load:
+				walk(v.Addr)
+			case ir.SetCmp:
+				walk(v.A)
+				walk(v.B)
+			}
+		}
+		for _, b := range f.Blocks {
+			for _, in := range b.Instrs {
+				switch s := in.(type) {
+				case ir.Set:
+					walk(s.Val)
+				case ir.Store:
+					walk(s.Addr)
+					walk(s.Val)
+				case ir.Copy:
+					walk(s.Dst)
+					walk(s.Src)
+					walk(s.N)
+				case ir.Fill:
+					walk(s.Dst)
+					walk(s.Val)
+					walk(s.N)
+				case ir.SetOp:
+					walk(s.Dst)
+					walk(s.A)
+					walk(s.B)
+				case ir.Grow:
+					walk(s.Pages)
+				case ir.Call:
+					for _, a := range s.Args {
+						walk(a)
+					}
+				case ir.CallIndirect:
+					walk(s.Index)
+					for _, a := range s.Args {
+						walk(a)
+					}
+				case ir.HostCall:
+					for _, a := range s.Args {
+						walk(a)
+					}
+				}
+			}
+			switch t := b.Term.(type) {
+			case ir.Branch:
+				walk(t.Cond)
+			case ir.Trap:
+				if t.CodeVar != nil {
+					read[t.CodeVar] = true
+				}
+			}
+		}
+		for _, b := range f.Blocks {
+			keep := b.Instrs[:0]
+			for _, in := range b.Instrs {
+				if s, ok := in.(ir.Set); ok && !read[s.Var] && localTo(f, s.Var) {
+					changed = true
+					continue
+				}
+				keep = append(keep, in)
+			}
+			b.Instrs = keep
+		}
+	}
+}
+
+// localTo berichtet, ob v eine echte Local der Funktion f ist: dort liegen
+// nur Variablen, die außer über Get/Set in f nicht erreichbar sind (Globale
+// und Addressed werden von anderen Funktionen bzw. über Zeiger gelesen).
+func localTo(f *ir.Func, v *ir.Var) bool {
+	return v != nil && v.Owner == f && !v.Addressed &&
+		v.Storage != ir.Global && v.Storage != ir.Indirect
+}
+
+// pruneBlocks entfernt Blöcke, die vom Entry aus nicht erreichbar sind (nach
+// der Branch-Faltung können welche übrig bleiben).
+func pruneBlocks(f *ir.Func) {
+	reach := map[*ir.Block]bool{}
+	work := []*ir.Block{f.Entry}
+	reach[f.Entry] = true
+	for len(work) > 0 {
+		b := work[len(work)-1]
+		work = work[:len(work)-1]
+		for _, s := range b.Succs() {
+			if !reach[s] {
+				reach[s] = true
+				work = append(work, s)
+			}
+		}
+	}
+	blocks := f.Blocks[:0]
+	for _, b := range f.Blocks {
+		if reach[b] {
+			blocks = append(blocks, b)
+		}
+	}
+	f.Blocks = blocks
 }
 
 // env ist der bekannte konstante Zustand am Anfang eines Blocks: consts h\u00e4lt
@@ -276,8 +403,104 @@ func foldExpr(f *ir.Func, e *env, x ir.Expr) ir.Expr {
 	return x
 }
 
-// foldBin faltet einen zweistelligen Operator mit konstanten Operanden.
+// pow2k liefert k, wenn v eine Zweierpotenz 2^k ist (v > 0), sonst -1.
+func pow2k(v int64) int {
+	if v <= 0 || v&(v-1) != 0 {
+		return -1
+	}
+	k := 0
+	for 1<<k < v {
+		k++
+	}
+	return k
+}
+
+// reduceBin wendet algebraische Identitäten und Stärkereduzierung an
+// (x*1 = x, x+0 = x, x*2^k = x shl k, divu 2^k = shr, ...). Liefert false,
+// wenn keine Regel greift.
+func reduceBin(op ir.Op, x, y ir.Expr) (ir.Expr, bool) {
+	b, ok := y.(ir.IntConst)
+	if !ok {
+		// kommutative Fälle mit konstantem x: x*2^k, x*1
+		if a, ok := x.(ir.IntConst); ok {
+			switch op {
+			case ir.MulI:
+				if k := pow2k(int64(a.V)); k >= 0 {
+					return ir.Bin{Op: ir.ShlI, X: y, Y: ir.IntConst{V: int32(k)}}, true
+				}
+				if a.V == 1 {
+					return y, true
+				}
+			}
+		}
+		return nil, false
+	}
+	switch op {
+	case ir.AddI, ir.OrI, ir.XorI:
+		if b.V == 0 {
+			return x, true
+		}
+	case ir.SubI:
+		if b.V == 0 {
+			return x, true
+		}
+	case ir.AndI:
+		if b.V == 0 {
+			return ir.IntConst{V: 0}, true
+		}
+		if b.V == -1 {
+			return x, true
+		}
+	case ir.MulI:
+		if b.V == 0 {
+			return ir.IntConst{V: 0}, true
+		}
+		if b.V == 1 {
+			return x, true
+		}
+		if k := pow2k(int64(b.V)); k >= 0 {
+			return ir.Bin{Op: ir.ShlI, X: x, Y: ir.IntConst{V: int32(k)}}, true
+		}
+	case ir.DivI, ir.DivL:
+		if b.V == 1 {
+			return x, true
+		}
+	case ir.DivU:
+		if b.V == 1 {
+			return x, true
+		}
+		if k := pow2k(int64(b.V)); k >= 0 { // vorzeichenlos: shr korrekt
+			return ir.Bin{Op: ir.ShrI, X: x, Y: ir.IntConst{V: int32(k)}}, true
+		}
+	case ir.RemI, ir.RemL, ir.RemU:
+		if b.V == 1 {
+			return ir.IntConst{V: 0}, true
+		}
+	case ir.MulL:
+		if b.V == 1 {
+			return x, true
+		}
+		if k := pow2k(int64(b.V)); k >= 0 {
+			return ir.Bin{Op: ir.ShlL, X: x, Y: ir.IntConst{V: int32(k)}}, true
+		}
+	}
+	return nil, false
+}
+
+// foldBin faltet einen zweistelligen Operator: erst Identitäten/Stärkereduzierung,
+// dann Faltung konstanter Operanden.
 func foldBin(op ir.Op, x, y ir.Expr) (ir.Expr, bool) {
+	// Sind beide Operanden konstant, zuerst falten (5*4 = 20, nicht shl);
+	// sonst Identitäten/Stärkereduzierung.
+	if _, ok := constOf(x); !ok {
+		if r, ok := reduceBin(op, x, y); ok {
+			return r, true
+		}
+	} else if _, ok := constOf(y); !ok {
+		if r, ok := reduceBin(op, x, y); ok {
+			return r, true
+		}
+	}
 	switch a := x.(type) {
 	case ir.IntConst:
 		b, ok := y.(ir.IntConst)

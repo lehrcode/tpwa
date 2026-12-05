@@ -22,6 +22,10 @@ ausdrücklich genannt. Einzelheiten zu jeder Änderung stehen in
   Server-Protokoll mit `"noOptimize": true`. Operationen, die in WASM einen
   Trap auslösen (Division durch 0, `FToInt` außerhalb des Bereichs), werden
   nicht gefaltet.
+- Etappe 32b: algebraische Identitäten und Stärkereduzierung
+  (`x*2^k` → `shl`, `x div 1` → `x`, `x mod 1` → 0, vorzeichenloses
+  `divu 2^k` → `shr`), Entfernen toter `Set`-Anweisungen auf lokalen
+  Variablen und nicht erreichbarer Blöcke.
 
 ## [0.9.1] - 2026-12-04
 
