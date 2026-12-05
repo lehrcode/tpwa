@@ -1,0 +1,153 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { formatPascal, formatPascalRange } = require('../src/formatter');
+const { tokenize } = require('../src/lexer');
+
+test('formatiert Einrückung, Operatoren, Kommas, Doppelpunkte und Schlüsselwörter', () => {
+  const input = [
+    'PROGRAM   Demo;',
+    'TYPE',
+    'TPoint=RECORD',
+    'X,Y:INTEGER;',
+    'END;',
+    'VAR',
+    'P:^TPoint;',
+    'A:ARRAY[0..10]OF BYTE;',
+    'PROCEDURE Test(X,Y:Integer);',
+    'BEGIN',
+    'IF(X>0)AND(Y<>-1)THEN',
+    'BEGIN',
+    'X:=X+Y*2;',
+    'Write(X:5:2);',
+    'END',
+    'ELSE',
+    'X:=-Y;',
+    'END;',
+    'BEGIN',
+    'Test(1,2)',
+    'END.',
+  ].join('\n');
+
+  const expected = [
+    'program Demo;',
+    'type',
+    '  TPoint = record',
+    '    X, Y: INTEGER;',
+    '  end;',
+    'var',
+    '  P: ^TPoint;',
+    '  A: array[0..10] of BYTE;',
+    'procedure Test(X, Y: Integer);',
+    'begin',
+    '  if (X > 0) and (Y <> -1) then',
+    '  begin',
+    '    X := X + Y * 2;',
+    '    Write(X:5:2);',
+    '  end',
+    '  else',
+    '    X := -Y;',
+    'end;',
+    'begin',
+    '  Test(1, 2)',
+    'end.',
+    '',
+  ].join('\n');
+
+  const out = formatPascal(input);
+  assert.equal(out, expected);
+  assert.equal(formatPascal(out), expected);
+});
+
+test('bewahrt Strings, Zeichenverkettungen, Kommentare und Direktiven unverändert', () => {
+  const input = [
+    'const',
+    "  Filter: PWideChar = 'Text (*.txt)'#0'*.txt'#0;",
+    'var',
+    '  A: Integer;   { ausgerichteter Kommentar }',
+    '  B: Integer;   { zweiter Kommentar }',
+    '{$IFDEF WIN32}',
+    '  C: Integer;',
+    '{$ENDIF}',
+    '',
+  ].join('\n');
+
+  assert.equal(formatPascal(input), input);
+});
+
+test('respektiert Optionen (lowercaseKeywords: false, spaceAroundOperators: false, indentSize: 4)', () => {
+  const input = ['BEGIN', 'X:=1+2;', 'END.', ''].join('\n');
+
+  const keepCase = formatPascal(input, { lowercaseKeywords: false });
+  assert.equal(keepCase, ['BEGIN', '  X := 1 + 2;', 'END.', ''].join('\n'));
+
+  const keepSpacing = formatPascal(input, { spaceAroundOperators: false, indentSize: 4 });
+  assert.equal(keepSpacing, ['begin', '    X:=1+2;', 'end.', ''].join('\n'));
+});
+
+test('formatPascalRange formatiert nur den gewählten Ausschnitt im vollen Kontext', () => {
+  const input = [
+    'procedure Foo;',
+    'begin',
+    'if A>0 then',
+    'begin',
+    'X:=1+2;',
+    'Y:=3+4;',
+    'end;',
+    'end;',
+  ].join('\n');
+
+  // Nur Zeile 4 (`X:=1+2;`) selektiert – Kontext erfordert 4 Leerzeichen Einrückung!
+  const res = formatPascalRange(input, 4, 4);
+  assert.equal(res.startLine, 4);
+  assert.equal(res.endLine, 4);
+  assert.equal(res.formattedText, '    X := 1 + 2;');
+});
+
+test('formatiert alle realen Pascal-Dateien des Repos idempotent und ohne Abweichung', () => {
+  const repoRoot = path.resolve(__dirname, '..', '..');
+  const files = [
+    'demos/fenster.pas',
+    'demos/notepad.pas',
+    'rtl/crt.pas',
+    'rtl/dos.pas',
+    'rtl/strings.pas',
+    'rtl/widestrutils.pas',
+    'rtl/system.pas',
+    'rtl/win32/windows.pas',
+    'testdata/etappe22/figuren.pas',
+    'testdata/etappe22/geom.pas',
+  ];
+
+  for (const rel of files) {
+    const src = fs.readFileSync(path.join(repoRoot, rel), 'utf8');
+    const formatted = formatPascal(src);
+    assert.equal(formatted, src, `${rel} sollte unverändert bleiben`);
+    assert.equal(formatPascal(formatted), formatted, `${rel} muss idempotent sein`);
+  }
+});
+
+test('stellt Einrückung nach vollständigem Entfernen exakt wieder her', () => {
+  const repoRoot = path.resolve(__dirname, '..', '..');
+  for (const rel of ['demos/fenster.pas', 'demos/notepad.pas', 'rtl/crt.pas', 'testdata/etappe22/geom.pas']) {
+    const src = fs.readFileSync(path.join(repoRoot, rel), 'utf8');
+    const tokens = tokenize(src);
+    const commentContLines = new Set();
+    for (const tok of tokens) {
+      if (tok.kind === 'comment' && tok.endLine > tok.line) {
+        for (let ln = tok.line + 1; ln <= tok.endLine; ln++) {
+          commentContLines.add(ln);
+        }
+      }
+    }
+    const eol = src.includes('\r\n') ? '\r\n' : '\n';
+    const scrambled = src
+      .split(/\r\n|\r|\n/)
+      .map((line, idx) => (commentContLines.has(idx) ? line : line.replace(/^[ \t]+/, '')))
+      .join(eol);
+    assert.equal(formatPascal(scrambled), src, `${rel} nach Entfernen der Einrückung`);
+  }
+});

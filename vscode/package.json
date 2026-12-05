@@ -1,7 +1,7 @@
 {
   "name": "tpwa",
   "displayName": "Turbo Pascal WebAssembly",
-  "description": "Syntax-Highlighting für den Pascal-Dialekt von Turbo Pascal WebAssembly (TPWA): Turbo Pascal 5.0 mit Units, Direktiven und den Erweiterungen des Projekts",
+  "description": "Syntax-Highlighting, Code-Folding und Formatierung für den Pascal-Dialekt von Turbo Pascal WebAssembly (TPWA): Turbo Pascal 6.0 mit Units, Objekten, Direktiven und den Erweiterungen des Projekts",
   "version": "0.9.0",
   "publisher": "lehrcode",
   "license": "MIT",
@@ -23,7 +23,12 @@
     "vscode": "^1.75.0"
   },
   "categories": [
-    "Programming Languages"
+    "Programming Languages",
+    "Formatters"
+  ],
+  "main": "./src/extension.js",
+  "activationEvents": [
+    "onLanguage:tpwa-pascal"
   ],
   "contributes": {
     "languages": [
@@ -34,7 +39,8 @@
           "Pascal"
         ],
         "extensions": [
-          ".pas"
+          ".pas",
+          ".inc"
         ],
         "configuration": "./language-configuration.json"
       }
@@ -45,13 +51,47 @@
         "scopeName": "source.pascal.tpwa",
         "path": "./syntaxes/tpwa-pascal.tmLanguage.json"
       }
-    ]
+    ],
+    "commands": [
+      {
+        "command": "tpwa.formatDocument",
+        "title": "TPWA Pascal: Code formatieren"
+      }
+    ],
+    "configuration": {
+      "title": "TPWA Pascal",
+      "properties": {
+        "tpwa.format.lowercaseKeywords": {
+          "type": "boolean",
+          "default": true,
+          "description": "Reservierte Pascal-Schlüsselwörter beim Formatieren kleinschreiben (z. B. BEGIN → begin)."
+        },
+        "tpwa.format.spaceAroundOperators": {
+          "type": "boolean",
+          "default": true,
+          "description": "Leerzeichen um Operatoren, nach Kommas und Doppelpunkten beim Formatieren vereinheitlichen."
+        },
+        "tpwa.format.trimTrailingWhitespace": {
+          "type": "boolean",
+          "default": true,
+          "description": "Nachgestellte Leerzeichen am Zeilenende beim Formatieren entfernen."
+        },
+        "tpwa.format.insertFinalNewline": {
+          "type": "boolean",
+          "default": true,
+          "description": "Abschließenden Zeilenumbruch am Dateiende sicherstellen."
+        }
+      }
+    },
+    "configurationDefaults": {
+      "[tpwa-pascal]": {
+        "editor.tabSize": 2,
+        "editor.insertSpaces": true
+      }
+    }
   },
   "scripts": {
-    "package": "vsce package"
-  },
-  "devDependencies": {
-    "@vscode/vsce": "^3.6.0",
-    "vscode-textmate": "^9.2.0"
+    "test": "node --test test/*.test.js",
+    "package": "npx --yes @vscode/vsce package --no-dependencies"
   }
 }
