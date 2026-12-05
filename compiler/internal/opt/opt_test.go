@@ -269,3 +269,91 @@ func TestPruneBlocks(t *testing.T) {
 		t.Fatalf("pruneBlocks: Blocks = %v", f.Blocks)
 	}
 }
+
+// TestCSE: gleicher Ausdruck zweimal -> zweite Zuweisung liest die erste Variable.
+func TestCSE(t *testing.T) {
+	f := newFunc("f")
+	a := newVar(f, "a", ir.I32)
+	b := newVar(f, "b", ir.I32)
+	s1 := newVar(f, "s1", ir.I32)
+	s2 := newVar(f, "s2", ir.I32)
+	res := newVar(f, "res", ir.I32)
+	set(f.Entry, s1, ir.Bin{Op: ir.AddI, X: ir.Get{Var: a}, Y: ir.Get{Var: b}})
+	set(f.Entry, s2, ir.Bin{Op: ir.AddI, X: ir.Get{Var: a}, Y: ir.Get{Var: b}})
+	set(f.Entry, res, ir.Bin{Op: ir.MulI, X: ir.Get{Var: s1}, Y: ir.Get{Var: s2}})
+	f.Result = res
+	f.Entry.Term = ir.Return{}
+
+	Optimize(&ir.Module{Funcs: []*ir.Func{f}})
+
+	getS1 := ir.Get{Var: s1}
+	if got := setVal(t, f, 1); got != getS1 {
+		t.Errorf("s2: got %s, want %s", got, getS1)
+	}
+}
+
+// TestCSEInvalidatedBySet: nach a := ... darf a+b nicht mehr aus s1 kommen.
+func TestCSEInvalidatedBySet(t *testing.T) {
+	f := newFunc("f")
+	a := newVar(f, "a", ir.I32)
+	b := newVar(f, "b", ir.I32)
+	s1 := newVar(f, "s1", ir.I32)
+	s2 := newVar(f, "s2", ir.I32)
+	res := newVar(f, "res", ir.I32)
+	set(f.Entry, s1, ir.Bin{Op: ir.AddI, X: ir.Get{Var: a}, Y: ir.Get{Var: b}})
+	set(f.Entry, a, ir.IntConst{V: 1})
+	set(f.Entry, s2, ir.Bin{Op: ir.AddI, X: ir.Get{Var: a}, Y: ir.Get{Var: b}})
+	set(f.Entry, res, ir.Bin{Op: ir.AddI, X: ir.Get{Var: s1}, Y: ir.Get{Var: s2}})
+	f.Result = res
+	f.Entry.Term = ir.Return{}
+
+	Optimize(&ir.Module{Funcs: []*ir.Func{f}})
+
+	if got := setVal(t, f, 2); got == (ir.Get{Var: s1}) {
+		t.Errorf("s2 wurde trotz neuem a aus s1 übernommen: %s", got)
+	}
+}
+
+// TestCSEInvalidatedByStore: nach einem Store darf ein Load nicht übernommen werden.
+func TestCSEInvalidatedByStore(t *testing.T) {
+	f := newFunc("f")
+	p := newVar(f, "p", ir.I32)
+	p.Addressed = true
+	t1 := newVar(f, "t1", ir.I32)
+	t2 := newVar(f, "t2", ir.I32)
+	res := newVar(f, "res", ir.I32)
+	l := ir.Load{Addr: ir.Addr{Var: p}, Mem: ir.MemI32}
+	set(f.Entry, t1, l)
+	f.Entry.Instrs = append(f.Entry.Instrs, ir.Store{Addr: ir.Addr{Var: p}, Mem: ir.MemI32, Val: ir.IntConst{V: 9}})
+	set(f.Entry, t2, l)
+	set(f.Entry, res, ir.Bin{Op: ir.AddI, X: ir.Get{Var: t1}, Y: ir.Get{Var: t2}})
+	f.Result = res
+	f.Entry.Term = ir.Return{}
+
+	Optimize(&ir.Module{Funcs: []*ir.Func{f}})
+
+	got := f.Entry.Instrs[2].(ir.Set).Val
+	if _, ok := got.(ir.Load); !ok {
+		t.Errorf("t2 nach Store: got %s, want Load (nicht Get t1)", got)
+	}
+}
+
+// TestCSESelfAssign: N := N+1 darf nicht zu N := N werden (Regression:
+// Eintrag nach Invalidation registriert, Schlüssel kollidiert mit neuem N).
+func TestCSESelfAssign(t *testing.T) {
+	f := newFunc("f")
+	n := newVar(f, "n", ir.I32)
+	res := newVar(f, "res", ir.I32)
+	set(f.Entry, n, ir.Bin{Op: ir.AddI, X: ir.Get{Var: n}, Y: ir.IntConst{V: 1}})
+	set(f.Entry, n, ir.Bin{Op: ir.AddI, X: ir.Get{Var: n}, Y: ir.IntConst{V: 1}})
+	set(f.Entry, res, ir.Get{Var: n})
+	f.Result = res
+	f.Entry.Term = ir.Return{}
+
+	Optimize(&ir.Module{Funcs: []*ir.Func{f}})
+
+	add := ir.Bin{Op: ir.AddI, X: ir.Get{Var: n}, Y: ir.IntConst{V: 1}}
+	if got := setVal(t, f, 1); got != add {
+		t.Errorf("zweites n := n+1: got %s, want %s", got, add)
+	}
+}

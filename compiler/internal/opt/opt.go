@@ -33,6 +33,7 @@ func Optimize(m *ir.Module) {
 			continue
 		}
 		foldFunc(f)
+		cse(f)
 		dce(f)
 		pruneBlocks(f)
 	}

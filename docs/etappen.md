@@ -3269,6 +3269,17 @@ Backends laufen. PLAN.md sagte bisher „Es gibt keine Optimierungen“.
   Zwei Regressionen wurden über `TestPrograms`/`TestForceFrame` gefunden und
   gefixt: DCE darf keine globalen/fremden Variablen entfernen, und
   `Trap.CodeVar` ist ein Lesezugriff.
+- **Etappe 32c (CSE):** `cse.go` macht Value-Numbering über den CFG: avail bildet
+  einen kanonischen Ausdrucksschlüssel (Variablen über Identität, nicht Name) auf
+  die Variable ab, die den Wert hält; zweiphasig wie foldFunc. Registriert werden
+  nur Bin/Un/Load/SetCmp. Invalidation: `Set` invalidiert die Zielvariable (und
+  alles, was sie nennt); Store/Copy/Fill/SetOp/Grow invalidieren speicherabhängige
+  Ausdrücke (Load/SetCmp/HeapBase/MemSize) und Addressed-/Global-Variablen; Aufrufe
+  zusätzlich alles mit Adresszugriff. **Regression gefixt:** `N := N+1` wurde zu
+  `N := N` verschmolzen, weil der Eintrag nach der Invalidation registriert wurde
+  und der Schlüssel danach die neue Variable meinte – jetzt wird erst substituiert,
+  dann invalidiert, und Ausdrücke, die die Zielvariable selbst nennen, werden nicht
+  registriert (Test `TestCSESelfAssign`, gefunden über `etappe25/pwidechar`).
 - **Tests:** Unit-Tests in `opt` (Faltung, Ausbreitung, Branch-Faltung,
   Division durch 0, MinInt/-1, Shifts, Vergleiche, Schleifen-NAC, Ext8/FToInt/
   Sqrt, FToInt außerhalb des Bereichs, Addressed-Variablen); dazu der gesamte

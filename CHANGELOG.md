@@ -26,6 +26,10 @@ ausdrücklich genannt. Einzelheiten zu jeder Änderung stehen in
   (`x*2^k` → `shl`, `x div 1` → `x`, `x mod 1` → 0, vorzeichenloses
   `divu 2^k` → `shr`), Entfernen toter `Set`-Anweisungen auf lokalen
   Variablen und nicht erreichbarer Blöcke.
+- Etappe 32c: Common Subexpression Elimination (Value-Numbering über den CFG,
+  `compiler/internal/opt/cse.go`): gleiche Ausdrücke werden nur einmal
+  berechnet. Invalidation bei `Set` (betroffene Variable), bei Speicherzugriff
+  und Aufrufen (Loads, HeapBase/MemSize, Addressed-/Globale Variablen).
 
 ## [0.9.1] - 2026-12-04
 
