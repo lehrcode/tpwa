@@ -112,7 +112,7 @@ var
   Liste: array[1..3] of PFigur;
   I: Integer;
   K: PKreis;
-  Vorher: LongInt;
+  Vorher: SizeInt;
 begin
   Vorher := MemAvail;
   New(Liste[1], Init(1, 2));

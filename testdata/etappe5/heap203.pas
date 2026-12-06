@@ -4,5 +4,5 @@ var
 begin
   GetMem(p, 1000);
   WriteLn('1000 Bytes ok');
-  GetMem(p, 2147000000)
+  GetMem(p, $FFFF0000)
 end.

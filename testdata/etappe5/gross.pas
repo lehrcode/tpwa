@@ -9,7 +9,7 @@ var
   Block: ^Byte;
   i: LongInt;
   Summe: LongInt;
-  Vorher: LongInt;
+  Vorher: SizeInt;
 begin
   WriteLn(SizeOf(Feld));
   for i := 1 to 30000 do Feld[i] := i;

@@ -37,7 +37,7 @@ var
   P: PKonto;
   S: PSpar;
   K: TKonto;
-  Vorher: LongInt;
+  Vorher: SizeInt;
 begin
   Vorher := MemAvail;
   New(P, Init(100));
