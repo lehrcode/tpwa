@@ -7,7 +7,7 @@ type
   end;
 var
   Kopf: PKnoten;
-  Frei: SizeInt;
+  Frei: USize;
 
 procedure Einfuegen(var Kopf: PKnoten; w: Integer);
 var

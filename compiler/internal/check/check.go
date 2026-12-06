@@ -158,7 +158,7 @@ type Config struct {
 	MaxStaticData int64
 	// Ctx bricht die Prüfung ab (geprüft je Routine); nil = nie.
 	Ctx context.Context
-	// Layout ist das Ziel-Layout (Zeigergröße, SizeInt …); nil heißt Layout32.
+	// Layout ist das Ziel-Layout (Zeigergröße, USize …); nil heißt Layout32.
 	Layout *types.Layout
 }
 

@@ -365,9 +365,9 @@ func (c *checker) builtin(id *ast.Ident, b *types.Builtin, args []ast.Expr, rpar
 			c.fail(args[0].Pos(), source.ErrVarIdentExpected, "")
 		}
 		if o, ok := x.Type.(*types.Object); ok && o.HasVMT() && x.Mode != TypeExpr {
-			return val(c.layout.SizeInt) // tatsächliche Größe aus der VMT (Etappe 22)
+			return val(c.layout.USize) // tatsächliche Größe aus der VMT (Etappe 22)
 		}
-		return TypeAndValue{Mode: Constant, Type: c.layout.SizeInt, Val: types.IntVal(x.Type.Size())}
+		return TypeAndValue{Mode: Constant, Type: c.layout.USize, Val: types.IntVal(x.Type.Size())}
 	case BTypeOf:
 		count(1, 1)
 		x := c.exprOrType(args[0])
@@ -463,7 +463,7 @@ func (c *checker) builtin(id *ast.Ident, b *types.Builtin, args []ast.Expr, rpar
 		return val(types.Integer)
 	case BMemAvail, BMaxAvail:
 		count(0, 0)
-		return val(c.layout.SizeInt)
+		return val(c.layout.USize)
 
 	// ---------------------------------------------------------------- Intrinsics
 	case BMemGrow:
@@ -472,7 +472,7 @@ func (c *checker) builtin(id *ast.Ident, b *types.Builtin, args []ast.Expr, rpar
 		return val(c.layout.PtrDiff)
 	case BMemSize, BHeapBase:
 		count(0, 0)
-		return val(c.layout.SizeInt)
+		return val(c.layout.USize)
 	case BRunError:
 		count(1, 1)
 		c.intExpr(args[0])
@@ -512,7 +512,7 @@ func (c *checker) builtin(id *ast.Ident, b *types.Builtin, args []ast.Expr, rpar
 			}
 			return val(c.layout.PointerType)
 		case BOfs:
-			return val(c.layout.SizeInt)
+			return val(c.layout.USize)
 		}
 		// Seg ist immer 0 (PLAN.md, Adressfunktionen).
 		return TypeAndValue{Mode: Constant, Type: types.Word, Val: types.IntVal(0)}

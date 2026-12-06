@@ -63,7 +63,7 @@ const (
 	KWord
 	KLongWord // auch Cardinal (Etappe 27)
 	KInt64
-	KUInt64 // vorbereitet für 64-Bit-SizeInt (Layout64)
+	KUInt64 // vorbereitet für 64-Bit-USize (Layout64)
 	KReal
 	KSingle
 	KDouble
@@ -105,8 +105,8 @@ var (
 	LongWord = &Basic{Kind: KLongWord, name: "LongWord", size: 4, Lo: 0, Hi: MaxLongWord}
 	LongInt  = Integer // derselbe Typ unter zweitem Namen (Etappe 27)
 	Int64    = &Basic{Kind: KInt64, name: "Int64", size: 8, Lo: math.MinInt64, Hi: math.MaxInt64}
-	// UInt64 ist der 64-Bit-Typ für SizeInt in Layout64 (vorzeichenlos).
-	UInt64   = &Basic{Kind: KUInt64, name: "SizeInt", size: 8, Lo: 0, Hi: math.MaxInt64}
+	// UInt64 ist der 64-Bit-Typ für USize in Layout64 (vorzeichenlos).
+	UInt64   = &Basic{Kind: KUInt64, name: "USize", size: 8, Lo: 0, Hi: math.MaxInt64}
 	Real     = &Basic{Kind: KReal, name: "Real", size: 8}
 	Single   = &Basic{Kind: KSingle, name: "Single", size: 4}
 	Double   = &Basic{Kind: KDouble, name: "Double", size: 8}
@@ -132,7 +132,7 @@ const MaxStructSize = 1<<31 - 1
 type Layout struct {
 	PtrSize       int64    // Zeigergröße in Byte (4 oder 8)
 	PtrAlign      int64    // Zeigerausrichtung in Byte (4 oder 8)
-	SizeInt       *Basic   // vorzeichenloser Größentyp (32 Bit: LongWord; 64 Bit: UInt64)
+	USize         *Basic   // vorzeichenloser Größentyp (32 Bit: LongWord; 64 Bit: UInt64)
 	PtrDiff       *Basic   // vorzeichenbehafteter Zeigerabstand (32 Bit: LongInt; 64 Bit: Int64)
 	MaxStructSize int64    // größte erlaubte Struktur in Byte
 	FileRecSize   int64    // Größe von _TFileRec in rtl/system.pas
@@ -146,7 +146,7 @@ type Layout struct {
 var Layout32 = &Layout{
 	PtrSize:       4,
 	PtrAlign:      4,
-	SizeInt:       LongWord,
+	USize:         LongWord,
 	PtrDiff:       LongInt,
 	MaxStructSize: MaxStructSize,
 	FileRecSize:   FileRecSize,
@@ -165,7 +165,7 @@ var (
 var Layout64 = &Layout{
 	PtrSize:       8,
 	PtrAlign:      8,
-	SizeInt:       UInt64,
+	USize:         UInt64,
 	PtrDiff:       Int64,
 	MaxStructSize: MaxStructSize,
 	FileRecSize:   280,
@@ -785,7 +785,7 @@ func IsZeroCharArray(t Type) bool {
 // IsInt64 meldet Int64 (und Teilbereiche davon, die es nicht gibt).
 func IsInt64(t Type) bool { return Underlying(t) == Int64 }
 
-// IsUInt64 meldet den vorzeichenlosen 64-Bit-Typ (SizeInt in Layout64).
+// IsUInt64 meldet den vorzeichenlosen 64-Bit-Typ (USize in Layout64).
 func IsUInt64(t Type) bool { return Underlying(t) == UInt64 }
 
 // Is64BitInt meldet 64-Bit-Ganzzahltypen (Int64 und UInt64).

@@ -41,7 +41,7 @@ Standardroutinen oder `rtl/*.pas` mitpflegen. `docs/objekte.md` beschreibt die O
 | LongBool | `i32` | 4 Byte; ungleich 0 = `True`, beim Lesen auf 0/1 normalisiert (`fnState.expr`, Etappe 29) |
 | Integer, LongInt | `i32` | 4 Byte, −2³¹..2³¹−1 (`MaxInt` = 2147483647); seit Etappe 27 derselbe Typ (`types.LongInt == types.Integer`) |
 | LongWord, Cardinal | `i32` | 4 Byte, 0..2³²−1, Vergleiche/`div`/`mod` ohne Vorzeichen; Mischregeln in `check.IntDomain` (Etappe 27) |
-| SizeInt | `i32` (`i64` in `Layout64`) | plattformabhängiger, vorzeichenloser Größentyp (`LongWord` auf 32-Bit-Zielen, 8 Byte vorzeichenlos in `Layout64`); für `SizeOf`, `Ofs`, `MemAvail`, `MaxAvail` und Längen in der RTL |
+| USize | `i32` (`i64` in `Layout64`) | plattformabhängiger, vorzeichenloser Größentyp (`LongWord` auf 32-Bit-Zielen, 8 Byte vorzeichenlos in `Layout64`); für `SizeOf`, `Ofs`, `MemAvail`, `MaxAvail` und Längen in der RTL |
 | Int64 | `i64` | 8 Byte, −2⁶³..2⁶³−1; rechnet in 64 Bit, sobald ein Operand Int64 ist |
 | SmallInt, Word, WideChar | `i32` | 2 Byte; jede Zuweisung kürzt auf 16 Bit (`SmallInt` mit Vorzeichen) |
 | Aufzählungen, Teilbereiche | `i32` | 1 Byte, wenn alle Werte in 0..255 bzw. −128..127 passen, 2 Byte in 0..65535 bzw. −32768..32767, sonst 4 Byte |
@@ -87,7 +87,7 @@ Standardroutinen oder `rtl/*.pas` mitpflegen. `docs/objekte.md` beschreibt die O
 - **Prozedurale Typen (TP 5.0):** nur Routinen der obersten Ebene zuweisbar (sonst 143); der Tabellenindex steht
   schon in `ir` fest (`lowerer.tableIndex`, Ausdruck `ir.FuncRef`), in typisierten Konstanten und VMTs mit der Stelle in
   `Module.CodeRefs`; unter win32 werden daraus Code-Adressen. Routinen der Tabelle sind Wurzeln der Erreichbarkeit (`analysis`).
-- **Adressfunktionen:** `@x`/`Addr` = lineare Adresse (bei Routinen und Prozedurvariablen der Tabellenindex), `Ofs` als `SizeInt` (vorzeichenlos), `Seg` = 0, `Ptr(seg,ofs)` ignoriert `seg`,
+- **Adressfunktionen:** `@x`/`Addr` = lineare Adresse (bei Routinen und Prozedurvariablen der Tabellenindex), `Ofs` als `USize` (vorzeichenlos), `Seg` = 0, `Ptr(seg,ofs)` ignoriert `seg`,
   `CSeg`/`DSeg`/`SSeg`/`SPtr`/`PrefixSeg`/`FreePtr`/`FreeMin` sind Compilerfehler. Vordefinierte Zielsymbole: `WASIP1`/`CPU32` bzw. `WIN32`/`CPU32`/`CPUX86`; PE32 setzt `IMAGE_FILE_LARGE_ADDRESS_AWARE`.
 - **Laufzeitfehler:** `Runtime error NNN at datei.pas(zeile) in Prozedur` (nur Dateiname, ohne Verzeichnis); Traps über Name Section und Custom Section
   `tpwa.lines`; `-nolines` lässt beides weg. Nach dem Trap ruft der Host den Export `_exit(code, zeile)`

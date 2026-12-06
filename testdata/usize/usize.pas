@@ -1,38 +1,38 @@
-program SizeIntTest;
-{ Tests fuer SizeInt (vorzeichenloser Groessentyp), vorzeichenlose Adressen
-  (>= $80000000), Strings/WideStrUtils mit SizeInt sowie CPU32/CPUX86. }
+program USizeTest;
+{ Tests fuer USize (vorzeichenloser Groessentyp), vorzeichenlose Adressen
+  (>= $80000000), Strings/WideStrUtils mit USize sowie CPU32/CPUX86. }
 uses Strings, WideStrUtils;
 
 var
   X: LongInt;
-  S, Before, After: SizeInt;
+  S, Before, After: USize;
   P, Q, Buf: Pointer;
   PC1, PC2: PChar;
   CBuf: array[0..31] of Char;
   WBuf: array[0..31] of WideChar;
   I64: Int64;
 begin
-  { SizeInt-Grundlagen }
-  WriteLn(SizeOf(SizeInt) = SizeOf(Pointer), ' ', SizeOf(SizeInt));
-  WriteLn(Low(SizeInt), ' ', High(SizeInt) = $FFFFFFFF);
+  { USize-Grundlagen }
+  WriteLn(SizeOf(USize) = SizeOf(Pointer), ' ', SizeOf(USize));
+  WriteLn(Low(USize), ' ', High(USize) = $FFFFFFFF);
   S := SizeOf(X);
   WriteLn(S);
-  WriteLn(Ofs(X) = SizeInt(@X));
+  WriteLn(Ofs(X) = USize(@X));
 
   { Adressen >= $80000000 (vorzeichenlos) }
   P := Ptr(0, $80000000);
   Q := Ptr(0, $7FFFFFFF);
-  WriteLn(SizeInt(P) = $80000000, ' ', SizeInt(Q) = $7FFFFFFF);
+  WriteLn(USize(P) = $80000000, ' ', USize(Q) = $7FFFFFFF);
   I64 := Int64(P);
   WriteLn(I64);
   PC1 := PChar(P);
   PC2 := PChar(Q);
-  WriteLn(PC1 <> PC2, ' ', SizeInt(PC1) > SizeInt(PC2));
-  WriteLn(SizeInt(Ptr(0, $FFFF0000)) > SizeInt(PC1));
-  WriteLn(SizeInt(PC2 + 1) = $80000000);
+  WriteLn(PC1 <> PC2, ' ', USize(PC1) > USize(PC2));
+  WriteLn(USize(Ptr(0, $FFFF0000)) > USize(PC1));
+  WriteLn(USize(PC2 + 1) = $80000000);
   WriteLn(PChar(Ptr(0, $80000010)) - PC1, ' ', PC1 - PChar(Ptr(0, $80000010)));
 
-  { Heap mit SizeInt }
+  { Heap mit USize }
   Before := MemAvail;
   GetMem(Buf, 1024);
   After := MemAvail;
@@ -40,8 +40,8 @@ begin
   FreeMem(Buf, 1024);
   WriteLn(MemAvail = Before, ' ', MaxAvail > 100000000);
 
-  { Strings & WideStrUtils mit SizeInt }
-  StrLCopy(CBuf, 'Hallo, SizeInt!', 31);
+  { Strings & WideStrUtils mit USize }
+  StrLCopy(CBuf, 'Hallo, USize!', 31);
   S := StrLen(CBuf);
   WriteLn(S, ' ', StrLComp(CBuf, 'Hallo', 5) = 0);
   WStrLCopy(WBuf, 'Grüße', 31);

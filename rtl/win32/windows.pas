@@ -13,7 +13,7 @@ interface
 type
   DWORD = LongWord;
   UINT = LongWord;
-  SIZE_T = SizeInt;
+  SIZE_T = USize;
   BOOL = LongBool;
   WPARAM = LongWord;
   LPARAM = LongInt;

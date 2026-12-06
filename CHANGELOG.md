@@ -14,7 +14,7 @@ ausdrücklich genannt. Einzelheiten zu jeder Änderung stehen in
 
 ### Hinzugefügt
 
-- Neuer vordefinierter Typ `SizeInt`: plattformabhängiger, vorzeichenloser
+- Neuer vordefinierter Typ `USize`: plattformabhängiger, vorzeichenloser
   Größentyp (`LongWord` auf 32-Bit-Zielen; im Compiler über `types.Layout`
   mit `Layout64` bereits für 64-Bit-Adressen wie Memory64/AMD64 vorbereitet).
 - Vordefinierte bedingte Symbole `CPU32` (auf beiden 32-Bit-Zielen `wasip1`
@@ -37,13 +37,13 @@ ausdrücklich genannt. Einzelheiten zu jeder Änderung stehen in
 
 ### Geändert
 
-- **Inkompatibel:** Adressen sind jetzt 32-Bit vorzeichenlos (`SizeInt`):
+- **Inkompatibel:** Adressen sind jetzt 32-Bit vorzeichenlos (`USize`):
   `SizeOf`, `Ofs`, `MemAvail`, `MaxAvail`, die Laufzeit (`rtl/system.pas`,
   inkl. `TextRec`/`FileRec`), `Strings` und `WideStrUtils` verwenden
-  `SizeInt` für plattformabhängige Längen und Adressen. Der 32-Bit-Heap
+  `USize` für plattformabhängige Längen und Adressen. Der 32-Bit-Heap
   unter `wasip1` reicht bis `$FFFF0000` (knapp 4 GB statt 2 GB); Programme,
-  die `MemAvail`/`MaxAvail` in `LongInt` statt `SizeInt` speichern, sollten
-  auf `SizeInt` umstellen.
+  die `MemAvail`/`MaxAvail` in `LongInt` statt `USize` speichern, sollten
+  auf `USize` umstellen.
 - **Inkompatibel:** `pascal build` legt die Ausgabe wie `go build` im
   aktuellen Verzeichnis an statt neben der Quelldatei
   (`pascal build proj/notepad.pas` erzeugt `./notepad.wasm`).

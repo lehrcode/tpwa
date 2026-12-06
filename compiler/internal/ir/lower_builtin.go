@@ -83,9 +83,9 @@ func (s *fnState) valueAddr(e ast.Expr, t types.Type) Expr {
 
 // builtin übersetzt eine Standardroutine und liefert gegebenenfalls ihr Ergebnis.
 func (s *fnState) builtin(at ast.Node, b *types.Builtin, args []ast.Expr) Expr {
-	// arg liefert ein 32-Bit-Argument; sizeArg liefert ein SizeInt-Argument.
+	// arg liefert ein 32-Bit-Argument; sizeArg liefert ein USize-Argument.
 	arg := func(i int) Expr { return s.i32(args[i]) }
-	sizeArg := func(i int) Expr { return s.value(args[i], s.l.m.Layout.SizeInt) }
+	sizeArg := func(i int) Expr { return s.value(args[i], s.l.m.Layout.USize) }
 	wide := func(i int) bool { return types.Is64BitInt(s.typeOf(args[i])) }
 	switch b.ID {
 	// ------------------------------------------------------------ E/A
@@ -193,9 +193,9 @@ func (s *fnState) builtin(at ast.Node, b *types.Builtin, args []ast.Expr) Expr {
 		if len(args) == 4 {
 			want = IntConst{V: 1}
 		}
-		r := s.rtlValue(name, s.l.m.Layout.SizeInt, s.designator(args[0]), s.designator(args[1]), sizeArg(2), want)
+		r := s.rtlValue(name, s.l.m.Layout.USize, s.designator(args[0]), s.designator(args[1]), sizeArg(2), want)
 		if len(args) == 4 {
-			s.storeTo(args[3], s.coerce(r, s.l.m.Layout.SizeInt, s.typeOf(args[3])))
+			s.storeTo(args[3], s.coerce(r, s.l.m.Layout.USize, s.typeOf(args[3])))
 		}
 		s.ioCheck()
 		return nil
@@ -400,9 +400,9 @@ func (s *fnState) builtin(at ast.Node, b *types.Builtin, args []ast.Expr) Expr {
 		s.callRtl("_Release", nil, s.expr(args[0]))
 		return nil
 	case check.BMemAvail:
-		return s.rtlValue("_MemAvail", s.l.m.Layout.SizeInt)
+		return s.rtlValue("_MemAvail", s.l.m.Layout.USize)
 	case check.BMaxAvail:
-		return s.rtlValue("_MaxAvail", s.l.m.Layout.SizeInt)
+		return s.rtlValue("_MaxAvail", s.l.m.Layout.USize)
 
 	// ------------------------------------------------------------ Speicher
 	case check.BFillChar:

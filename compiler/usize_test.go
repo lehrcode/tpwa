@@ -162,7 +162,7 @@ type
 
 const
   PtrSize = SizeOf(Pointer);
-  SizeIntSize = SizeOf(SizeInt);
+  USizeSize = SizeOf(USize);
   RecSize = SizeOf(TRec);
   ObjSize = SizeOf(TObj);
 
@@ -177,7 +177,7 @@ end;
 
 var
   P: PObj;
-  S: SizeInt;
+  S: USize;
   A, B: PChar;
 begin
   New(P, Init);
@@ -185,7 +185,7 @@ begin
   Dispose(P);
   A := 'abc';
   B := A + 1;
-  if SizeInt(A) < SizeInt(B) then
+  if USize(A) < USize(B) then
     S := Ofs(P);
   A^ := 'x';
   for S := 0 to 3 do
@@ -223,8 +223,8 @@ end.
 	if got := constVal("ptrsize"); got != 8 {
 		t.Errorf("SizeOf(Pointer) = %d, want 8", got)
 	}
-	if got := constVal("sizeintsize"); got != 8 {
-		t.Errorf("SizeOf(SizeInt) = %d, want 8", got)
+	if got := constVal("usizesize"); got != 8 {
+		t.Errorf("SizeOf(USize) = %d, want 8", got)
 	}
 	if got := constVal("recsize"); got != 16 {
 		t.Errorf("SizeOf(TRec) = %d, want 16 (1 Byte + 7 Padding + 8 Pointer)", got)

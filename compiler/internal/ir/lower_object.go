@@ -152,7 +152,7 @@ func (s *fnState) disposeObject(args []ast.Expr) {
 // ohne gesetztes VMT-Feld die Größe des statischen Typs t.
 func (s *fnState) dynSize(obj Expr, t *types.Object) Expr {
 	vmt := s.keep(Load{Addr: obj, Off: t.VMTOffset, Mem: s.l.m.AddrMem})
-	r := s.temp(s.l.m.Layout.SizeInt)
+	r := s.temp(s.l.m.Layout.USize)
 	s.emit(Set{Var: r, Val: s.l.addrConst(t.Size())})
 	s.ifElse(s.l.addrNeZero(vmt),
 		func() { s.emit(Set{Var: r, Val: Load{Addr: vmt, Mem: s.l.m.AddrMem}}) },

@@ -194,7 +194,7 @@ func TestExprTypes(t *testing.T) {
 		{"SizeOf(TRec)", "LongWord = 16"},
 		{"SizeOf(s)", "LongWord = 256"},
 		{"SizeOf(TFarbe)", "LongWord = 1"},
-		{"SizeOf(SizeInt)", "LongWord = 4"},
+		{"SizeOf(USize)", "LongWord = 4"},
 		{"Ofs(x)", "LongWord"},
 		{"x + 1", "Integer"},
 		{"x + l", "Integer"},

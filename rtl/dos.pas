@@ -376,7 +376,7 @@ end;
 type
   PSearch = ^TSearch;
   TSearch = record
-    Handle: SizeInt;
+    Handle: USize;
     Cookie: LongInt;
     Attr: Word;
     Pattern: string;
@@ -487,7 +487,7 @@ procedure FindFirst(Path: PathStr; Attr: Word; var S: SearchRec);
 var
   I: Integer;
   Z: PSearch;
-  H: SizeInt;
+  H: USize;
   Dir: string;
 begin
   SearchState(S)^ := nil;

@@ -28,7 +28,7 @@ type Options struct {
 	// Aufrufe von Routinen mit stdcall/cdecl übergeben Single und Comp im
 	// Format der Grenze (4 Byte Single, Comp als Int64).
 	Win32 bool
-	// Layout ist das Ziel-Layout (Zeigergröße, SizeInt …); nil übernimmt
+	// Layout ist das Ziel-Layout (Zeigergröße, USize …); nil übernimmt
 	// info.Layout (oder types.Layout32).
 	Layout *types.Layout
 }
@@ -553,7 +553,7 @@ func (l *lowerer) newVar(name string, t types.Type) *Var {
 
 // addrVar ist ein Hilfswert, der eine Adresse hält.
 func (l *lowerer) addrVar(name string) *Var {
-	return &Var{Name: name, Type: l.m.Layout.SizeInt, Scalar: true, VT: l.m.AddrVT, Mem: l.m.AddrMem, Param: -1}
+	return &Var{Name: name, Type: l.m.Layout.USize, Scalar: true, VT: l.m.AddrVT, Mem: l.m.AddrMem, Param: -1}
 }
 
 // allocBSS reserviert Platz für eine nicht initialisierte globale Variable
