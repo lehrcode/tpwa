@@ -107,23 +107,51 @@ func TestNoLines(t *testing.T) {
 }
 
 // TestFileRecSizes prüft, dass die Größen der Datei-Records im Compiler zu
-// TFileRec und TTextRec in rtl/system.pas passen.
+// TFileRec und TTextRec in rtl/system.pas passen (für Layout32 und Layout64)
+// und Handle, Mode sowie Name jeweils an denselben Offsets liegen.
 func TestFileRecSizes(t *testing.T) {
-	system, err := parseSystem([]string{"WASI"})
-	if err != nil {
-		t.Fatal(err)
+	cases := []struct {
+		name    string
+		defines []string
+		layout  *types.Layout
+	}{
+		{"Layout32", []string{"WASIP1", "CPU32"}, types.Layout32},
+		{"Layout64", []string{"WASIP1", "CPU64"}, types.Layout64},
 	}
-	info, err := check.Check(&ast.Program{Block: &ast.Block{Body: &ast.CompoundStmt{}}}, check.Config{System: system})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for name, want := range map[string]int64{"_filerecsize": types.FileRecSize, "_textrecsize": types.TextRecSize} {
-		c, ok := info.SystemImpl.Syms[name].(*types.Const)
-		if !ok {
-			t.Fatalf("%s fehlt in rtl/system.pas", name)
-		}
-		if c.Val.Int != want {
-			t.Errorf("%s = %d in rtl/system.pas, im Compiler %d", name, c.Val.Int, want)
-		}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			system, err := parseSystem(tc.defines)
+			if err != nil {
+				t.Fatal(err)
+			}
+			info, err := check.Check(&ast.Program{Block: &ast.Block{Body: &ast.CompoundStmt{}}},
+				check.Config{System: system, Layout: tc.layout})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for name, want := range map[string]int64{
+				"_filerecsize": tc.layout.FileRecSize,
+				"_textrecsize": tc.layout.TextRecSize,
+			} {
+				c, ok := info.SystemImpl.Syms[name].(*types.Const)
+				if !ok {
+					t.Fatalf("%s fehlt in rtl/system.pas", name)
+				}
+				if c.Val.Int != want {
+					t.Errorf("%s = %d in rtl/system.pas, im Compiler %d", name, c.Val.Int, want)
+				}
+			}
+			fr := info.SystemIntf.Syms["_tfilerec"].(*types.TypeName).Type.(*types.Record)
+			tr := info.SystemIntf.Syms["_ttextrec"].(*types.TypeName).Type.(*types.Record)
+			for _, field := range []string{"handle", "mode", "name"} {
+				ff, tf := fr.Field(field), tr.Field(field)
+				if ff == nil || tf == nil {
+					t.Fatalf("Feld %s fehlt in _TFileRec/_TTextRec", field)
+				}
+				if ff.Offset != tf.Offset {
+					t.Errorf("Feld %s: _TFileRec.Offset = %d, _TTextRec.Offset = %d", field, ff.Offset, tf.Offset)
+				}
+			}
+		})
 	}
 }

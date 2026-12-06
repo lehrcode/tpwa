@@ -656,7 +656,7 @@ type Module struct {
 	AddrVT  ValType       // Werttyp für Adressen (I32 oder I64)
 	AddrMem MemType       // Speichertyp für Adressen (MemI32 oder MemI64)
 	Files   []string      // Dateinamen für Pos.File
-	Funcs   []*Func  // alle Funktionen; Main ist enthalten
+	Funcs   []*Func       // alle Funktionen; Main ist enthalten
 	Main    *Func
 	Library bool     // WASI-Reactor mit _initialize statt _start (Etappe 31)
 	Exports []Export // Exporte einer Bibliothek in Reihenfolge der exports-Einträge

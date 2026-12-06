@@ -66,6 +66,7 @@ Wir bauen in Go **Turbo Pascal WebAssembly** (kurz **TPWA**; bis Version 0.3 hie
 | `{$R datei}`, `{$INCLUDE datei}`, `HInstance` | Delphi | 32-Bit-`.res`-Dateien in die `.exe` (nur `win32`, `{$R *.res}`); lange Form von `{$I}`; Handle des Programms (nur `win32`) (Etappe 30). |
 | `{$ICON datei}`, `{$MANIFEST datei}` | eigene Erweiterung | Programmsymbol (`MAINICON`) aus einer `.ico`-Datei und Anwendungsmanifest, nur `win32` (Etappe 30). |
 | `library`, `exports` | BP 7, Delphi | Bibliotheken als WASI-Reactor (`_initialize`, nur `wasip1`), `[UnitName.]Routine [name 'x']`, einfache Typen an der Grenze ([docs/bibliotheken.md](docs/bibliotheken.md), Etappe 31). |
+| `SizeInt` | TPWA (wie Free Pascal, aber vorzeichenlos) | Plattformabhängiger, vorzeichenloser Größentyp (`LongWord` auf 32-Bit-Zielen, 64-Bit vorzeichenlos im vorbereiteten `Layout64`); einheitlich in der RTL für Speichergrößen, Längen und Adressen (`SizeOf`, `Ofs`, `MemAvail`, `MaxAvail`, `Strings`, `WideStrUtils`). |
 | `PChar`, erweiterte Syntax, Unit `Strings` | TP 7 | Nullterminierte Strings: Literale und null-basierte `Char`-Arrays an `PChar`, `P[I]`, `P ± N`, `P - Q`, `Write`; Literale sind schreibgeschützt (Etappe 19). |
 | Initialisierte globale Variablen | Delphi | `var A: Integer = 5;` im Datensegment, beschreibbar (Etappe 19). |
 | Initialisierte lokale Variablen | eigene Erweiterung | wie global, aber bei jedem Aufruf neu gesetzt (Etappe 19). |
@@ -227,23 +228,23 @@ Alle skalaren Typen werden auf WASM-Werttypen abgebildet. Aggregate liegen im li
 **Speicheraufteilung (linearer Speicher):**
 
 1. Ab Adresse 0 eine freie Seite, die nie belegt wird. WASM kennt keinen Speicherschutz; deshalb prüft jede Dereferenzierung `p^` den Zeiger und bricht bei `nil` mit `Runtime error 216` ab.
-2. Typisierte Konstanten, Konstanten des Compilers (Strings, Mengen) und initialisierte globale Variablen im Datensegment, das im Modul steht; an seinem Anfang (`DataBase` bis `RoEnd`) die `PChar`-Literale, schreibgeschützt: Jeder Schreibzugriff über einen Zeiger prüft `Adresse < RoEnd` statt `= 0` (Runtime error 216, seit Etappe 19); dahinter, auf 16 Byte ausgerichtet, die nicht initialisierten globalen Variablen (BSS). Das BSS steht nicht im Modul, weil frischer WASM-Speicher ohnehin 0 ist (seit Etappe 12).
+2. Typisierte Konstanten, Konstanten des Compilers (Strings, Mengen) und initialisierte globale Variablen im Datensegment, das im Modul steht; an seinem Anfang (`DataBase` bis `RoEnd`) die `PChar`-Literale und VMTs, schreibgeschützt: Jeder Schreibzugriff über einen Zeiger prüft vorzeichenlos `Adresse < RoEnd` statt `= 0` (Runtime error 216, seit Etappe 19); dahinter, auf 16 Byte ausgerichtet, die nicht initialisierten globalen Variablen (BSS). Das BSS steht nicht im Modul, weil frischer WASM-Speicher ohnehin 0 ist (seit Etappe 12).
 3. Schatten-Stack, wächst nach unten. Er nimmt Records, Arrays, Strings und Mengen als lokale Variablen auf, außerdem alle Locals, deren Adresse gebraucht wird (`var`-Argumente, `@x`) oder auf die innere Prozeduren zugreifen.
-4. Heap für `New`/`Dispose`/`GetMem`/`FreeMem`/`Mark`/`Release`: ein einfacher Free-List-Allocator, wächst bei Bedarf mit `memory.grow`. `MemAvail`/`MaxAvail` liefern plausible Werte.
+4. Heap für `New`/`Dispose`/`GetMem`/`FreeMem`/`Mark`/`Release`: ein einfacher Free-List-Allocator, wächst bei Bedarf mit `memory.grow`. `MemAvail`/`MaxAvail` liefern `SizeInt`-Werte.
 
 **Größengrenzen:** Die 64-KB-Grenze von TP 4.0 entfällt. Was dort mit „Structure too large“ abgelehnt wurde, ist hier erlaubt.
 
 - Eine einzelne Struktur (Array, Record) darf höchstens 2 GB groß sein, damit Größen und Offsets als vorzeichenbehaftete `i32` sicher bleiben. Größer → Compilerfehler.
 - Globale Variablen sind nur durch den linearen Speicher begrenzt (wasm32: höchstens 4 GB; Browser und Laufzeitumgebungen setzen oft niedrigere Grenzen).
 - Der Schatten-Stack hat standardmäßig 1 MB. Einstellbar über die Option `-stack` oder den ersten Wert von `{$M stack,heapmin,heapmax}` im Hauptprogramm. Ein Überlauf bricht mit `Runtime error 202` ab, wie in TP.
-- Der Heap wächst bei Bedarf mit `memory.grow`; eine einzelne Anforderung per `New`/`GetMem` darf ebenfalls größer als 64 KB sein. Ist kein Speicher mehr zu bekommen: `Runtime error 203`. `MemAvail` und `MaxAvail` liefern `LongInt`-Werte auch jenseits von 640 KB. `heapmax` aus `{$M}` begrenzt den Heap unter beiden Zielen wörtlich (in Byte, höchstens 1,5 GB, sonst Error 17; `{$M 16384,0,655360}` ergibt also 640 KB Heap wie unter DOS, `heapmax` 0 keinen Heap); `heapmin` wird nur geprüft (nicht größer als `heapmax`). Der Compiler trägt den Wert in die Variable `_HeapMax` der Laufzeit ein.
+- Der Heap wächst bei Bedarf mit `memory.grow`; eine einzelne Anforderung per `New`/`GetMem` darf ebenfalls größer als 64 KB sein. Ist kein Speicher mehr zu bekommen: `Runtime error 203`. `MemAvail` und `MaxAvail` liefern vorzeichenlose `SizeInt`-Werte (auf 32 Bit bis knapp 4 GB bei `HeapTop = $FFFF0000`, unter `win32` bis zur Reserve von 256 MB). `heapmax` aus `{$M}` begrenzt den Heap unter beiden Zielen wörtlich (in Byte, höchstens 1,5 GB, sonst Error 17; `{$M 16384,0,655360}` ergibt also 640 KB Heap wie unter DOS, `heapmax` 0 keinen Heap); `heapmin` wird nur geprüft (nicht größer als `heapmax`). Der Compiler trägt den Wert in `_HeapMax` (und `_HasHeapMax`) der Laufzeit ein.
 
 **Adressfunktionen:** Das Segment-Modell von DOS gibt es nicht; die zugehörigen Funktionen werden so abgebildet:
 
 | Funktion | Verhalten |
 | --- | --- |
 | `Addr(x)`, `@x` | lineare Adresse als Zeiger, wie gewohnt |
-| `Ofs(x)` | lineare Adresse als `LongInt` (nicht `Word`) |
+| `Ofs(x)` | lineare Adresse als `SizeInt` (vorzeichenlos, nicht `Word`) |
 | `Seg(x)` | immer 0 |
 | `Ptr(seg, ofs)` | Zeiger auf `ofs`; `seg` wird ignoriert |
 | `CSeg`, `DSeg`, `SSeg`, `SPtr`, `PrefixSeg`, `FreePtr`, `FreeMin` | Compilerfehler „nicht unterstützt“ |
@@ -419,7 +420,8 @@ obj.File  ──► pe   (PE32-.exe, Importtabelle, .rsrc)   [später: elf]
   geprüft werden sie in `compiler/resources.go`.
 - Die Laufzeit bleibt eine Pascal-Unit; nur ihre unterste Schicht hat je
   Ziel eine eigene Fassung (`{$IFDEF WASIP1}` / `{$IFDEF WIN32}`), siehe
-  Etappe 25. Vordefiniertes Symbol `WIN32`; `TPWA`, `VER60` usw. bleiben.
+  Etappe 25. Vordefinierte Symbole: `CPU32` unter beiden 32-Bit-Zielen,
+  `WIN32` und `CPUX86` unter `win32`; `TPWA`, `VER60` usw. bleiben.
 
 **Speichermodell:** echte 32-Bit-Zeiger statt eines nachgebildeten
 linearen Speichers. Der Heap-Allocator der Laufzeit bleibt unverändert:

@@ -43,6 +43,7 @@ begründet.
 | `Int64` | −9223372036854775808..9223372036854775807 (aus Delphi 4) | 8 Byte |
 | `Word` | 0..65535 | 2 Byte |
 | `LongWord`, `Cardinal` | 0..4294967295 (aus Delphi; derselbe Typ unter zwei Namen, siehe unten) | 4 Byte |
+| `SizeInt` | Plattformabhängiger, vorzeichenloser Größentyp: auf 32-Bit-Zielen (`CPU32`) identisch zu `LongWord` (0..4294967295) | 4 Byte (`SizeOf(Pointer)`) |
 | `Real`, `Double`, `Extended` | Gleitkomma doppelter Genauigkeit (**Abweichung:** alle gleich) | 8 Byte |
 | `Comp` | Real-Typ, gespeichert als 64-Bit-Ganzzahl wie in TP (siehe unten) | 8 Byte |
 | `Single` | Gleitkomma einfacher Genauigkeit | 4 Byte |
@@ -286,7 +287,7 @@ Schreibweise.
 | `Append(var F: Text)` | Öffnet eine Textdatei zum Anhängen. |
 | `Close(var F)` | Schreibt den Puffer und schließt die Datei. Nicht geschlossene Dateien verlieren ihren Puffer. |
 | `Flush(var F: Text)` | Schreibt den Puffer einer Textdatei. |
-| `SetTextBuf(var F: Text; var Buf [; Size: Word])` | `Buf` wird der Puffer von `F` (`Size` Byte, sonst `SizeOf(Buf)`; eingebaut sind 256 Byte). Am besten nach `Assign` und vor `Reset`/`Rewrite` aufrufen; noch nicht geschriebene Ausgabe wird vorher geleert, gelesene Eingabe verfällt. |
+| `SetTextBuf(var F: Text; var Buf [; Size: SizeInt])` | `Buf` wird der Puffer von `F` (`Size` Byte, sonst `SizeOf(Buf)`; eingebaut sind 256 Byte). Am besten nach `Assign` und vor `Reset`/`Rewrite` aufrufen; noch nicht geschriebene Ausgabe wird vorher geleert, gelesene Eingabe verfällt. |
 | `Erase(var F)` | Löscht die Datei. |
 | `Rename(var F; NeuerName: string)` | Benennt die Datei um. |
 | `Seek(var F; N: LongInt)` | Setzt die Position auf Datensatz `N` (ab 0); nicht für Textdateien. |
@@ -412,19 +413,19 @@ Mit einer `Char`-Laufvariable läuft `for c in s` weiter über die Bytes.
 | `New(PTyp, Konstruktor(…)): PTyp` | Dasselbe als Funktion; `PTyp` ist ein Zeigertyp auf einen Objekttyp. |
 | `Dispose(var P)` | Gibt die Variable wieder frei; `Dispose` mit `nil` ergibt Laufzeitfehler 204. |
 | `Dispose(var P, Destruktor)` | Für Objekte: ruft den Destruktor und gibt so viel Speicher frei, wie die VMT des tatsächlichen Typs angibt. |
-| `GetMem(var P: Pointer; Size: LongInt)` | Reserviert `Size` Bytes. |
-| `FreeMem(var P: Pointer; Size: LongInt)` | Gibt `Size` Bytes frei. Eine Adresse außerhalb des Heaps (globale oder lokale Variable, Literal) ergibt Laufzeitfehler 204, wie bei `Dispose`. |
+| `GetMem(var P: Pointer; Size: SizeInt)` | Reserviert `Size` Bytes. |
+| `FreeMem(var P: Pointer; Size: SizeInt)` | Gibt `Size` Bytes frei. Eine Adresse außerhalb des Heaps (globale oder lokale Variable, Literal) ergibt Laufzeitfehler 204, wie bei `Dispose`. |
 | `Mark(var P: Pointer)` | Merkt sich den aktuellen Stand des Heaps. |
 | `Release(var P: Pointer)` | Gibt alles frei, was nach dem zugehörigen `Mark` angelegt wurde. |
-| `MemAvail: LongInt` | Freier Heap-Speicher insgesamt in Byte (bis zur Obergrenze: `heapmax` aus `{$M stack,heapmin,heapmax}`, sonst knapp 2 GB, unter `win32` 256 MB). |
-| `MaxAvail: LongInt` | Größter zusammenhängender freier Block in Byte. |
-| `SizeOf(X): Integer` | Größe eines Typs oder einer Variablen in Byte (siehe Tabelle der Typen; `string` = 256). Bei Objekten mit VMT ist `SizeOf(X)` die Größe des tatsächlichen Typs. |
+| `MemAvail: SizeInt` | Freier Heap-Speicher insgesamt in Byte (bis zur Obergrenze: `heapmax` aus `{$M stack,heapmin,heapmax}`, sonst knapp 4 GB, unter `win32` 256 MB). |
+| `MaxAvail: SizeInt` | Größter zusammenhängender freier Block in Byte. |
+| `SizeOf(X): SizeInt` | Größe eines Typs oder einer Variablen in Byte (siehe Tabelle der Typen; `string` = 256). Bei Objekten mit VMT ist `SizeOf(X)` die Größe des tatsächlichen Typs. |
 | `TypeOf(X): Pointer` | Adresse der VMT eines Objekttyps bzw. VMT-Feld einer Objektvariable (TP 5.5). |
 | `Fail` | Nur in Konstruktoren: beendet ihn mit `False` (TP 6.0, [objekte.md](objekte.md)). |
-| `FillChar(var X; Count: LongInt; Wert)` | Füllt `Count` Bytes ab `X` mit `Wert` (Byte oder `Char`). |
-| `Move(var Quelle, Ziel; Count: LongInt)` | Kopiert `Count` Bytes, auch bei überlappenden Bereichen. |
+| `FillChar(var X; Count: SizeInt; Wert)` | Füllt `Count` Bytes ab `X` mit `Wert` (Byte oder `Char`). |
+| `Move(var Quelle, Ziel; Count: SizeInt)` | Kopiert `Count` Bytes, auch bei überlappenden Bereichen. |
 | `Addr(X): Pointer` | Adresse von `X`, wie `@X`. |
-| `Ofs(X): LongInt` | Adresse von `X` als Zahl. |
+| `Ofs(X): SizeInt` | Adresse von `X` als vorzeichenlose Zahl. |
 | `Seg(X): Word` | Immer 0 (es gibt keine Segmente). |
 | `Ptr(Seg, Ofs): Pointer` | Zeiger auf die Adresse `Ofs`; `Seg` wird ignoriert. |
 | `Assigned(P): Boolean` | `True`, wenn der Zeiger oder die Prozedurvariable `P` nicht `nil` ist (BP 7, Delphi; Etappe 29); eine Prozedurvariable wird dabei nicht aufgerufen. |
@@ -497,7 +498,7 @@ Seit Etappe 27 wie bei `PChar`:
 
 | Signatur | Beschreibung |
 | --- | --- |
-| `StringToWideChar(const Source: string; Dest: PWideChar; DestSize: Integer): PWideChar` | `Source` (UTF-8) als UTF-16 nach `Dest`, mit `#0`, höchstens `DestSize` Elemente samt `#0`; Zeichen ab U+10000 als Surrogatpaar (nie halb). Liefert `Dest`. |
+| `StringToWideChar(const Source: string; Dest: PWideChar; DestSize: SizeInt): PWideChar` | `Source` (UTF-8) als UTF-16 nach `Dest`, mit `#0`, höchstens `DestSize` Elemente samt `#0`; Zeichen ab U+10000 als Surrogatpaar (nie halb). Liefert `Dest`. |
 | `WideCharToString(Source: PWideChar): string` | UTF-16 bis `#0` als UTF-8; Surrogatpaare werden zusammengesetzt, einzelne Surrogate zu U+FFFD; nach 255 Bytes abgeschnitten (nur ganze Zeichen). `nil` ergibt `''`. |
 
 ```pascal
@@ -873,24 +874,24 @@ Alle anderen Routinen der Unit Dos (z. B. `Exec`, `SetDate`, `SetFAttr`,
 ## Strings
 
 `uses Strings;` – Routinen für nullterminierte Strings wie in TP 7.
-**Abweichung:** Längen und Größen sind `Integer` (32 Bit) statt `Word`.
+**Abweichung:** Längen und Größen sind `SizeInt` (plattformabhängig, vorzeichenlos) statt `Word`.
 Alle Routinen arbeiten mit Bytes; sie kennen keine UTF-8-Zeichen.
 
 | Signatur | Beschreibung |
 | --- | --- |
-| `StrLen(Str: PChar): Integer` | Anzahl Bytes bis `#0` |
+| `StrLen(Str: PChar): SizeInt` | Anzahl Bytes bis `#0` |
 | `StrEnd(Str: PChar): PChar` | Zeiger auf das abschließende `#0` |
-| `StrMove(Dest, Source: PChar; Count: Integer): PChar` | `Count` Bytes kopieren, Überlappung erlaubt; liefert `Dest` |
+| `StrMove(Dest, Source: PChar; Count: SizeInt): PChar` | `Count` Bytes kopieren, Überlappung erlaubt; liefert `Dest` |
 | `StrCopy(Dest, Source: PChar): PChar` | kopieren samt `#0`; liefert `Dest` |
 | `StrECopy(Dest, Source: PChar): PChar` | wie `StrCopy`, liefert das neue Ende von `Dest` |
-| `StrLCopy(Dest, Source: PChar; MaxLen: Integer): PChar` | höchstens `MaxLen` Bytes, immer mit `#0` |
+| `StrLCopy(Dest, Source: PChar; MaxLen: SizeInt): PChar` | höchstens `MaxLen` Bytes, immer mit `#0` |
 | `StrPCopy(Dest: PChar; Source: string): PChar` | `string` → `PChar` |
 | `StrCat(Dest, Source: PChar): PChar` | `Source` an `Dest` anhängen |
-| `StrLCat(Dest, Source: PChar; MaxLen: Integer): PChar` | anhängen, `Dest` danach höchstens `MaxLen` Bytes |
+| `StrLCat(Dest, Source: PChar; MaxLen: SizeInt): PChar` | anhängen, `Dest` danach höchstens `MaxLen` Bytes |
 | `StrComp(Str1, Str2: PChar): Integer` | byteweiser Vergleich: < 0, 0, > 0 |
 | `StrIComp(Str1, Str2: PChar): Integer` | ohne Groß-/Kleinschreibung (ASCII) |
-| `StrLComp(Str1, Str2: PChar; MaxLen: Integer): Integer` | höchstens `MaxLen` Bytes |
-| `StrLIComp(Str1, Str2: PChar; MaxLen: Integer): Integer` | beides |
+| `StrLComp(Str1, Str2: PChar; MaxLen: SizeInt): Integer` | höchstens `MaxLen` Bytes |
+| `StrLIComp(Str1, Str2: PChar; MaxLen: SizeInt): Integer` | beides |
 | `StrScan(Str: PChar; Chr: Char): PChar` | erstes Vorkommen von `Chr` (auch `#0`) oder `nil` |
 | `StrRScan(Str: PChar; Chr: Char): PChar` | letztes Vorkommen oder `nil` |
 | `StrPos(Str1, Str2: PChar): PChar` | erstes Vorkommen von `Str2` oder `nil`; ein leeres `Str2` ergibt `nil` |
@@ -905,24 +906,24 @@ Alle Routinen arbeiten mit Bytes; sie kennen keine UTF-8-Zeichen.
 `uses WideStrUtils;` – die Routinen der Unit [Strings](#strings) für
 `PWideChar` (Etappe 27), mit `W` vor dem Namen wie in Delphis
 `WideStrUtils`. Längen, Größen und Positionen zählen **Elemente** zu 2 Byte
-(ein Zeichen ab U+10000 belegt zwei), als `Integer`. Groß-/Kleinschreibung
+(ein Zeichen ab U+10000 belegt zwei), als `SizeInt`. Groß-/Kleinschreibung
 nur für ASCII.
 
 | Signatur | Beschreibung |
 | --- | --- |
-| `WStrLen(Str: PWideChar): Integer` | Anzahl Elemente bis `#0` |
+| `WStrLen(Str: PWideChar): SizeInt` | Anzahl Elemente bis `#0` |
 | `WStrEnd(Str: PWideChar): PWideChar` | Zeiger auf das abschließende `#0` |
-| `WStrMove(Dest, Source: PWideChar; Count: Integer): PWideChar` | `Count` Elemente kopieren, Überlappung erlaubt; liefert `Dest` |
+| `WStrMove(Dest, Source: PWideChar; Count: SizeInt): PWideChar` | `Count` Elemente kopieren, Überlappung erlaubt; liefert `Dest` |
 | `WStrCopy(Dest, Source: PWideChar): PWideChar` | kopieren samt `#0`; liefert `Dest` |
 | `WStrECopy(Dest, Source: PWideChar): PWideChar` | wie `WStrCopy`, liefert das neue Ende von `Dest` |
-| `WStrLCopy(Dest, Source: PWideChar; MaxLen: Integer): PWideChar` | höchstens `MaxLen` Elemente, immer mit `#0` |
+| `WStrLCopy(Dest, Source: PWideChar; MaxLen: SizeInt): PWideChar` | höchstens `MaxLen` Elemente, immer mit `#0` |
 | `WStrPCopy(Dest: PWideChar; Source: string): PWideChar` | `string` (UTF-8) → UTF-16 wie `StringToWideChar` |
 | `WStrCat(Dest, Source: PWideChar): PWideChar` | `Source` an `Dest` anhängen |
-| `WStrLCat(Dest, Source: PWideChar; MaxLen: Integer): PWideChar` | anhängen, `Dest` danach höchstens `MaxLen` Elemente |
+| `WStrLCat(Dest, Source: PWideChar; MaxLen: SizeInt): PWideChar` | anhängen, `Dest` danach höchstens `MaxLen` Elemente |
 | `WStrComp(Str1, Str2: PWideChar): Integer` | vergleichen nach Elementwert: < 0, 0, > 0 |
 | `WStrIComp(Str1, Str2: PWideChar): Integer` | wie `WStrComp`, ohne Rücksicht auf ASCII-Groß-/Kleinschreibung |
-| `WStrLComp(Str1, Str2: PWideChar; MaxLen: Integer): Integer` | höchstens `MaxLen` Elemente vergleichen |
-| `WStrLIComp(Str1, Str2: PWideChar; MaxLen: Integer): Integer` | dasselbe ohne Groß-/Kleinschreibung |
+| `WStrLComp(Str1, Str2: PWideChar; MaxLen: SizeInt): Integer` | höchstens `MaxLen` Elemente vergleichen |
+| `WStrLIComp(Str1, Str2: PWideChar; MaxLen: SizeInt): Integer` | dasselbe ohne Groß-/Kleinschreibung |
 | `WStrScan(Str: PWideChar; Chr: WideChar): PWideChar` | erstes Vorkommen von `Chr` (auch `#0`) oder `nil` |
 | `WStrRScan(Str: PWideChar; Chr: WideChar): PWideChar` | letztes Vorkommen oder `nil` |
 | `WStrPos(Str1, Str2: PWideChar): PWideChar` | erstes Vorkommen von `Str2` in `Str1` oder `nil` (auch bei leerem `Str2`) |

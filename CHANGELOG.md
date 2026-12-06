@@ -14,6 +14,13 @@ ausdrücklich genannt. Einzelheiten zu jeder Änderung stehen in
 
 ### Hinzugefügt
 
+- Neuer vordefinierter Typ `SizeInt`: plattformabhängiger, vorzeichenloser
+  Größentyp (`LongWord` auf 32-Bit-Zielen; im Compiler über `types.Layout`
+  mit `Layout64` bereits für 64-Bit-Adressen wie Memory64/AMD64 vorbereitet).
+- Vordefinierte bedingte Symbole `CPU32` (auf beiden 32-Bit-Zielen `wasip1`
+  und `win32`) und `CPUX86` (nur `win32`).
+- `IMAGE_FILE_LARGE_ADDRESS_AWARE` im PE32-Header (`win32`), sowie `SIZE_T`
+  in der Unit `Windows`.
 - Bibliotheken mit `library` und `exports` (BP 7 / Delphi, Etappe 31, nur
   Ziel `wasip1`): erzeugt einen WASI-Reactor mit `_initialize` statt `_start`
   ([docs/bibliotheken.md](docs/bibliotheken.md)). Unterstützt qualifizierte
@@ -30,6 +37,13 @@ ausdrücklich genannt. Einzelheiten zu jeder Änderung stehen in
 
 ### Geändert
 
+- **Inkompatibel:** Adressen sind jetzt 32-Bit vorzeichenlos (`SizeInt`):
+  `SizeOf`, `Ofs`, `MemAvail`, `MaxAvail`, die Laufzeit (`rtl/system.pas`,
+  inkl. `TextRec`/`FileRec`), `Strings` und `WideStrUtils` verwenden
+  `SizeInt` für plattformabhängige Längen und Adressen. Der 32-Bit-Heap
+  unter `wasip1` reicht bis `$FFFF0000` (knapp 4 GB statt 2 GB); Programme,
+  die `MemAvail`/`MaxAvail` in `LongInt` statt `SizeInt` speichern, sollten
+  auf `SizeInt` umstellen.
 - **Inkompatibel:** `pascal build` legt die Ausgabe wie `go build` im
   aktuellen Verzeichnis an statt neben der Quelldatei
   (`pascal build proj/notepad.pas` erzeugt `./notepad.wasm`).
@@ -44,6 +58,9 @@ ausdrücklich genannt. Einzelheiten zu jeder Änderung stehen in
 
 ### Behoben
 
+- Vorzeichenlose Adressprüfung (`readOnly` mit `LtU`/`GeU`) und
+  Zero-Extension bei `Int64(Pointer)` verhindern falsche Laufzeitfehler 216
+  und negative Adresswerte ab `$80000000`.
 - Qualifizierte Typnamen aus der System-Unit (`System.PChar`,
   `System.PWideChar`) werden jetzt auch im Interface von `rtl/system.pas`
   gefunden.

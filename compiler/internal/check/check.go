@@ -270,7 +270,7 @@ type checker struct {
 	layout *types.Layout
 	info   *Info
 	scope  *types.Scope
-	proc  *types.Proc // aktuelle Prozedur, nil auf oberster Ebene
+	proc   *types.Proc // aktuelle Prozedur, nil auf oberster Ebene
 
 	withs    []withEntry
 	loops    int                  // Tiefe der Schleifen (Break/Continue)

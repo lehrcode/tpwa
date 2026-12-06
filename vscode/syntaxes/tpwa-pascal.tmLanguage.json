@@ -148,7 +148,7 @@
     },
     "types": {
       "name": "support.type.pascal.tpwa",
-      "match": "(?i)\\b(boolean|longbool|char|widechar|shortint|byte|smallint|integer|longint|int64|word|longword|cardinal|real|single|double|extended|comp|pointer|pchar|pwidechar|text|string)\\b"
+      "match": "(?i)\\b(boolean|longbool|char|widechar|shortint|byte|smallint|integer|longint|int64|word|longword|cardinal|sizeint|real|single|double|extended|comp|pointer|pchar|pwidechar|text|string)\\b"
     },
     "constants": {
       "name": "support.constant.pascal.tpwa",
