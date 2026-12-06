@@ -333,7 +333,7 @@ festgelegt wurde, gilt weiter, soweit die Abschnitte oben oder
 | 28 | Leere Klammern `()` und Unit `Windows` | 0.8.0 |
 | 29 | `LongBool` und kleine Sprachmittel aus TP 7 und Delphi | 0.9.0 |
 | 30 | Ressourcen in der `.exe`: `{$R}`, `{$ICON}`, `{$MANIFEST}`, `{$INCLUDE}` | 0.9.0 |
-| 31 | Bibliotheken mit `library` und `exports` | erledigt |
+| 31 | Bibliotheken mit `library` und `exports` | 0.10.0 |
 
 ### Etappen 23–26: Natives Ziel `win32` (x86-32, PE) ✅
 

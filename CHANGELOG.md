@@ -12,6 +12,11 @@ ausdrücklich genannt. Einzelheiten zu jeder Änderung stehen in
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-06
+
+Etappe 31: Bibliotheken mit `library` und `exports`, dazu `USize` mit
+vorzeichenlosen Adressen, `{$M}`-Heapgrenze und weitere Verbesserungen.
+
 ### Hinzugefügt
 
 - Neuer vordefinierter Typ `USize`: plattformabhängiger, vorzeichenloser
@@ -459,7 +464,8 @@ Erste Version: Etappen 0 bis 13.
 - Dokumentation: README, Referenz der Units (`docs/units.md`), Abweichungen
   von TP (`docs/abweichungen.md`), MIT-Lizenz.
 
-[Unreleased]: https://github.com/lehrcode/tpwa/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/lehrcode/tpwa/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/lehrcode/tpwa/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/lehrcode/tpwa/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/lehrcode/tpwa/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/lehrcode/tpwa/compare/v0.6.0...v0.7.0
