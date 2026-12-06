@@ -495,7 +495,19 @@ function formatPascal(text, userOptions) {
     return 0;
   }
 
-  function formatLineContent(ln, lineTokens, targetIndentLevel) {
+  function isLibraryHeaderToken(tok) {
+    if (!tok || tok.kind !== 'ident' || tok.lower !== 'library') return false;
+    const ci = codeIndexMap.get(tok);
+    return ci === 0 && codeTokens.length > 1 && codeTokens[1].kind === 'ident';
+  }
+
+  function isExportsSectionToken(tok) {
+    if (!tok || tok.kind !== 'ident' || tok.lower !== 'exports') return false;
+    const ci = codeIndexMap.get(tok);
+    return ci !== undefined && ci + 1 < codeTokens.length && codeTokens[ci + 1].kind === 'ident';
+  }
+
+  function formatLineContent(ln, lineTokens, targetIndentLevel, inExportsLine) {
     const rawLine = rawLines[ln];
     const lineOff = lineOffsets[ln];
     const indentStr = makeIndent(targetIndentLevel, options);
@@ -513,6 +525,16 @@ function formatPascal(text, userOptions) {
 
       if (tok.kind === 'keyword' && options.lowercaseKeywords) {
         tokText = tok.lower;
+      } else if (options.lowercaseKeywords && tok.kind === 'ident') {
+        if (isLibraryHeaderToken(tok) || (inExportsLine && idx === 0 && isExportsSectionToken(tok))) {
+          tokText = tok.lower;
+        } else if (inExportsLine && tok.lower === 'name') {
+          const ci = codeIndexMap.get(tok);
+          const nextC = ci !== undefined && ci + 1 < codeTokens.length ? codeTokens[ci + 1] : null;
+          if (nextC && nextC.kind === 'string') {
+            tokText = tok.lower;
+          }
+        }
       } else if ((tok.kind === 'comment' || tok.kind === 'directive') && tok.endLine > tok.line) {
         // Nur den Teil auf der Startzeile ausgeben; Folgezeilen werden in ihren eigenen Schleifendurchläufen formatiert
         const firstPartEnd = rawLine.length;
@@ -651,11 +673,13 @@ function formatPascal(text, userOptions) {
             if (lct.length > 0) {
               const firstNext = lct[0];
               if (
-                firstNext.kind === 'keyword' &&
-                (ROUTINE_KEYWORDS.has(firstNext.lower) ||
-                  SECTION_KEYWORDS.has(firstNext.lower) ||
-                  TOP_LEVEL_KEYWORDS.has(firstNext.lower) ||
-                  firstNext.lower === 'begin')
+                (firstNext.kind === 'keyword' &&
+                  (ROUTINE_KEYWORDS.has(firstNext.lower) ||
+                    SECTION_KEYWORDS.has(firstNext.lower) ||
+                    TOP_LEVEL_KEYWORDS.has(firstNext.lower) ||
+                    firstNext.lower === 'begin')) ||
+                isLibraryHeaderToken(firstNext) ||
+                (state.routineStack.length === 0 && isExportsSectionToken(firstNext))
               ) {
                 commentIndent = currentDeclBaseIndent();
               }
@@ -694,18 +718,25 @@ function formatPascal(text, userOptions) {
     ) {
       // Direktive wie `external 'kernel32.dll' name '...';` auf Folgezeile unter Funktionskopf
       lineIndent = state.routineHeaderIndent + 1;
-    } else if (firstKw && TOP_LEVEL_KEYWORDS.has(firstKw) && state.blockStack.length === 0) {
+    } else if (
+      ((firstKw && TOP_LEVEL_KEYWORDS.has(firstKw)) || isLibraryHeaderToken(firstCode)) &&
+      state.blockStack.length === 0
+    ) {
       state.declSection = null;
       state.pendingControl = [];
       state.lastClosedIfIndent = null;
       if (firstKw === 'interface') state.inInterface = true;
       if (firstKw === 'implementation') state.inInterface = false;
       lineIndent = 0;
-    } else if (firstKw && SECTION_KEYWORDS.has(firstKw) && state.blockStack.length === 0) {
+    } else if (
+      ((firstKw && SECTION_KEYWORDS.has(firstKw)) ||
+        (state.routineStack.length === 0 && isExportsSectionToken(firstCode))) &&
+      state.blockStack.length === 0
+    ) {
       state.pendingControl = [];
       state.lastClosedIfIndent = null;
       lineIndent = currentDeclBaseIndent();
-      state.declSection = { kind: firstKw, indent: lineIndent };
+      state.declSection = { kind: firstKw || 'exports', indent: lineIndent };
     } else if (firstKw && ROUTINE_KEYWORDS.has(firstKw) && !inRecordOrObject && state.blockStack.length === 0) {
       const ci = codeIndexMap.get(firstCode);
       const prevC = ci > 0 ? codeTokens[ci - 1] : null;
@@ -857,7 +888,8 @@ function formatPascal(text, userOptions) {
     }
 
     // Zeile formatieren
-    formattedLines[ln] = formatLineContent(ln, lineTokens, lineIndent);
+    const inExportsLine = Boolean(state.declSection && state.declSection.kind === 'exports');
+    formattedLines[ln] = formatLineContent(ln, lineTokens, lineIndent, inExportsLine);
 
     // 7. Zustand anhand aller Code-Tokens dieser Zeile fortschreiben
     state.justFinishedRoutineHeader = false;
@@ -901,7 +933,7 @@ function formatPascal(text, userOptions) {
             state.inRoutineHeader = false;
             state.justFinishedRoutineHeader = true;
           }
-          if (state.declSection && state.declSection.kind === 'uses') {
+          if (state.declSection && (state.declSection.kind === 'uses' || state.declSection.kind === 'exports')) {
             state.declSection = null;
           }
           clearPendingAtCurrentDepth();
@@ -1053,7 +1085,16 @@ function formatPascal(text, userOptions) {
     const lastCode = lineCodeTokens[lineCodeTokens.length - 1];
     state.inContinuation = false;
     if (state.parenDepth === 0 && state.bracketDepth === 0 && !openedPendingOnLine) {
-      if (lastCode.kind === 'symbol' && CONTINUATION_END_SYMBOLS.has(lastCode.text)) {
+      if (
+        lastCode.kind === 'symbol' &&
+        CONTINUATION_END_SYMBOLS.has(lastCode.text) &&
+        !(
+          lastCode.text === ',' &&
+          state.blockStack.length === 0 &&
+          state.declSection &&
+          (state.declSection.kind === 'uses' || state.declSection.kind === 'exports')
+        )
+      ) {
         state.inContinuation = true;
       } else if (lastCode.kind === 'keyword' && CONTINUATION_END_KEYWORDS.has(lastCode.lower)) {
         // `case X of` ist KEINE Fortsetzungszeile!

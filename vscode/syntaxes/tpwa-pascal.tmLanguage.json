@@ -7,11 +7,13 @@
     { "include": "#comment" },
     { "include": "#string" },
     { "include": "#char-constant" },
+    { "include": "#pointer-type" },
     { "include": "#control-char" },
     { "include": "#hex-number" },
     { "include": "#number" },
     { "include": "#proc-decl" },
     { "include": "#unit-decl" },
+    { "include": "#exports-clause" },
     { "include": "#label-decl" },
     { "include": "#keywords" },
     { "include": "#operators" },
@@ -48,9 +50,16 @@
       "name": "constant.numeric.char.pascal.tpwa",
       "match": "#(?:\\$[0-9A-Fa-f]+|[0-9]+)"
     },
+    "pointer-type": {
+      "match": "(?i)(?:(:)|\\b(of)\\b)\\s*(\\^)",
+      "captures": {
+        "2": { "name": "keyword.control.pascal.tpwa" },
+        "3": { "name": "keyword.operator.dereference.pascal.tpwa" }
+      }
+    },
     "control-char": {
       "name": "constant.character.control.pascal.tpwa",
-      "match": "(?i)\\^[@-_a-z]"
+      "match": "(?i)(?<![A-Za-z0-9_)\\]\\^])(?:\\^[@-_a-z](?![A-Za-z0-9_]))+"
     },
     "hex-number": {
       "name": "constant.numeric.hex.pascal.tpwa",
@@ -68,11 +77,40 @@
       }
     },
     "unit-decl": {
-      "match": "(?i)\\b(program|unit)\\s+([A-Za-z_][A-Za-z0-9_]*)",
-      "captures": {
-        "1": { "name": "keyword.declaration.pascal.tpwa" },
-        "2": { "name": "entity.name.type.pascal.tpwa" }
-      }
+      "patterns": [
+        {
+          "match": "(?i)\\b(program|unit)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": { "name": "keyword.declaration.pascal.tpwa" },
+            "2": { "name": "entity.name.type.pascal.tpwa" }
+          }
+        },
+        {
+          "match": "(?i)^\\s*(library)\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*(?=;)",
+          "captures": {
+            "1": { "name": "keyword.declaration.pascal.tpwa" },
+            "2": { "name": "entity.name.type.pascal.tpwa" }
+          }
+        }
+      ]
+    },
+    "exports-clause": {
+      "begin": "(?i)^\\s*(exports)(?=\\s+[A-Za-z_]|\\s*$)",
+      "beginCaptures": {
+        "1": { "name": "keyword.declaration.pascal.tpwa" }
+      },
+      "end": ";",
+      "patterns": [
+        { "include": "#comment" },
+        { "include": "#directive" },
+        { "include": "#string" },
+        {
+          "match": "(?i)\\b(name)\\s*(?=')",
+          "captures": {
+            "1": { "name": "keyword.other.pascal.tpwa" }
+          }
+        }
+      ]
     },
     "label-decl": {
       "match": "(?i)\\b(label)\\s+([0-9]+(?:\\s*,\\s*[0-9]+)*)",

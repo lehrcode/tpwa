@@ -210,6 +210,22 @@ function computeFoldingRanges(text) {
       continue;
     }
 
+    // Kontextabhängiger exports-Abschnitt auf oberster Ebene einer library
+    if (
+      tok.kind === 'ident' &&
+      tok.lower === 'exports' &&
+      blockStack.length === 0 &&
+      routineStack.length === 0 &&
+      parenDepth === 0 &&
+      bracketDepth === 0 &&
+      next &&
+      next.kind === 'ident'
+    ) {
+      closeOpenSection(tok.line);
+      sectionStack.push({ kind: 'exports', startLine: tok.line, routineDepth: routineStack.length });
+      continue;
+    }
+
     if (tok.kind !== 'keyword') continue;
 
     const kw = tok.lower;

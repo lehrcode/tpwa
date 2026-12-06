@@ -120,6 +120,7 @@ test('formatiert alle realen Pascal-Dateien des Repos idempotent und ohne Abweic
     'rtl/win32/windows.pas',
     'testdata/etappe22/figuren.pas',
     'testdata/etappe22/geom.pas',
+    'testdata/etappe31/mathe.pas',
   ];
 
   for (const rel of files) {
@@ -132,7 +133,7 @@ test('formatiert alle realen Pascal-Dateien des Repos idempotent und ohne Abweic
 
 test('stellt Einrückung nach vollständigem Entfernen exakt wieder her', () => {
   const repoRoot = path.resolve(__dirname, '..', '..');
-  for (const rel of ['demos/fenster.pas', 'demos/notepad.pas', 'rtl/crt.pas', 'testdata/etappe22/geom.pas']) {
+  for (const rel of ['demos/fenster.pas', 'demos/notepad.pas', 'rtl/crt.pas', 'testdata/etappe22/geom.pas', 'testdata/etappe31/mathe.pas']) {
     const src = fs.readFileSync(path.join(repoRoot, rel), 'utf8');
     const tokens = tokenize(src);
     const commentContLines = new Set();
@@ -150,4 +151,53 @@ test('stellt Einrückung nach vollständigem Entfernen exakt wieder her', () => 
       .join(eol);
     assert.equal(formatPascal(scrambled), src, `${rel} nach Entfernen der Einrückung`);
   }
+});
+
+test('formatiert library, exports, name und qualifizierte Namen (und lässt Bezeichner library/exports intakt)', () => {
+  const input = [
+    'LIBRARY   Mathe;',
+    'USES',
+    'HilfsUnit;',
+    'VAR',
+    'Library,Exports:LongInt;',
+    'FUNCTION Quadrat(X:LongInt):LongInt;',
+    'BEGIN',
+    'Quadrat:=X*X',
+    'END;',
+    'EXPORTS',
+    'Quadrat,',
+    "Quadrat   NAME   'square',",
+    'HilfsUnit . MalZwei,',
+    "HilfsUnit.MalZwei NAME 'double';",
+    'BEGIN',
+    'Library:=1;',
+    'Exports:=2',
+    'END.',
+  ].join('\n');
+
+  const expected = [
+    'library Mathe;',
+    'uses',
+    '  HilfsUnit;',
+    'var',
+    '  Library, Exports: LongInt;',
+    'function Quadrat(X: LongInt): LongInt;',
+    'begin',
+    '  Quadrat := X * X',
+    'end;',
+    'exports',
+    '  Quadrat,',
+    "  Quadrat name 'square',",
+    '  HilfsUnit.MalZwei,',
+    "  HilfsUnit.MalZwei name 'double';",
+    'begin',
+    '  Library := 1;',
+    '  Exports := 2',
+    'end.',
+    '',
+  ].join('\n');
+
+  const out = formatPascal(input);
+  assert.equal(out, expected);
+  assert.equal(formatPascal(out), expected);
 });
