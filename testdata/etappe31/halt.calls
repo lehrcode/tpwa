@@ -1,0 +1,3 @@
+call Ping -> i32
+call Stoppe i32:7
+call Ping -> i32

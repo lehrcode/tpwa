@@ -1,0 +1,12 @@
+(library mathe
+  (uses system)
+  (var (library exports) integer)
+  (function quadrat
+    (params (value (x) longint))
+    (result longint)
+    (begin (:= quadrat (* x x))))
+  (export quadrat)
+  (export quadrat "square")
+  (export system.utf8length)
+  (export system.utf8length "u8len")
+  (begin (:= library 1) (:= exports 2)))

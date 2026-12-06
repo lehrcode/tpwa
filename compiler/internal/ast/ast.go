@@ -45,13 +45,15 @@ type File interface {
 	fileNode()
 }
 
-// Program ist ein Hauptprogramm. Name ist nil, wenn die Kopfzeile fehlt.
+// Program ist ein Hauptprogramm oder eine Bibliothek (Library = true,
+// Etappe 31). Name ist nil, wenn bei einem Programm die Kopfzeile fehlt.
 type Program struct {
 	Base
-	Name   *Ident
-	Params []*Ident // program X(Input, Output); ohne Bedeutung
-	Uses   []*Ident
-	Block  *Block
+	Library bool
+	Name    *Ident
+	Params  []*Ident // program X(Input, Output); ohne Bedeutung
+	Uses    []*Ident
+	Block   *Block
 }
 
 // Unit ist eine Unit mit Interface- und Implementation-Teil.
@@ -467,11 +469,23 @@ type External struct {
 	Module, Name string
 }
 
-func (*LabelDecl) declNode() {}
-func (*ConstDecl) declNode() {}
-func (*TypeDecl) declNode()  {}
-func (*VarDecl) declNode()   {}
-func (*ProcDecl) declNode()  {}
+// ExportDecl ist ein Eintrag in einem exports-Abschnitt (Etappe 31):
+// [Unit.]Name [name 'ExportName'].
+type ExportDecl struct {
+	Base
+	Unit          *Ident
+	Name          *Ident
+	HasExportName bool
+	ExportName    string
+	ExportNamePos source.Pos
+}
+
+func (*LabelDecl) declNode()  {}
+func (*ConstDecl) declNode()  {}
+func (*TypeDecl) declNode()   {}
+func (*VarDecl) declNode()    {}
+func (*ProcDecl) declNode()   {}
+func (*ExportDecl) declNode() {}
 
 // ---------------------------------------------------------------------------
 // Anweisungen

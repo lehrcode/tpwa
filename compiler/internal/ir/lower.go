@@ -114,6 +114,7 @@ func Lower(prog *ast.Program, system *ast.Unit, info *check.Info, opts Options) 
 	}
 	main := &Func{Name: "main", Display: name, Pos: l.pos(prog.Pos())}
 	l.m.Main = main
+	l.m.Library = prog.Library
 	l.m.Funcs = append(l.m.Funcs, main)
 	// Units in der Reihenfolge ihrer Initialisierung, System zuerst
 	units := info.Units
@@ -145,6 +146,9 @@ func Lower(prog *ast.Program, system *ast.Unit, info *check.Info, opts Options) 
 
 	if system != nil {
 		l.m.ErrorExit = l.rtl("_ErrorExit")
+		if l.m.Library {
+			l.m.Done = l.rtl("_Done")
+		}
 		if l.opts.Win32 {
 			// Laufzeitfehler unter win32 (Etappe 26)
 			l.m.ErrorTrap = l.rtl("_ErrorTrap")
@@ -152,14 +156,34 @@ func Lower(prog *ast.Program, system *ast.Unit, info *check.Info, opts Options) 
 			l.m.RtNames = l.rtlVar("_RtNames")
 		}
 	}
-	// Hauptprogramm: erst die Initialisierungen, am Ende _Halt(0) (im exit-Block)
+	// Exporte einer Bibliothek (Etappe 31): zusätzliche Wurzeln
+	for _, exp := range info.Exports {
+		if h := l.externs[exp.Proc]; h != nil {
+			l.m.Exports = append(l.m.Exports, Export{Name: exp.Name, Host: h})
+			continue
+		}
+		f := l.funcs[exp.Proc]
+		e := Export{Name: exp.Name, Func: f}
+		for _, prm := range exp.Proc.Sig.Params {
+			e.Params = append(e.Params, boundaryVT(prm.Type, prm.Mode))
+			e.BoolParams = append(e.BoolParams, prm.Mode != types.ByVar && types.Is(prm.Type, types.Boolean))
+		}
+		if exp.Proc.IsFunc {
+			e.Result = []ValType{boundaryVT(exp.Proc.Sig.Result, types.ByValue)}
+		}
+		l.m.Exports = append(l.m.Exports, e)
+		l.enqueue(f)
+	}
+	// Hauptprogramm: erst die Initialisierungen, am Ende _Halt(0) (im exit-Block;
+	// bei Bibliotheken _Done ohne _Halt)
 	l.mainInits = inits
 	// Rümpfe erst übersetzen, wenn sie erreicht werden (docs/etappen.md, Etappe 18):
-	// Wurzeln sind das Hauptprogramm, die Laufzeitroutinen des Codegenerators
-	// und jede Routine der Funktionstabelle (auch aus typisierten Konstanten
-	// in der Deklarationsphase).
+	// Wurzeln sind das Hauptprogramm, die Laufzeitroutinen des Codegenerators,
+	// Exporte einer Bibliothek und jede Routine der Funktionstabelle (auch aus
+	// typisierten Konstanten in der Deklarationsphase).
 	l.enqueue(main)
 	l.enqueue(l.m.ErrorExit)
+	l.enqueue(l.m.Done)
 	if l.m.ErrorTrap != nil {
 		l.enqueue(l.m.ErrorTrap)
 	}
@@ -758,13 +782,18 @@ func (l *lowerer) body(f *Func, p *types.Proc, stmts []ast.Stmt) {
 	s.cur = f.Entry
 	s.exit = f.NewBlock()
 	if f == l.m.Main && l.info.SystemImpl != nil {
-		// Programmende wie Halt(0): Exit-Prozeduren, Ausgabe leeren, beenden.
-		// TP-ANNAHME: Wie in TP endet das Programm mit Halt(0); ein im
-		// Hauptprogramm gesetzter ExitCode zählt also nicht, nur einer aus
-		// einer Exit-Prozedur.
 		saved := s.cur
 		s.cur = s.exit
-		s.callRtl("_Halt", nil, IntConst{V: 0})
+		if l.m.Library {
+			// Bibliothek (_initialize): Output leeren und zurückkehren (kein proc_exit)
+			s.callRtl("_Done", nil)
+		} else {
+			// Programmende wie Halt(0): Exit-Prozeduren, Ausgabe leeren, beenden.
+			// TP-ANNAHME: Wie in TP endet das Programm mit Halt(0); ein im
+			// Hauptprogramm gesetzter ExitCode zählt also nicht, nur einer aus
+			// einer Exit-Prozedur.
+			s.callRtl("_Halt", nil, IntConst{V: 0})
+		}
 		s.cur = saved
 	}
 	s.exit.Term = Return{}

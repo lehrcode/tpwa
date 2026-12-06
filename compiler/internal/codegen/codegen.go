@@ -72,6 +72,11 @@ func Generate(m *ir.Module, opts Options) []byte {
 			addImport(f.Host)
 		}
 	}
+	for _, exp := range m.Exports {
+		if exp.Host != nil {
+			addImport(exp.Host)
+		}
+	}
 	for i, f := range m.Funcs {
 		g.funcIndex[f] = uint32(len(mod.Imports) + i)
 	}
@@ -103,9 +108,13 @@ func Generate(m *ir.Module, opts Options) []byte {
 	for _, f := range m.Funcs {
 		mod.Funcs = append(mod.Funcs, g.function(f))
 	}
+	mainExport := "_start"
+	if m.Library {
+		mainExport = "_initialize"
+	}
 	mod.Exports = []wasm.Export{
 		{Name: "memory", Kind: wasm.ExportMemory, Index: 0},
-		{Name: "_start", Kind: wasm.ExportFunc, Index: g.funcIndex[m.Main]},
+		{Name: mainExport, Kind: wasm.ExportFunc, Index: g.funcIndex[m.Main]},
 	}
 	if m.ErrorExit != nil {
 		mod.Exports = append(mod.Exports, wasm.Export{Name: "_exit", Kind: wasm.ExportFunc,
@@ -115,10 +124,79 @@ func Generate(m *ir.Module, opts Options) []byte {
 	for i := globalCode; i <= globalFunc; i++ {
 		mod.Exports = append(mod.Exports, wasm.Export{Name: GlobalExports[i], Kind: wasm.ExportGlobal, Index: uint32(i)})
 	}
+	// Exporte einer Bibliothek (Etappe 31): Pascal-Routinen über eine dünne
+	// Export-Hülle (bei Mehrfachexport geteilt), external direkt als Import.
+	wrapIdx := map[*ir.Func]uint32{}
+	for _, exp := range m.Exports {
+		if exp.Host != nil {
+			mod.Exports = append(mod.Exports, wasm.Export{Name: exp.Name, Kind: wasm.ExportFunc, Index: g.hostIndex[exp.Host]})
+			continue
+		}
+		idx, ok := wrapIdx[exp.Func]
+		if !ok {
+			idx = uint32(len(mod.Imports) + len(mod.Funcs))
+			mod.Funcs = append(mod.Funcs, g.exportFunc(exp))
+			wrapIdx[exp.Func] = idx
+		}
+		mod.Exports = append(mod.Exports, wasm.Export{Name: exp.Name, Kind: wasm.ExportFunc, Index: idx})
+	}
 	if !opts.NoLines {
 		mod.Customs = append(mod.Customs, g.nameSection(), g.linesSection())
 	}
 	return mod.Encode()
+}
+
+// exportFunc erzeugt die dünne Export-Hülle für eine exportierte Pascal-
+// Routine (Etappe 31): wandelt Single/Comp an der Grenze (f32/i64 ↔ f64),
+// normalisiert eingehende Boolean-Parameter (lowByteBool), ruft die
+// eigentliche Routine auf und leert Output (_Done) vor der Rückkehr.
+func (g *generator) exportFunc(exp ir.Export) *wasm.Func {
+	var c wasm.Code
+	var locals []wasm.ValType
+	next := uint32(len(exp.Params))
+	newLocal := func(t wasm.ValType) uint32 {
+		locals = append(locals, t)
+		next++
+		return next - 1
+	}
+	for i, pt := range exp.Params {
+		c.Index(wasm.OpLocalGet, uint32(i))
+		switch {
+		case pt == ir.F32:
+			c.Op(wasm.OpF64PromoteF32)
+		case pt == ir.I64 && exp.Func.Params[i].VT == ir.F64:
+			c.Op(wasm.OpF64ConvertI64S)
+		case exp.BoolParams[i]:
+			c.I32Const(255)
+			c.Op(wasm.OpI32And)
+			c.I32Const(0)
+			c.Op(wasm.OpI32Ne)
+		}
+	}
+	c.Index(wasm.OpCall, g.funcIndex[exp.Func])
+	var resLocal uint32
+	if len(exp.Result) == 1 {
+		rt := exp.Result[0]
+		switch {
+		case rt == ir.F32:
+			c.Op(wasm.OpF32DemoteF64)
+		case rt == ir.I64 && exp.Func.Result != nil && exp.Func.Result.VT == ir.F64:
+			emitCompBits(&c, newLocal(wasm.F64))
+		}
+		if g.m.Done != nil {
+			resLocal = newLocal(valType(rt))
+			c.Index(wasm.OpLocalSet, resLocal)
+		}
+	}
+	if g.m.Done != nil {
+		c.Index(wasm.OpCall, g.funcIndex[g.m.Done])
+		if len(exp.Result) == 1 {
+			c.Index(wasm.OpLocalGet, resLocal)
+		}
+	}
+	c.Op(wasm.OpEnd)
+	typ := g.mod.TypeIndex(wasm.FuncType{Params: valTypes(exp.Params), Results: valTypes(exp.Result)})
+	return &wasm.Func{Type: typ, Locals: locals, Code: c.B}
 }
 
 // exitFunc erzeugt den Export _exit(code, line): Nach einem Laufzeitfehler
@@ -405,20 +483,23 @@ func (fg *funcGen) storeOp(m ir.MemType, off int64) {
 // außerhalb von -2^63..2^63 und für NaN $8000000000000000 („indefinite“).
 // i64.trunc_f64_s allein würde dort einen Trap auslösen.
 func (fg *funcGen) compBits() {
-	c := &fg.code
 	if !fg.hasCompTmp {
 		fg.compTmp = uint32(len(fg.fn.Params)) + uint32(len(fg.locals))
 		fg.locals = append(fg.locals, wasm.F64)
 		fg.hasCompTmp = true
 	}
-	c.Index(wasm.OpLocalTee, fg.compTmp)
+	emitCompBits(&fg.code, fg.compTmp)
+}
+
+func emitCompBits(c *wasm.Code, tmp uint32) {
+	c.Index(wasm.OpLocalTee, tmp)
 	c.F64Const(0x1p63)
 	c.Op(wasm.OpF64Lt)
-	c.Index(wasm.OpLocalGet, fg.compTmp)
+	c.Index(wasm.OpLocalGet, tmp)
 	c.F64Const(-0x1p63)
 	c.Op(wasm.OpF64Ge, wasm.OpI32And)
 	c.Block(wasm.OpIf, byte(wasm.I64))
-	c.Index(wasm.OpLocalGet, fg.compTmp)
+	c.Index(wasm.OpLocalGet, tmp)
 	c.Op(wasm.OpF64Nearest, wasm.OpI64TruncF64S)
 	c.Op(wasm.OpElse)
 	c.I64Const(math.MinInt64)

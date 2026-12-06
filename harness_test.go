@@ -3,6 +3,7 @@ package tpwa_test
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
 	"flag"
 	"fmt"
@@ -11,9 +12,11 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf16"
 
 	"github.com/lehrcode/tpwa/compiler"
 	"github.com/lehrcode/tpwa/internal/wasmtest"
@@ -142,7 +145,7 @@ func (h harness) result(ctx context.Context, file, dir string) (got, kind string
 	}
 	env := readEnv(h.fsys, strings.TrimSuffix(file, ".pas")+".env")
 	var out bytes.Buffer
-	code, err := runner.Run(ctx, res.Wasm, runner.Options{
+	opts := runner.Options{
 		Args:    args,
 		Stdin:   stdin,
 		Stdout:  &out,
@@ -150,7 +153,14 @@ func (h harness) result(ctx context.Context, file, dir string) (got, kind string
 		Dirs:    dirs(dir),
 		Env:     env,
 		Imports: wasmtest.Imports(&out),
-	})
+	}
+	if calls, err := fs.ReadFile(h.fsys, strings.TrimSuffix(file, ".pas")+".calls"); err == nil {
+		if err := runLibraryCalls(ctx, res.Wasm, opts, string(calls), &out); err != nil {
+			return "", "", fmt.Errorf("%s: Ausführung: %w", file, err)
+		}
+		return out.String(), ".out", nil
+	}
+	code, err := runner.Run(ctx, res.Wasm, opts)
 	if err != nil {
 		var rte *runner.RuntimeError
 		if !errors.As(err, &rte) {
@@ -165,6 +175,248 @@ func (h harness) result(ctx context.Context, file, dir string) (got, kind string
 		fmt.Fprintf(&out, "[Exit-Code %d]\n", code)
 	}
 	return out.String(), ".out", nil
+}
+
+// runLibraryCalls lädt eine Bibliothek über runner.Load und führt die
+// Anweisungen aus einer *.calls-Datei aus (Etappe 31).
+//
+// Zeilenformat (# Kommentar):
+//
+//	print <text>                         Host-Ausgabe in out
+//	exports                              listet lib.Exports()
+//	call <name> [arg…] [-> <typ|$var>]   ruft Export auf (Typen: i32, u32, i64, f32, f64)
+//	write_i32  $<var>[+<off>] <n>        schreibt int32 in lib.Memory()
+//	write_str  $<var>[+<off>] <text>     schreibt Pascal-ShortString
+//	write_wstr $<var>[+<off>] <text>     schreibt nullterminiertes UTF-16 (PWideChar)
+//	read_i32   $<var>[+<off>]            liest int32 aus lib.Memory()
+//	read_str   $<var>[+<off>]            liest Pascal-ShortString aus lib.Memory()
+func runLibraryCalls(ctx context.Context, wasm []byte, opts runner.Options, script string, out *bytes.Buffer) error {
+	lib, err := runner.Load(ctx, wasm, opts)
+	if err != nil {
+		var rte *runner.RuntimeError
+		var ee *runner.ExitError
+		switch {
+		case errors.As(err, &rte):
+			endLine(out)
+			out.WriteString(rte.Error() + "\n")
+			return nil
+		case errors.As(err, &ee):
+			endLine(out)
+			fmt.Fprintf(out, "[Exit-Code %d]\n", ee.Code)
+			return nil
+		default:
+			return err
+		}
+	}
+	defer lib.Close(ctx)
+
+	vars := map[string]uint64{}
+	addrOf := func(spec string) (uint32, error) {
+		if !strings.HasPrefix(spec, "$") {
+			return 0, fmt.Errorf("Adresse $var erwartet: %q", spec)
+		}
+		name, offStr, hasOff := strings.Cut(spec[1:], "+")
+		base, ok := vars[name]
+		if !ok {
+			return 0, fmt.Errorf("unbekannte Variable $%s", name)
+		}
+		var off uint64
+		if hasOff {
+			var err error
+			off, err = strconv.ParseUint(offStr, 10, 32)
+			if err != nil {
+				return 0, err
+			}
+		}
+		return uint32(base) + uint32(off), nil
+	}
+
+	for lineNo, raw := range strings.Split(script, "\n") {
+		line := strings.TrimSpace(raw)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		cmd, rest, _ := strings.Cut(line, " ")
+		rest = strings.TrimSpace(rest)
+		switch cmd {
+		case "print":
+			out.WriteString(rest + "\n")
+		case "exports":
+			fmt.Fprintf(out, "exports: %s\n", strings.Join(lib.Exports(), ", "))
+		case "write_i32":
+			f := strings.Fields(rest)
+			if len(f) != 2 {
+				return fmt.Errorf("calls:%d: write_i32 erwartet 2 Argumente", lineNo+1)
+			}
+			addr, err := addrOf(f[0])
+			if err != nil {
+				return fmt.Errorf("calls:%d: %w", lineNo+1, err)
+			}
+			v, err := strconv.ParseInt(f[1], 10, 32)
+			if err != nil {
+				return fmt.Errorf("calls:%d: %w", lineNo+1, err)
+			}
+			if !lib.Memory().WriteUint32(addr, uint32(int32(v))) {
+				return fmt.Errorf("calls:%d: WriteUint32 fehlgeschlagen", lineNo+1)
+			}
+		case "write_str":
+			target, text, _ := strings.Cut(rest, " ")
+			addr, err := addrOf(target)
+			if err != nil {
+				return fmt.Errorf("calls:%d: %w", lineNo+1, err)
+			}
+			buf := append([]byte{byte(len(text))}, text...)
+			if !lib.Memory().Write(addr, buf) {
+				return fmt.Errorf("calls:%d: Write fehlgeschlagen", lineNo+1)
+			}
+		case "write_wstr":
+			target, text, _ := strings.Cut(rest, " ")
+			addr, err := addrOf(target)
+			if err != nil {
+				return fmt.Errorf("calls:%d: %w", lineNo+1, err)
+			}
+			units := append(utf16.Encode([]rune(text)), 0)
+			buf := make([]byte, 2*len(units))
+			for i, u := range units {
+				binary.LittleEndian.PutUint16(buf[2*i:], u)
+			}
+			if !lib.Memory().Write(addr, buf) {
+				return fmt.Errorf("calls:%d: Write fehlgeschlagen", lineNo+1)
+			}
+		case "read_i32":
+			addr, err := addrOf(rest)
+			if err != nil {
+				return fmt.Errorf("calls:%d: %w", lineNo+1, err)
+			}
+			v, ok := lib.Memory().ReadUint32(addr)
+			if !ok {
+				return fmt.Errorf("calls:%d: ReadUint32 fehlgeschlagen", lineNo+1)
+			}
+			fmt.Fprintf(out, "mem => %d\n", int32(v))
+		case "read_str":
+			addr, err := addrOf(rest)
+			if err != nil {
+				return fmt.Errorf("calls:%d: %w", lineNo+1, err)
+			}
+			s, ok := lib.Memory().ReadShortString(addr)
+			if !ok {
+				return fmt.Errorf("calls:%d: ReadShortString fehlgeschlagen", lineNo+1)
+			}
+			fmt.Fprintf(out, "mem => %s\n", s)
+		case "call":
+			fields := strings.Fields(rest)
+			if len(fields) == 0 {
+				return fmt.Errorf("calls:%d: Exportname fehlt", lineNo+1)
+			}
+			name := fields[0]
+			var retSpec string
+			argFields := fields[1:]
+			for i, tok := range argFields {
+				if tok == "->" {
+					if i+2 != len(argFields) {
+						return fmt.Errorf("calls:%d: genau ein Ergebnistyp nach -> erwartet", lineNo+1)
+					}
+					retSpec = argFields[i+1]
+					argFields = argFields[:i]
+					break
+				}
+			}
+			args := make([]uint64, 0, len(argFields))
+			for _, a := range argFields {
+				if strings.HasPrefix(a, "$") {
+					v, ok := vars[a[1:]]
+					if !ok {
+						return fmt.Errorf("calls:%d: unbekannte Variable %s", lineNo+1, a)
+					}
+					args = append(args, v)
+					continue
+				}
+				kind, val, ok := strings.Cut(a, ":")
+				if !ok {
+					return fmt.Errorf("calls:%d: Argument %q ohne Typpräfix", lineNo+1, a)
+				}
+				switch kind {
+				case "i32":
+					v, err := strconv.ParseInt(val, 10, 32)
+					if err != nil {
+						return fmt.Errorf("calls:%d: %w", lineNo+1, err)
+					}
+					args = append(args, runner.EncodeI32(int32(v)))
+				case "u32":
+					v, err := strconv.ParseUint(val, 10, 32)
+					if err != nil {
+						return fmt.Errorf("calls:%d: %w", lineNo+1, err)
+					}
+					args = append(args, runner.EncodeU32(uint32(v)))
+				case "i64":
+					v, err := strconv.ParseInt(val, 10, 64)
+					if err != nil {
+						return fmt.Errorf("calls:%d: %w", lineNo+1, err)
+					}
+					args = append(args, runner.EncodeI64(v))
+				case "f32":
+					v, err := strconv.ParseFloat(val, 32)
+					if err != nil {
+						return fmt.Errorf("calls:%d: %w", lineNo+1, err)
+					}
+					args = append(args, runner.EncodeF32(float32(v)))
+				case "f64":
+					v, err := strconv.ParseFloat(val, 64)
+					if err != nil {
+						return fmt.Errorf("calls:%d: %w", lineNo+1, err)
+					}
+					args = append(args, runner.EncodeF64(v))
+				default:
+					return fmt.Errorf("calls:%d: unbekannter Argumenttyp %q", lineNo+1, kind)
+				}
+			}
+			res, err := lib.Call(ctx, name, args...)
+			if err != nil {
+				endLine(out)
+				var rte *runner.RuntimeError
+				var ee *runner.ExitError
+				switch {
+				case errors.As(err, &rte):
+					out.WriteString(rte.Error() + "\n")
+				case errors.As(err, &ee):
+					fmt.Fprintf(out, "[Exit-Code %d]\n", ee.Code)
+				default:
+					fmt.Fprintf(out, "[Fehler: %s]\n", err)
+				}
+				continue
+			}
+			if retSpec == "" {
+				if len(res) != 0 {
+					return fmt.Errorf("calls:%d: %s liefert einen Wert, aber kein -> angegeben", lineNo+1, name)
+				}
+				continue
+			}
+			if len(res) != 1 {
+				return fmt.Errorf("calls:%d: %s liefert %d Werte, erwartet 1", lineNo+1, name, len(res))
+			}
+			if strings.HasPrefix(retSpec, "$") {
+				vars[retSpec[1:]] = res[0]
+				continue
+			}
+			switch retSpec {
+			case "i32":
+				fmt.Fprintf(out, "%s => %d\n", name, runner.DecodeI32(res[0]))
+			case "u32":
+				fmt.Fprintf(out, "%s => %d\n", name, runner.DecodeU32(res[0]))
+			case "i64":
+				fmt.Fprintf(out, "%s => %d\n", name, runner.DecodeI64(res[0]))
+			case "f32":
+				fmt.Fprintf(out, "%s => %g\n", name, runner.DecodeF32(res[0]))
+			case "f64":
+				fmt.Fprintf(out, "%s => %g\n", name, runner.DecodeF64(res[0]))
+			default:
+				return fmt.Errorf("calls:%d: unbekannter Ergebnistyp %q", lineNo+1, retSpec)
+			}
+		default:
+			return fmt.Errorf("calls:%d: unbekannter Befehl %q", lineNo+1, cmd)
+		}
+	}
+	return nil
 }
 
 // endLine schließt eine angefangene Ausgabezeile ab, damit Zusätze des

@@ -39,6 +39,9 @@ func ParseDepth(lx *lexer.Lexer, maxDepth int) (f ast.File, err error) {
 	if p.tok.Kind == lexer.Unit {
 		return p.unit(), nil
 	}
+	if p.isDirective("library") {
+		return p.library(), nil
+	}
 	return p.program(), nil
 }
 
@@ -227,7 +230,20 @@ func (p *parser) program() *ast.Program {
 		p.expect(lexer.Semicolon)
 	}
 	prog.Uses = p.uses()
-	prog.Block = p.block()
+	prog.Block = p.block(false)
+	p.check(lexer.Dot) // nicht weiterlesen: Text danach wird ignoriert
+	return prog
+}
+
+// library liest eine Bibliothek (Etappe 31): library Name; [uses …;] decls begin … end.
+// begin darf wie in Delphi nicht weggelassen werden.
+func (p *parser) library() *ast.Program {
+	prog := &ast.Program{Base: ast.At(p.tok.Pos), Library: true}
+	p.next() // library
+	prog.Name = p.ident()
+	p.expect(lexer.Semicolon)
+	prog.Uses = p.uses()
+	prog.Block = p.block(true)
 	p.check(lexer.Dot) // nicht weiterlesen: Text danach wird ignoriert
 	return prog
 }
@@ -248,10 +264,10 @@ func (p *parser) unit() *ast.Unit {
 	p.expect(lexer.Semicolon)
 	p.expect(lexer.Interface)
 	u.IntfUses = p.uses()
-	u.Intf = p.decls(true)
+	u.Intf = p.decls(true, false)
 	p.expect(lexer.Implementation)
 	u.ImplUses = p.uses()
-	u.Impl = p.decls(false)
+	u.Impl = p.decls(false, false)
 	if p.tok.Kind == lexer.Begin {
 		u.Init = p.compound()
 	} else {
@@ -264,18 +280,19 @@ func (p *parser) unit() *ast.Unit {
 // ---------------------------------------------------------------------------
 // Deklarationen
 
-func (p *parser) block() *ast.Block {
+func (p *parser) block(allowExports bool) *ast.Block {
 	p.enter()
 	defer p.leave()
 	b := &ast.Block{Base: ast.At(p.tok.Pos)}
-	b.Decls = p.decls(false)
+	b.Decls = p.decls(false, allowExports)
 	b.Body = p.compound()
 	return b
 }
 
 // decls liest Deklarationsteile in beliebiger Reihenfolge. Im Interface-Teil
-// (intf) gibt es nur Köpfe von Prozeduren und keine Labels.
-func (p *parser) decls(intf bool) []ast.Decl {
+// (intf) gibt es nur Köpfe von Prozeduren und keine Labels; exports-Abschnitte
+// sind nur auf oberster Ebene einer Bibliothek erlaubt (allowExports).
+func (p *parser) decls(intf, allowExports bool) []ast.Decl {
 	var ds []ast.Decl
 	for {
 		switch p.tok.Kind {
@@ -293,9 +310,55 @@ func (p *parser) decls(intf bool) []ast.Decl {
 		case lexer.Procedure, lexer.Function, lexer.Constructor, lexer.Destructor:
 			ds = append(ds, p.procDecl(intf))
 		default:
+			if p.isDirective("exports") {
+				if !allowExports {
+					p.fail(p.tok.Pos, source.ErrSyntax, "exports only allowed in a library")
+				}
+				ds = append(ds, p.exportsSection()...)
+				continue
+			}
 			return ds
 		}
 	}
+}
+
+// isExportsStart meldet, ob das aktuelle Token einen exports-Abschnitt
+// einleitet (und keine Konstante/Typ/Variable namens exports).
+func (p *parser) isExportsStart() bool {
+	return p.isDirective("exports") && p.peek().Kind == lexer.Ident
+}
+
+// exportsSection liest einen exports-Abschnitt (Etappe 31):
+// exports [Unit.]Routine [name 'exportname'], … ;
+func (p *parser) exportsSection() []ast.Decl {
+	p.next() // exports
+	var ds []ast.Decl
+	for {
+		d := &ast.ExportDecl{Base: ast.At(p.tok.Pos)}
+		d.Name = p.ident()
+		if p.got(lexer.Dot) {
+			d.Unit, d.Name = d.Name, p.ident()
+		}
+		if p.isDirective("index") || p.isDirective("resident") {
+			p.fail(p.tok.Pos, source.ErrNotSupported, "exports %s", p.tok.Name)
+		}
+		if p.isDirective("name") {
+			p.next()
+			tok := p.expect(lexer.String)
+			d.ExportName = tok.Value
+			d.HasExportName = true
+			d.ExportNamePos = tok.Pos
+		}
+		if p.isDirective("index") || p.isDirective("resident") {
+			p.fail(p.tok.Pos, source.ErrNotSupported, "exports %s", p.tok.Name)
+		}
+		ds = append(ds, d)
+		if !p.got(lexer.Comma) {
+			break
+		}
+	}
+	p.expect(lexer.Semicolon)
+	return ds
 }
 
 func (p *parser) labelDecl() ast.Decl {
@@ -312,7 +375,7 @@ func (p *parser) labelDecl() ast.Decl {
 func (p *parser) constSection() []ast.Decl {
 	p.next()
 	var ds []ast.Decl
-	for first := true; first || p.tok.Kind == lexer.Ident; first = false {
+	for first := true; first || (p.tok.Kind == lexer.Ident && !p.isExportsStart()); first = false {
 		d := &ast.ConstDecl{Base: ast.At(p.tok.Pos)}
 		d.Name = p.ident()
 		if p.tok.Kind == lexer.Colon {
@@ -333,7 +396,7 @@ func (p *parser) constSection() []ast.Decl {
 func (p *parser) typeSection() []ast.Decl {
 	p.next()
 	var ds []ast.Decl
-	for first := true; first || p.tok.Kind == lexer.Ident; first = false {
+	for first := true; first || (p.tok.Kind == lexer.Ident && !p.isExportsStart()); first = false {
 		d := &ast.TypeDecl{Base: ast.At(p.tok.Pos)}
 		d.Name = p.ident()
 		p.check(lexer.Eq)
@@ -348,7 +411,7 @@ func (p *parser) typeSection() []ast.Decl {
 func (p *parser) varSection() []ast.Decl {
 	p.next()
 	var ds []ast.Decl
-	for first := true; first || p.tok.Kind == lexer.Ident; first = false {
+	for first := true; first || (p.tok.Kind == lexer.Ident && !p.isExportsStart()); first = false {
 		d := &ast.VarDecl{Base: ast.At(p.tok.Pos)}
 		d.Names = p.identList()
 		p.check(lexer.Colon)
@@ -428,7 +491,7 @@ func (p *parser) procDecl(intf bool) ast.Decl {
 		d.Forward = true
 		return d
 	}
-	d.Block = p.block()
+	d.Block = p.block(false)
 	p.expect(lexer.Semicolon)
 	return d
 }

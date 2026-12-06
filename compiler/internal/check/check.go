@@ -121,6 +121,15 @@ type Info struct {
 	// Units sind die übrigen benutzten Units in der Reihenfolge ihrer
 	// Initialisierung.
 	Units []*UnitInfo
+	// Exports sind die Einträge der exports-Abschnitte einer Bibliothek (Etappe 31).
+	Exports []Export
+}
+
+// Export ist ein geprüfter Eintrag eines exports-Abschnitts (Etappe 31).
+type Export struct {
+	Name string
+	Proc *types.Proc
+	Pos  source.Pos
 }
 
 // UnitInfo beschreibt eine geprüfte Unit.
@@ -173,6 +182,7 @@ func Check(file ast.File, conf Config) (info *Info, err error) {
 		strictVar:     true,
 		ctx:           conf.Ctx,
 		imports:       map[string]string{},
+		exportNames:   map[string]bool{},
 	}
 	if c.maxStaticData == 0 {
 		c.maxStaticData = DefaultMaxStaticData
@@ -263,8 +273,9 @@ type checker struct {
 	staticData, maxStaticData int64 // statische Daten bisher und Grenze (<0: keine)
 	ctx                       context.Context
 
-	inSystem bool              // die System-Unit wird geprüft
-	imports  map[string]string // Modul + "\x00" + Name → WASM-Signatur der external-Routinen
+	inSystem    bool              // die System-Unit wird geprüft
+	imports     map[string]string // Modul + "\x00" + Name → WASM-Signatur der external-Routinen
+	exportNames map[string]bool   // bereits vergebene Exportnamen (Etappe 31)
 
 	// Etappe 22: self ist die Methode in Arbeit (nil außerhalb); module die
 	// Unit bzw. das Programm in Arbeit (für private); methods die

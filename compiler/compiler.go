@@ -136,6 +136,9 @@ type Result struct {
 	Wasm []byte
 	// Exe ist das Windows-Programm (Ziel win32).
 	Exe []byte
+	// Library ist true, wenn eine Bibliothek (library …;, WASI-Reactor mit
+	// _initialize statt _start, Etappe 31) übersetzt wurde.
+	Library bool
 }
 
 // Diagnostic ist der Fehlertyp für Compilerfehler; er lässt sich mit errors.As
@@ -225,6 +228,9 @@ func compile(ctx context.Context, mainFile string, opts Options, emit bool) (res
 	if err != nil {
 		return nil, diagnostic(err)
 	}
+	if prog, ok := file.(*ast.Program); ok && prog.Library && opts.Target == TargetWin32 {
+		return nil, diagnostic(source.Errorf(prog.Pos(), source.ErrNotSupported, "library under win32"))
+	}
 	system, err := parseSystem(opts.Defines)
 	if err != nil {
 		return nil, err
@@ -287,7 +293,7 @@ func compile(ctx context.Context, mainFile string, opts Options, emit bool) (res
 	if opts.inspect != nil {
 		opts.inspect(m)
 	}
-	return &Result{Wasm: wasm}, nil
+	return &Result{Wasm: wasm, Library: prog.Library}, nil
 }
 
 // loadUnits sucht und parst alle Units, die von file aus per uses erreichbar

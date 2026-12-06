@@ -1,0 +1,35 @@
+exports
+call Quadrat i32:7 -> i32
+call square i32:-6 -> i32
+call HalbSingle f32:5.5 -> f32
+call PlusReal f64:1.25 f64:2.5 -> f64
+call CompPlus i64:1000000000000 i64:234567890123 -> i64
+call UnsignedInc u32:3000000000 -> u32
+call NichtBool i32:0 -> i32
+call NichtBool i32:1 -> i32
+call NichtBool i32:42 -> i32
+call NichtBool i32:256 -> i32
+call IstWahr i32:0 -> i32
+call IstWahr i32:256 -> i32
+call NaechstesZeichen i32:65 -> i32
+call WideCode i32:8364 -> i32
+call IdentSumme -> i32
+call MalZwei i32:21 -> i32
+call double i32:15 -> i32
+call ExtTwice f32:3.25 -> f32
+call host_add i32:19 i32:23 -> i32
+
+# Speicher, Pointer, var-Parameter, const string, PWideChar
+call Alloc i32:64 -> $buf
+write_i32 $buf+0 10
+write_i32 $buf+4 20
+write_i32 $buf+8 30
+call Summe $buf i32:3 -> i64
+call Inkrement $buf
+read_i32 $buf+0
+write_str $buf Größe
+call StrLaenge $buf -> i32
+call UTF8Length $buf -> i32
+write_wstr $buf Größe€
+call WideTextLen $buf -> i32
+call Free $buf i32:64

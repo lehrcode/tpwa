@@ -65,6 +65,7 @@ Wir bauen in Go **Turbo Pascal WebAssembly** (kurz **TPWA**; bis Version 0.3 hie
 | Aufzählungen mit festen Werten | Delphi 6 | `(Rot = 1, Gruen, Blau = 4)` (Etappe 29). |
 | `{$R datei}`, `{$INCLUDE datei}`, `HInstance` | Delphi | 32-Bit-`.res`-Dateien in die `.exe` (nur `win32`, `{$R *.res}`); lange Form von `{$I}`; Handle des Programms (nur `win32`) (Etappe 30). |
 | `{$ICON datei}`, `{$MANIFEST datei}` | eigene Erweiterung | Programmsymbol (`MAINICON`) aus einer `.ico`-Datei und Anwendungsmanifest, nur `win32` (Etappe 30). |
+| `library`, `exports` | BP 7, Delphi | Bibliotheken als WASI-Reactor (`_initialize`, nur `wasip1`), `[UnitName.]Routine [name 'x']`, einfache Typen an der Grenze ([docs/bibliotheken.md](docs/bibliotheken.md), Etappe 31). |
 | `PChar`, erweiterte Syntax, Unit `Strings` | TP 7 | Nullterminierte Strings: Literale und null-basierte `Char`-Arrays an `PChar`, `P[I]`, `P ± N`, `P - Q`, `Write`; Literale sind schreibgeschützt (Etappe 19). |
 | Initialisierte globale Variablen | Delphi | `var A: Integer = 5;` im Datensegment, beschreibbar (Etappe 19). |
 | Initialisierte lokale Variablen | eigene Erweiterung | wie global, aber bei jedem Aufruf neu gesetzt (Etappe 19). |
@@ -114,7 +115,9 @@ type Options struct {
 }
 
 type Result struct {
-    Wasm []byte
+    Wasm    []byte
+    Exe     []byte
+    Library bool
 }
 
 // Diagnostic ist der Fehlertyp für Compilerfehler (errors.As).
@@ -153,6 +156,9 @@ func (e *RuntimeError) Error() string
 
 // Run führt ein mit TargetWASIP1 erzeugtes Modul aus und liefert den Exit-Code (Halt).
 func Run(ctx context.Context, wasm []byte, opts Options) (exitCode int, err error)
+
+// Load lädt eine Bibliothek (WASI-Reactor, _initialize) für einzelne Export-Aufrufe.
+func Load(ctx context.Context, wasm []byte, opts Options) (*Library, error)
 ```
 
 **Regeln für die Bibliothek:**
@@ -312,7 +318,7 @@ festgelegt wurde, gilt weiter, soweit die Abschnitte oben oder
 | 28 | Leere Klammern `()` und Unit `Windows` | 0.8.0 |
 | 29 | `LongBool` und kleine Sprachmittel aus TP 7 und Delphi | 0.9.0 |
 | 30 | Ressourcen in der `.exe`: `{$R}`, `{$ICON}`, `{$MANIFEST}`, `{$INCLUDE}` | 0.9.0 |
-| 31 | Bibliotheken mit `library` und `exports` | geplant |
+| 31 | Bibliotheken mit `library` und `exports` | erledigt |
 
 ### Etappen 23–26: Natives Ziel `win32` (x86-32, PE) ✅
 
@@ -431,222 +437,6 @@ docs/etappen.md).
 **Spätere Option (nicht geplant):** Ziel `linux386` mit ELF-Ausgabe
 (`compiler/internal/elf`) und einer Laufzeitschicht über Linux-Systemaufrufe
 (`int 0x80`); der Codegenerator bleibt derselbe.
-
-### Etappe 31: Bibliotheken mit `library` und `exports`
-
-**Ziel:** Aus Pascal-Quelltext entsteht ein WASM-Modul, dessen Routinen ein
-Host (Go, `node:wasi`, wasmtime …) aufrufen kann. Baut auf `Int64` und den
-Typregeln für `external` (Etappe 17) und auf der Erreichbarkeit (Etappe 18)
-auf: Exportierte Routinen sind zusätzliche Wurzeln – sowohl beim verzögerten
-Lowering in `ir.Lower` (`enqueue`) als auch in `analysis.Reachable`. Seit
-Etappe 21 gibt es keinen Scheduler mehr; exportierte Pascal-Routinen bekommen
-aber eine dünne Export-Hülle für Typwandlungen an der Host-Grenze (`Single` ↔
-`f32`, `Comp` ↔ `i64`, `Boolean`-Normalisierung) und zum Leeren von `Output`
-(`_Done`) vor der Rückkehr, damit interne und rekursive Aufrufe unberührt
-bleiben. Ursprünglich als Etappe 19/20 geplant, nach Etappe 20 (nur `wasip1`)
-und 21 (ohne Scheduler) überarbeitet und nach Rückfrage (Nov 30, 2026) ans
-Ende geschoben; vor der Umsetzung am Dec 6, 2026 an den Stand nach Etappe 30
-angepasst. Nur für das Ziel `wasip1`; unter `win32` (Etappen 23–26) gibt es
-keine `.dll` mit Exporten, `library` mit `-target win32` ist Error 902 (in
-`Compile` und `Check`).
-
-**Entscheidungen (nach Rückfrage):**
-
-- Exporte gibt es nur in Bibliotheken (`library`), nicht in Programmen oder
-  Units: Ein Programm endet nach dem Hauptprogramm über `proc_exit`, danach
-  ließe sich nichts mehr aufrufen.
-- Nur für das Ziel `wasip1`; eine Bibliothek ist ein WASI-Reactor.
-- Nur einfache Typen an der Grenze (Error 909); keine strukturierten
-  Funktionsergebnisse, keine prozeduralen Typen, keine Dateien oder Objekte.
-- Qualifizierte Namen (`UnitName.Routine`) in `exports` funktionieren wie in
-  Turbo/Borland Pascal 7.
-- `begin … end.` ist in einer `library` Pflicht wie in Delphi (`begin` darf
-  nicht weggelassen werden).
-- Leere Exportnamen (`name ''`) sind verboten (Error 916).
-- Wieder aufgenommen nach Rückfrage (Nov 29, 2026); präzisiert Dec 6, 2026.
-
-#### Sprache
-
-```pascal
-library Mathe;
-
-type
-  PLongInt = ^LongInt;
-
-function Quadrat(X: LongInt): LongInt;
-begin
-  Quadrat := X * X
-end;
-
-function Summe(P: Pointer; N: LongInt): Int64;
-var
-  I: LongInt;
-begin
-  Result := 0;
-  for I := 0 to N - 1 do
-    Result := Result + PLongInt(LongInt(P) + 4 * I)^
-end;
-
-exports
-  Quadrat,
-  Quadrat name 'square',
-  Summe;
-
-begin
-  { Initialisierung, läuft einmal in _initialize }
-end.
-```
-
-| Thema | Festlegung |
-| --- | --- |
-| Kopf | `library Name;` statt `program Name;` (Name ist Pflicht). `library` und `exports` bleiben normale Bezeichner; der Parser erkennt sie nur am Anfang der Datei bzw. als Abschnitt im Deklarationsteil auf oberster Ebene, wie Standarddirektiven. `exports` in einem Programm, einer Unit oder einer verschachtelten Prozedur ist Error 5 (Syntax error). |
-| `exports` | Ein oder mehrere Abschnitte im Deklarationsteil der Bibliothek (nach den Routinen, die sie nennen), wie in BP 7/Delphi. Einträge `[UnitName.]Routine [name 'exportname']`, durch Komma getrennt; dieselbe Routine darf unter mehreren Namen exportiert werden. Qualifizierte Namen folgen TP/BP 7: `UnitName` ist eine eingebundene Unit (oder `System`), `Routine` eine Routine aus deren `interface`. Ohne `name` ist der Exportname der unqualifizierte Pascal-Name der Routine in der deklarierten Schreibweise (`MeineUnit.Foo` → `Foo`; `Dos.GetEnv` geht nicht: Strings, Error 909). `index` und `resident` aus BP 7 werden nicht unterstützt (Error 902). |
-| Erlaubt | Routinen auf oberster Ebene der Bibliothek oder im Interface einer Unit, auch `external` (dann wird der Import weitergereicht). Nicht erlaubt: Standardroutinen (`GetMem`, `WriteLn` …), Objektmethoden und Bezeichner, die keine Routine sind → Error 143. |
-| Namen | Exportnamen sind case-sensitive eindeutig (wie in WASM), dürfen nicht leer sein (`name ''`) und nicht mit den internen Exporten kollidieren (`memory`, `_initialize`, `_start`, `_exit`, `__rt_*`, alles mit `_` am Anfang); sonst Error 916 („Duplicate or reserved export name“, `ErrInvalidExportName`). |
-| Typen | wie bei `external` (Etappe 17, Error 909), **ohne** prozedurale Typen (auch `stdcall`/`cdecl`-Prozedurtypen sind an `exports` Error 909, weil die WASM-Funktionstabelle privat ist) und ohne `File`/`Object` (auch nicht als `var`-Parameter). Alle skalaren Typen sind erlaubt (inkl. `LongWord`/`Cardinal`, `PWideChar`, `LongBool`, `Single`, `Comp`), `var`- und untypisierte Parameter sowie strukturierte `const`-Parameter als Adresse im dokumentierten Layout (z. B. String: Längenbyte + Bytes); keine strukturierten Funktionsergebnisse. Speicher für den Host stellt die Bibliothek bei Bedarf selbst bereit (eigene exportierte Routinen mit `GetMem`/`FreeMem`). |
-| Hauptblock | `begin … end.` der Bibliothek ist Pflicht (wie in Delphi; `begin` darf nicht weggelassen werden) und läuft in `_initialize`, nach den Initialisierungsteilen der Units, genau einmal. |
-
-#### Modul (WASI Reactor)
-
-- Exporte: `memory`, `_initialize` statt `_start`, `_exit` und die
-  `__rt_*`-Globalen wie bisher (`tpwa.lines` ebenso), dazu je Exporteintrag
-  eine Funktion.
-- **Export-Hüllen:** Jede exportierte Pascal-Routine erhält eine dünne
-  Hüllfunktion (bei Mehrfachexport derselben Routine geteilt): Sie wandelt
-  `Single` (`f32` ↔ `f64`) und `Comp` (`i64` ↔ `f64`), normalisiert
-  eingehende `Boolean`-Parameter (`lowByteBool`), ruft die eigentliche
-  Routine auf und leert vor der Rückkehr `Output` (`_Done`). Interne und
-  rekursive Pascal-Aufrufe rufen weiter die eigentliche Routine direkt auf.
-  Re-exportierte `external`-Routinen werden direkt als Import exportiert
-  (`codegen` nimmt auch Importe auf, die nur exportiert und nirgends in
-  Pascal aufgerufen werden).
-- `_initialize` führt Laufzeit- und Unit-Initialisierung und den Hauptblock
-  aus, leert `Output` (`_Done`) und kehrt zurück (kein `_Halt(0)` / kein
-  `proc_exit`). Der Host ruft es einmal vor allen anderen Exporten
-  (WASI-Reactor-Konvention).
-- **Ein- und Ausgabe:** `ReadLn` und `Delay` blockieren wie in Programmen
-  (kein Scheduler). `_initialize` und jede exportierte Pascal-Routine leeren
-  vor der Rückkehr `Output` (`_Done`), damit Ausgaben von Host und Bibliothek
-  in der richtigen Reihenfolge erscheinen. Andere offene Textdateien leert
-  der Pascal-Code selbst mit `Flush`/`Close` (wie beim Programmende).
-- **`Halt` und Laufzeitfehler** in einer exportierten Routine oder in
-  `_initialize`:
-  - Bei `Halt(Code)` laufen die Exit-Prozeduren, `Output` wird geleert, dann
-    endet die Instanz über `proc_exit(Code)`.
-  - Bei einem Laufzeitfehler (Trap) ruft der Go-Runner wie bei `Run` den
-    Export `_exit` auf (Exit-Prozeduren laufen, `Output` wird geleert,
-    Instanz endet über `proc_exit`) und liefert `*runner.RuntimeError` (oder
-    `*runner.ExitError{Code}`, falls eine Exit-Prozedur `ErrorAddr := nil`
-    setzt). Fremde WASI-Hosts (`wasmtime`, `node:wasi`), die `_exit` nicht
-    kennen, sehen bei einem Laufzeitfehler einen WASM-Trap.
-  - Nach `Halt` oder einem Laufzeitfehler ist die Instanz unbrauchbar; jeder
-    weitere Aufruf liefert einen Fehler. `Close` schließt die Instanz ohne
-    Exit-Prozeduren (WASI-Reactor kennt kein `_finalize`).
-  - `// TP-ANNAHME`: In BP 7 beendete `Halt` in einer DLL den ganzen Prozess.
-
-#### Go-API
-
-```go
-lib, err := runner.Load(ctx, res.Wasm, runner.Options{Stdout: os.Stdout})
-if err != nil { … }            // auch Fehler aus _initialize
-defer lib.Close(ctx)
-
-r, err := lib.Call(ctx, "square", runner.EncodeI32(7))
-fmt.Println(runner.DecodeI32(r[0]))    // 49
-```
-
-- `compiler.Result`: neues Feld `Library bool`, damit Aufrufer und `pascal
-  run` Bibliotheken direkt erkennen können. `compiler.Check` lehnt `library`
-  mit `TargetWin32` ebenso mit Error 902 ab wie `Compile`.
-- `runner.Load(ctx, wasm, opts) (*Library, error)`: instanziiert mit
-  `WithStartFunctions()` und ruft `_initialize` selbst (damit Traps in
-  `_initialize` die `__rt_*`-Globalen auslesbar lassen); bei Fehlern wird
-  die Runtime geschlossen. Ein abgelaufener `Load`-Context darf eine
-  erfolgreich geladene `Library` nicht nachträglich schließen. `Options` wie
-  bei `Run` (Stdin/Stdout/Stderr, Dirs, Env, Imports aus Etappe 17). Ein
-  Modul ohne `_initialize` (also ein Programm) ist ein Fehler, ebenso
-  `runner.Run` mit einer Bibliothek. Fehlende Importe meldet `Load` wie
-  `Run` vor dem Start.
-- `(*Library).Call(ctx, name string, args ...uint64) ([]uint64, error)`:
-  ruft einen Pascal-Export auf; interne Namen (mit `_` am Anfang, insb.
-  `_initialize` und `_exit`), unbekannte Namen, falsche Argumentzahl sowie
-  Aufrufe nach `Close`/`Halt`/Trap sind Fehler. Bei `Halt` (auch `Halt(0)`)
-  oder unterdrückter Fehlermeldung (`ErrorAddr := nil`) liefert `Call` (bzw.
-  `Load`) `*runner.ExitError{Code int}`, bei Laufzeitfehlern
-  `*runner.RuntimeError`.
-- Wert-Helfer in `runner` ohne `wazero/api` in der öffentlichen API:
-  `EncodeI32`/`DecodeI32`, `EncodeU32`/`DecodeU32`, `EncodeI64`/`DecodeI64`,
-  `EncodeF32`/`DecodeF32`, `EncodeF64`/`DecodeF64`.
-- `(*Library).Memory() runner.Memory` (dieselbe Schnittstelle wie bei
-  Host-Funktionen aus Etappe 17), `Exports() []string` (nur die
-  Pascal-Exporte ohne `memory`, `_initialize`, `_exit`, `__rt_*`),
-  `Close(ctx) error` (idempotent).
-- Nebenläufigkeit: Eine `Library` ist nicht für gleichzeitige oder
-  re-entrante Aufrufe (z. B. aus einem `Imports`-Callback zurück in
-  `lib.Call`) gedacht; dokumentieren, ein Mutex schützt `Call` und `Close`
-  vor Datenrennen.
-
-#### CLI
-
-- `pascal build mathe.pas` erzeugt bei einer Bibliothek `mathe.wasm` wie
-  gewohnt (mit `-target win32` bzw. `-o mathe.exe`: Error 902).
-- `pascal run` mit einer Bibliothek: Fehler
-  `pascal: mathe.pas ist eine Bibliothek; mit pascal build übersetzen`. Kein
-  eigener Befehl zum Aufrufen einzelner Exporte in dieser Etappe.
-
-#### Tests
-
-- `testdata/etappe31/`: Bibliothek mit Exporten aller erlaubten Typen
-  (`LongInt`, `LongWord`, `Int64`, `Real`, `Single`, `Comp`, `Boolean`,
-  `LongBool`, `Char`, `WideChar`, `Pointer`, `PWideChar`, `var`-Parameter,
-  strukturierter `const`-Parameter), Umbenennung mit `name`, doppelter Export
-  derselben Routine, qualifizierter Export aus einer Unit (`UnitName.Routine`
-  mit und ohne `name`), Re-Export einer `external`-Routine, Initialisierung
-  mit Ausgabe, Export mit Ausgabe zwischen zwei Host-Ausgaben (Reihenfolge),
-  Export mit `ReadLn` (`.in`) und `Delay`, Export mit `Halt` und Export mit
-  Laufzeitfehler (Exit-Prozedur läuft, danach Fehler beim Host; Folgeruf
-  schlägt fehl).
-- Neuer Harness-Zweig (`harness_test.go`, dokumentiert in
-  `testdata/README.md`): Bibliotheken mit `*.calls` werden über
-  `runner.Load` geladen und nach der Aufrufliste (`*.calls`: Aufrufe mit
-  typisierten Argumenten/Ergebnissen, Host-Ausgaben dazwischen,
-  Speicherhilfen für Pointer/`var`/`const`) aufgerufen, Ergebnisse und
-  Ausgaben gegen `*.out` verglichen. `TestCompileWin32` und
-  `TestProgramsWin32` (`win32_test.go`) überspringen Fälle mit `*.calls`.
-- Fehlertests: `exports` in einem Programm (5), `exports` in einer Unit (5),
-  `exports` in einer lokalen Prozedur (5), fehlendes `begin` in einer
-  `library` (36), Standardroutine/Objektmethode/Nicht-Routine in `exports`
-  (143), String-Wertparameter / Record-Ergebnis / Prozedurtyp / `var`-Objekt
-  in `exports` (909), doppelter, leerer (`name ''`) und reservierter
-  Exportname (`_foo`, `memory`) (916), `index` in `exports` (902), `library`
-  mit `-target win32` (902).
-- Erreichbarkeit (Etappe 18): eine nicht exportierte, ungenutzte Routine
-  fehlt im Modul, eine nur über `exports` erreichte Routine ist da.
-- `runner`: `Load` mit Programm → Fehler, `Run` mit Bibliothek → Fehler,
-  `Call` mit unbekanntem oder internem Namen (`_initialize`, `_exit`),
-  falscher Argumentzahl, nach `Halt`/Laufzeitfehler und nach `Close` →
-  Fehler; Fehler in `_initialize` schließt die Instanz sauber.
-
-#### Doku
-
-- `PLAN.md`: Tabelle der Erweiterungen (`library`/`exports` aus BP 7/
-  Delphi), Go-API-Abschnitt ergänzen, Etappe abhaken.
-- `README.md`: Abschnitt „Bibliotheken“ mit dem Pascal-Beispiel oben und
-  dem Go-Aufruf; Hinweis, dass andere WASI-Hosts (wasmtime, `node:wasi`)
-  das Modul als Reactor laden (`_initialize` zuerst).
-- Neues `docs/bibliotheken.md`: Aufrufkonvention, Typen, Layout von Strings
-  und Records, Initialisierung, Fehlerverhalten (`Halt`, Laufzeitfehler,
-  Exit-Prozeduren, fremde Hosts).
-- `docs/abweichungen.md`: Zeilen für Etappe 31 (kein `exports` in Units,
-  kein `index`/`resident`, Verhalten von `Halt` und Laufzeitfehlern, Leeren
-  von `Output`, Exportnamen).
-- `testdata/README.md`, `CLAUDE.md`, `CHANGELOG.md`.
-
-**Fertig, wenn:** eine Bibliothek lässt sich übersetzen, über
-`runner.Load` laden und ihre Exporte aus Go aufrufen (auch solche mit
-Ein- und Ausgabe und allen erlaubten Typen); `Halt` und Laufzeitfehler
-kommen als Fehler beim Host an; alle bisherigen Tests (inkl. `win32`) sind
-grün.
 
 ## Arbeitsregeln für Claude Code
 

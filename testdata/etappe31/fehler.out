@@ -1,0 +1,4 @@
+Teile => 5
+ExitProc: Code=200
+Runtime error 200 at fehler.pas(14) in Teile
+[Fehler: runner: Bibliothek wurde beendet]

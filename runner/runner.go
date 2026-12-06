@@ -99,6 +99,49 @@ func Run(ctx context.Context, wasm []byte, opts Options) (exitCode int, err erro
 		return 0, fmt.Errorf("runner: WASI: %w", err)
 	}
 
+	cfg := newModuleConfig(opts)
+	compiled, err := rt.CompileModule(ctx, wasm)
+	if err != nil {
+		return 0, fmt.Errorf("runner: %w", err)
+	}
+	if err := instantiateImports(ctx, rt, compiled, opts.Imports); err != nil {
+		return 0, err
+	}
+	// _start selbst aufrufen: Nach einem Trap bleibt das Modul so lesbar
+	// (Laufzeitfehler-Globalen).
+	mod, err := rt.InstantiateModule(ctx, compiled, cfg.WithStartFunctions())
+	if err != nil {
+		return 0, fmt.Errorf("runner: %w", err)
+	}
+	defer mod.Close(context.WithoutCancel(ctx))
+	start := mod.ExportedFunction("_start")
+	if start == nil {
+		if mod.ExportedFunction("_initialize") != nil {
+			return 0, errors.New("runner: Modul ist eine Bibliothek (kein _start); runner.Load verwenden")
+		}
+		return 0, errors.New("runner: Modul exportiert kein _start")
+	}
+	_, err = start.Call(ctx)
+	if err == nil {
+		return 0, nil
+	}
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return 0, ctxErr
+	}
+	var exitErr *sys.ExitError
+	if errors.As(err, &exitErr) {
+		return int(exitErr.ExitCode()), nil
+	}
+	rte := runtimeError(mod, wasm, err)
+	if rte == nil {
+		return 0, fmt.Errorf("runner: %w", err)
+	}
+	return errorExit(ctx, mod, wasm, rte)
+}
+
+// newModuleConfig baut die wazero-Modulkonfiguration aus opts (gemeinsam für
+// Run und Load).
+func newModuleConfig(opts Options) wazero.ModuleConfig {
 	args := opts.Args
 	if len(args) == 0 {
 		args = []string{"program"}
@@ -138,41 +181,7 @@ func Run(ctx context.Context, wasm []byte, opts Options) (exitCode int, err erro
 	if opts.Stderr != nil {
 		cfg = cfg.WithStderr(opts.Stderr)
 	}
-
-	compiled, err := rt.CompileModule(ctx, wasm)
-	if err != nil {
-		return 0, fmt.Errorf("runner: %w", err)
-	}
-	if err := instantiateImports(ctx, rt, compiled, opts.Imports); err != nil {
-		return 0, err
-	}
-	// _start selbst aufrufen: Nach einem Trap bleibt das Modul so lesbar
-	// (Laufzeitfehler-Globalen).
-	mod, err := rt.InstantiateModule(ctx, compiled, cfg.WithStartFunctions())
-	if err != nil {
-		return 0, fmt.Errorf("runner: %w", err)
-	}
-	defer mod.Close(context.WithoutCancel(ctx))
-	start := mod.ExportedFunction("_start")
-	if start == nil {
-		return 0, errors.New("runner: Modul exportiert kein _start")
-	}
-	_, err = start.Call(ctx)
-	if err == nil {
-		return 0, nil
-	}
-	if ctxErr := ctx.Err(); ctxErr != nil {
-		return 0, ctxErr
-	}
-	var exitErr *sys.ExitError
-	if errors.As(err, &exitErr) {
-		return int(exitErr.ExitCode()), nil
-	}
-	rte := runtimeError(mod, wasm, err)
-	if rte == nil {
-		return 0, fmt.Errorf("runner: %w", err)
-	}
-	return errorExit(ctx, mod, wasm, rte)
+	return cfg
 }
 
 // maxErrorExits begrenzt die Laufzeitfehler in Exit-Prozeduren. Jede läuft

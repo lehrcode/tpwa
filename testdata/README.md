@@ -15,6 +15,11 @@ Pascal-Testprogramme für den Test-Harness (`harness_test.go` im Wurzelverzeichn
 - `name.args` (optional): weitere Kommandozeilenargumente (`ParamStr(1)` …).
 - `name.env` (optional): Umgebung des Programms, je Zeile `NAME=WERT`
   (ohne Datei ist sie leer).
+- `name.calls` (optional, Etappe 31): Aufrufliste für Bibliotheken (`library`),
+  ausgeführt über `runner.Load` statt `runner.Run` (`print`, `exports`,
+  `call <name> [arg…] [-> typ|$var]`, `write_i32`/`write_str`/`write_wstr`,
+  `read_i32`/`read_str`). `TestCompileWin32` und `TestProgramsWin32`
+  überspringen Fälle mit `*.calls` (Bibliotheken sind nur `wasip1`).
 - Jeder Testfall bekommt ein eigenes leeres Verzeichnis als Wurzel `/` für
   Dateizugriffe. Eigene `external`-Routinen bekommen ihre Test-Importe
   (Module `test` und `gojs`) von `internal/wasmtest.Imports`.

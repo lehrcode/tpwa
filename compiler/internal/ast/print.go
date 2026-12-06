@@ -86,6 +86,10 @@ func toSx(n Node) sx {
 	case Stmt:
 		return stmtSx(n)
 	case *Program:
+		head := "program"
+		if n.Library {
+			head = "library"
+		}
 		kids := []sx{identOr(n.Name, "_")}
 		if n.Params != nil {
 			kids = append(kids, la("params", idents(n.Params)))
@@ -94,7 +98,7 @@ func toSx(n Node) sx {
 			kids = append(kids, la("uses", idents(n.Uses)))
 		}
 		kids = append(kids, blockSx(n.Block)...)
-		return la("program", kids)
+		return la(head, kids)
 	case *Unit:
 		intf := []sx{}
 		if n.IntfUses != nil {
@@ -336,6 +340,15 @@ func declSx(d Decl) sx {
 			return l("var", la("", idents(d.Names)), typeSx(d.Type), exprSx(d.Value))
 		}
 		return l("var", la("", idents(d.Names)), typeSx(d.Type))
+	case *ExportDecl:
+		name := d.Name.Name
+		if d.Unit != nil {
+			name = d.Unit.Name + "." + name
+		}
+		if d.HasExportName {
+			return l("export", a(name), a(fmt.Sprintf("%q", d.ExportName)))
+		}
+		return l("export", a(name))
 	case *ProcDecl:
 		head := [...]string{"procedure", "function", "constructor", "destructor"}[d.Kind]
 		if d.IsFunc {

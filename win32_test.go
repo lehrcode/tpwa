@@ -53,6 +53,9 @@ func TestProgramsWin32(t *testing.T) {
 	n := 0
 	for _, c := range cases {
 		base := strings.TrimSuffix(c, ".pas")
+		if exists(fsys, base+".calls") {
+			continue // Bibliotheken sind nur für wasip1 (Etappe 31)
+		}
 		want, err := fs.ReadFile(fsys, base+".out")
 		if err != nil {
 			continue // Compilerfehler (*.err): keine Ausgabe zu vergleichen
@@ -95,7 +98,8 @@ func TestCompileWin32(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, c := range cases {
-		if !exists(fsys, strings.TrimSuffix(c, ".pas")+".out") {
+		base := strings.TrimSuffix(c, ".pas")
+		if !exists(fsys, base+".out") || exists(fsys, base+".calls") {
 			continue
 		}
 		if _, err := compiler.Compile(t.Context(), c, compiler.Options{Target: compiler.TargetWin32, FS: fsys}); err != nil {

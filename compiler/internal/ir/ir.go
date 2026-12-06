@@ -612,11 +612,29 @@ func (f *Func) String() string {
 // Datenabschnitts der .exe, Etappe 23).
 const DefaultDataBase = 65536
 
-// Module ist das übersetzte Programm.
+// Export ist eine exportierte Routine einer Bibliothek (Etappe 31). Genau
+// eines von Func oder Host ist gesetzt: Pascal-Routinen laufen über eine
+// Export-Hülle (Func), re-exportierte external-Routinen reichen den Import
+// direkt weiter (Host).
+type Export struct {
+	Name       string
+	Func       *Func
+	Host       *Host
+	Params     []ValType // WASM-Parametertypen an der Grenze (boundaryVT)
+	BoolParams []bool    // Parameter vom Typ Boolean (Normalisierung lowByteBool)
+	Result     []ValType // höchstens ein WASM-Ergebnistyp an der Grenze
+}
+
+// Module ist das übersetzte Programm (oder die Bibliothek bei Library = true).
 type Module struct {
 	Files   []string // Dateinamen für Pos.File
 	Funcs   []*Func  // alle Funktionen; Main ist enthalten
 	Main    *Func
+	Library bool     // WASI-Reactor mit _initialize statt _start (Etappe 31)
+	Exports []Export // Exporte einer Bibliothek in Reihenfolge der exports-Einträge
+	// Done (rtl: _Done) leert Output; bei Bibliotheken am Ende von _initialize
+	// und jeder Export-Hülle aufgerufen.
+	Done    *Func
 	Globals []*Var // im Datensegment bzw. BSS, Offset = absolute Adresse
 	// DataBase ist die Adresse des Datensegments (Options.DataBase); alle
 	// Adressen von Daten stehen als absolute Konstanten in der IR.

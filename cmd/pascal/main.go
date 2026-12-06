@@ -167,6 +167,10 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	}
 
 	// run
+	if res.Library {
+		fmt.Fprintf(stderr, "pascal: %s ist eine Bibliothek; mit pascal build übersetzen\n", mainFile)
+		return 1
+	}
 	progArgs := append([]string{strings.TrimSuffix(filepath.Base(mainFile), filepath.Ext(mainFile))}, fl.Args()[1:]...)
 	code, err := runner.Run(ctx, res.Wasm, runner.Options{
 		Args:   progArgs,

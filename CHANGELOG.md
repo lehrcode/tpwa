@@ -12,6 +12,22 @@ ausdrücklich genannt. Einzelheiten zu jeder Änderung stehen in
 
 ## [Unreleased]
 
+### Hinzugefügt
+
+- Bibliotheken mit `library` und `exports` (BP 7 / Delphi, Etappe 31, nur
+  Ziel `wasip1`): erzeugt einen WASI-Reactor mit `_initialize` statt `_start`
+  ([docs/bibliotheken.md](docs/bibliotheken.md)). Unterstützt qualifizierte
+  Namen (`[UnitName.]Routine [name 'exportname']`), Mehrfachexport,
+  Re-Export von `external`-Routinen und alle einfachen Typen an der Grenze
+  (inkl. `Single`, `Comp`, `LongWord`, `LongBool`, `PWideChar`, `var`- und
+  strukturierte `const`-Parameter). Neuer Fehler 916 für doppelte, leere
+  (`name ''`) und reservierte Exportnamen; `library` unter `win32` ergibt
+  Error 902.
+- Go-API für Bibliotheken: `compiler.Result.Library`, `runner.Load`,
+  `runner.Library` (`Call`, `Memory`, `Exports`, `Close`), `runner.ExitError`
+  und Wert-Helfer `EncodeI32`/`DecodeI32` … `EncodeF64`/`DecodeF64`.
+  `pascal run` weist Bibliotheken mit Hinweis auf `pascal build` ab.
+
 ### Geändert
 
 - **Inkompatibel:** `pascal build` legt die Ausgabe wie `go build` im
@@ -25,6 +41,12 @@ ausdrücklich genannt. Einzelheiten zu jeder Änderung stehen in
   jetzt nur bis zum Ende der Reserve.
 - `pascal build -o datei.exe` ohne `-target` übersetzt für `win32`,
   `-o datei.wasm` für `wasip1`; ein angegebenes `-target` hat Vorrang.
+
+### Behoben
+
+- Qualifizierte Typnamen aus der System-Unit (`System.PChar`,
+  `System.PWideChar`) werden jetzt auch im Interface von `rtl/system.pas`
+  gefunden.
 
 ## [0.9.0] - 2026-12-04
 

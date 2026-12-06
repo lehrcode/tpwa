@@ -184,3 +184,40 @@ func TestBuildTargetFromExt(t *testing.T) {
 		}
 	}
 }
+
+func TestCLILibrary(t *testing.T) {
+	dir := t.TempDir()
+	lib := filepath.Join(dir, "mathe.pas")
+	src := "library Mathe;\nfunction Q(X: LongInt): LongInt;\nbegin Q := X * X end;\nexports Q;\nbegin\nend.\n"
+	if err := os.WriteFile(lib, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+
+	var stdout, stderr bytes.Buffer
+	if code := run(context.Background(), []string{"build", lib}, strings.NewReader(""), &stdout, &stderr); code != 0 {
+		t.Fatalf("build = %d: %s", code, stderr.String())
+	}
+	wasm, err := os.ReadFile(filepath.Join(dir, "mathe.wasm"))
+	if err != nil || !bytes.HasPrefix(wasm, []byte("\x00asm")) {
+		t.Fatalf("mathe.wasm: %v, %d Bytes", err, len(wasm))
+	}
+
+	stderr.Reset()
+	if code := run(context.Background(), []string{"run", lib}, strings.NewReader(""), &stdout, &stderr); code != 1 ||
+		!strings.Contains(stderr.String(), "ist eine Bibliothek; mit pascal build übersetzen") {
+		t.Errorf("run = %d, stderr %q", code, stderr.String())
+	}
+
+	for _, args := range [][]string{
+		{"build", "-target", "win32", lib},
+		{"build", "-o", filepath.Join(dir, "mathe.exe"), lib},
+		{"check", "-target", "win32", lib},
+	} {
+		stderr.Reset()
+		if code := run(context.Background(), args, strings.NewReader(""), &stdout, &stderr); code != 1 ||
+			!strings.Contains(stderr.String(), "Error 902") {
+			t.Errorf("pascal %v = %d, stderr %q; want 1, Error 902", args, code, stderr.String())
+		}
+	}
+}

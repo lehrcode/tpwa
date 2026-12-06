@@ -137,6 +137,7 @@ const (
 	ErrNeedConstructor   = 913
 	ErrInvalidResource   = 914
 	ErrDuplicateResource = 915
+	ErrInvalidExportName = 916
 )
 
 var messages = map[int]string{
@@ -227,6 +228,7 @@ var messages = map[int]string{
 	ErrNeedConstructor:     "Object type with virtual methods needs a constructor",
 	ErrInvalidResource:     "Invalid resource file",
 	ErrDuplicateResource:   "Duplicate resource",
+	ErrInvalidExportName:   "Duplicate or reserved export name",
 	ErrSyntax:              "Syntax error",
 	ErrRealConst:           "Error in real constant",
 	ErrIntConst:            "Error in integer constant",

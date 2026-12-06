@@ -6,7 +6,8 @@ Modul `github.com/lehrcode/tpwa`, CLI `pascal` (`build` | `run` | `check` | `ser
 **Verbindlich ist [PLAN.md](PLAN.md).** Diese Datei fasst nur die Arbeitsregeln und die Typabbildung zusammen;
 bei Widerspruch gilt PLAN.md. Abweichungen von TP 6.0 stehen in `docs/abweichungen.md` (nach Themen, ohne Verlauf).
 `docs/units.md` ist die Referenz der Units System, Crt, Dos und Strings für Programmierer; bei Änderungen an
-Standardroutinen oder `rtl/*.pas` mitpflegen. `docs/objekte.md` beschreibt die Objekte (Etappe 22).
+Standardroutinen oder `rtl/*.pas` mitpflegen. `docs/objekte.md` beschreibt die Objekte (Etappe 22),
+`docs/bibliotheken.md` die Bibliotheken (`library`/`exports`, Etappe 31).
 
 ## Arbeitsregeln
 
@@ -71,7 +72,8 @@ Standardroutinen oder `rtl/*.pas` mitpflegen. `docs/objekte.md` beschreibt die O
   (Delphi, Etappe 25), `PWideChar`-Literale und Unit `WideStrUtils`, `LongWord`/`Cardinal` (Etappe 27), leere
   Klammern `()` und Unit `Windows` (nur win32, `rtl/win32/windows.pas`, Etappe 28), `LongBool`, `Exit(Wert)`,
   `Assigned`, `Include`/`Exclude`, Aufzählungen mit festen Werten (Etappe 29), Ressourcen `{$R}`, `{$ICON}`,
-  `{$MANIFEST}` (nur win32), `{$INCLUDE}` und `HInstance` (Etappe 30). `{$V-}` (lockere String-`var`-Parameter) und `SetTextBuf` wirken seit Etappe 22a;
+  `{$MANIFEST}` (nur win32), `{$INCLUDE}` und `HInstance` (Etappe 30), Bibliotheken mit `library` und `exports`
+  (nur wasip1, WASI-Reactor mit `_initialize`, `runner.Load`/`Library`, Etappe 31). `{$V-}` (lockere String-`var`-Parameter) und `SetTextBuf` wirken seit Etappe 22a;
   `TextRec`/`FileRec` der Unit Dos sind die Laufzeit-Records `_TTextRec`/`_TFileRec` aus dem Interface von `rtl/system.pas`.
 - **Objekte (Etappe 22, TP 5.5):** `types.Object`/`types.Method`, Methoden stehen in keinem Scope (`Proc.Method`,
   `Proc.Self`). `check/object.go`: Auflösung ohne Präfix with → lokale Bezeichner → Felder/Methoden über Self →
@@ -120,7 +122,10 @@ bleiben nur `_MemGrow`, `_MemSize`, `_HeapBase` und `_RunError`.
 der Import selbst, mit Single/Comp an der Grenze eine Hüllfunktion. Host-Funktionen in Go: `runner.Options.Imports`
 (Adapter per Reflection, Speicher über `runner.Memory`). Laufzeitroutinen (`Func.RTL`) pflegen die Fehlerstelle nicht.
 Laufzeitfehler: exportierte Globale `__rt_*` plus Custom Section `tpwa.lines`, ausgewertet in
-`runner/rterror.go`; danach Export `_exit` (Schatten-Stack zurücksetzen, `_ErrorExit`). `_start` ist das Hauptprogramm.
+`runner/rterror.go`; danach Export `_exit` (Schatten-Stack zurücksetzen, `_ErrorExit`). `_start` ist das Hauptprogramm
+(bei Bibliotheken `_initialize` mit `_Done` statt `_Halt(0)`, Exporte über dünne Hüllen `codegen.exportFunc` für
+`Single`/`Comp`/`Boolean`/`_Done`, Re-Export von `external` direkt als Import, `compiler.Result.Library`,
+`runner.Load`/`Library`/`ExitError`/`Encode*`/`Decode*`).
 
 Ziel: `wasip1` (WASI Preview 1, seit Etappe 20; `wasi` als Alias in CLI, `serve` und `compiler.TargetWASI`).
 Ziel `win32` (Etappen 23–26): `ir.Module` → `x86.Generate` (Encoder `asm.go`; Codegenerator `gen.go`,

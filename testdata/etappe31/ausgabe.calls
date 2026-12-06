@@ -1,0 +1,7 @@
+print Host 1
+call Sag i32:1
+print Host 2
+call LiesUndWarte
+print Host 3
+call Sag i32:2
+print Host 4

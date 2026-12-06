@@ -3224,3 +3224,67 @@ beiden Zielen; alle bisherigen Tests sind grün.
     mit `i686-w64-mingw32-windres --preprocessor=cpp -O res`.
   - **Offen (von Hand):** Explorer-Symbol und Schärfe der Demos bei 125 %
     unter Windows 10/11 ansehen.
+
+### Etappe 31: Bibliotheken mit `library` und `exports` ✅
+
+**Ziel:** Aus Pascal-Quelltext entsteht ein WASM-Modul als WASI-Reactor (nur
+Ziel `wasip1`), dessen Routinen ein Host (Go über `runner.Load`, `node:wasi`,
+wasmtime …) aufrufen kann. Unter `win32` gibt es keine `.dll` mit Exporten
+(`library` mit `-target win32` ist Error 902 in `Compile` und `Check`).
+
+**Entscheidungen (nach Rückfrage, Nov 29/30 & Dec 6, 2026):**
+
+- Exporte gibt es nur in Bibliotheken (`library`), nicht in Programmen oder
+  Units (`exports` dort und in lokalen Prozeduren ist Error 5); `index` und
+  `resident` aus BP 7 melden Error 902.
+- Qualifizierte Namen (`[UnitName.]Routine`) in `exports` wie in TP/BP 7;
+  ohne `name` gilt der unqualifizierte Routinenname in deklarierter
+  Schreibweise.
+- `begin … end.` in einer `library` ist Pflicht wie in Delphi (`begin` darf
+  nicht weggelassen werden).
+- Exportnamen sind case-sensitive eindeutig, dürfen nicht leer sein
+  (`name ''`) und nicht mit internen Exporten kollidieren (`memory`, `_*`),
+  sonst Error 916 (`ErrInvalidExportName`).
+- An der Export-Grenze nur einfache Typen (Error 909); keine strukturierten
+  Wertparameter/Ergebnisse, keine prozeduralen Typen (Funktionstabelle ist
+  privat) und keine Dateien/Objekte (auch nicht als `var`).
+
+- *Erledigt (Dec 6, 2026).* Umsetzung wie geplant:
+  - **AST & Parser:** `ast.Program.Library`, `ast.ExportDecl`; `library` am
+    Dateianfang und `exports` im Deklarationsteil auf oberster Ebene als
+    Direktiven (`library` und `exports` bleiben normale Bezeichner;
+    `const`/`type`/`var`-Abschnitte brechen bei `exports <Ident>` ab).
+  - **Typprüfung (`check`):** `Info.Exports`, Prüfung auf Top-Level-Routine
+    (Builtins, Methoden, Variablen → Error 143), `exportBoundaryKind` (909),
+    Exportnamen-Prüfung (916). Nebenbei behoben: `namedType` löst bei
+    `System.Typ` nun ebenfalls `SystemIntf` auf (`System.PChar`,
+    `System.PWideChar`).
+  - **IR, Erreichbarkeit & WASM-Codegen:** `ir.Module.Library`,
+    `ir.Module.Exports`, `ir.Module.Done` (`_Done`); Exporte als Wurzeln in
+    `ir.Lower` (`enqueue`) und `analysis.Reachable`. `_initialize` statt
+    `_start`, endet mit `_Done` ohne `_Halt(0)`. Jede exportierte
+    Pascal-Routine bekommt eine dünne Export-Hülle (`codegen.exportFunc`,
+    geteilt bei Mehrfachexport): wandelt `Single` (`f32` ↔ `f64`) und `Comp`
+    (`i64` ↔ `f64`), normalisiert eingehende `Boolean`-Parameter
+    (`lowByteBool`) und leert `Output` (`_Done`) vor der Rückkehr.
+    Re-exportierte `external`-Routinen werden direkt als Import exportiert
+    (auch ohne Aufruf in Pascal).
+  - **Compiler, Runner & CLI:** `compiler.Result.Library`, Error 902 für
+    `library` unter `TargetWin32` in `Compile` und `Check`. In `runner`:
+    `Load`, `Library` (`Call`, `Memory`, `Exports`, `Close`), `ExitError`,
+    Wert-Helfer `EncodeI32`/`DecodeI32` … `EncodeF64`/`DecodeF64` (ohne
+    `wazero/api` in der öffentlichen API); `Run` weist Bibliotheken ab,
+    `Load` weist Programme ab. `pascal run` meldet bei Bibliotheken einen
+    Fehler mit Hinweis auf `pascal build`.
+  - **Tests:** Harness-Zweig für `*.calls` in `harness_test.go` (`win32_test.go`
+    überspringt `*.calls`), `testdata/etappe31/` (`mathe` mit `HilfsUnit` und
+    allen erlaubten Typen inkl. Re-Export, `ausgabe` mit Host-Reihenfolge,
+    `ReadLn` und `Delay`, `fehler`, `halt`, `initfehler`, `systemtyp` unter
+    beiden Zielen, 17 Fehlertests unter `fehler/`),
+    `testdata/win32/fehler_library`, Parser-Golden `43_library`,
+    `compiler/etappe31_test.go` (Erreichbarkeit, `TargetWin32`, `ForceFrame`),
+    `runner/library_test.go`, `runner/example_test.go` (`ExampleLoad`,
+    `ExampleExitError`, `ExampleEncodeF64`), `TestCLILibrary` in `cmd/pascal`.
+  - **Doku:** neues [docs/bibliotheken.md](bibliotheken.md), `PLAN.md`,
+    `README.md`, `docs/abweichungen.md`, `testdata/README.md`, `CLAUDE.md`,
+    `CHANGELOG.md`.
