@@ -139,8 +139,8 @@ func (c *checker) typecast(e *ast.CallExpr, t types.Type) TypeAndValue {
 		}
 		return TypeAndValue{Mode: Value, Type: t}
 	case tPtr && xPtr,
-		tPtr && types.IsInteger(x.Type) && x.Type.Size() == 4,
-		xPtr && types.IsInteger(t) && (t.Size() == 4 || types.IsInt64(t)):
+		tPtr && types.IsInteger(x.Type) && x.Type.Size() == c.layout.PtrSize,
+		xPtr && types.IsInteger(t) && (t.Size() == c.layout.PtrSize || types.Is64BitInt(t)):
 		return TypeAndValue{Mode: Value, Type: t}
 	case x.Mode == Variable && x.Type.Size() == t.Size():
 		return TypeAndValue{Mode: Variable, Type: t, ReadOnly: x.ReadOnly}

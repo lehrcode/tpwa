@@ -214,8 +214,8 @@ func compile(ctx context.Context, mainFile string, opts Options, emit bool) (res
 			return nil, fmt.Errorf("compiler: Stackgröße %d über der Grenze %d", opts.StackSize, max)
 		}
 	}
-	// Das Ziel ist als bedingtes Symbol WASIP1 definiert.
-	opts.Defines = append(append([]string{}, opts.Defines...), targetSymbol(opts.Target))
+	// Ziel- und Architektursymbole: WASIP1/CPU32 bzw. WIN32/CPU32/CPUX86
+	opts.Defines = append(append([]string{}, opts.Defines...), targetDefines(opts.Target)...)
 	loader := source.NewLoader(opts.FS, opts.IncludePaths)
 	loader.MaxIncludes, loader.MaxSourceBytes = lim.MaxIncludes, lim.MaxSourceBytes
 	loader.MaxTokens, loader.MaxStackSize = lim.MaxTokens, lim.MaxStackSize
@@ -369,12 +369,13 @@ func loadUnits(ctx context.Context, file ast.File, loader *source.Loader, dir st
 	return units, embedded, nil
 }
 
-// targetSymbol ist das vordefinierte bedingte Symbol des Ziels.
-func targetSymbol(t Target) string {
+// targetDefines liefert die vordefinierten bedingten Symbole des Ziels
+// (WASIP1/CPU32 bzw. WIN32/CPU32/CPUX86).
+func targetDefines(t Target) []string {
 	if t == TargetWin32 {
-		return "WIN32"
+		return []string{"WIN32", "CPU32", "CPUX86"}
 	}
-	return "WASIP1"
+	return []string{"WASIP1", "CPU32"}
 }
 
 // compileWin32 erzeugt aus der IR eine .exe (Etappe 23): x86-Code als

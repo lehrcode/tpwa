@@ -365,9 +365,9 @@ func (c *checker) builtin(id *ast.Ident, b *types.Builtin, args []ast.Expr, rpar
 			c.fail(args[0].Pos(), source.ErrVarIdentExpected, "")
 		}
 		if o, ok := x.Type.(*types.Object); ok && o.HasVMT() && x.Mode != TypeExpr {
-			return val(types.Integer) // tatsächliche Größe aus der VMT (Etappe 22)
+			return val(c.layout.SizeInt) // tatsächliche Größe aus der VMT (Etappe 22)
 		}
-		return TypeAndValue{Mode: Constant, Type: types.Integer, Val: types.IntVal(x.Type.Size())}
+		return TypeAndValue{Mode: Constant, Type: c.layout.SizeInt, Val: types.IntVal(x.Type.Size())}
 	case BTypeOf:
 		count(1, 1)
 		x := c.exprOrType(args[0])
@@ -377,7 +377,7 @@ func (c *checker) builtin(id *ast.Ident, b *types.Builtin, args []ast.Expr, rpar
 		if x.Mode != TypeExpr && x.Mode != Variable {
 			c.fail(args[0].Pos(), source.ErrVarIdentExpected, "")
 		}
-		return val(types.PointerType)
+		return val(c.layout.PointerType)
 	case BFail:
 		count(0, 0)
 		if c.proc == nil || c.proc.Method == nil || c.proc.Method.Kind != types.MConstructor {
@@ -463,16 +463,16 @@ func (c *checker) builtin(id *ast.Ident, b *types.Builtin, args []ast.Expr, rpar
 		return val(types.Integer)
 	case BMemAvail, BMaxAvail:
 		count(0, 0)
-		return val(types.LongInt)
+		return val(c.layout.SizeInt)
 
 	// ---------------------------------------------------------------- Intrinsics
 	case BMemGrow:
 		count(1, 1)
 		c.intExpr(args[0])
-		return val(types.LongInt)
+		return val(c.layout.PtrDiff)
 	case BMemSize, BHeapBase:
 		count(0, 0)
-		return val(types.LongInt)
+		return val(c.layout.SizeInt)
 	case BRunError:
 		count(1, 1)
 		c.intExpr(args[0])
@@ -489,18 +489,18 @@ func (c *checker) builtin(id *ast.Ident, b *types.Builtin, args []ast.Expr, rpar
 		count(2, 2)
 		c.intExpr(args[0])
 		c.intExpr(args[1])
-		return val(types.PointerType)
+		return val(c.layout.PointerType)
 	case BAddr, BOfs, BSeg:
 		count(1, 1)
 		if b.ID == BAddr { // Addr(Routine) und Addr(P) wie @ (TP 5.0)
 			if p, ok := c.procRef(args[0]); ok {
 				c.procRefValue(args[0], p)
-				return val(types.PointerType)
+				return val(c.layout.PointerType)
 			}
 		}
 		x := c.exprNoCall(args[0])
 		if _, isProc := x.Type.(*types.ProcType); isProc && b.ID == BAddr {
-			return val(types.PointerType)
+			return val(c.layout.PointerType)
 		}
 		if x.Mode != Variable {
 			c.fail(args[0].Pos(), source.ErrVarIdentExpected, "")
@@ -510,9 +510,9 @@ func (c *checker) builtin(id *ast.Ident, b *types.Builtin, args []ast.Expr, rpar
 			if x.ReadOnly {
 				c.fail(args[0].Pos(), source.ErrInvalidAt, "")
 			}
-			return val(types.PointerType)
+			return val(c.layout.PointerType)
 		case BOfs:
-			return val(types.LongInt)
+			return val(c.layout.SizeInt)
 		}
 		// Seg ist immer 0 (PLAN.md, Adressfunktionen).
 		return TypeAndValue{Mode: Constant, Type: types.Word, Val: types.IntVal(0)}
@@ -654,10 +654,10 @@ func (c *checker) formatted(e ast.Expr, check func(TypeAndValue, ast.Expr)) {
 // fileArg erkennt eine Dateivariable als erstes Argument von Read/Write.
 func (c *checker) fileArg(args []ast.Expr) (*types.File, []ast.Expr) {
 	if len(args) == 0 {
-		return types.Text, args
+		return c.layout.Text, args
 	}
 	if _, isFmt := args[0].(*ast.FormatArg); isFmt {
-		return types.Text, args
+		return c.layout.Text, args
 	}
 	x := c.exprOrType(args[0])
 	if f, ok := x.Type.(*types.File); ok {
@@ -666,7 +666,7 @@ func (c *checker) fileArg(args []ast.Expr) (*types.File, []ast.Expr) {
 		}
 		return f, args[1:]
 	}
-	return types.Text, args
+	return c.layout.Text, args
 }
 
 func (c *checker) write(args []ast.Expr, ln bool) {

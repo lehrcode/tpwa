@@ -124,10 +124,10 @@ func (c *checker) objectDecl(d *ast.TypeDecl, ot *ast.ObjectType) {
 	if !obj.HasVMT() && needVMT {
 		// TP-Regel: hinter den Feldern des ersten Typs der Kette mit
 		// virtuellen Methoden oder Konstruktor
-		off = types.AlignTo(off, 4)
+		off = types.AlignTo(off, c.layout.PtrAlign)
 		obj.VMTOffset = off
-		off += 4
-		align = max(align, 4)
+		off += c.layout.PtrSize
+		align = max(align, c.layout.PtrAlign)
 	}
 	obj.SetLayout(types.AlignTo(off, align), align)
 	c.checkSize(ot, obj.Size())

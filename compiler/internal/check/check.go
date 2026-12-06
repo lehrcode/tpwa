@@ -123,6 +123,8 @@ type Info struct {
 	Units []*UnitInfo
 	// Exports sind die Einträge der exports-Abschnitte einer Bibliothek (Etappe 31).
 	Exports []Export
+	// Layout ist das Ziel-Layout dieser Prüfung (32-Bit oder 64-Bit).
+	Layout *types.Layout
 }
 
 // Export ist ein geprüfter Eintrag eines exports-Abschnitts (Etappe 31).
@@ -156,6 +158,8 @@ type Config struct {
 	MaxStaticData int64
 	// Ctx bricht die Prüfung ab (geprüft je Routine); nil = nie.
 	Ctx context.Context
+	// Layout ist das Ziel-Layout (Zeigergröße, SizeInt …); nil heißt Layout32.
+	Layout *types.Layout
 }
 
 // DefaultMaxStaticData ist die Voreinstellung für Config.MaxStaticData.
@@ -163,7 +167,12 @@ const DefaultMaxStaticData = 256 << 20
 
 // Check prüft ein Programm oder eine Unit.
 func Check(file ast.File, conf Config) (info *Info, err error) {
+	layout := conf.Layout
+	if layout == nil {
+		layout = types.Layout32
+	}
 	c := &checker{
+		layout: layout,
 		info: &Info{
 			Types:     map[ast.Expr]TypeAndValue{},
 			Defs:      map[*ast.Ident]types.Symbol{},
@@ -177,6 +186,7 @@ func Check(file ast.File, conf Config) (info *Info, err error) {
 			Self:      map[*types.Proc]*ast.Ident{},
 			Procs:     map[*ast.ProcDecl]*types.Proc{},
 			Scopes:    map[ast.Node]*types.Scope{},
+			Layout:    layout,
 		},
 		maxStaticData: conf.MaxStaticData,
 		strictVar:     true,
@@ -196,7 +206,7 @@ func Check(file ast.File, conf Config) (info *Info, err error) {
 			info, err = nil, b.err
 		}
 	}()
-	c.info.Universe = newUniverse()
+	c.info.Universe = newUniverse(layout)
 	outer := c.info.Universe
 	if conf.System != nil {
 		c.inSystem = true
@@ -257,8 +267,9 @@ type selfCtx struct {
 }
 
 type checker struct {
-	info  *Info
-	scope *types.Scope
+	layout *types.Layout
+	info   *Info
+	scope  *types.Scope
 	proc  *types.Proc // aktuelle Prozedur, nil auf oberster Ebene
 
 	withs    []withEntry

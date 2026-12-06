@@ -623,16 +623,16 @@ func (c *checker) unary(e *ast.UnaryExpr) TypeAndValue {
 		// ihr Wert als Pointer (TP 5.0)
 		if p, ok := c.procRef(e.X); ok {
 			c.procRefValue(e.X, p)
-			return TypeAndValue{Mode: Value, Type: types.PointerType}
+			return TypeAndValue{Mode: Value, Type: c.layout.PointerType}
 		}
 		x := c.exprOrType(e.X)
 		if _, isProc := x.Type.(*types.ProcType); isProc && (x.Mode == Variable || x.Mode == Value) {
-			return TypeAndValue{Mode: Value, Type: types.PointerType}
+			return TypeAndValue{Mode: Value, Type: c.layout.PointerType}
 		}
 		if x.Mode != Variable || x.ReadOnly {
 			c.fail(e.X.Pos(), source.ErrInvalidAt, "")
 		}
-		return TypeAndValue{Mode: Value, Type: types.PointerType}
+		return TypeAndValue{Mode: Value, Type: c.layout.PointerType}
 	}
 	x := c.expr(e.X)
 	res := TypeAndValue{Mode: Value, Type: x.Type}
@@ -704,6 +704,9 @@ func U32Value(x TypeAndValue) (int64, bool) {
 // Teilbereiche ab 0, nicht-negative Konstanten), sonst Int64; ohne LongWord
 // Integer. TP-ANNAHME: Teilbereiche zählen nach ihrer Untergrenze.
 func IntDomain(x, y TypeAndValue) types.Type {
+	if types.IsUInt64(x.Type) || types.IsUInt64(y.Type) {
+		return types.UInt64
+	}
 	ux, uy := types.IsLongWord(x.Type), types.IsLongWord(y.Type)
 	if !ux && !uy {
 		return intResult(x.Type, y.Type)
@@ -804,12 +807,12 @@ func (c *checker) binary(e *ast.BinaryExpr) TypeAndValue {
 	switch e.Op {
 	case lexer.Plus, lexer.Minus, lexer.Star:
 		switch {
-		case e.Op != lexer.Star && types.IsCharPtr(x.Type) && types.IsInteger(y.Type) && !types.IsInt64(y.Type):
+		case e.Op != lexer.Star && types.IsCharPtr(x.Type) && types.IsInteger(y.Type) && y.Type.Size() <= c.layout.PtrSize:
 			res.Type = x.Type // P + N, P - N
-		case e.Op == lexer.Plus && types.IsInteger(x.Type) && !types.IsInt64(x.Type) && types.IsCharPtr(y.Type):
+		case e.Op == lexer.Plus && types.IsInteger(x.Type) && x.Type.Size() <= c.layout.PtrSize && types.IsCharPtr(y.Type):
 			res.Type = y.Type // N + P
 		case e.Op == lexer.Minus && charPtrPair(x.Type, y.Type):
-			res.Type = types.LongInt // P - Q: Abstand in Elementen
+			res.Type = c.layout.PtrDiff // P - Q: vorzeichenbehafteter Abstand in Elementen
 		case e.Op == lexer.Plus && isStringish(x.Type) && isStringish(y.Type):
 			res.Type = types.StringType
 			if both {

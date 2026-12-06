@@ -358,7 +358,7 @@ func (c *checker) typeExpr(e ast.TypeExpr) types.Type {
 		}
 		return &types.Set{Packed: e.Packed, Elem: elem}
 	case *ast.FileType:
-		f := &types.File{Packed: e.Packed}
+		f := &types.File{Packed: e.Packed, Layout: c.layout}
 		if e.Elem != nil {
 			f.Elem = c.typeExpr(e.Elem)
 			if containsFile(f.Elem) {
@@ -375,13 +375,13 @@ func (c *checker) typeExpr(e ast.TypeExpr) types.Type {
 				c.fail(e.Result.Pos(), source.ErrExternalType, "")
 			}
 		}
-		return &types.ProcType{Sig: sig, IsFunc: e.IsFunc}
+		return &types.ProcType{Sig: sig, IsFunc: e.IsFunc, PtrSize: c.layout.PtrSize}
 	case *ast.ObjectType:
 		// Objekttypen nur direkt in einer Typdeklaration der obersten Ebene
 		// (TP-ANNAHME: auch anonyme Objekttypen sind Error 148)
 		c.fail(e.Pos(), source.ErrLocalObjectType, "")
 	case *ast.PointerType:
-		p := &types.Pointer{}
+		p := &types.Pointer{PtrSize: c.layout.PtrSize}
 		switch el := e.Elem.(type) {
 		case *ast.StringType:
 			p.Elem = types.StringType
@@ -413,14 +413,14 @@ func (c *checker) arrayType(e *ast.ArrayType, dim int) types.Type {
 	}
 	lo, hi := types.Bounds(idx)
 	a := &types.Array{Packed: e.Packed, Index: idx, Lo: lo, Hi: hi, Elem: elem}
-	if float64(a.Len())*float64(elem.Size()) > types.MaxStructSize {
+	if float64(a.Len())*float64(elem.Size()) > float64(c.layout.MaxStructSize) {
 		c.fail(e.Pos(), source.ErrStructTooLarge, "")
 	}
 	return a
 }
 
 func (c *checker) checkSize(n ast.Node, size int64) {
-	if size > types.MaxStructSize {
+	if size > c.layout.MaxStructSize {
 		c.fail(n.Pos(), source.ErrStructTooLarge, "")
 	}
 }
@@ -721,7 +721,7 @@ func boundaryKind(t types.Type, mode types.ParamMode) (byte, bool) {
 		return 0, false
 	}
 	switch {
-	case types.IsInt64(t), types.Is(t, types.Comp):
+	case types.Is64BitInt(t), types.Is(t, types.Comp):
 		return 'I', true
 	case types.Is(t, types.Single):
 		return 'f', true

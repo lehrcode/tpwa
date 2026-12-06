@@ -150,7 +150,10 @@ var unsupported = []string{
 	"Intr", "MsDos", "OvrHeapOrg",
 }
 
-func newUniverse() *types.Scope {
+func newUniverse(layout *types.Layout) *types.Scope {
+	if layout == nil {
+		layout = types.Layout32
+	}
 	u := types.NewScope(types.UniverseScope, nil, nil)
 	for _, t := range []*types.Basic{
 		types.Boolean, types.LongBool, types.Char, types.WideChar, types.ShortInt, types.Byte, types.SmallInt, types.Integer, types.Word,
@@ -159,12 +162,14 @@ func newUniverse() *types.Scope {
 		u.Insert(types.NewTypeName(lower(t.String()), t.String(), noPos, t))
 	}
 	// LongInt ist derselbe Typ wie Integer, Cardinal derselbe wie LongWord
-	// (Etappe 27, wie Delphi)
+	// (Etappe 27, wie Delphi); SizeInt ist der vorzeichenlose Größentyp des
+	// Ziels (32 Bit: LongWord, 64 Bit: UInt64).
 	u.Insert(types.NewTypeName("longint", "LongInt", noPos, types.Integer))
 	u.Insert(types.NewTypeName("longword", "LongWord", noPos, types.LongWord))
 	u.Insert(types.NewTypeName("cardinal", "Cardinal", noPos, types.LongWord))
-	u.Insert(types.NewTypeName("text", "Text", noPos, types.Text))
-	u.Insert(types.NewTypeName("pointer", "Pointer", noPos, types.PointerType))
+	u.Insert(types.NewTypeName("sizeint", "SizeInt", noPos, layout.SizeInt))
+	u.Insert(types.NewTypeName("text", "Text", noPos, layout.Text))
+	u.Insert(types.NewTypeName("pointer", "Pointer", noPos, layout.PointerType))
 
 	u.Insert(types.NewConst("false", "False", noPos, types.Boolean, types.IntVal(0)))
 	u.Insert(types.NewConst("true", "True", noPos, types.Boolean, types.IntVal(1)))

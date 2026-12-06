@@ -63,6 +63,7 @@ const (
 	KWord
 	KLongWord // auch Cardinal (Etappe 27)
 	KInt64
+	KUInt64 // vorbereitet für 64-Bit-SizeInt (Layout64)
 	KReal
 	KSingle
 	KDouble
@@ -83,7 +84,7 @@ func (b *Basic) Size() int64    { return b.size }
 func (b *Basic) Align() int64   { return b.size }
 
 // IsInteger meldet Ganzzahltypen.
-func (b *Basic) IsInteger() bool { return b.Kind >= KShortInt && b.Kind <= KInt64 }
+func (b *Basic) IsInteger() bool { return b.Kind >= KShortInt && b.Kind <= KUInt64 }
 
 // IsReal meldet Gleitkommatypen.
 func (b *Basic) IsReal() bool { return b.Kind >= KReal }
@@ -104,6 +105,8 @@ var (
 	LongWord = &Basic{Kind: KLongWord, name: "LongWord", size: 4, Lo: 0, Hi: MaxLongWord}
 	LongInt  = Integer // derselbe Typ unter zweitem Namen (Etappe 27)
 	Int64    = &Basic{Kind: KInt64, name: "Int64", size: 8, Lo: math.MinInt64, Hi: math.MaxInt64}
+	// UInt64 ist der 64-Bit-Typ für SizeInt in Layout64 (vorzeichenlos).
+	UInt64   = &Basic{Kind: KUInt64, name: "SizeInt", size: 8, Lo: 0, Hi: math.MaxInt64}
 	Real     = &Basic{Kind: KReal, name: "Real", size: 8}
 	Single   = &Basic{Kind: KSingle, name: "Single", size: 4}
 	Double   = &Basic{Kind: KDouble, name: "Double", size: 8}
@@ -122,6 +125,59 @@ const MaxLongWord = 1<<32 - 1
 
 // MaxStructSize ist die größte erlaubte Struktur (2 GB, PLAN.md Größengrenzen).
 const MaxStructSize = 1<<31 - 1
+
+// Layout beschreibt die plattformabhängigen Größen und Typen eines Ziels
+// (32-Bit oder 64-Bit). Ein Layout ist unveränderlich, damit mehrere
+// Übersetzungen nebenläufig laufen können.
+type Layout struct {
+	PtrSize       int64    // Zeigergröße in Byte (4 oder 8)
+	PtrAlign      int64    // Zeigerausrichtung in Byte (4 oder 8)
+	SizeInt       *Basic   // vorzeichenloser Größentyp (32 Bit: LongWord; 64 Bit: UInt64)
+	PtrDiff       *Basic   // vorzeichenbehafteter Zeigerabstand (32 Bit: LongInt; 64 Bit: Int64)
+	MaxStructSize int64    // größte erlaubte Struktur in Byte
+	FileRecSize   int64    // Größe von _TFileRec in rtl/system.pas
+	TextRecSize   int64    // Größe von _TTextRec in rtl/system.pas
+	FileAlign     int64    // Ausrichtung von File/Text
+	PointerType   *Pointer // vordefinierter Typ Pointer dieses Layouts
+	Text          *File    // vordefinierter Typ Text dieses Layouts
+}
+
+// Layout32 ist das Ziel-Layout für 32-Bit-Ziele (wasip1, win32).
+var Layout32 = &Layout{
+	PtrSize:       4,
+	PtrAlign:      4,
+	SizeInt:       LongWord,
+	PtrDiff:       LongInt,
+	MaxStructSize: MaxStructSize,
+	FileRecSize:   FileRecSize,
+	TextRecSize:   TextRecSize,
+	FileAlign:     4,
+	PointerType:   PointerType,
+	Text:          Text,
+}
+
+var (
+	pointerType64 = &Pointer{named: named{name: "Pointer"}, PtrSize: 8}
+	textType64    = &File{Text: true, named: named{name: "Text"}}
+)
+
+// Layout64 ist das vorbereitete Ziel-Layout für 64-Bit-Ziele (Memory64, AMD64).
+var Layout64 = &Layout{
+	PtrSize:       8,
+	PtrAlign:      8,
+	SizeInt:       UInt64,
+	PtrDiff:       Int64,
+	MaxStructSize: MaxStructSize,
+	FileRecSize:   280,
+	TextRecSize:   552,
+	FileAlign:     8,
+	PointerType:   pointerType64,
+	Text:          textType64,
+}
+
+func init() {
+	textType64.Layout = Layout64
+}
 
 // ---------------------------------------------------------------------------
 // Aufzählungen und Teilbereiche
@@ -455,9 +511,11 @@ func (o *Object) IsDescendant(anc *Object) bool {
 
 // Pointer ist ^Elem; Elem nil ist der untypisierte Typ Pointer. Elem kann bei
 // Vorwärtsverweisen im type-Teil zunächst nil sein und wird nachgetragen.
+// PtrSize 0 bedeutet 4 Byte (Layout32).
 type Pointer struct {
 	named
-	Elem Type
+	Elem    Type
+	PtrSize int64
 }
 
 func (p *Pointer) String() string {
@@ -469,8 +527,13 @@ func (p *Pointer) String() string {
 	}
 	return "^" + p.Elem.String()
 }
-func (p *Pointer) Size() int64  { return 4 }
-func (p *Pointer) Align() int64 { return 4 }
+func (p *Pointer) Size() int64 {
+	if p.PtrSize > 0 {
+		return p.PtrSize
+	}
+	return 4
+}
+func (p *Pointer) Align() int64 { return p.Size() }
 
 // PointerType ist der vordefinierte untypisierte Zeigertyp Pointer.
 var PointerType = &Pointer{named: named{name: "Pointer"}}
@@ -492,12 +555,13 @@ const (
 	TextRecSize = 536 // Handle, Mode, BufPos, BufEnd, Name, BufSize, BufPtr, Puffer mit 256 Byte
 )
 
-// File ist file, file of Elem oder Text.
+// File ist file, file of Elem oder Text. Layout nil bedeutet Layout32.
 type File struct {
 	named
 	Packed bool
 	Text   bool
 	Elem   Type // nil bei untypisierten Dateien und Text
+	Layout *Layout
 }
 
 func (f *File) String() string {
@@ -512,12 +576,21 @@ func (f *File) String() string {
 	return "file of " + f.Elem.String()
 }
 func (f *File) Size() int64 {
-	if f.Text {
-		return TextRecSize
+	l := f.Layout
+	if l == nil {
+		l = Layout32
 	}
-	return FileRecSize
+	if f.Text {
+		return l.TextRecSize
+	}
+	return l.FileRecSize
 }
-func (f *File) Align() int64 { return 4 }
+func (f *File) Align() int64 {
+	if f.Layout != nil {
+		return f.Layout.FileAlign
+	}
+	return Layout32.FileAlign
+}
 
 // Text ist der vordefinierte Typ Text.
 var Text = &File{Text: true, named: named{name: "Text"}}
@@ -592,12 +665,13 @@ func (s *Signature) String() string {
 }
 
 // ProcType ist ein prozeduraler Typ (procedure(...) bzw. function(...): T,
-// TP 5.0). Ein Wert ist der Index der Routine in der WASM-Funktionstabelle,
-// 0 ist nil.
+// TP 5.0). Ein Wert ist der Index der Routine in der WASM-Funktionstabelle
+// bzw. eine Code-Adresse unter nativen Zielen, 0 ist nil.
 type ProcType struct {
 	named
-	Sig    *Signature
-	IsFunc bool
+	Sig     *Signature
+	IsFunc  bool
+	PtrSize int64 // 0 bedeutet 4 Byte (Layout32)
 }
 
 func (p *ProcType) String() string {
@@ -609,8 +683,13 @@ func (p *ProcType) String() string {
 	}
 	return "procedure" + p.Sig.String()
 }
-func (p *ProcType) Size() int64  { return 4 }
-func (p *ProcType) Align() int64 { return 4 }
+func (p *ProcType) Size() int64 {
+	if p.PtrSize > 0 {
+		return p.PtrSize
+	}
+	return 4
+}
+func (p *ProcType) Align() int64 { return p.Size() }
 
 // SameProcSig meldet, ob zwei Signaturen für prozedurale Typen verträglich
 // sind: gleiche Zahl, Art und Typen der Parameter, gleicher Ergebnistyp;
@@ -705,6 +784,15 @@ func IsZeroCharArray(t Type) bool {
 
 // IsInt64 meldet Int64 (und Teilbereiche davon, die es nicht gibt).
 func IsInt64(t Type) bool { return Underlying(t) == Int64 }
+
+// IsUInt64 meldet den vorzeichenlosen 64-Bit-Typ (SizeInt in Layout64).
+func IsUInt64(t Type) bool { return Underlying(t) == UInt64 }
+
+// Is64BitInt meldet 64-Bit-Ganzzahltypen (Int64 und UInt64).
+func Is64BitInt(t Type) bool {
+	u := Underlying(t)
+	return u == Int64 || u == UInt64
+}
 
 // IsBool meldet Boolean und LongBool (Etappe 29).
 func IsBool(t Type) bool { return Is(t, Boolean) || Is(t, LongBool) }
