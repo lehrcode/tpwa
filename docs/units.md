@@ -666,13 +666,14 @@ werden nicht einmal gesucht), damit derselbe Quelltext für beide Ziele
 
 | Direktive | Wirkung |
 | --- | --- |
-| `{$R datei}`, `{$RESOURCE datei}` | bindet eine 32-Bit-`.res`-Datei ein (aus `rc.exe`, `windres -O res`, `brcc32`); ohne Endung `.res`. `{$R *.res}` (oder `{$R *}`) ist wie in Delphi die `.res` mit dem Namen der Quelltextdatei. `{$R+}`/`{$R-}` (auch `{$R +}`) bleibt der Schalter der Bereichsprüfung. Mehrfach erlaubt, auch in Units. |
+| `{$R datei}`, `{$RESOURCE datei}` | bindet eine 32-Bit-`.res`-Datei ein (aus `rc.exe`, `windres -O res`, `brcc32`); ohne Endung `.res`. `{$R *.res}` (oder `{$R *}`) setzt wie in Delphi den Namen der Unit bzw. des Programms ein, auch aus einer Include-Datei. `{$R+}`/`{$R-}` (auch `{$R +}`) bleibt der Schalter der Bereichsprüfung. Mehrfach erlaubt, auch in Units. |
 | `{$ICON datei}` | bindet eine `.ico`-Datei als Programmsymbol ein (eigene Erweiterung): jedes Bild als `RT_ICON`, dazu die Gruppe `MAINICON` wie in Delphi. Ohne Endung `.ico`. |
 | `{$MANIFEST datei}` | bindet ein Anwendungsmanifest ein (eigene Erweiterung): `RT_MANIFEST` Nummer 1. Ohne Endung `.manifest`. Die Datei muss wohlgeformtes XML sein. |
 | `{$INCLUDE datei}` | lange Form von `{$I datei}` (unter beiden Zielen) |
 
-Dateinamen werden wie bei `{$I}` relativ zur Datei mit der Direktive und in
-den `-I`-Pfaden gesucht; `\` gilt als `/`, Namen mit Leerzeichen stehen in
+Dateinamen werden wie bei `{$I}` relativ zur Datei mit der Direktive (bei `*`
+relativ zur Unit bzw. zum Programm) und in den `-I`-Pfaden gesucht; `\` gilt
+als `/`, Namen mit Leerzeichen stehen in
 Hochkommas (`{$R 'mein programm.res'}`). Fehler: 15 (Datei fehlt), 914
 (ungültige Datei, etwa eine 16-Bit-`.res` aus Windows 3.x), 915 (dieselbe
 Ressource zweimal, etwa zwei `{$ICON}` im Programm und in einer Unit oder
@@ -714,13 +715,13 @@ ab Vista; für Windows 2000/XP braucht es BMP-Bilder (16×16 und 32×32,
 256 Farben bzw. 32 Bit mit Alphakanal ab XP).
 
 **Manifest:** Vorlage ist [demos/tpwa.manifest](../demos/tpwa.manifest):
-DPI-Bewusstsein (`dpiAware` `true/pm`, `dpiAwareness` `PerMonitorV2`),
+systemweites DPI-Bewusstsein (`dpiAware` `true`),
 Steuerelemente im Stil der Windows-Version (Common Controls 6.0),
 `supportedOS` für Vista bis Windows 10/11 und
 `requestedExecutionLevel asInvoker` (ohne Administratorrechte). Mit
-`dpiAware` skaliert Windows das Fenster nicht mehr unscharf hoch; das
-Programm muss Schrift und Größen selbst nach `GetDeviceCaps(DC,
-LOGPIXELSY)` umrechnen (siehe `demos/notepad.pas`).
+`dpiAware` skaliert Windows das Fenster auf dem Hauptmonitor nicht mehr
+unscharf hoch; das Programm rechnet Schrift und Größen beim Start nach
+`GetDeviceCaps(DC, LOGPIXELSY)` um (siehe `demos/notepad.pas`).
 
 ### Nicht vorhanden
 
@@ -949,7 +950,7 @@ Namen ohne Suffix, keine `…A`), `BOOL = LongBool` (seit Etappe 29, also
 
 | Bereich | Inhalt |
 | --- | --- |
-| Typen | `DWORD`, `UINT`, `WPARAM`, `THandle`, `HWND`, `HINST`, `HMODULE`, `HICON`, `HCURSOR`, `HBRUSH`, `HMENU`, `HDC`, `HFONT`, `HGDIOBJ`, `HRSRC`, `HGLOBAL` = `LongWord`; `BOOL` = `LongBool`; `LPARAM`, `LRESULT` = `LongInt`; `ATOM` = `Word`; `TPoint`, `TRect`, `TMsg`, `TWndClassW`, `TWndClassExW`, `TCreateStructW`, `TPaintStruct`, `TLogFontW` (mit `P…`-Zeigertypen); `TWndProc`, `TTimerProc` (`stdcall`) |
+| Typen | `DWORD`, `UINT`, `WPARAM`, `THandle`, `HWND`, `HINST`, `HMODULE`, `HICON`, `HCURSOR`, `HBRUSH`, `HMENU`, `HDC`, `HFONT`, `HGDIOBJ`, `HRSRC`, `HGLOBAL` = `LongWord`; `SIZE_T` = `USize`; `BOOL` = `LongBool`; `LPARAM`, `LRESULT` = `LongInt`; `ATOM` = `Word`; `TPoint`, `TRect`, `TMsg`, `TWndClassW`, `TWndClassExW`, `TCreateStructW`, `TPaintStruct`, `TLogFontW` (mit `P…`-Zeigertypen); `TWndProc`, `TTimerProc` (`stdcall`) |
 | Fenster | `RegisterClassW`, `RegisterClassExW`, `UnregisterClassW`, `CreateWindowExW`, `DestroyWindow`, `IsWindow`, `IsWindowVisible`, `EnumWindows` (Rückruf `TEnumWindowsProc`), `ShowWindow`, `UpdateWindow`, `MoveWindow`, `SetWindowPos`, `GetClientRect`, `GetWindowRect`, `InvalidateRect`, `SetWindowTextW`, `GetWindowTextW`, `GetWindowTextLengthW`, `EnableWindow`, `SetFocus`, `GetDlgItem`, `GetWindowLongW`, `SetWindowLongW` |
 | Nachrichten | `GetMessageW`, `PeekMessageW`, `TranslateMessage`, `DispatchMessageW`, `PostMessageW`, `SendMessageW`, `PostQuitMessage`, `DefWindowProcW`, `SetTimer`, `KillTimer` |
 | Zeichnen bei `WM_PAINT` | `BeginPaint`, `EndPaint`, `DrawTextW`, `FillRect`, `GetSysColorBrush`; Gerätekontext `GetDC`, `ReleaseDC` |

@@ -1,6 +1,5 @@
 // Package compiler übersetzt Turbo-Pascal-6.0-Quelltext in ein
-// WebAssembly-Modul (Ziel wasip1) oder ein Windows-Programm (Ziel win32,
-// im Aufbau seit Etappe 23).
+// WebAssembly-Modul (Ziel wasip1) oder ein Windows-Programm (Ziel win32).
 //
 // Das Paket nutzt nur die Go-Standardbibliothek und baut auch mit GOOS=js und
 // GOOS=wasip1. Quelltexte werden ausschließlich über Options.FS gelesen, damit
@@ -68,9 +67,7 @@ const (
 	TargetWASI = TargetWASIP1
 
 	// TargetWin32 erzeugt ein Windows-Programm (PE32-.exe für x86, ab
-	// Windows 2000, SSE2). Im Aufbau: Etappe 23 übersetzt eine Teilmenge
-	// (32-Bit-Ganzzahlen, Kontrollfluss, Aufrufe, Konsolenausgabe); was
-	// fehlt, ergibt Error 902.
+	// Windows 2000, SSE2).
 	TargetWin32 Target = 1
 )
 

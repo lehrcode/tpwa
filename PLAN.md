@@ -1,10 +1,10 @@
-# Projektplan Turbo Pascal WebAssembly (TPWA): Turbo-Pascal-5.0-Compiler nach WASM in Go
+# Projektplan Turbo Pascal WebAssembly (TPWA): Turbo-Pascal-6.0-Compiler nach WASM und Win32 in Go
 
 Nov 24, 2026 · @Christian Winkler
 
 ## Ziel und Rahmenbedingungen
 
-Wir bauen in Go **Turbo Pascal WebAssembly** (kurz **TPWA**; bis Version 0.3 hieß das Projekt WasmPascal, Modul `github.com/lehrcode/wasmpascal`), einen Compiler, der Turbo-Pascal-5.0-Quelltext in WebAssembly übersetzt (bis Etappe 15: Turbo Pascal 4.0). Modulpfad: `github.com/lehrcode/tpwa`; die CLI heißt `pascal`. Der Compiler läuft nativ; das Paket `compiler` lässt sich auch selbst nach WASM kompilieren (`GOOS=js`/`GOOS=wasip1`). Einen eigenen Interpreter gibt es nicht: `pascal run` kompiliert und führt das Modul sofort in wazero aus.
+Wir bauen in Go **Turbo Pascal WebAssembly** (kurz **TPWA**), einen Compiler, der Turbo-Pascal-6.0-Quelltext (mit Erweiterungen aus TP 7 und Delphi) nach WebAssembly (`wasip1`) und Windows (`win32`) übersetzt. Modulpfad: `github.com/lehrcode/tpwa`; die CLI heißt `pascal`. Der Compiler läuft nativ; das Paket `compiler` lässt sich auch selbst nach WASM kompilieren (`GOOS=js`/`GOOS=wasip1`). Einen eigenen Interpreter gibt es nicht: `pascal run` kompiliert und führt das Modul sofort in wazero aus.
 
 **Sprachumfang:** Turbo Pascal 6.0 (seit Etappe 22a; vorher 5.0, Objekte seit Etappe 22, [docs/objekte.md](docs/objekte.md)), plus die unten genannten Erweiterungen aus TP 7 und Delphi. Das umfasst Units, Records (auch variante), Aufzählungen, Teilbereiche, Mengen, Zeiger, ShortStrings, typisierte und untypisierte Dateien, verschachtelte Prozeduren, `var`-Parameter, prozedurale Typen und Exit-Prozeduren (seit Etappe 16). Ziel ist weitgehende Quelltext-Kompatibilität, aber keine Binär- und keine Layout-Kompatibilität.
 
@@ -82,7 +82,7 @@ Bewusst nicht aufgenommen: offene Array-Parameter (`array of T`) und Standardwer
 
 ## Architektur und Repo-Struktur
 
-Eine Pipeline mit einem einzigen Backend: Quelltext → Lexer → Parser → AST → Typprüfung → IR als Kontrollflussgraph → WASM-Codegenerator → eigener Binär-Encoder → `.wasm`. Die Laufzeitbibliothek ist zum größten Teil in Pascal geschrieben und wird wie eine normale Unit mitübersetzt.
+Gemeinsames Frontend mit zwei Backends: Quelltext → Lexer → Parser → AST → Typprüfung → IR als Kontrollflussgraph → Erreichbarkeitsanalyse → WASM-Codegenerator + Binär-Encoder (`.wasm`, `wasip1`) oder x86-Codegenerator + `obj` + PE-Writer (`.exe`, `win32`). Die Laufzeitbibliothek ist zum größten Teil in Pascal geschrieben und wird wie eine normale Unit mitübersetzt.
 
 **Ziel-ABI `wasip1` (seit Etappe 20):**
 
@@ -104,6 +104,8 @@ const (
 
     // Deprecated: TargetWASI ist der alte Name von TargetWASIP1.
     TargetWASI = TargetWASIP1
+
+    TargetWin32 Target = 1 // Windows PE32-.exe (x86, SSE2)
 )
 
 type Options struct {
@@ -113,6 +115,7 @@ type Options struct {
     Defines      []string // wie {$DEFINE}
     StackSize    int      // 0 = {$M} oder 1 MB
     NoLines      bool     // ohne Zeilentabelle und Name Section
+    Limits       Limits   // Schutzgrenzen (0 = sichere Voreinstellungen)
 }
 
 type Result struct {
@@ -140,9 +143,11 @@ package runner // import "github.com/lehrcode/tpwa/runner"
 
 type Options struct {
     Args           []string
-    Stdin          io.Reader         // zeilenweise; das Terminal bleibt im Zeilenmodus
+    Stdin          io.Reader                 // zeilenweise; das Terminal bleibt im Zeilenmodus
     Stdout, Stderr io.Writer
-    Dirs           map[string]string // Gastpfad → Hostverzeichnis für Dateizugriffe
+    Dirs           map[string]string         // Gastpfad → Hostverzeichnis für Dateizugriffe
+    Env            []string                  // Umgebungsvariablen ("NAME=WERT")
+    Imports        map[string]map[string]any // Host-Funktionen für external
 }
 
 // RuntimeError ist der Fehlertyp für Pascal-Laufzeitfehler (errors.As).
@@ -175,7 +180,7 @@ func Load(ctx context.Context, wasm []byte, opts Options) (*Library, error)
 
 ```
 cmd/pascal/         CLI: pascal build | run | check | serve; nur über die öffentliche API
-compiler/           Öffentliche API: Compile, Check, Options, Result, Diagnostic
+compiler/           Öffentliche API: Compile, Check, Options, Result, Diagnostic, Limits
   internal/
     source/         Dateien, Positionen, {$I}-Includes, bedingte Kompilierung
     lexer/          Tokens (case-insensitive, Kommentare { } (* *), #13, ^M, $hex)
@@ -187,9 +192,16 @@ compiler/           Öffentliche API: Compile, Check, Options, Result, Diagnosti
     analysis/       Erreichbarkeit der Funktionen
     codegen/        IR → WASM-Funktionen (strukturiert oder Zustandsmaschine)
     wasm/           Binär-Encoder (Module, Sections, LEB128, Instruktionen)
-rtl/                Laufzeit in Pascal: system.pas, crt.pas, dos.pas, strings.pas; rtl.go exportiert rtl.FS (go:embed)
-runner/             Öffentliche API: Run, Options; wazero-Host, Dateisystem
-testdata/           Pascal-Testprogramme mit erwarteter Ausgabe (*.pas + *.out)
+    x86/            x86-32-Encoder und -Codegenerator (win32)
+    obj/            Neutrales Objektmodell (Abschnitte, Symbole, Relocations, Importe)
+    pe/             PE32-Writer samt Ressourcen (.res/.ico/Manifest → .rsrc)
+internal/           Hilfspakete für CLI/Server (`compilereq`) und Tests (`wasmtest`)
+rtl/                Laufzeit in Pascal: system.pas, crt.pas, dos.pas, strings.pas, widestrutils.pas, win32/windows.pas; rtl.go exportiert rtl.FS (go:embed)
+runner/             Öffentliche API: Run, Load, Library, Options; wazero-Host, Dateisystem
+demos/              Beispielprogramme für win32 (fenster.pas, notepad.pas, tpwa.ico, tpwa.manifest)
+docs/               Referenz und Archiv (units.md, objekte.md, bibliotheken.md, abweichungen.md, etappen.md)
+testdata/           Pascal-Testprogramme mit erwarteter Ausgabe (*.pas + *.out/*.err)
+vscode/             VS-Code-Extension für TPWA-Pascal
 ```
 
 &#91;embedded content: Compiler-Pipeline · 8 Stufen, Ziel wasip1\]
@@ -203,9 +215,11 @@ Alle skalaren Typen werden auf WASM-Werttypen abgebildet. Aggregate liegen im li
 | Turbo Pascal | In WASM-Werten | Im Speicher |
 | --- | --- | --- |
 | Byte, ShortInt, Char, Boolean | `i32` | 1 Byte; jede Zuweisung kürzt auf 8 Bit |
+| LongBool | `i32` | 4 Byte; ungleich 0 = `True`, beim Lesen auf 0/1 normalisiert (seit Etappe 29) |
 | SmallInt, Word, WideChar | `i32` | 2 Byte; jede Zuweisung kürzt auf 16 Bit (seit Etappe 14; `Word` vorher 4 Byte ohne Kürzung) |
-| Integer | `i32` | 4 Byte, Bereich wie LongInt (`MaxInt` = 2147483647) |
-| LongInt | `i32` | 4 Byte |
+| Integer, LongInt | `i32` | 4 Byte, −2³¹..2³¹−1 (`MaxInt` = 2147483647); seit Etappe 27 derselbe Typ |
+| LongWord, Cardinal | `i32` | 4 Byte, 0..2³²−1, vorzeichenlos (seit Etappe 27) |
+| USize | `i32` (`i64` in `Layout64`) | plattformabhängiger, vorzeichenloser Größentyp (`LongWord` auf 32 Bit) |
 | Aufzählungen, Teilbereiche | `i32` | 1 Byte, wenn alle Werte in 0..255 bzw. −128..127 passen, 2 Byte in 0..65535 bzw. −32768..32767, sonst 4 Byte (wie TP) |
 | Real, Double, Extended | `f64` | 8 Byte |
 | Int64 | `i64` | 8 Byte (seit Etappe 17) |
@@ -414,7 +428,7 @@ obj.File  ──► pe   (PE32-.exe, Importtabelle, .rsrc)   [später: elf]
   Relocations absolut/relativ, Importe als Modul + Name).
 - `compiler/internal/pe`: schreibt aus `obj.File` eine PE32-Datei (feste
   Basisadresse 0x400000, keine `.reloc` nötig, `IMAGE_FILE_LARGE_ADDRESS_AWARE`
-  **nicht** gesetzt, damit Adressen als `LongInt` positiv bleiben). Seit
+  gesetzt, da Adressen vorzeichenlos sind). Seit
   Etappe 30 auch Ressourcen: `.res`/`.ico`/Manifest lesen (`pe/res.go`) und
   als letzten Abschnitt `.rsrc` schreiben (`pe/rsrc.go`); gesammelt und
   geprüft werden sie in `compiler/resources.go`.

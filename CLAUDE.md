@@ -1,11 +1,11 @@
 # CLAUDE.md – Turbo Pascal WebAssembly (TPWA)
 
-Turbo-Pascal-6.0-Compiler (plus einige TP-7-/Delphi-Erweiterungen) nach WebAssembly, geschrieben in Go.
+Turbo-Pascal-6.0-Compiler (plus einige TP-7-/Delphi-Erweiterungen) nach WebAssembly (`wasip1`) und Windows (`win32`), geschrieben in Go.
 Modul `github.com/lehrcode/tpwa`, CLI `pascal` (`build` | `run` | `check` | `serve`).
 
 **Verbindlich ist [PLAN.md](PLAN.md).** Diese Datei fasst nur die Arbeitsregeln und die Typabbildung zusammen;
 bei Widerspruch gilt PLAN.md. Abweichungen von TP 6.0 stehen in `docs/abweichungen.md` (nach Themen, ohne Verlauf).
-`docs/units.md` ist die Referenz der Units System, Crt, Dos und Strings für Programmierer; bei Änderungen an
+`docs/units.md` ist die Referenz der Units System, Crt, Dos, Strings, WideStrUtils und Windows für Programmierer; bei Änderungen an
 Standardroutinen oder `rtl/*.pas` mitpflegen. `docs/objekte.md` beschreibt die Objekte (Etappe 22),
 `docs/bibliotheken.md` die Bibliotheken (`library`/`exports`, Etappe 31).
 
@@ -110,13 +110,13 @@ Parser-Golden-Tests: `compiler/internal/parser/testdata/*.pas` → `*.ast`, neu 
 Symbol-Golden-Tests der Typprüfung: `compiler/internal/check/testdata/*.pas` → `*.sym`, neu schreiben mit
 `go test ./compiler/internal/check -update`.
 
-## Pipeline (Stand Etappe 23)
+## Pipeline (Stand Etappe 31)
 
 `source` → `lexer` → `parser` (AST) → `check` (Typprüfung, `check.Info`) → `ir.Lower` (CFG; Rümpfe lazy über Arbeitsliste, nur erreichbare) → `analysis.Prune` (erreichbare Funktionen, Etappe 18) →
 `codegen.Generate` (Ablage, Frames, Static Links; strukturierter Kontrollfluss oder Dispatch-Schleife für
 `goto`, siehe `codegen/dispatch.go`; einen Scheduler gibt es seit Etappe 21 nicht mehr) → `wasm` (Encoder). Die System-Unit
 `rtl/system.pas` (eingebettet über `rtl.FS`) wird immer mitgeprüft und mitübersetzt; sie enthält die gesamte
-Laufzeit in Pascal; `crt.pas`, `dos.pas`, `strings.pas` und `widestrutils.pas` liegen daneben und werden per `uses` gefunden (nach Programmverzeichnis und `-I`). Routinen mit `_` am Anfang ruft der Compiler direkt auf; WASI erreicht die Laufzeit über
+Laufzeit in Pascal; `crt.pas`, `dos.pas`, `strings.pas`, `widestrutils.pas` und (nur `win32`) `win32/windows.pas` liegen daneben und werden per `uses` gefunden (nach Programmverzeichnis und `-I`). Routinen mit `_` am Anfang ruft der Compiler direkt auf; WASI erreicht die Laufzeit über
 eigene `external`-Deklarationen am Anfang des Implementation-Teils (Etappe 17). Echte Intrinsics
 bleiben nur `_MemGrow`, `_MemSize`, `_HeapBase` und `_RunError`.
 `external`: Aufrufe als `ir.HostCall`, Importe in Reihenfolge der ersten Verwendung; in der Funktionstabelle steht

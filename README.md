@@ -1,10 +1,10 @@
 # Turbo Pascal WebAssembly (TPWA)
 
 Ein Compiler für Turbo Pascal 6.0 (mit einigen Erweiterungen aus TP 7 und
-Delphi) nach WebAssembly, geschrieben in Go. Die Laufzeit ist selbst in
-Pascal geschrieben. Übersetzte Programme laufen als WASI-Preview-1-
-Modul (Ziel `wasip1`, z. B. mit wazero oder Node.js). Bis Version 0.3 hieß das
-Projekt WasmPascal.
+Delphi) nach WebAssembly und Windows (`win32`), geschrieben in Go. Die Laufzeit
+ist selbst in Pascal geschrieben. Übersetzte Programme laufen als
+WASI-Preview-1-Modul (Ziel `wasip1`, z. B. mit wazero oder Node.js) oder als
+Windows-Programm (`.exe`, Ziel `win32`).
 
 ```pascal
 program Mittelwert;
@@ -55,7 +55,8 @@ end.
   `Result`, `Break`/`Continue`, `Low`/`High`,
   `const`-Parameter, `for … in`, Funktionen mit Record- oder
   Array-Ergebnis, `SmallInt`, `WideChar`, `LongWord`/`Cardinal` (32 Bit
-  ohne Vorzeichen) und `PWideChar` mit Literalen und Unit `WideStrUtils`;
+  ohne Vorzeichen), `USize` (plattformabhängiger, vorzeichenloser Größentyp)
+  und `PWideChar` mit Literalen und Unit `WideStrUtils`;
   leere Klammern `P()` wie in Delphi; `LongBool`, `Exit(Wert)`,
   `Assigned`, `Include`/`Exclude` und Aufzählungen mit festen Werten;
   `Integer` und `LongInt` sind wie in Delphi derselbe Typ.
@@ -343,12 +344,13 @@ mit Speichergrenze und automatischem Neustart betreiben.
 | --- | --- |
 | [docs/units.md](docs/units.md) | Referenz der Units System, Crt, Dos, Strings, WideStrUtils und Windows: Typen, Routinen, Laufzeitfehler |
 | [docs/objekte.md](docs/objekte.md) | Objekte: Vererbung, virtuelle Methoden, Konstruktoren, `New`/`Dispose`, Layout |
+| [docs/bibliotheken.md](docs/bibliotheken.md) | Bibliotheken (`library`/`exports`) als WASI-Reactor, Verwendung in Go und anderen Hosts |
 | [docs/abweichungen.md](docs/abweichungen.md) | Wo und warum TPWA von Turbo Pascal 6.0 abweicht, nach Themen |
 | [CHANGELOG.md](CHANGELOG.md) | Änderungen je Version |
 | [PLAN.md](PLAN.md) | Sprachumfang, Erweiterungen, Typabbildung, Speichermodell, Architektur, offene Etappen |
 | [docs/etappen.md](docs/etappen.md) | Erledigte Etappen mit allen Entscheidungen |
 | [testdata/README.md](testdata/README.md) | Aufbau der Testprogramme, Fuzzing |
-| [vscode/README.md](vscode/README.md) | VS-Code-Extension mit Syntax-Highlighting für TPWA-Pascal |
+| [vscode/README.md](vscode/README.md) | VS-Code-Extension mit Syntax-Highlighting, Code-Folding und Formatierung für TPWA-Pascal |
 | [CLAUDE.md](CLAUDE.md) | Arbeitsregeln für die Weiterentwicklung |
 
 Die Go-Pakete sind mit Doku-Kommentaren und Beispielen versehen

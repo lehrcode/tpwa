@@ -135,8 +135,8 @@ type Resource struct {
 	// Name ist der Dateiname wie im Quelltext, mit Standardendung und
 	// aufgelöstem "*".
 	Name string
-	// Dir ist das Verzeichnis der Datei mit der Direktive (für
-	// source.Loader.Resolve).
+	// Dir ist das Verzeichnis für source.Loader.Resolve (bei "*" das der Unit
+	// bzw. des Programms, sonst das der Datei mit der Direktive).
 	Dir string
 	// Pos ist die Stelle der Direktive.
 	Pos source.Pos
@@ -637,7 +637,8 @@ var resourceExt = map[string]string{"R": ".res", "RESOURCE": ".res", "ICON": ".i
 
 // resource merkt sich eine Ressourcen-Direktive (Etappe 30). Ohne Endung
 // gilt die Standardendung; ein "*" am Anfang steht wie in Delphi für den
-// Namen der Datei mit der Direktive ohne Endung ({$R *.res}).
+// Namen der Unit bzw. des Programms ohne Endung ({$R *.res}), auch wenn die
+// Direktive in einer Include-Datei steht.
 func (l *Lexer) resource(directive, arg string, pos source.Pos) error {
 	name, err := fileArg(arg, pos)
 	if err != nil {
@@ -647,10 +648,12 @@ func (l *Lexer) resource(directive, arg string, pos source.Pos) error {
 	if name == "" {
 		return source.Errorf(pos, source.ErrInvalidFileName, "")
 	}
-	cur := l.cur().f.Name
+	dir := path.Dir(l.cur().f.Name)
 	if strings.HasPrefix(name, "*") {
-		base := path.Base(cur)
+		root := l.files[0].f.Name
+		base := path.Base(root)
 		name = strings.TrimSuffix(base, path.Ext(base)) + name[1:]
+		dir = path.Dir(root)
 	}
 	if path.Ext(strings.ReplaceAll(name, `\`, "/")) == "" {
 		name += resourceExt[directive]
@@ -662,7 +665,7 @@ func (l *Lexer) resource(directive, arg string, pos source.Pos) error {
 	case "MANIFEST":
 		kind = ResManifest
 	}
-	l.resources = append(l.resources, Resource{Kind: kind, Name: name, Dir: path.Dir(cur), Pos: pos})
+	l.resources = append(l.resources, Resource{Kind: kind, Name: name, Dir: dir, Pos: pos})
 	return nil
 }
 

@@ -310,7 +310,9 @@ func TestResourceDirectives(t *testing.T) {
 	files := fstest.MapFS{
 		"sub/main.pas": {Data: []byte("{$R+}{$IFOPT R+}a{$ENDIF}{$R -}{$IFOPT R-}b{$ENDIF}\n" +
 			"{$R *.res}{$R *}{$RESOURCE extra}{$R 'mit leer.res'}{$R grafik\\bild.dat}\n" +
-			"{$ICON prog}{$MANIFEST app}{$IFDEF NOPE}{$R nie.res}{$ENDIF}")},
+			"{$ICON prog}{$MANIFEST app}{$IFDEF NOPE}{$R nie.res}{$ENDIF}\n" +
+			"{$I ../inc/res.inc}")},
+		"inc/res.inc": {Data: []byte("{$R *.res}{$MANIFEST *}{$R lokal.res}")},
 	}
 	l, err := New(source.NewLoader(files, nil), "sub/main.pas", source.NewDefines())
 	if err != nil {
@@ -342,6 +344,9 @@ func TestResourceDirectives(t *testing.T) {
 		`0:sub:grafik\bild.dat:sub/main.pas(2,53)`,
 		"1:sub:prog.ico:sub/main.pas(3,1)",
 		"2:sub:app.manifest:sub/main.pas(3,13)",
+		"0:sub:main.res:inc/res.inc(1,1)",
+		"2:sub:main.manifest:inc/res.inc(1,11)",
+		"0:inc:lokal.res:inc/res.inc(1,24)",
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("\n got: %s\nwant: %s", strings.Join(got, "\n      "), strings.Join(want, "\n      "))

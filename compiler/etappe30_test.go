@@ -68,6 +68,37 @@ func TestResourcesOnlyInRsrc(t *testing.T) {
 	if d := err.(*Diagnostic); d.Msg != "File not found (prog.res)" {
 		t.Errorf("Meldung %q", d.Msg)
 	}
+	// {$R *.res} in einer Include-Datei nimmt wie in Delphi den Namen von
+	// Programm bzw. Unit, nicht den der Include-Datei.
+	_, err = Compile(context.Background(), "sub/prog.pas", Options{Target: TargetWin32, FS: fstest.MapFS{
+		"sub/prog.pas": {Data: []byte("program P; {$I ../inc/res.inc} begin end.")},
+		"inc/res.inc":  {Data: []byte("{$R *.res}")},
+	}})
+	wantDiag(t, err, 15)
+	if d := err.(*Diagnostic); d.File != "inc/res.inc" || d.Msg != "File not found (prog.res)" {
+		t.Errorf("Meldung %s: %q", d.File, d.Msg)
+	}
+	_, err = Compile(context.Background(), "sub/prog.pas", Options{Target: TargetWin32, FS: fstest.MapFS{
+		"sub/prog.pas":  {Data: []byte("program P; uses Hilfs; begin end.")},
+		"sub/hilfs.pas": {Data: []byte("unit Hilfs; interface implementation {$I ../inc/res.inc} end.")},
+		"inc/res.inc":   {Data: []byte("{$R *.res}")},
+	}})
+	wantDiag(t, err, 15)
+	if d := err.(*Diagnostic); d.File != "inc/res.inc" || d.Msg != "File not found (hilfs.res)" {
+		t.Errorf("Meldung %s: %q", d.File, d.Msg)
+	}
+	// Und mit vorhandener Datei neben dem Programm wird sie gefunden
+	resInc, err := Compile(context.Background(), "sub/prog.pas", Options{Target: TargetWin32, FS: fstest.MapFS{
+		"sub/prog.pas":      {Data: []byte("program P; {$I ../inc/res.inc} begin end.")},
+		"inc/res.inc":       {Data: []byte("{$MANIFEST *}")},
+		"sub/prog.manifest": {Data: []byte(manifest)},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if parsePE(t, resInc.Exe).Section(".rsrc") == nil {
+		t.Error("Manifest über Include nicht eingebunden")
+	}
 	// Check meldet Fehler in Ressourcen wie Compile
 	err = Check(context.Background(), "p.pas", Options{Target: TargetWin32, FS: fstest.MapFS{
 		"p.pas": {Data: []byte("program P; {$ICON fehlt} begin end.")},

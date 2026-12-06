@@ -1,7 +1,7 @@
 # Changelog
 
-Alle nennenswerten Änderungen an Turbo Pascal WebAssembly (TPWA, bis
-Version 0.3 WasmPascal) stehen in dieser Datei.
+Alle nennenswerten Änderungen an Turbo Pascal WebAssembly (TPWA) stehen in
+dieser Datei.
 
 Das Format basiert auf [Keep a Changelog](https://keepachangelog.com/de/1.1.0/),
 und dieses Projekt hält sich an [Semantic Versioning](https://semver.org/lang/de/).
@@ -64,6 +64,12 @@ ausdrücklich genannt. Einzelheiten zu jeder Änderung stehen in
 - Qualifizierte Typnamen aus der System-Unit (`System.PChar`,
   `System.PWideChar`) werden jetzt auch im Interface von `rtl/system.pas`
   gefunden.
+- `{$R *.res}` (sowie `{$ICON *}` und `{$MANIFEST *}`) in einer Include-Datei
+  setzt jetzt wie in Delphi den Namen (und das Verzeichnis) der Unit bzw. des
+  Programms ein statt der Include-Datei.
+- `demos/tpwa.manifest` setzt nur noch systemweites DPI-Bewusstsein
+  (`<dpiAware>true</dpiAware>` ohne `dpiAwareness`), passend zu
+  `demos/notepad.pas`.
 
 ## [0.9.0] - 2026-12-04
 
