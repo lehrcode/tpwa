@@ -123,7 +123,10 @@ type IntConst struct{ V int32 }
 // FuncRef ist eine Routine als prozeduraler Wert: unter wasip1 ihr Index
 // in der Funktionstabelle (Module.Table, ab 1), unter win32 ihre
 // Code-Adresse (Etappe 24).
-type FuncRef struct{ Index int32 }
+type FuncRef struct {
+	Index int32
+	Wide  bool // 64-Bit-Wert (Layout64)
+}
 
 // Int64Const ist eine i64-Konstante.
 type Int64Const struct{ V int64 }
@@ -135,7 +138,10 @@ type FloatConst struct{ V float64 }
 type Get struct{ Var *Var }
 
 // Addr ist die Adresse einer Variable im Speicher.
-type Addr struct{ Var *Var }
+type Addr struct {
+	Var  *Var
+	Wide bool // 64-Bit-Adresse (Layout64)
+}
 
 // Load liest einen Skalar von Adresse+Off.
 type Load struct {
@@ -217,6 +223,13 @@ const (
 	GeU
 	DivU
 	RemU
+	// 64 Bit ohne Vorzeichen (Layout64 / 64-Bit-Adressen); Vergleiche liefern i32
+	LtUL
+	LeUL
+	GtUL
+	GeUL
+	DivUL
+	RemUL
 )
 
 // Long liefert zur 32-Bit-Ganzzahloperation op die 64-Bit-Variante.
@@ -238,19 +251,23 @@ var opNames = [...]string{
 	"ladd", "lsub", "lmul", "ldiv", "lrem", "land", "lor", "lxor", "lshl", "lshr",
 	"leq", "lne", "llt", "lle", "lgt", "lge", "leqz", "wrap", "ltof", "ftol", "tof32",
 	"ltu", "leu", "gtu", "geu", "divu", "remu",
+	"lltu", "lleu", "lgtu", "lgeu", "ldivu", "lremu",
 }
 
 func (o Op) String() string { return opNames[o] }
 
 // FrameBase ist die Frame-Adresse der (umschließenden) Funktion F, aus der
 // aktuellen Funktion über die Kette der Static Links erreicht.
-type FrameBase struct{ F *Func }
+type FrameBase struct {
+	F    *Func
+	Wide bool // 64-Bit-Adresse (Layout64)
+}
 
 // HeapBase ist die erste Adresse hinter dem Schatten-Stack (Beginn des Heaps).
-type HeapBase struct{}
+type HeapBase struct{ Wide bool }
 
 // MemSize ist die aktuelle Speichergröße in Seiten zu 64 KB.
-type MemSize struct{}
+type MemSize struct{ Wide bool }
 
 // SetCmpOp vergleicht zwei Mengen.
 type SetCmpOp int
@@ -279,9 +296,16 @@ type Un struct {
 	X  Expr
 }
 
-func (FrameBase) VT() ValType      { return I32 }
-func (HeapBase) VT() ValType       { return I32 }
-func (MemSize) VT() ValType        { return I32 }
+func addrVT(wide bool) ValType {
+	if wide {
+		return I64
+	}
+	return I32
+}
+
+func (f FrameBase) VT() ValType    { return addrVT(f.Wide) }
+func (h HeapBase) VT() ValType     { return addrVT(h.Wide) }
+func (m MemSize) VT() ValType      { return addrVT(m.Wide) }
 func (SetCmp) VT() ValType         { return I32 }
 func (f FrameBase) String() string { return "frame(" + f.F.Name + ")" }
 func (HeapBase) String() string    { return "heapbase" }
@@ -289,11 +313,11 @@ func (MemSize) String() string     { return "memsize" }
 func (s SetCmp) String() string    { return fmt.Sprintf("setcmp%d(%s, %s)", s.Op, s.A, s.B) }
 
 func (IntConst) VT() ValType   { return I32 }
-func (FuncRef) VT() ValType    { return I32 }
+func (f FuncRef) VT() ValType  { return addrVT(f.Wide) }
 func (Int64Const) VT() ValType { return I64 }
 func (FloatConst) VT() ValType { return F64 }
 func (g Get) VT() ValType      { return g.Var.VT }
-func (Addr) VT() ValType       { return I32 }
+func (a Addr) VT() ValType     { return addrVT(a.Wide) }
 func (l Load) VT() ValType {
 	switch l.Mem {
 	case MemF32, MemF64, MemComp:
@@ -307,7 +331,7 @@ func (b Bin) VT() ValType {
 	switch {
 	case b.Op >= AddF && b.Op <= DivF:
 		return F64
-	case b.Op >= AddL && b.Op <= ShrL:
+	case (b.Op >= AddL && b.Op <= ShrL) || b.Op == DivUL || b.Op == RemUL:
 		return I64
 	}
 	return I32
@@ -627,7 +651,11 @@ type Export struct {
 
 // Module ist das übersetzte Programm (oder die Bibliothek bei Library = true).
 type Module struct {
-	Files   []string // Dateinamen für Pos.File
+	Layout  *types.Layout // Ziel-Layout (Zeigergröße, SizeInt …)
+	PtrSize int64         // Zeigergröße in Byte (4 oder 8)
+	AddrVT  ValType       // Werttyp für Adressen (I32 oder I64)
+	AddrMem MemType       // Speichertyp für Adressen (MemI32 oder MemI64)
+	Files   []string      // Dateinamen für Pos.File
 	Funcs   []*Func  // alle Funktionen; Main ist enthalten
 	Main    *Func
 	Library bool     // WASI-Reactor mit _initialize statt _start (Etappe 31)
@@ -681,10 +709,14 @@ func SigKey(params, results []ValType) string {
 }
 
 // WasmSig liefert Parameter- und Ergebnistypen der Funktion f in WASM.
-func (f *Func) WasmSig() (params, results []ValType) {
+func (m *Module) WasmSig(f *Func) (params, results []ValType) {
+	addr := I32
+	if m != nil {
+		addr = m.AddrVT
+	}
 	for _, p := range f.Params {
 		if p.Storage == Indirect {
-			params = append(params, I32)
+			params = append(params, addr)
 		} else {
 			params = append(params, p.VT)
 		}

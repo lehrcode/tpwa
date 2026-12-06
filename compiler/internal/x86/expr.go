@@ -40,7 +40,7 @@ func (g *gen) eval(e ir.Expr) *val {
 			return g.binI(e.Op, g.eval(e.X), g.eval(e.Y))
 		case e.Op >= ir.AddF && e.Op <= ir.GeF:
 			return g.binF(e.Op, g.eval(e.X), g.eval(e.Y))
-		case e.Op >= ir.AddL && e.Op <= ir.GeL:
+		case (e.Op >= ir.AddL && e.Op <= ir.GeL) || (e.Op >= ir.LtUL && e.Op <= ir.GeUL):
 			return g.binL(e.Op, g.eval(e.X), g.eval(e.Y))
 		}
 	case ir.Un:
@@ -652,6 +652,7 @@ func (g *gen) binL(op ir.Op, x, y *val) *val {
 	default:
 		conds := map[ir.Op][2]Cond{
 			ir.LtL: {CondL, CondB}, ir.LeL: {CondL, CondBE}, ir.GtL: {CondG, CondA}, ir.GeL: {CondG, CondAE},
+			ir.LtUL: {CondB, CondB}, ir.LeUL: {CondB, CondBE}, ir.GtUL: {CondA, CondA}, ir.GeUL: {CondA, CondAE},
 		}[op]
 		hiCond, loCond := conds[0], conds[1]
 		yes, done := a.NewLabel(), a.NewLabel()

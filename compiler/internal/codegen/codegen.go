@@ -280,7 +280,11 @@ func (g *generator) layout(f *ir.Func) {
 			}
 		case ir.Indirect:
 			if v.Addressed {
-				g.spill[v] = place(4, 4)
+				ps := g.m.PtrSize
+				if ps == 0 {
+					ps = 4
+				}
+				g.spill[v] = place(ps, ps)
 			}
 		}
 	}
@@ -311,9 +315,10 @@ func (g *generator) function(f *ir.Func) *wasm.Func {
 	nParams := uint32(len(f.Params))
 
 	var params []wasm.ValType
+	addrVT := valType(g.m.AddrVT)
 	for _, p := range f.Params {
 		if p.Storage == ir.Indirect {
-			params = append(params, wasm.I32)
+			params = append(params, addrVT)
 		} else {
 			params = append(params, valType(p.VT))
 		}
@@ -578,6 +583,8 @@ var binOps = map[ir.Op]byte{
 	ir.ShlL: wasm.OpI64Shl, ir.ShrL: wasm.OpI64ShrU,
 	ir.EqL: wasm.OpI64Eq, ir.NeL: wasm.OpI64Ne, ir.LtL: wasm.OpI64LtS, ir.LeL: wasm.OpI64LeS,
 	ir.GtL: wasm.OpI64GtS, ir.GeL: wasm.OpI64GeS,
+	ir.LtUL: wasm.OpI64LtU, ir.LeUL: wasm.OpI64LeU, ir.GtUL: wasm.OpI64GtU, ir.GeUL: wasm.OpI64GeU,
+	ir.DivUL: wasm.OpI64DivU, ir.RemUL: wasm.OpI64RemU,
 }
 
 var unOps = map[ir.Op][]byte{

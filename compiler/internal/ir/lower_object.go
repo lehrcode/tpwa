@@ -10,9 +10,8 @@ import (
 // Konstruktor zusätzlich die VMT des gewünschten Typs (0: VMT-Feld nicht
 // ändern) und liefert Boolean (False nach Fail). Eine VMT liegt im
 // schreibgeschützten Anfang des Datensegments: Größe, negierte Größe, je
-// virtueller Methode ein Index in die Funktionstabelle.
-
-const vmtSlots = 8 // Offset des ersten Slots in der VMT
+// virtueller Methode ein Index in die Funktionstabelle bzw. Code-Adresse
+// (jeweils PtrSize Byte).
 
 // ctorPrologue setzt zu Beginn eines Konstruktors das Ergebnis auf True und,
 // falls eine VMT übergeben wurde, das VMT-Feld (vor dem Rumpf, wie TP).
@@ -24,9 +23,9 @@ func (s *fnState) ctorPrologue(p *types.Proc) {
 	}
 	vmt := s.l.ctorVMT[s.fn]
 	self := s.l.vars[p.Self]
-	s.ifElse(Bin{Op: NeI, X: Get{Var: vmt}, Y: IntConst{V: 0}},
+	s.ifElse(s.l.addrNeZero(Get{Var: vmt}),
 		func() {
-			s.emit(Store{Addr: Addr{Var: self}, Off: obj.VMTOffset, Mem: MemI32, Val: Get{Var: vmt}})
+			s.emit(Store{Addr: s.l.addrOf(self), Off: obj.VMTOffset, Mem: s.l.m.AddrMem, Val: Get{Var: vmt}})
 		},
 		func() {})
 }
@@ -58,14 +57,14 @@ func (s *fnState) methodInvoke(call *check.Call, recv Expr, args []ast.Expr, dst
 		if dst == nil {
 			dst = s.temp(p.Sig.Result)
 		}
-		in = append(in, Addr{Var: dst})
+		in = append(in, s.l.addrOf(dst))
 		dst = nil
 	}
 	in = append(in, recv)
 	if m.Kind == types.MConstructor {
-		var vmt Expr = IntConst{V: 0}
+		vmt := s.l.addrConst(0)
 		if call.VMT != nil && call.VMT.HasVMT() {
-			vmt = IntConst{V: int32(s.l.vmtAddr(call.VMT))}
+			vmt = s.l.addrConst(s.l.vmtAddr(call.VMT))
 		}
 		in = append(in, vmt)
 	}
@@ -76,11 +75,12 @@ func (s *fnState) methodInvoke(call *check.Call, recv Expr, args []ast.Expr, dst
 		s.emit(Call{Fn: f, Args: in, Dst: dst, Pos: s.at})
 		return
 	}
-	vmt := s.keep(Load{Addr: recv, Off: m.Owner.VMTOffset, Mem: MemI32})
-	s.check(Un{Op: EqzI, X: vmt}, ErrObjNotInit)
-	idx := s.temp(types.LongInt)
-	s.emit(Set{Var: idx, Val: Load{Addr: vmt, Off: vmtSlots + 4*int64(m.Slot), Mem: MemI32}})
-	params, results := f.WasmSig()
+	vmt := s.keep(Load{Addr: recv, Off: m.Owner.VMTOffset, Mem: s.l.m.AddrMem})
+	s.check(s.l.addrEqz(vmt), ErrObjNotInit)
+	idx := s.tempAddr()
+	ps := s.l.m.PtrSize
+	s.emit(Set{Var: idx, Val: Load{Addr: vmt, Off: 2*ps + ps*int64(m.Slot), Mem: s.l.m.AddrMem}})
+	params, results := s.l.m.WasmSig(f)
 	s.emit(CallIndirect{Sig: s.l.sig(params, results), Index: Get{Var: idx}, Args: in, Dst: dst, Pos: s.at})
 }
 
@@ -107,10 +107,10 @@ func (s *fnState) ctorCall(e ast.Expr) (*check.Call, []ast.Expr) {
 // aufrufen, nach Fail den Speicher freigeben und nil liefern. Als Funktion
 // kommt der Zeiger zurück, sonst landet er in P.
 func (s *fnState) newObject(args []ast.Expr) Expr {
-	size := IntConst{V: int32(pointee(s.typeOf(args[0])))}
-	p := s.temp(types.LongInt)
+	size := s.l.addrConst(pointee(s.typeOf(args[0])))
+	p := s.tempAddr()
 	s.callRtl("_GetMem", p, size)
-	s.check(Un{Op: EqzI, X: Get{Var: p}}, ErrHeapOver)
+	s.check(s.l.addrEqz(Get{Var: p}), ErrHeapOver)
 	if len(args) == 2 {
 		call, cargs := s.ctorCall(args[1])
 		ok := s.temp(types.Boolean)
@@ -118,7 +118,7 @@ func (s *fnState) newObject(args []ast.Expr) Expr {
 		s.ifElse(Un{Op: EqzI, X: Get{Var: ok}},
 			func() {
 				s.callRtl("_FreeMem", nil, Get{Var: p}, size)
-				s.emit(Set{Var: p, Val: IntConst{V: 0}})
+				s.emit(Set{Var: p, Val: s.l.addrConst(0)})
 			},
 			func() {})
 	}
@@ -135,9 +135,9 @@ func (s *fnState) newObject(args []ast.Expr) Expr {
 // (oder mit VMT-Feld 0) die Größe des statischen Typs.
 func (s *fnState) disposeObject(args []ast.Expr) {
 	t := s.typeOf(args[0])
-	p := s.keep(s.i32(args[0]))
-	s.check(Un{Op: EqzI, X: p}, ErrInvalidPtr)
-	var size Expr = IntConst{V: int32(pointee(t))}
+	p := s.keep(s.expr(args[0]))
+	s.check(s.l.addrEqz(p), ErrInvalidPtr)
+	size := s.l.addrConst(pointee(t))
 	if len(args) == 2 {
 		call, cargs := s.ctorCall(args[1])
 		s.methodInvoke(call, p, cargs, nil)
@@ -151,11 +151,11 @@ func (s *fnState) disposeObject(args []ast.Expr) {
 // dynSize liefert die Größe des Objekts an der Adresse obj aus seiner VMT;
 // ohne gesetztes VMT-Feld die Größe des statischen Typs t.
 func (s *fnState) dynSize(obj Expr, t *types.Object) Expr {
-	vmt := s.keep(Load{Addr: obj, Off: t.VMTOffset, Mem: MemI32})
-	r := s.temp(types.LongInt)
-	s.emit(Set{Var: r, Val: IntConst{V: int32(t.Size())}})
-	s.ifElse(Bin{Op: NeI, X: vmt, Y: IntConst{V: 0}},
-		func() { s.emit(Set{Var: r, Val: Load{Addr: vmt, Mem: MemI32}}) },
+	vmt := s.keep(Load{Addr: obj, Off: t.VMTOffset, Mem: s.l.m.AddrMem})
+	r := s.temp(s.l.m.Layout.SizeInt)
+	s.emit(Set{Var: r, Val: s.l.addrConst(t.Size())})
+	s.ifElse(s.l.addrNeZero(vmt),
+		func() { s.emit(Set{Var: r, Val: Load{Addr: vmt, Mem: s.l.m.AddrMem}}) },
 		func() {})
 	return Get{Var: r}
 }
@@ -166,7 +166,7 @@ func (s *fnState) typeOfObject(e ast.Expr) Expr {
 	tv := s.l.info.Types[e]
 	obj := tv.Type.(*types.Object)
 	if tv.Mode == check.TypeExpr {
-		return IntConst{V: int32(s.l.vmts[obj])}
+		return s.l.addrConst(s.l.vmts[obj])
 	}
-	return Load{Addr: s.designator(e), Off: obj.VMTOffset, Mem: MemI32}
+	return Load{Addr: s.designator(e), Off: obj.VMTOffset, Mem: s.l.m.AddrMem}
 }

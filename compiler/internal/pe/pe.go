@@ -2,8 +2,9 @@
 // (Ziel win32, Etappe 23): feste Basisadresse 0x400000 ohne .reloc, die
 // Abschnitte in der Reihenfolge des obj.File ab ImageBase + 0x1000, dahinter
 // ein Abschnitt .idata mit den Importen und, falls es Ressourcen gibt
-// (Etappe 30), zuletzt .rsrc. IMAGE_FILE_LARGE_ADDRESS_AWARE ist
-// nicht gesetzt, damit Adressen als LongInt positiv bleiben (PLAN.md).
+// (Etappe 30), zuletzt .rsrc. IMAGE_FILE_LARGE_ADDRESS_AWARE ist gesetzt,
+// damit 32-Bit-Programme unter 64-Bit-Windows bis zu 4 GB Adressraum nutzen
+// können (Adressen sind vorzeichenlose 32-Bit-Werte).
 package pe
 
 import (
@@ -162,8 +163,8 @@ func Write(f *obj.File, opts Options) ([]byte, error) {
 	le.PutUint16(out[p:], 0x14C) // i386
 	le.PutUint16(out[p+2:], uint16(nsec))
 	le.PutUint16(out[p+16:], 224)
-	// EXECUTABLE_IMAGE | RELOCS_STRIPPED | 32BIT_MACHINE
-	le.PutUint16(out[p+18:], 0x0002|0x0001|0x0100)
+	// EXECUTABLE_IMAGE | RELOCS_STRIPPED | LARGE_ADDRESS_AWARE | 32BIT_MACHINE
+	le.PutUint16(out[p+18:], 0x0002|0x0001|0x0020|0x0100)
 	p += 20
 	// Optional Header (PE32)
 	o := out[p:]

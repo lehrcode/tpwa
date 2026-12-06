@@ -28,6 +28,9 @@ type Options struct {
 	// Aufrufe von Routinen mit stdcall/cdecl übergeben Single und Comp im
 	// Format der Grenze (4 Byte Single, Comp als Int64).
 	Win32 bool
+	// Layout ist das Ziel-Layout (Zeigergröße, SizeInt …); nil übernimmt
+	// info.Layout (oder types.Layout32).
+	Layout *types.Layout
 }
 
 // Laufzeitfehler (TP-Nummern).
@@ -47,10 +50,29 @@ type bailout struct{ err error }
 // Sprachmittel, die die Codegenerierung noch nicht beherrscht, ergeben
 // Error 902 mit Angabe der Etappe.
 func Lower(prog *ast.Program, system *ast.Unit, info *check.Info, opts Options) (m *Module, err error) {
+	layout := opts.Layout
+	if layout == nil && info != nil {
+		layout = info.Layout
+	}
+	if layout == nil {
+		layout = types.Layout32
+	}
+	addrMem := MemI32
+	if layout.PtrSize == 8 {
+		addrMem = MemI64
+	}
 	l := &lowerer{
-		info:    info,
-		opts:    opts,
-		m:       &Module{StackSize: opts.StackSize, Sigs: map[string]*FuncSig{}, DataBase: opts.DataBase},
+		info: info,
+		opts: opts,
+		m: &Module{
+			Layout:    layout,
+			PtrSize:   layout.PtrSize,
+			AddrVT:    addrVT(layout.PtrSize == 8),
+			AddrMem:   addrMem,
+			StackSize: opts.StackSize,
+			Sigs:      map[string]*FuncSig{},
+			DataBase:  opts.DataBase,
+		},
 		funcs:   map[*types.Proc]*Func{},
 		vars:    map[*types.Var]*Var{},
 		strs:    map[string]int64{},
@@ -96,15 +118,16 @@ func Lower(prog *ast.Program, system *ast.Unit, info *check.Info, opts Options) 
 		l.pwides[lit] = l.alloc(int64(len(b)), 2, b)
 	}
 	// VMTs ebenfalls schreibgeschützt (Etappe 22): Größe, negierte Größe,
-	// je virtueller Methode ein Tabellenindex. Die Indizes trägt vmtAddr
-	// erst ein, wenn ein Konstruktor die VMT benutzt; bis dahin bleiben die
-	// Methoden unerreichbar (Etappe 18).
+	// je virtueller Methode ein Tabellenindex (bzw. Code-Adresse). Die
+	// Indizes trägt vmtAddr erst ein, wenn ein Konstruktor die VMT benutzt;
+	// bis dahin bleiben die Methoden unerreichbar (Etappe 18).
+	ps := l.m.PtrSize
 	for _, o := range info.Objects {
 		if o.HasVMT() {
-			head := make([]byte, 8)
-			binary.LittleEndian.PutUint32(head, uint32(o.Size()))
-			binary.LittleEndian.PutUint32(head[4:], uint32(-o.Size()))
-			l.vmts[o] = l.alloc(8+4*int64(len(o.Virtuals)), 4, head)
+			head := make([]byte, 2*ps)
+			l.putAddr(head, o.Size())
+			l.putAddr(head[ps:], -o.Size())
+			l.vmts[o] = l.alloc(2*ps+ps*int64(len(o.Virtuals)), ps, head)
 		}
 	}
 	l.roEnd = l.m.DataBase + int64(len(l.m.Data))
@@ -165,11 +188,11 @@ func Lower(prog *ast.Program, system *ast.Unit, info *check.Info, opts Options) 
 		f := l.funcs[exp.Proc]
 		e := Export{Name: exp.Name, Func: f}
 		for _, prm := range exp.Proc.Sig.Params {
-			e.Params = append(e.Params, boundaryVT(prm.Type, prm.Mode))
+			e.Params = append(e.Params, l.boundaryVT(prm.Type, prm.Mode))
 			e.BoolParams = append(e.BoolParams, prm.Mode != types.ByVar && types.Is(prm.Type, types.Boolean))
 		}
 		if exp.Proc.IsFunc {
-			e.Result = []ValType{boundaryVT(exp.Proc.Sig.Result, types.ByValue)}
+			e.Result = []ValType{l.boundaryVT(exp.Proc.Sig.Result, types.ByValue)}
 		}
 		l.m.Exports = append(l.m.Exports, e)
 		l.enqueue(f)
@@ -198,7 +221,14 @@ func Lower(prog *ast.Program, system *ast.Unit, info *check.Info, opts Options) 
 	// heapmax aus {$M} in die initialisierte Variable _HeapMax der Laufzeit
 	if system != nil && l.opts.HasHeapMax {
 		v := l.rtlVar("_HeapMax")
-		binary.LittleEndian.PutUint32(l.m.Data[v.Offset-l.m.DataBase:], uint32(l.opts.HeapMax))
+		if v.Size() == 8 {
+			binary.LittleEndian.PutUint64(l.m.Data[v.Offset-l.m.DataBase:], uint64(l.opts.HeapMax))
+		} else {
+			binary.LittleEndian.PutUint32(l.m.Data[v.Offset-l.m.DataBase:], uint32(l.opts.HeapMax))
+		}
+		if hv := l.rtlVarOpt("_HasHeapMax"); hv != nil {
+			l.m.Data[hv.Offset-l.m.DataBase] = 1
+		}
 	}
 	// Erst jetzt steht das Datensegment fest: BSS-Adressen nachtragen.
 	l.m.BSSBase = types.AlignTo(l.m.DataBase+int64(len(l.m.Data)), 16)
@@ -257,13 +287,110 @@ func (l *lowerer) vmtAddr(o *types.Object) int64 {
 	a := l.vmts[o]
 	if !l.vmtDone[o] {
 		l.vmtDone[o] = true
+		ps := l.m.PtrSize
 		for i, m := range o.Virtuals {
-			slot := a + 8 + 4*int64(i)
-			binary.LittleEndian.PutUint32(l.m.Data[slot-l.m.DataBase:], uint32(l.tableIndex(m.Proc)))
+			slot := a + 2*ps + ps*int64(i)
+			l.putAddr(l.m.Data[slot-l.m.DataBase:], int64(l.tableIndex(m.Proc)))
 			l.m.CodeRefs = append(l.m.CodeRefs, slot)
 		}
 	}
 	return a
+}
+
+// ---------------------------------------------------------------------------
+// Zielabhängige Adress-Hilfsfunktionen (32 Bit / 64 Bit)
+
+func (l *lowerer) wide() bool { return l.m.PtrSize == 8 }
+
+func (l *lowerer) addrConst(v int64) Expr {
+	if l.wide() {
+		return Int64Const{V: v}
+	}
+	return IntConst{V: int32(v)}
+}
+
+func (l *lowerer) addrOf(v *Var) Addr { return Addr{Var: v, Wide: l.wide()} }
+
+func (l *lowerer) frameBase(f *Func) FrameBase { return FrameBase{F: f, Wide: l.wide()} }
+
+func (l *lowerer) funcRef(p *types.Proc) FuncRef {
+	return FuncRef{Index: l.tableIndex(p), Wide: l.wide()}
+}
+
+func (l *lowerer) putAddr(b []byte, v int64) {
+	if l.wide() {
+		binary.LittleEndian.PutUint64(b, uint64(v))
+		return
+	}
+	binary.LittleEndian.PutUint32(b, uint32(v))
+}
+
+func (l *lowerer) addrBin(op32 Op, x, y Expr) Expr {
+	if l.wide() {
+		return Bin{Op: Long(op32), X: x, Y: y}
+	}
+	return Bin{Op: op32, X: x, Y: y}
+}
+
+func (l *lowerer) addrAdd(a, off Expr) Expr { return l.addrBin(AddI, a, off) }
+
+func (l *lowerer) addrSub(a, b Expr) Expr { return l.addrBin(SubI, a, b) }
+
+func (l *lowerer) addrMulConst(a Expr, k int64) Expr {
+	return l.addrBin(MulI, a, l.addrConst(k))
+}
+
+func (l *lowerer) addrAddConst(a Expr, off int64) Expr {
+	if off == 0 {
+		return a
+	}
+	if l.wide() {
+		if c, ok := a.(Int64Const); ok {
+			return Int64Const{V: c.V + off}
+		}
+		return Bin{Op: AddL, X: a, Y: Int64Const{V: off}}
+	}
+	if c, ok := a.(IntConst); ok {
+		return IntConst{V: c.V + int32(off)}
+	}
+	return Bin{Op: AddI, X: a, Y: IntConst{V: int32(off)}}
+}
+
+func (l *lowerer) addrEqz(x Expr) Expr {
+	if l.wide() {
+		return Un{Op: EqzL, X: x}
+	}
+	return Un{Op: EqzI, X: x}
+}
+
+func (l *lowerer) addrNeZero(x Expr) Expr {
+	if l.wide() {
+		return Bin{Op: NeL, X: x, Y: Int64Const{V: 0}}
+	}
+	return Bin{Op: NeI, X: x, Y: IntConst{V: 0}}
+}
+
+func (l *lowerer) addrLtU(x, y Expr) Expr {
+	if l.wide() {
+		return Bin{Op: LtUL, X: x, Y: y}
+	}
+	return Bin{Op: LtU, X: x, Y: y}
+}
+
+func (l *lowerer) addrGeU(x, y Expr) Expr {
+	if l.wide() {
+		return Bin{Op: GeUL, X: x, Y: y}
+	}
+	return Bin{Op: GeU, X: x, Y: y}
+}
+
+// addrOffset wandelt einen 32-Bit-Offset (z. B. Mengen-Byte-Index) in die
+// Adressbreite des Ziels (vorzeichenlos erweitert bei 64 Bit).
+func (l *lowerer) addrOffset(x Expr) Expr {
+	if l.wide() && x.VT() == I32 {
+		return Un{Op: ExtU64, X: x}
+	}
+	return x
 }
 
 // bodyJob ist ein noch nicht übersetzter Rumpf.
@@ -344,8 +471,8 @@ func (l *lowerer) rtl(name string) *Func {
 	panic("ir: Laufzeitroutine " + name + " fehlt in rtl/system.pas")
 }
 
-// rtlVar liefert eine globale Variable der System-Unit (Etappe 26).
-func (l *lowerer) rtlVar(name string) *Var {
+// rtlVarOpt liefert eine globale Variable der System-Unit oder nil.
+func (l *lowerer) rtlVarOpt(name string) *Var {
 	for _, s := range []*types.Scope{l.info.SystemImpl, l.info.SystemIntf} {
 		if s == nil {
 			continue
@@ -354,6 +481,14 @@ func (l *lowerer) rtlVar(name string) *Var {
 			return l.vars[v]
 		}
 	}
+	return nil
+}
+
+// rtlVar liefert eine globale Variable der System-Unit (Etappe 26).
+func (l *lowerer) rtlVar(name string) *Var {
+	if v := l.rtlVarOpt(name); v != nil {
+		return v
+	}
 	panic("ir: Variable " + name + " fehlt in rtl/system.pas")
 }
 
@@ -361,10 +496,10 @@ func (l *lowerer) rtlVar(name string) *Var {
 // Typen und Daten
 
 // scalar liefert Wert- und Speicherdarstellung eines skalaren Typs.
-func scalar(t types.Type) (vt ValType, mem MemType, ok bool) {
+func (l *lowerer) scalar(t types.Type) (vt ValType, mem MemType, ok bool) {
 	switch t.(type) {
 	case *types.Pointer, types.NilType, *types.ProcType:
-		return I32, MemI32, true
+		return l.m.AddrVT, l.m.AddrMem, true
 	}
 	switch {
 	case types.IsReal(t):
@@ -408,17 +543,17 @@ func checkSupported(t types.Type, pos source.Pos) {
 	}
 }
 
-func newVar(name string, t types.Type) *Var {
+func (l *lowerer) newVar(name string, t types.Type) *Var {
 	v := &Var{Name: name, Type: t, Param: -1}
 	if t != nil {
-		v.VT, v.Mem, v.Scalar = scalar(t)
+		v.VT, v.Mem, v.Scalar = l.scalar(t)
 	}
 	return v
 }
 
 // addrVar ist ein Hilfswert, der eine Adresse hält.
-func addrVar(name string) *Var {
-	return &Var{Name: name, Type: types.LongInt, Scalar: true, VT: I32, Mem: MemI32, Param: -1}
+func (l *lowerer) addrVar(name string) *Var {
+	return &Var{Name: name, Type: l.m.Layout.SizeInt, Scalar: true, VT: l.m.AddrVT, Mem: l.m.AddrMem, Param: -1}
 }
 
 // allocBSS reserviert Platz für eine nicht initialisierte globale Variable
@@ -487,10 +622,10 @@ func (l *lowerer) funcSig(sig *types.Signature) *FuncSig {
 	if l.opts.Win32 && sig.Conv != types.ConvDefault {
 		// Grenze zu fremdem Code (Etappe 25): wie bei external
 		for _, p := range sig.Params {
-			params = append(params, boundaryVT(p.Type, p.Mode))
+			params = append(params, l.boundaryVT(p.Type, p.Mode))
 		}
 		if sig.Result != nil {
-			results = []ValType{boundaryVT(sig.Result, types.ByValue)}
+			results = []ValType{l.boundaryVT(sig.Result, types.ByValue)}
 		}
 		key := SigKey(params, results) + map[types.CallConv]string{types.ConvStdcall: "s", types.ConvCdecl: "c"}[sig.Conv]
 		fs, ok := l.m.Sigs[key]
@@ -501,16 +636,16 @@ func (l *lowerer) funcSig(sig *types.Signature) *FuncSig {
 		return fs
 	}
 	if sig.Result != nil {
-		if vt, _, ok := scalar(sig.Result); ok {
+		if vt, _, ok := l.scalar(sig.Result); ok {
 			results = []ValType{vt}
 		} else {
-			params = append(params, I32) // Adresse des Ergebnisses
+			params = append(params, l.m.AddrVT) // Adresse des Ergebnisses
 		}
 	}
 	for _, p := range sig.Params {
-		vt, _, ok := scalar(p.Type)
+		vt, _, ok := l.scalar(p.Type)
 		if p.Mode == types.ByVar || p.Type == nil || !ok {
-			vt = I32
+			vt = l.m.AddrVT
 		}
 		params = append(params, vt)
 	}
@@ -549,16 +684,16 @@ func (l *lowerer) put(b []byte, at int64, t types.Type, v *types.Value) {
 		return
 	}
 	if v.Kind == types.VProc {
-		binary.LittleEndian.PutUint32(b, uint32(l.tableIndex(v.Proc)))
+		l.putAddr(b, int64(l.tableIndex(v.Proc)))
 		l.encRefs = append(l.encRefs, at)
 		return
 	}
 	if _, ptr := t.(*types.Pointer); ptr && v.Kind == types.VString {
 		if types.IsPWideChar(t) {
-			binary.LittleEndian.PutUint32(b, uint32(l.pwides[v.Str])) // PWideChar-Literal
+			l.putAddr(b, l.pwides[v.Str]) // PWideChar-Literal
 			return
 		}
-		binary.LittleEndian.PutUint32(b, uint32(l.pchars[v.Str])) // PChar-Literal
+		l.putAddr(b, l.pchars[v.Str]) // PChar-Literal
 		return
 	}
 	switch t := t.(type) {
@@ -585,7 +720,7 @@ func (l *lowerer) put(b []byte, at int64, t types.Type, v *types.Value) {
 			l.put(b[f.Offset:], at+f.Offset, f.Type, e)
 		}
 		if t.HasVMT() {
-			binary.LittleEndian.PutUint32(b[t.VMTOffset:], uint32(l.vmtAddr(t)))
+			l.putAddr(b[t.VMTOffset:], l.vmtAddr(t))
 		}
 		return
 	case *types.String:
@@ -602,7 +737,7 @@ func (l *lowerer) put(b []byte, at int64, t types.Type, v *types.Value) {
 		}
 		return
 	}
-	_, mem, _ := scalar(t)
+	_, mem, _ := l.scalar(t)
 	switch mem {
 	case MemI8, MemU8:
 		b[0] = byte(v.Int)
@@ -633,7 +768,7 @@ func (l *lowerer) declare(s *types.Scope, parent *Func, prefix string) {
 			switch sym.Kind {
 			case types.GlobalVar:
 				checkSupported(sym.Type, sym.Pos())
-				v := newVar(sym.Text(), sym.Type)
+				v := l.newVar(sym.Text(), sym.Type)
 				v.Storage = Global
 				if sym.Val != nil {
 					// mit Anfangswert im Datensegment, beschreibbar (Etappe 19)
@@ -646,7 +781,7 @@ func (l *lowerer) declare(s *types.Scope, parent *Func, prefix string) {
 				l.m.Globals = append(l.m.Globals, v)
 			case types.TypedConst:
 				checkSupported(sym.Type, sym.Pos())
-				v := newVar(sym.Text(), sym.Type)
+				v := l.newVar(sym.Text(), sym.Type)
 				v.Storage = Global
 				v.Offset = l.allocValue(sym.Type, sym.Val)
 				l.vars[sym] = v
@@ -697,13 +832,13 @@ func (l *lowerer) newFunc(p *types.Proc, parent *Func, name string) *Func {
 	}
 	if parent != nil {
 		parent.HasNested = true
-		sl := addrVar("$link")
+		sl := l.addrVar("$link")
 		sl.Addressed = true // liegt immer im Frame
 		f.StaticLink = param(sl)
 	}
 	if p.IsFunc {
 		checkSupported(p.Sig.Result, p.Pos())
-		r := newVar("Result", p.Sig.Result)
+		r := l.newVar("Result", p.Sig.Result)
 		if r.Scalar {
 			f.NewVar(r)
 		} else {
@@ -716,26 +851,26 @@ func (l *lowerer) newFunc(p *types.Proc, parent *Func, name string) *Func {
 	if m := p.Method; m != nil {
 		// Methoden (Etappe 22): Self als Adresse, bei Konstruktoren danach
 		// die VMT (0: VMT-Feld unverändert) und ein Boolean-Ergebnis
-		self := newVar("Self", m.Owner)
+		self := l.newVar("Self", m.Owner)
 		self.Storage = Indirect
 		l.vars[p.Self] = param(self)
 		if m.Kind == types.MConstructor {
-			l.ctorVMT[f] = param(addrVar("$vmt"))
-			f.Result = f.NewVar(newVar("Result", types.Boolean))
+			l.ctorVMT[f] = param(l.addrVar("$vmt"))
+			f.Result = f.NewVar(l.newVar("Result", types.Boolean))
 		}
 	}
 	for _, prm := range p.Sig.Params {
 		if prm.Type != nil {
 			checkSupported(prm.Type, p.Pos())
 		}
-		v := newVar(prm.Name, prm.Type)
+		v := l.newVar(prm.Name, prm.Type)
 		switch {
 		case prm.Mode == types.ByVar || prm.Type == nil || (!v.Scalar && prm.Mode == types.ByConst):
 			v.Storage = Indirect
 			param(v)
 		case !v.Scalar:
 			// Wertparameter vom Aggregattyp: Adresse kommt herein, Kopie im Frame
-			src := param(addrVar("$" + prm.Name))
+			src := param(l.addrVar("$" + prm.Name))
 			f.NewVar(v)
 			l.copyIns[f] = append(l.copyIns[f], copyIn{dst: v, src: src})
 		default:
@@ -747,7 +882,7 @@ func (l *lowerer) newFunc(p *types.Proc, parent *Func, name string) *Func {
 		for _, sym := range p.Scope.Order {
 			if v, ok := sym.(*types.Var); ok && v.Kind == types.LocalVar {
 				checkSupported(v.Type, v.Pos())
-				l.vars[v] = f.NewVar(newVar(v.Text(), v.Type))
+				l.vars[v] = f.NewVar(l.newVar(v.Text(), v.Type))
 			}
 		}
 		l.declare(p.Scope, f, name)
@@ -804,9 +939,9 @@ func (l *lowerer) body(f *Func, p *types.Proc, stmts []ast.Stmt) {
 	}
 	for _, ci := range l.copyIns[f] {
 		if st, ok := ci.dst.Type.(*types.String); ok {
-			s.callRtl("_StrAssign", nil, Addr{Var: ci.dst}, Get{Var: ci.src}, IntConst{V: int32(st.Max)})
+			s.callRtl("_StrAssign", nil, l.addrOf(ci.dst), Get{Var: ci.src}, IntConst{V: int32(st.Max)})
 		} else {
-			s.emit(Copy{Dst: Addr{Var: ci.dst}, Src: Get{Var: ci.src}, N: IntConst{V: int32(ci.dst.Type.Size())}})
+			s.emit(Copy{Dst: l.addrOf(ci.dst), Src: Get{Var: ci.src}, N: l.addrConst(ci.dst.Type.Size())})
 		}
 	}
 	if p != nil && p.Method != nil && p.Method.Kind == types.MConstructor {
@@ -843,11 +978,11 @@ func (s *fnState) localInits(p *types.Proc) {
 			continue
 		}
 		v := s.l.vars[tv]
-		tmpl := IntConst{V: int32(s.l.allocValue(tv.Type, tv.Val))}
+		tmpl := s.l.addrConst(s.l.allocValue(tv.Type, tv.Val))
 		if v.Scalar {
 			s.emit(Set{Var: v, Val: Load{Addr: tmpl, Mem: v.Mem}})
 		} else {
-			s.emit(Copy{Dst: Addr{Var: v}, Src: tmpl, N: IntConst{V: int32(tv.Type.Size())}})
+			s.emit(Copy{Dst: s.l.addrOf(v), Src: tmpl, N: s.l.addrConst(tv.Type.Size())})
 		}
 	}
 }
@@ -882,7 +1017,7 @@ func (s *fnState) check(fail Expr, code int) {
 
 func (s *fnState) temp(t types.Type) *Var {
 	s.tmp++
-	v := newVar("t"+itoa(s.tmp), t)
+	v := s.l.newVar("t"+itoa(s.tmp), t)
 	if v.Scalar {
 		v.Temp = true
 	}
@@ -892,7 +1027,7 @@ func (s *fnState) temp(t types.Type) *Var {
 // tempAddr ist ein Hilfswert für eine Adresse.
 func (s *fnState) tempAddr() *Var {
 	s.tmp++
-	v := addrVar("a" + itoa(s.tmp))
+	v := s.l.addrVar("a" + itoa(s.tmp))
 	v.Temp = true
 	return s.fn.NewVar(v)
 }
@@ -1055,7 +1190,7 @@ func (s *fnState) assign(st *ast.AssignStmt) {
 	if id, ok := st.Lhs.(*ast.Ident); ok {
 		if p, ok := s.l.info.Uses[id].(*types.Proc); ok {
 			r := s.variable(p.Result, id.Pos())
-			s.assignTo(r.Type, Addr{Var: r}, r, st.Rhs)
+			s.assignTo(r.Type, s.l.addrOf(r), r, st.Rhs)
 			return
 		}
 	}
@@ -1069,7 +1204,7 @@ func (s *fnState) assign(st *ast.AssignStmt) {
 		s.emit(Set{Var: v, Val: s.value(st.Rhs, t)})
 		return
 	}
-	if _, mem, ok := scalar(t); ok {
+	if _, mem, ok := s.l.scalar(t); ok {
 		val := s.value(st.Rhs, t)
 		s.emit(Store{Addr: s.target(st.Lhs), Mem: mem, Val: val})
 		return
@@ -1080,7 +1215,7 @@ func (s *fnState) assign(st *ast.AssignStmt) {
 // assignTo weist rhs an ein Ziel vom Typ t zu: skalar über v (falls gesetzt)
 // oder an die Adresse dst.
 func (s *fnState) assignTo(t types.Type, dst Expr, v *Var, rhs ast.Expr) {
-	if _, mem, ok := scalar(t); ok {
+	if _, mem, ok := s.l.scalar(t); ok {
 		if v != nil && v.Scalar {
 			s.emit(Set{Var: v, Val: s.value(rhs, t)})
 		} else {
@@ -1092,16 +1227,16 @@ func (s *fnState) assignTo(t types.Type, dst Expr, v *Var, rhs ast.Expr) {
 	case *types.String:
 		s.callRtl("_StrAssign", nil, dst, s.strAddr(rhs), IntConst{V: int32(tt.Max)})
 	case *types.Set:
-		s.emit(Copy{Dst: dst, Src: s.setAddr(rhs), N: IntConst{V: 32}})
+		s.emit(Copy{Dst: dst, Src: s.setAddr(rhs), N: s.l.addrConst(32)})
 	case *types.Array:
 		if tv := s.l.info.Types[rhs]; tv.Mode == check.Constant && tv.Val.Kind == types.VString {
 			a := s.l.stringAddr(tv.Val.Str)
-			s.emit(Copy{Dst: dst, Src: IntConst{V: int32(a + 1)}, N: IntConst{V: int32(len(tv.Val.Str))}})
+			s.emit(Copy{Dst: dst, Src: s.l.addrConst(a + 1), N: s.l.addrConst(int64(len(tv.Val.Str)))})
 			return
 		}
-		s.emit(Copy{Dst: dst, Src: s.addr(rhs), N: IntConst{V: int32(t.Size())}})
+		s.emit(Copy{Dst: dst, Src: s.addr(rhs), N: s.l.addrConst(t.Size())})
 	default:
-		s.emit(Copy{Dst: dst, Src: s.addr(rhs), N: IntConst{V: int32(t.Size())}})
+		s.emit(Copy{Dst: dst, Src: s.addr(rhs), N: s.l.addrConst(t.Size())})
 	}
 }
 
@@ -1147,7 +1282,12 @@ func (s *fnState) forStmt(st *ast.ForStmt) {
 	}
 	var one Expr = IntConst{V: 1}
 	if v.VT == I64 {
-		cmp, inc, eq, one = Long(cmp), Long(inc), EqL, Int64Const{V: 1}
+		if types.IsUInt64(v.Type) {
+			cmp = unsignedLongOps[cmp]
+		} else {
+			cmp = Long(cmp)
+		}
+		inc, eq, one = Long(inc), EqL, Int64Const{V: 1}
 	}
 	s.branch(Bin{Op: cmp, X: Get{Var: from}, Y: Get{Var: end}}, body, exit)
 	s.cur = body
@@ -1179,13 +1319,17 @@ func (s *fnState) forIn(st *ast.ForInStmt) {
 		s.emit(Set{Var: end, Val: IntConst{V: int32(t.Len() - 1)}})
 		elemT = t.Elem
 		elemAddr = func() Expr {
-			return Bin{Op: AddI, X: Get{Var: base}, Y: Bin{Op: MulI, X: Get{Var: idx}, Y: IntConst{V: int32(t.Elem.Size())}}}
+			off := Expr(Get{Var: idx})
+			if s.l.wide() {
+				off = Un{Op: ExtS64, X: off}
+			}
+			return s.l.addrAdd(Get{Var: base}, s.l.addrMulConst(off, t.Elem.Size()))
 		}
 	case *types.Set:
 		// Über eine Kopie der Menge, damit der Rumpf sie ändern darf.
 		cp := s.temp(t)
-		s.emit(Copy{Dst: Addr{Var: cp}, Src: s.setAddr(st.In), N: IntConst{V: 32}})
-		s.emit(Set{Var: base, Val: Addr{Var: cp}})
+		s.emit(Copy{Dst: s.l.addrOf(cp), Src: s.setAddr(st.In), N: s.l.addrConst(32)})
+		s.emit(Set{Var: base, Val: s.l.addrOf(cp)})
 		lo, hi := int64(0), int64(255)
 		if t.Elem != nil {
 			lo, hi = types.Bounds(t.Elem)
@@ -1199,7 +1343,13 @@ func (s *fnState) forIn(st *ast.ForInStmt) {
 		s.emit(Set{Var: idx, Val: IntConst{V: 1}})
 		s.emit(Set{Var: end, Val: Load{Addr: Get{Var: base}, Mem: MemU8}})
 		elemT = types.Char
-		elemAddr = func() Expr { return Bin{Op: AddI, X: Get{Var: base}, Y: Get{Var: idx}} }
+		elemAddr = func() Expr {
+			off := Expr(Get{Var: idx})
+			if s.l.wide() {
+				off = Un{Op: ExtS64, X: off}
+			}
+			return s.l.addrAdd(Get{Var: base}, off)
+		}
 		decode = types.Is(v.Type, types.WideChar)
 	}
 	head, body, next, exit := s.fn.NewBlock(), s.fn.NewBlock(), s.fn.NewBlock(), s.fn.NewBlock()
@@ -1213,13 +1363,13 @@ func (s *fnState) forIn(st *ast.ForInStmt) {
 		s.cur = take
 		s.emit(Set{Var: v, Val: Get{Var: idx}})
 	} else if decode {
-		w := s.rtlValue("UTF8Next", types.WideChar, Get{Var: base}, Addr{Var: s.addressed(idx)})
+		w := s.rtlValue("UTF8Next", types.WideChar, Get{Var: base}, s.l.addrOf(s.addressed(idx)))
 		s.emit(Set{Var: v, Val: s.coerce(w, types.WideChar, v.Type)})
 	} else if v.Scalar {
-		_, mem, _ := scalar(elemT)
+		_, mem, _ := s.l.scalar(elemT)
 		s.emit(Set{Var: v, Val: s.coerce(Load{Addr: elemAddr(), Mem: mem}, elemT, v.Type)})
 	} else {
-		s.emit(Copy{Dst: Addr{Var: v}, Src: elemAddr(), N: IntConst{V: int32(elemT.Size())}})
+		s.emit(Copy{Dst: s.l.addrOf(v), Src: elemAddr(), N: s.l.addrConst(elemT.Size())})
 	}
 	s.loop(exit, next, func() { s.stmt(st.Body) })
 	s.jump(next)
@@ -1232,23 +1382,40 @@ func (s *fnState) forIn(st *ast.ForInStmt) {
 }
 
 func (s *fnState) caseStmt(st *ast.CaseStmt) {
-	sel := s.temp(types.LongInt)
+	xt := s.typeOf(st.X)
+	is64 := types.Is64BitInt(xt)
+	selType := types.Type(types.LongInt)
+	if is64 {
+		selType = xt
+	}
+	sel := s.temp(selType)
 	s.emit(Set{Var: sel, Val: s.expr(st.X)})
-	ge, le := GeI, LeI
-	if types.IsLongWord(s.typeOf(st.X)) { // ohne Vorzeichen (Etappe 27)
+	eq, ge, le := EqI, GeI, LeI
+	switch {
+	case types.IsUInt64(xt):
+		eq, ge, le = EqL, GeUL, LeUL
+	case is64:
+		eq, ge, le = EqL, GeL, LeL
+	case types.IsLongWord(xt): // ohne Vorzeichen (Etappe 27)
 		ge, le = GeU, LeU
+	}
+	caseConst := func(v int64) Expr {
+		if is64 {
+			return Int64Const{V: v}
+		}
+		return IntConst{V: int32(v)}
 	}
 	join := s.fn.NewBlock()
 	for _, arm := range st.Arms {
 		var test Expr
 		for _, lb := range arm.Labels {
 			lo := s.l.info.Types[lb.Lo].Val.Int
-			var t Expr = Bin{Op: EqI, X: Get{Var: sel}, Y: IntConst{V: int32(lo)}}
+			var t Expr = Bin{Op: eq, X: Get{Var: sel}, Y: caseConst(lo)}
 			if lb.Hi != nil {
 				hi := s.l.info.Types[lb.Hi].Val.Int
 				t = Bin{Op: AndI,
-					X: Bin{Op: ge, X: Get{Var: sel}, Y: IntConst{V: int32(lo)}},
-					Y: Bin{Op: le, X: Get{Var: sel}, Y: IntConst{V: int32(hi)}}}
+					X: Bin{Op: ge, X: Get{Var: sel}, Y: caseConst(lo)},
+					Y: Bin{Op: le, X: Get{Var: sel}, Y: caseConst(hi)}}
 			}
 			if test == nil {
 				test = t
@@ -1342,13 +1509,13 @@ func (s *fnState) ifElse(c Expr, then, els func()) {
 // external-Routinen (Etappe 17)
 
 // boundaryVT ist die WASM-Darstellung eines Parameters oder Ergebnisses an
-// der Grenze zum Host (wie check.boundaryKind): Adressen und Ordinalwerte
-// i32, Int64 und Comp i64, Single f32, übrige Real-Typen f64.
-func boundaryVT(t types.Type, mode types.ParamMode) ValType {
-	vt, _, ok := scalar(t)
+// der Grenze zum Host (wie check.boundaryKind): Adressen in Adressbreite,
+// Ordinalwerte i32, Int64/UInt64 und Comp i64, Single f32, übrige Real-Typen f64.
+func (l *lowerer) boundaryVT(t types.Type, mode types.ParamMode) ValType {
+	vt, _, ok := l.scalar(t)
 	switch {
 	case mode == types.ByVar || t == nil || !ok:
-		return I32
+		return l.m.AddrVT
 	case types.Is(t, types.Single):
 		return F32
 	case types.Is(t, types.Comp):
@@ -1378,10 +1545,10 @@ func (l *lowerer) externHost(p *types.Proc) *Host {
 	if !ok {
 		h = &Host{Module: mod, Name: p.External.Name, Cdecl: p.Sig.Conv == types.ConvCdecl}
 		for _, prm := range p.Sig.Params {
-			h.Params = append(h.Params, boundaryVT(prm.Type, prm.Mode))
+			h.Params = append(h.Params, l.boundaryVT(prm.Type, prm.Mode))
 		}
 		if p.IsFunc {
-			h.Result = []ValType{boundaryVT(p.Sig.Result, types.ByValue)}
+			h.Result = []ValType{l.boundaryVT(p.Sig.Result, types.ByValue)}
 		}
 		l.hosts[key] = h
 	}

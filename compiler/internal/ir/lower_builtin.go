@@ -23,7 +23,7 @@ func pointee(t types.Type) int64 {
 // sysVar liefert die Adresse einer Variable der System-Unit (Input, Output).
 func (s *fnState) sysVar(name string) Expr {
 	v := s.l.info.SystemIntf.Syms[strings.ToLower(name)].(*types.Var)
-	return Addr{Var: s.l.vars[v]}
+	return s.l.addrOf(s.l.vars[v])
 }
 
 // ioCheck prüft nach einer E/A-Routine unter {$I+} das Ergebnis und bricht
@@ -51,8 +51,8 @@ func (s *fnState) rtlValue(name string, t types.Type, args ...Expr) Expr {
 // die Adresse des Ergebnisses.
 func (s *fnState) rtlString(name string, args ...Expr) Expr {
 	t := s.temp(types.StringType)
-	s.callRtl(name, nil, append([]Expr{Addr{Var: t}}, args...)...)
-	return Addr{Var: t}
+	s.callRtl(name, nil, append([]Expr{s.l.addrOf(t)}, args...)...)
+	return s.l.addrOf(t)
 }
 
 // fileArg liefert die Datei eines E/A-Aufrufs (Adresse, Typ) und die übrigen
@@ -65,28 +65,28 @@ func (s *fnState) fileArg(args []ast.Expr, def string) (Expr, *types.File, []ast
 			}
 		}
 	}
-	return s.sysVar(def), types.Text, args
+	return s.sysVar(def), s.l.m.Layout.Text, args
 }
 
 // valueAddr liefert die Adresse eines Werts vom Typ t (für Write auf
 // typisierte Dateien); Ausdrücke landen in einer Hilfsvariable.
 func (s *fnState) valueAddr(e ast.Expr, t types.Type) Expr {
-	if _, _, ok := scalar(t); ok {
+	if _, _, ok := s.l.scalar(t); ok {
 		tmp := s.temp(t)
 		tmp.Temp = false // braucht eine Adresse
 		tmp.Addressed = true
 		s.emit(Set{Var: tmp, Val: s.value(e, t)})
-		return Addr{Var: tmp}
+		return s.l.addrOf(tmp)
 	}
 	return s.addr(e)
 }
 
 // builtin übersetzt eine Standardroutine und liefert gegebenenfalls ihr Ergebnis.
 func (s *fnState) builtin(at ast.Node, b *types.Builtin, args []ast.Expr) Expr {
-	// arg liefert ein Argument; Int64 kommt auf 32 Bit abgeschnitten an
-	// (Laufzeitroutinen und Speicheroperationen nehmen LongInt).
+	// arg liefert ein 32-Bit-Argument; sizeArg liefert ein SizeInt-Argument.
 	arg := func(i int) Expr { return s.i32(args[i]) }
-	wide := func(i int) bool { return types.IsInt64(s.typeOf(args[i])) }
+	sizeArg := func(i int) Expr { return s.value(args[i], s.l.m.Layout.SizeInt) }
+	wide := func(i int) bool { return types.Is64BitInt(s.typeOf(args[i])) }
 	switch b.ID {
 	// ------------------------------------------------------------ E/A
 	case check.BWrite, check.BWriteLn:
@@ -105,9 +105,9 @@ func (s *fnState) builtin(at ast.Node, b *types.Builtin, args []ast.Expr) Expr {
 	case check.BSetTextBuf:
 		var size Expr
 		if len(args) == 3 {
-			size = arg(2)
+			size = sizeArg(2)
 		} else {
-			size = IntConst{V: int32(s.typeOf(args[1]).Size())}
+			size = s.l.addrConst(s.typeOf(args[1]).Size())
 		}
 		s.callRtl("_SetTextBuf", nil, s.designator(args[0]), s.place(args[1]), size)
 		return nil
@@ -120,11 +120,11 @@ func (s *fnState) builtin(at ast.Node, b *types.Builtin, args []ast.Expr) Expr {
 		case f.Text:
 			s.callRtl("_RewriteText", nil, fa)
 		default:
-			var size Expr = IntConst{V: 128} // untypisiert: Satzgröße 128 wie TP
+			size := s.l.addrConst(128) // untypisiert: Satzgröße 128 wie TP
 			if f.Elem != nil {
-				size = IntConst{V: int32(f.Elem.Size())}
+				size = s.l.addrConst(f.Elem.Size())
 			} else if len(args) == 2 {
-				size = arg(1)
+				size = sizeArg(1)
 			}
 			name := "_ResetFile"
 			if b.ID == check.BRewrite {
@@ -193,9 +193,9 @@ func (s *fnState) builtin(at ast.Node, b *types.Builtin, args []ast.Expr) Expr {
 		if len(args) == 4 {
 			want = IntConst{V: 1}
 		}
-		r := s.rtlValue(name, types.LongInt, s.designator(args[0]), s.designator(args[1]), arg(2), want)
+		r := s.rtlValue(name, s.l.m.Layout.SizeInt, s.designator(args[0]), s.designator(args[1]), sizeArg(2), want)
 		if len(args) == 4 {
-			s.storeTo(args[3], s.coerce(r, types.LongInt, s.typeOf(args[3])))
+			s.storeTo(args[3], s.coerce(r, s.l.m.Layout.SizeInt, s.typeOf(args[3])))
 		}
 		s.ioCheck()
 		return nil
@@ -240,16 +240,16 @@ func (s *fnState) builtin(at ast.Node, b *types.Builtin, args []ast.Expr) Expr {
 		from := types.Type(types.LongInt)
 		switch {
 		case types.IsReal(t):
-			r = s.rtlValue("_ValReal", types.Real, s.strAddr(args[0]), Addr{Var: code})
+			r = s.rtlValue("_ValReal", types.Real, s.strAddr(args[0]), s.l.addrOf(code))
 			from = types.Real
-		case types.IsInt64(t):
-			r = s.rtlValue("_ValInt64", types.Int64, s.strAddr(args[0]), Addr{Var: code})
+		case types.Is64BitInt(t):
+			r = s.rtlValue("_ValInt64", types.Int64, s.strAddr(args[0]), s.l.addrOf(code))
 			from = types.Int64
 		case types.IsLongWord(t): // 0..4294967295 (Etappe 27)
-			r = s.rtlValue("_ValLongWord", types.LongWord, s.strAddr(args[0]), Addr{Var: code})
+			r = s.rtlValue("_ValLongWord", types.LongWord, s.strAddr(args[0]), s.l.addrOf(code))
 			from = types.LongWord
 		default:
-			r = s.rtlValue("_ValInt", types.LongInt, s.strAddr(args[0]), Addr{Var: code})
+			r = s.rtlValue("_ValInt", types.LongInt, s.strAddr(args[0]), s.l.addrOf(code))
 		}
 		s.storeTo(args[1], s.coerce(r, from, t))
 		s.storeTo(args[2], s.coerce(Get{Var: code}, types.Integer, s.typeOf(args[2])))
@@ -261,27 +261,34 @@ func (s *fnState) builtin(at ast.Node, b *types.Builtin, args []ast.Expr) Expr {
 		if b.ID == check.BDec {
 			op = SubI
 		}
-		var n Expr = IntConst{V: 1}
-		if len(args) == 2 {
-			n = arg(1)
-		}
 		t := s.typeOf(args[0])
-		if types.IsPWideChar(t) {
-			n = Bin{Op: MulI, X: n, Y: IntConst{V: 2}} // Elemente zu 2 Byte (Etappe 25)
-		}
-		if types.IsInt64(t) {
+		vt, _, _ := s.l.scalar(t)
+		var n Expr
+		if vt == I64 {
 			op = Long(op)
 			n = Int64Const{V: 1}
 			if len(args) == 2 {
-				n = widen(s.expr(args[1]))
+				n = s.value(args[1], types.Int64)
+			}
+			if types.IsPWideChar(t) {
+				n = Bin{Op: MulL, X: n, Y: Int64Const{V: 2}}
+			}
+		} else {
+			n = IntConst{V: 1}
+			if len(args) == 2 {
+				n = arg(1)
+			}
+			if types.IsPWideChar(t) {
+				n = Bin{Op: MulI, X: n, Y: IntConst{V: 2}} // Elemente zu 2 Byte (Etappe 25)
 			}
 		}
 		if v, ok := s.directVar(args[0]); ok && v.Scalar {
-			s.emit(Set{Var: v, Val: narrow(Bin{Op: op, X: Get{Var: v}, Y: n}, t)})
+			s.emit(Set{Var: v, Val: s.l.narrow(Bin{Op: op, X: Get{Var: v}, Y: n}, t)})
 			return nil
 		}
 		a := s.keep(s.target(args[0]))
-		s.emit(Store{Addr: a, Mem: memOf(t), Val: Bin{Op: op, X: Load{Addr: a, Mem: memOf(t)}, Y: n}})
+		mem := s.l.memOf(t)
+		s.emit(Store{Addr: a, Mem: mem, Val: Bin{Op: op, X: Load{Addr: a, Mem: mem}, Y: n}})
 		return nil
 	case check.BHalt:
 		var code Expr = IntConst{V: 0}
@@ -294,7 +301,7 @@ func (s *fnState) builtin(at ast.Node, b *types.Builtin, args []ast.Expr) Expr {
 	case check.BExit:
 		if len(args) == 1 { // Exit(Wert): Ergebnis setzen (Etappe 29)
 			r := s.variable(s.fn.Proc.Result, at.Pos())
-			s.assignTo(r.Type, Addr{Var: r}, r, args[0])
+			s.assignTo(r.Type, s.l.addrOf(r), r, args[0])
 		}
 		s.jump(s.exit)
 		return nil
@@ -306,7 +313,8 @@ func (s *fnState) builtin(at ast.Node, b *types.Builtin, args []ast.Expr) Expr {
 		then, join := s.fn.NewBlock(), s.fn.NewBlock()
 		s.branch(Un{Op: EqzI, X: Bin{Op: AndI, X: x, Y: IntConst{V: ^255}}}, then, join)
 		s.cur = then
-		byteAddr := s.keep(Bin{Op: AddI, X: set, Y: Bin{Op: ShrI, X: x, Y: IntConst{V: 3}}})
+		off := s.l.addrOffset(Bin{Op: ShrI, X: x, Y: IntConst{V: 3}})
+		byteAddr := s.keep(s.l.addrAdd(set, off))
 		bit := Bin{Op: ShlI, X: IntConst{V: 1}, Y: Bin{Op: AndI, X: x, Y: IntConst{V: 7}}}
 		var v Expr = Bin{Op: OrI, X: Load{Addr: byteAddr, Mem: MemU8}, Y: bit}
 		if b.ID == check.BExclude {
@@ -318,9 +326,9 @@ func (s *fnState) builtin(at ast.Node, b *types.Builtin, args []ast.Expr) Expr {
 		return nil
 	case check.BAssigned:
 		if _, ok := s.typeOf(args[0]).(*types.ProcType); ok {
-			return Bin{Op: NeI, X: s.procValue(args[0]), Y: IntConst{V: 0}}
+			return s.l.addrNeZero(s.procValue(args[0]))
 		}
-		return Bin{Op: NeI, X: s.expr(args[0]), Y: IntConst{V: 0}}
+		return s.l.addrNeZero(s.expr(args[0]))
 	case check.BBreak:
 		s.jump(s.breaks[len(s.breaks)-1])
 		return nil
@@ -373,65 +381,59 @@ func (s *fnState) builtin(at ast.Node, b *types.Builtin, args []ast.Expr) Expr {
 		s.jump(s.exit)
 		return nil
 	case check.BGetMem:
-		var n Expr = IntConst{V: int32(pointee(s.typeOf(args[0])))}
-		if b.ID == check.BGetMem {
-			n = arg(1)
-		}
-		p := s.temp(types.LongInt)
+		n := sizeArg(1)
+		p := s.tempAddr()
 		s.callRtl("_GetMem", p, n)
-		s.check(Un{Op: EqzI, X: Get{Var: p}}, ErrHeapOver)
+		s.check(s.l.addrEqz(Get{Var: p}), ErrHeapOver)
 		s.storeTo(args[0], Get{Var: p})
 		return nil
 	case check.BFreeMem:
-		var n Expr = IntConst{V: int32(pointee(s.typeOf(args[0])))}
-		if b.ID == check.BFreeMem {
-			n = arg(1)
-		}
-		p := s.keep(arg(0))
-		s.check(Un{Op: EqzI, X: p}, ErrInvalidPtr)
+		n := sizeArg(1)
+		p := s.keep(s.expr(args[0]))
+		s.check(s.l.addrEqz(p), ErrInvalidPtr)
 		s.callRtl("_FreeMem", nil, p, n)
 		return nil
 	case check.BMark:
 		s.callRtl("_Mark", nil, s.designator(args[0]))
 		return nil
 	case check.BRelease:
-		s.callRtl("_Release", nil, arg(0))
+		s.callRtl("_Release", nil, s.expr(args[0]))
 		return nil
 	case check.BMemAvail:
-		return s.rtlValue("_MemAvail", types.LongInt)
+		return s.rtlValue("_MemAvail", s.l.m.Layout.SizeInt)
 	case check.BMaxAvail:
-		return s.rtlValue("_MaxAvail", types.LongInt)
+		return s.rtlValue("_MaxAvail", s.l.m.Layout.SizeInt)
 
 	// ------------------------------------------------------------ Speicher
 	case check.BFillChar:
-		dst, n := s.keep(s.designator(args[0])), s.keep(arg(1))
+		dst, n := s.keep(s.designator(args[0])), s.keep(sizeArg(1))
 		s.checkRange(dst, n)
 		s.emit(Fill{Dst: dst, Val: arg(2), N: n})
 		return nil
 	case check.BMove:
 		src := s.keep(s.designator(args[0]))
-		dst, n := s.keep(s.designator(args[1])), s.keep(arg(2))
+		dst, n := s.keep(s.designator(args[1])), s.keep(sizeArg(2))
 		s.checkRange(dst, n)
 		s.emit(Copy{Dst: dst, Src: src, N: n})
 		return nil
 	case check.BAddr, check.BOfs:
 		if p := s.l.info.ProcRefs[args[0]]; p != nil {
-			return FuncRef{Index: s.l.tableIndex(p)}
+			return s.l.funcRef(p)
 		}
 		if _, ok := s.typeOf(args[0]).(*types.ProcType); ok && b.ID == check.BAddr {
 			return s.procValue(args[0])
 		}
 		return s.place(args[0])
 	case check.BPtr:
-		return arg(1)
+		return sizeArg(1)
 	case check.BMemGrow:
-		r := s.temp(types.LongInt)
-		s.emit(Grow{Pages: arg(0), Dst: r})
+		r := s.temp(s.l.m.Layout.PtrDiff)
+		s.emit(Grow{Pages: sizeArg(0), Dst: r})
 		return Get{Var: r}
 	case check.BMemSize:
-		return MemSize{}
+		return MemSize{Wide: s.l.wide()}
 	case check.BHeapBase:
-		return HeapBase{}
+		return HeapBase{Wide: s.l.wide()}
 
 	// ------------------------------------------------------------ Strings
 	case check.BLength:
@@ -497,8 +499,12 @@ func (s *fnState) builtin(at ast.Node, b *types.Builtin, args []ast.Expr) Expr {
 		}
 		return Bin{Op: MulI, X: x, Y: x}
 	case check.BAbs:
-		if types.IsReal(s.typeOf(args[0])) {
+		at := s.typeOf(args[0])
+		if types.IsReal(at) {
 			return Un{Op: AbsF, X: s.expr(args[0])}
+		}
+		if types.IsLongWord(at) || types.IsUInt64(at) {
+			return s.expr(args[0])
 		}
 		lt, sub, t := LtI, SubI, types.Type(types.LongInt)
 		var zero Expr = IntConst{V: 0}
@@ -546,10 +552,11 @@ func (s *fnState) builtin(at ast.Node, b *types.Builtin, args []ast.Expr) Expr {
 }
 
 // checkRange prüft das Ziel von FillChar und Move: Bei Länge > 0 darf es
-// nicht unter RoEnd liegen (PChar-Literale, Etappe 19; Runtime error 216).
+// nicht im schreibgeschützten Bereich liegen (PChar-Literale, Etappe 19;
+// Runtime error 216).
 func (s *fnState) checkRange(dst, n Expr) {
 	s.check(Bin{Op: AndI,
-		X: Bin{Op: GtI, X: n, Y: IntConst{V: 0}},
+		X: s.l.addrNeZero(n),
 		Y: s.readOnly(dst)}, ErrNilPointer)
 }
 
@@ -565,7 +572,7 @@ func (s *fnState) storeTo(e ast.Expr, val Expr) {
 		s.emit(Set{Var: v, Val: val})
 		return
 	}
-	s.emit(Store{Addr: s.target(e), Mem: memOf(s.typeOf(e)), Val: val})
+	s.emit(Store{Addr: s.target(e), Mem: s.l.memOf(s.typeOf(e)), Val: val})
 }
 
 // write übersetzt Write/WriteLn auf Text- oder typisierte Dateien.
@@ -640,7 +647,7 @@ func (s *fnState) read(args []ast.Expr, ln bool) {
 			s.storeTo(a, s.rtlValue("_ReadChar", types.Char, f))
 		case types.Is(t, types.WideChar):
 			s.storeTo(a, s.coerce(s.rtlValue("_ReadWideChar", types.LongInt, f), types.LongInt, t))
-		case types.IsInt64(t), types.IsLongWord(t): // LongWord: untere 32 Bit (Etappe 27)
+		case types.Is64BitInt(t), types.IsLongWord(t): // LongWord: untere 32 Bit (Etappe 27)
 			s.storeTo(a, s.coerce(s.rtlValue("_ReadInt64", types.Int64, f), types.Int64, t))
 		default:
 			s.storeTo(a, s.coerce(s.rtlValue("_ReadInt", types.LongInt, f), types.LongInt, t))

@@ -39,8 +39,8 @@ func TestWrite(t *testing.T) {
 		if p.Machine != stdpe.IMAGE_FILE_MACHINE_I386 {
 			t.Errorf("Machine %x", p.Machine)
 		}
-		if p.Characteristics&stdpe.IMAGE_FILE_LARGE_ADDRESS_AWARE != 0 {
-			t.Error("LARGE_ADDRESS_AWARE gesetzt")
+		if p.Characteristics&stdpe.IMAGE_FILE_LARGE_ADDRESS_AWARE == 0 {
+			t.Error("LARGE_ADDRESS_AWARE nicht gesetzt")
 		}
 		oh := p.OptionalHeader.(*stdpe.OptionalHeader32)
 		want := sub
