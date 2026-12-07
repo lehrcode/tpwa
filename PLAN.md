@@ -20,7 +20,7 @@ Wir bauen in Go **Turbo Pascal WebAssembly** (kurz **TPWA**), einen Compiler, de
 
 **Weggelassen:** `Graph` (BGI), `Printer`, `Overlay`, `Turbo3`, `Graph3`, `inline(...)`, `external` ohne Modulname und `.OBJ`-Linking (`external 'modul'` gibt es seit Etappe 17), `interrupt`-Prozeduren, `absolute`, `Mem[]`, `Port[]`, `Intr`/`MsDos` und aus `Dos` alles außer Datum, Uhrzeit, `ParamStr`/`ParamCount` und (seit Etappe 15) den Routinen für Attribute, Dateizeit, Suche, Pfade und Umgebung; die in TP 5.0 neuen `GetCBreak`, `SetCBreak`, `GetVerify`, `SetVerify` und `SwapVectors` fehlen ebenfalls. `Sound`/`NoSound` werden zu Nicht-Operationen. Aus Crt entfallen WhereX, WhereY, Window und KeyPressed (GotoXY nach Rückfrage nachgereicht, über ANSI); ReadKey arbeitet nur im Zeilenmodus. Es gibt keinen Schatten-Bildschirm, kein Cursor-Tracking und kein Raw-Mode-Terminal. Die alte Windows-Konsole ohne ANSI-Unterstützung wird nicht unterstützt. Aus TP 6.0 fehlen (seit Etappe 22a als bewusste Abweichung) die Direktiven `far`, `near` und `assembler`, die `asm`-Anweisung (alle Error 902) und Turbo Vision.
 
-**Direktiven:** Unterstützt werden `{$I datei}` (auch `{$INCLUDE datei}` wie Delphi, seit Etappe 30), `{$I-}`/`{$I+}` mit `IOResult`, `{$V-}`/`{$V+}` (seit Etappe 22a), `{$APPTYPE CONSOLE|GUI}` (wie Delphi, seit Etappe 23), die Ressourcen-Direktiven `{$R datei}`/`{$RESOURCE datei}`, `{$ICON datei}` und `{$MANIFEST datei}` (nur `win32`, unter `wasip1` übergangen; seit Etappe 30) sowie `{$DEFINE}`, `{$UNDEF}`, `{$IFDEF}`, `{$IFNDEF}`, `{$IFOPT}`, `{$ELSE}` und `{$ENDIF}` (`{$UNDEF}` und `{$IFOPT}` seit Etappe 1, weil TP 4.0 sie kennt). Von `{$M stack,heapmin,heapmax}` werden Stackgröße und `heapmax` ausgewertet, `heapmin` nur geprüft (siehe Größengrenzen). Alle anderen werden ignoriert, auch `{$A-}` (TP 5.0; Records und Arrays sind immer natürlich ausgerichtet), aber für `{$IFOPT}` mitgeführt. Boolesche Ausdrücke werden immer mit Kurzschlussauswertung berechnet (entspricht `{$B-}`).
+**Direktiven:** Unterstützt werden `{$I datei}` (auch `{$INCLUDE datei}` wie Delphi, seit Etappe 30), `{$I-}`/`{$I+}` mit `IOResult`, `{$V-}`/`{$V+}` (seit Etappe 22a), `{$APPTYPE CONSOLE|GUI}` (wie Delphi, seit Etappe 23), die Ressourcen-Direktiven `{$R datei}`/`{$RESOURCE datei}`, `{$ICON datei}` und `{$MANIFEST datei}` (nur `win32`, unter `wasip1` übergangen; seit Etappe 30) sowie `{$DEFINE}`, `{$UNDEF}`, `{$IFDEF}`, `{$IFNDEF}`, `{$IFOPT}`, `{$ELSE}` und `{$ENDIF}` (`{$UNDEF}` und `{$IFOPT}` seit Etappe 1, weil TP 4.0 sie kennt). `{$M stack}`, `{$M stack,heapmax}` (wie Free Pascal) und `{$M stack,heapmin,heapmax}` (wie TP) werden ganz ausgewertet (seit Etappe 32, siehe Größengrenzen). Alle anderen werden ignoriert, auch `{$A-}` (TP 5.0; Records und Arrays sind immer natürlich ausgerichtet), aber für `{$IFOPT}` mitgeführt. Boolesche Ausdrücke werden immer mit Kurzschlussauswertung berechnet (entspricht `{$B-}`).
 
 **Reservierte Wörter:** die von TP 4.0, zusätzlich immer `object`, `constructor`, `destructor` und `inherited` für Objekte im Stil von TP 5.5/6.0 (seit Etappe 22); ihre Verwendung als Bezeichner ist ein Compilerfehler. `virtual`, `private` und `public` sind Standarddirektiven, `Self`, `Fail` und `TypeOf` vordefinierte Bezeichner. Alle anderen später eingeführten Schlüsselwörter (`asm`, `library`, `exports`) bleiben normale Bezeichner.
 
@@ -250,8 +250,8 @@ Alle skalaren Typen werden auf WASM-Werttypen abgebildet. Aggregate liegen im li
 
 - Eine einzelne Struktur (Array, Record) darf höchstens 2 GB groß sein, damit Größen und Offsets als vorzeichenbehaftete `i32` sicher bleiben. Größer → Compilerfehler.
 - Globale Variablen sind nur durch den linearen Speicher begrenzt (wasm32: höchstens 4 GB; Browser und Laufzeitumgebungen setzen oft niedrigere Grenzen).
-- Der Schatten-Stack hat standardmäßig 1 MB. Einstellbar über die Option `-stack` oder den ersten Wert von `{$M stack,heapmin,heapmax}` im Hauptprogramm. Ein Überlauf bricht mit `Runtime error 202` ab, wie in TP.
-- Der Heap wächst bei Bedarf mit `memory.grow`; eine einzelne Anforderung per `New`/`GetMem` darf ebenfalls größer als 64 KB sein. Ist kein Speicher mehr zu bekommen: `Runtime error 203`. `MemAvail` und `MaxAvail` liefern vorzeichenlose `USize`-Werte (auf 32 Bit bis knapp 4 GB bei `HeapTop = $FFFF0000`, unter `win32` bis zur Reserve von 256 MB). `heapmax` aus `{$M}` begrenzt den Heap unter beiden Zielen wörtlich (in Byte, höchstens 1,5 GB, sonst Error 17; `{$M 16384,0,655360}` ergibt also 640 KB Heap wie unter DOS, `heapmax` 0 keinen Heap); `heapmin` wird nur geprüft (nicht größer als `heapmax`). Der Compiler trägt den Wert in `_HeapMax` (und `_HasHeapMax`) der Laufzeit ein.
+- Der Schatten-Stack hat standardmäßig 1 MB. Einstellbar über die Option `-stack` oder den ersten Wert von `{$M}` im Hauptprogramm. Ein Überlauf bricht mit `Runtime error 202` ab, wie in TP.
+- Der Heap wächst bei Bedarf mit `memory.grow`; eine einzelne Anforderung per `New`/`GetMem` darf ebenfalls größer als 64 KB sein. Ist kein Speicher mehr zu bekommen: `Runtime error 203`. `MemAvail` und `MaxAvail` liefern vorzeichenlose `USize`-Werte (auf 32 Bit bis knapp 4 GB bei `HeapTop = $FFFF0000`, unter `win32` bis zur Reserve von 256 MB). `{$M}` gibt es mit einer, zwei oder drei Zahlen (seit Etappe 32): `{$M stack}` setzt nur die Stackgröße, `{$M stack,heapmax}` zusätzlich die Obergrenze des Heaps (wie Free Pascal; in Delphi wären es kleinste und größte Stackgröße), `{$M stack,heapmin,heapmax}` wie TP. `heapmax` begrenzt den Heap unter beiden Zielen wörtlich (in Byte; `{$M 16384,0,655360}` ergibt also 640 KB Heap wie unter DOS, `heapmax` 0 keinen Heap). Eine feste Obergrenze gibt es nicht, nur `High(USize)` des Ziels (auf 32 Bit 4294967295, größer: Error 17); `heapmax` ist eine Obergrenze, keine Zusage: Ist weniger Speicher da, endet der Heap früher. `heapmin` ist wie in TP der Heap, den das Programm beim Start mindestens braucht; ist er nicht zu bekommen, endet das Programm vor der ersten Anweisung mit `Runtime error 203` (ohne Stelle, Exit-Code 203). Der Compiler trägt die Werte in `_HeapMax`, `_HeapMin` (und `_HasHeapMax`) der Laufzeit ein. Unter `win32` legt die Laufzeit beim Start eine Reserve (`VirtualAlloc`, `MEM_RESERVE`) von `heapmax` (auf 64 KB aufgerundet, sonst 256 MB) an; scheitert sie, halbiert sie die Größe bis höchstens auf `heapmin` und stellt `heapmin` gleich bereit (`MEM_COMMIT`).
 
 **Adressfunktionen:** Das Segment-Modell von DOS gibt es nicht; die zugehörigen Funktionen werden so abgebildet:
 
@@ -334,7 +334,7 @@ festgelegt wurde, gilt weiter, soweit die Abschnitte oben oder
 | 29 | `LongBool` und kleine Sprachmittel aus TP 7 und Delphi | 0.9.0 |
 | 30 | Ressourcen in der `.exe`: `{$R}`, `{$ICON}`, `{$MANIFEST}`, `{$INCLUDE}` | 0.9.0 |
 | 31 | Bibliotheken mit `library` und `exports` | 0.10.0 |
-| 32 | `{$M}` mit einer bis drei Zahlen, `heapmax` ohne feste Grenze | geplant |
+| 32 | `{$M}` mit einer bis drei Zahlen, `heapmax` ohne feste Grenze | Unreleased |
 | 33 | Erste Optimierungen: Fehlerstellen, Sprünge, Befehlsauswahl `win32` | geplant |
 
 ### Etappen 23–26: Natives Ziel `win32` (x86-32, PE) ✅
@@ -442,9 +442,10 @@ obj.File  ──► pe   (PE32-.exe, Importtabelle, .rsrc)   [später: elf]
 **Speichermodell:** echte 32-Bit-Zeiger statt eines nachgebildeten
 linearen Speichers. Der Heap-Allocator der Laufzeit bleibt unverändert:
 `_HeapBase`, `_MemSize` und `_MemGrow` bilden unter `win32` einen mit
-`VirtualAlloc` reservierten Adressbereich nach (Größe aus `heapmax` von
-`{$M}`, auf 64 KB aufgerundet, Vorgabe 256 MB, Commit bei Bedarf), Seitengröße wie
-bisher 64 KB. Datensegment und BSS sind Abschnitte der `.exe`; der Stack
+`VirtualAlloc` reservierten Adressbereich nach (beim Start angelegt, Größe
+aus `heapmax` von `{$M}`, auf 64 KB aufgerundet, Vorgabe 256 MB; scheitert
+die Reserve, halbiert bis höchstens auf `heapmin`, seit Etappe 32; Commit bei
+Bedarf), Seitengröße wie bisher 64 KB. Datensegment und BSS sind Abschnitte der `.exe`; der Stack
 ist der Prozess-Stack (Größe aus `{$M}` als `SizeOfStackReserve`).
 Prüfungen: `nil` und Schreiben in die ersten 64 KB wie bisher (Windows
 hält sie ohnehin frei); `PChar`-Literale und VMTs liegen im Datenabschnitt,
@@ -455,135 +456,6 @@ docs/etappen.md).
 **Spätere Option (nicht geplant):** Ziel `linux386` mit ELF-Ausgabe
 (`compiler/internal/elf`) und einer Laufzeitschicht über Linux-Systemaufrufe
 (`int 0x80`); der Codegenerator bleibt derselbe.
-
-### Etappe 32: `{$M}` mit einer bis drei Zahlen, `heapmax` ohne feste Grenze
-
-**Ziel:** Seit Etappe 31 (`USize`, vorzeichenlose Adressen) reicht der Heap
-unter `wasip1` bis knapp 4 GB, `heapmax` aus `{$M}` ist aber noch auf 1,5 GB
-begrenzt (`lexer.MaxHeapSize`, aus der Zeit, als Adressen als `LongInt`
-positiv bleiben mussten). Diese feste Grenze entfällt: Der Compiler prüft
-nur noch, ob der Wert in den Adressraum des Ziels passt; wie viel Heap es
-wirklich gibt, entscheidet die Laufzeit. Dazu bekommt `heapmin` wieder eine
-Bedeutung wie in TP, und `{$M}` nimmt auch eine oder zwei Zahlen an.
-
-**Entscheidungen (nach Rückfrage, Dec 6, 2026):**
-
-- `{$M stack}`, `{$M stack,heapmax}` und `{$M stack,heapmin,heapmax}`. Die
-  Form mit zwei Zahlen folgt Free Pascal (`{$M StackSize,HeapSize}`); in
-  Delphi bedeuten zwei Zahlen dagegen kleinste und größte Stackgröße.
-  **Inkompatibel** zu 0.10.0, wo die zweite Zahl `heapmin` war.
-- Keine feste Obergrenze für `heapmax` im Compiler, nur die Breite der
-  Adressen (`USize`). `heapmax` ist eine Obergrenze, keine Zusage: Gibt es
-  weniger Speicher, endet der Heap eben früher (Runtime error 203 bei der
-  Anforderung, die nicht mehr passt, wie bisher).
-- `heapmin` ist wie in TP der Heap, den das Programm beim Start mindestens
-  braucht. Ist er nicht zu bekommen, bricht das Programm vor der ersten
-  Anweisung mit Runtime error 203 ab (TP/DOS: „Program too big to fit in
-  memory“).
-
-#### Direktive
-
-| Form | Bedeutung |
-| --- | --- |
-| `{$M stack}` | nur die Stackgröße; Heap wie ohne `{$M}` |
-| `{$M stack,heapmax}` | Stackgröße und Obergrenze des Heaps (wie Free Pascal); `heapmin` = 0 |
-| `{$M stack,heapmin,heapmax}` | wie TP |
-
-- Zahlen dezimal oder hexadezimal (`$`), wie bisher. Mehr als drei Zahlen,
-  leere Teile (`{$M 16384,,655360}`), negative Werte oder `heapmin` über
-  `heapmax`: Error 17 wie bisher.
-- Stackgröße: unverändert (größer 0, höchstens `Limits.MaxStackSize`).
-- `heapmax` und `heapmin` dürfen bis `High(USize)` des Ziels gehen (auf
-  beiden 32-Bit-Zielen 4294967295), größer: Error 17 („heap size above
-  4294967295“). Weil der Lexer das Ziel nicht kennt, liefert er die Werte
-  als `uint64` samt Stelle (`HeapMin`, `HeapMax`, `HeapPos`), und
-  `compiler.go` prüft sie gegen `types.Layout` (mit `Layout64` später ohne
-  Änderung größer). `lexer.MaxHeapSize` entfällt.
-- `heapmax` 0 bleibt „kein Heap“; `{$M 16384,0,655360}` ergibt weiter
-  640 KB wie unter DOS.
-- Gilt weiter nur im Hauptprogramm; in Units und Bibliotheken ohne Wirkung
-  (wie bisher).
-
-#### Laufzeit
-
-Der Compiler trägt neben `_HeapMax`/`_HasHeapMax` auch `_HeapMin`
-(`USize`, Vorgabe 0) in die Laufzeit ein. Die Obergrenze `HeapLimit` ist
-wie bisher `HeapPtr + heapmax`, höchstens das Ende des verfügbaren
-Bereichs.
-
-| Ziel | Verhalten |
-| --- | --- |
-| `wasip1` | Verfügbar ist `HeapTop - _HeapBase` (`HeapTop = $FFFF0000`). Ein größeres `heapmax` wird stillschweigend auf diesen Bereich gekürzt (`MemAvail`/`MaxAvail` zählen nie über ihn hinaus). Der Heap wächst wie bisher bei Bedarf mit `memory.grow`; scheitert es (Laufzeitumgebung mit kleinerer Speichergrenze), Runtime error 203 bei dieser Anforderung. Ist `heapmin` > 0, wächst der Speicher beim Start in der Initialisierung der System-Unit gleich um so viele Seiten, dass `heapmin` Byte bereitstehen; liegt `heapmin` über dem verfügbaren Bereich oder scheitert `memory.grow`: Runtime error 203. |
-| `win32` | Die Reserve (`VirtualAlloc` mit `MEM_RESERVE`) wird **beim Start** angelegt, nicht erst beim ersten Zugriff. Versucht wird `heapmax` auf 64 KB aufgerundet (ohne `heapmax` wie bisher 256 MB); scheitert es, wird die Größe halbiert (auf 64 KB abgerundet), bis die Reserve gelingt, aber nicht unter `heapmin` (auf 64 KB aufgerundet, mindestens 64 KB). Gelingt nicht einmal das: Runtime error 203. Die tatsächliche Größe begrenzt `HeapLimit`, `MemAvail` und `MaxAvail`. Behebt nebenbei, dass eine gescheiterte Reserve heute `HeapRes = 0` hinterlässt und `_HeapBase` 0 liefert. `heapmin` wird zusätzlich gleich bereitgestellt (`MEM_COMMIT`), damit er wirklich zugesagt ist; scheitert das: 203. |
-
-- Der Fehler beim Start erscheint ohne Stelle (`Runtime error 203`, wie
-  ein Fehler vor der ersten Anweisung, `ErrLine` = 0), Exit-Code 203. Es
-  laufen noch keine Exit-Prozeduren; unter `{$APPTYPE GUI}` wie üblich eine
-  `MessageBoxW`.
-- Doku-Hinweis für `win32`: Die Reserve kostet keinen Speicher, aber
-  Adressraum. Ein `heapmax` nahe am ganzen Adressraum (mit
-  `LARGE_ADDRESS_AWARE` unter 64-Bit-Windows bis 4 GB, unter 32-Bit-Windows
-  2 GB) lässt für DLLs, Thread-Stacks und Windows selbst (z. B. `user32.dll`
-  für die Fehlermeldung, GDI) wenig übrig; sinnvoll sind Werte bis etwa
-  1 GB. Der Compiler verbietet nichts.
-
-#### Umsetzung
-
-- `compiler/internal/lexer/lexer.go`: `{$M}` mit 1–3 Zahlen, Werte als
-  `uint64` mit Stelle; `HeapMin()`, `HeapMax()` (−1/ok-Flag ohne Angabe),
-  `HeapPos()`; `MaxHeapSize` entfällt.
-- `compiler/compiler.go`: Prüfung gegen `layout` (Error 17 an der Stelle
-  der Direktive), `ir.Options.HeapMin` neben `HeapMax`.
-- `compiler/internal/ir/lower.go`: `_HeapMin` wie `_HeapMax` ins
-  Datensegment schreiben (32/64 Bit nach `layout`).
-- `rtl/system.pas`: `_HeapMin: USize = 0`; `wasip1`: Kürzen von
-  `HeapLimit` auf `HeapTop`, Vorab-Wachstum für `heapmin`; `win32`: Reserve
-  beim Start mit Halbieren, Commit von `heapmin`, Fehler 203 ohne Stelle.
-  Reihenfolge in der Initialisierung: Heap vor allem anderen, das Speicher
-  braucht.
-
-#### Tests
-
-- Lexer: `{$M 65536}`, `{$M 65536,655360}` (heapmax), `{$M 65536,0,655360}`,
-  `{$M $10000,$FFFFFFFF}`; Fehler 17 bei vier Zahlen, leerem Teil,
-  `heapmin > heapmax`, negativen Werten. Compiler: `4294967296` als
-  `heapmax` bzw. `heapmin` ergibt Error 17 an der Direktive.
-- `testdata/etappe32` (beide Ziele):
-  - `zwei.pas`: `{$M 1048576,655360}`, `MemAvail` = 655360, `GetMem`
-    darüber hinaus ergibt 203.
-  - `gross.pas`: `{$M 1048576,0,4000000000}` übersetzt und läuft;
-    `MemAvail` > 0 und ≤ 4000000000 (unter `wasip1` gleich
-    `HeapTop - HeapBase`, unter `win32` die gelungene Reserve).
-  - `heapmin.pas`: `{$M 1048576,1048576,2097152}`, `MemAvail` = 2097152.
-  - `zuviel.pas`: `{$M 1048576,4000000000,4000000000}` bricht unter beiden
-    Zielen vor der ersten Ausgabe mit `Runtime error 203` und Exit-Code 203
-    ab.
-  - `nurstack.pas`: `{$M 65536}`, Heap wie ohne `{$M}`.
-- Bestehende Tests (`testdata/etappe5/heapmax`, `heapnull`) unverändert
-  grün; Lexer-Test für 1,5 GB anpassen.
-- `testdata/win32`: `gross.pas` und `zuviel.pas` auch unter Windows
-  (Halbieren wirklich ausgelöst: 4 GB passen nie). Hinweis in
-  `testdata/README.md`: Mit dem Registry-Wert `AllocationPreference` =
-  `0x100000` (Speicher von oben) lassen sich Adressen über 2 GB erzwingen.
-
-#### Doku
-
-- `PLAN.md`: Direktiven-Absatz (oben), Größengrenzen (`{$M}` mit einer bis
-  drei Zahlen, keine 1,5-GB-Grenze, `heapmin`), Speichermodell `win32`
-  (Reserve beim Start, Halbieren).
-- `docs/abweichungen.md`: Zeilen „Heap“ und „Ziel `win32`“; neue Zeile
-  `{$M}` (Formen, Free Pascal statt Delphi bei zwei Zahlen, `heapmin` als
-  Startbedingung, `// TP-ANNAHME` für den Fehler ohne Stelle).
-- `docs/units.md`: `MemAvail`/`MaxAvail`, Hinweis zum Adressraum unter
-  `win32`.
-- `CLAUDE.md`, `CHANGELOG.md` (**Inkompatibel:** zweite Zahl ist jetzt
-  `heapmax`), `docs/etappen.md` nach Abschluss.
-
-**Fertig, wenn:** `{$M}` mit einer, zwei und drei Zahlen wie beschrieben
-wirkt, `heapmax` bis 4294967295 übersetzt, ein unerreichbarer `heapmin`
-unter beiden Zielen Runtime error 203 beim Start ergibt, die Reserve unter
-`win32` bei zu großem `heapmax` kleiner ausfällt statt zu scheitern, und
-alle Tests (auch unter Windows) grün sind.
 
 ### Etappe 33: Erste Optimierungen – Fehlerstellen, Sprünge, Befehlsauswahl `win32`
 

@@ -32,7 +32,11 @@ Laufzeitfehler in der `*.out` und die Liste `win32Skip` (mit Grund).
 `TestCompileWin32` übersetzt dieselben Programme nur, auch ohne Windows.
 Programme unter `win32/` laufen nur unter `win32` (DLL-Aufrufe, Pfade,
 GUI) und fehlen in `TestPrograms`; ihre `*.out` stammt von einem Lauf unter
-Windows und ist von Hand geprüft. `name.args` geht dort als Kommandozeile
+Windows und ist von Hand geprüft.
+Mit dem Registry-Wert `AllocationPreference` = `0x100000` (Speicher von
+oben, unter `HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management`)
+lassen sich Adressen über 2 GB erzwingen, etwa für `etappe32/gross` und
+`win32/heapreserve`. `name.args` geht dort als Kommandozeile
 an die `.exe`. Eine `*.err` unter `win32/` prüft `TestErrorsWin32` mit dem
 Ziel `win32` (Fehler in Ressourcen, Etappe 30; `-update` schreibt sie neu).
 

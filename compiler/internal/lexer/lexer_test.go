@@ -244,23 +244,41 @@ func TestStackSize(t *testing.T) {
 }
 
 func TestHeapMax(t *testing.T) {
-	for src, want := range map[string]int{
-		"a":                        -1,
-		"{$M 16384}":               -1,
-		"{$M 16384,0}":             -1,
-		"{$M 16384,0,655360}":      655360,
-		"{$M 16384, 1000, $10000}": 0x10000,
-		"{$M 1,0,0}":               0,
-		"{$M 1,0,5}{$M 2}":         -1,
-		"{$M 1,0,1610612736}":      MaxHeapSize,
+	// heapmax -1 heißt ohne Angabe (Etappe 32: eine bis drei Zahlen)
+	for src, want := range map[string][2]int64{
+		"a":                            {0, -1},
+		"{$M 16384}":                   {0, -1},
+		"{$M 65536}":                   {0, -1},
+		"{$M 65536,655360}":            {0, 655360},
+		"{$M 16384,0}":                 {0, 0},
+		"{$M 65536,0,655360}":          {0, 655360},
+		"{$M 16384, 1000, $10000}":     {1000, 0x10000},
+		"{$M 1,0,0}":                   {0, 0},
+		"{$M 1,0,5}{$M 2}":             {0, -1},
+		"{$M 1,7,9}{$M 2,5}":           {0, 5},
+		"{$M 1,0,1610612737}":          {0, 1610612737},
+		"{$M $10000,$FFFFFFFF}":        {0, 0xFFFFFFFF},
+		"{$M 1,4294967296,4294967296}": {4294967296, 4294967296},
 	} {
 		_, l, err := lexAll(t, src, nil, nil)
 		if err != nil {
 			t.Fatalf("%q: %v", src, err)
 		}
-		if l.HeapMax() != want {
-			t.Errorf("%q: HeapMax = %d, want %d", src, l.HeapMax(), want)
+		max, ok := l.HeapMax()
+		got := [2]int64{int64(l.HeapMin()), int64(max)}
+		if !ok {
+			got[1] = -1
 		}
+		if got != want {
+			t.Errorf("%q: HeapMin/HeapMax = %v, want %v", src, got, want)
+		}
+	}
+	_, l, err := lexAll(t, "a\n  {$M 1,2,3}", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p := l.HeapPos(); p.Line != 2 || p.Col != 3 {
+		t.Errorf("HeapPos = %v, want 2,3", p)
 	}
 }
 
@@ -394,7 +412,11 @@ func TestErrors(t *testing.T) {
 		{"m heapmin falsch", nil, "{$M 1,x,5}", "main.pas(1,1): Error 17: Invalid compiler directive (heap size expected)"},
 		{"m heapmax negativ", nil, "{$M 1,0,-5}", "main.pas(1,1): Error 17: Invalid compiler directive (heap size expected)"},
 		{"m heapmin über heapmax", nil, "{$M 1,10,5}", "main.pas(1,1): Error 17: Invalid compiler directive (heapmin above heapmax)"},
-		{"m heap zu groß", nil, "{$M 1,0,1610612737}", "main.pas(1,1): Error 17: Invalid compiler directive (heap size above 1610612736)"},
+		{"m heapmin über heapmax hex", nil, "{$M 1,$10001,$10000}", "main.pas(1,1): Error 17: Invalid compiler directive (heapmin above heapmax)"},
+		{"m heapmax negativ zwei", nil, "{$M 1,-5}", "main.pas(1,1): Error 17: Invalid compiler directive (heap size expected)"},
+		{"m leerer teil", nil, "{$M 16384,,655360}", "main.pas(1,1): Error 17: Invalid compiler directive (heap size expected)"},
+		{"m leerer letzter teil", nil, "{$M 16384,}", "main.pas(1,1): Error 17: Invalid compiler directive (heap size expected)"},
+		{"m heap über 64 bit", nil, "{$M 1,18446744073709551616}", "main.pas(1,1): Error 17: Invalid compiler directive (heap size above 18446744073709551615)"},
 		{"m vier werte", nil, "{$M 1,0,5,7}", "main.pas(1,1): Error 17: Invalid compiler directive ({$M stack,heapmin,heapmax} expected)"},
 		{"include fehlt", nil, "a {$I fehlt}", "main.pas(1,3): Error 15: File not found (fehlt.pas)"},
 		{"include ohne namen", nil, "{$I}", "main.pas(1,1): Error 14: Invalid file name"},

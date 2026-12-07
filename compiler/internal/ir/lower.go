@@ -15,9 +15,11 @@ import (
 // Options steuert das Lowering.
 type Options struct {
 	StackSize int64
-	// HeapMax ist heapmax aus {$M} in Byte, falls HasHeapMax; die IR trägt
-	// ihn in die Variable _HeapMax der Laufzeit ein.
-	HeapMax    int64
+	// HeapMax ist heapmax aus {$M} in Byte, falls HasHeapMax, HeapMin
+	// heapmin (sonst 0); die IR trägt sie in die Variablen _HeapMax und
+	// _HeapMin der Laufzeit ein (Etappe 32).
+	HeapMin    uint64
+	HeapMax    uint64
 	HasHeapMax bool
 	// DataBase ist die Adresse des Datensegments; 0 heißt DefaultDataBase.
 	DataBase int64
@@ -218,13 +220,12 @@ func Lower(prog *ast.Program, system *ast.Unit, info *check.Info, opts Options) 
 	for _, p := range l.tableProcs {
 		l.m.Table = append(l.m.Table, l.tableFunc(p))
 	}
-	// heapmax aus {$M} in die initialisierte Variable _HeapMax der Laufzeit
+	// heapmin und heapmax aus {$M} in die initialisierten Variablen
+	// _HeapMin und _HeapMax der Laufzeit
 	if system != nil && l.opts.HasHeapMax {
-		v := l.rtlVar("_HeapMax")
-		if v.Size() == 8 {
-			binary.LittleEndian.PutUint64(l.m.Data[v.Offset-l.m.DataBase:], uint64(l.opts.HeapMax))
-		} else {
-			binary.LittleEndian.PutUint32(l.m.Data[v.Offset-l.m.DataBase:], uint32(l.opts.HeapMax))
+		l.putUSize(l.rtlVar("_HeapMax"), l.opts.HeapMax)
+		if l.opts.HeapMin > 0 {
+			l.putUSize(l.rtlVar("_HeapMin"), l.opts.HeapMin)
 		}
 		if hv := l.rtlVarOpt("_HasHeapMax"); hv != nil {
 			l.m.Data[hv.Offset-l.m.DataBase] = 1
@@ -485,6 +486,17 @@ func (l *lowerer) rtlVarOpt(name string) *Var {
 }
 
 // rtlVar liefert eine globale Variable der System-Unit (Etappe 26).
+// putUSize schreibt v in die initialisierte Variable vom Typ USize (4 oder
+// 8 Byte) im Datensegment.
+func (l *lowerer) putUSize(v *Var, x uint64) {
+	b := l.m.Data[v.Offset-l.m.DataBase:]
+	if v.Size() == 8 {
+		binary.LittleEndian.PutUint64(b, x)
+	} else {
+		binary.LittleEndian.PutUint32(b, uint32(x))
+	}
+}
+
 func (l *lowerer) rtlVar(name string) *Var {
 	if v := l.rtlVarOpt(name); v != nil {
 		return v

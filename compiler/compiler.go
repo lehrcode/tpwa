@@ -41,6 +41,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"path"
 
 	"github.com/lehrcode/tpwa/compiler/internal/analysis"
@@ -52,6 +53,7 @@ import (
 	"github.com/lehrcode/tpwa/compiler/internal/parser"
 	"github.com/lehrcode/tpwa/compiler/internal/pe"
 	"github.com/lehrcode/tpwa/compiler/internal/source"
+	"github.com/lehrcode/tpwa/compiler/internal/types"
 	"github.com/lehrcode/tpwa/compiler/internal/x86"
 	"github.com/lehrcode/tpwa/rtl"
 )
@@ -225,6 +227,9 @@ func compile(ctx context.Context, mainFile string, opts Options, emit bool) (res
 	if err != nil {
 		return nil, diagnostic(err)
 	}
+	if err := checkHeapSize(lx, targetLayout(opts.Target)); err != nil {
+		return nil, diagnostic(err)
+	}
 	if prog, ok := file.(*ast.Program); ok && prog.Library && opts.Target == TargetWin32 {
 		return nil, diagnostic(source.Errorf(prog.Pos(), source.ErrNotSupported, "library under win32"))
 	}
@@ -267,8 +272,8 @@ func compile(ctx context.Context, mainFile string, opts Options, emit bool) (res
 		stack = 1 << 20
 	}
 	irOpts := ir.Options{StackSize: stack, NoLines: opts.NoLines}
-	if h := lx.HeapMax(); h >= 0 {
-		irOpts.HeapMax, irOpts.HasHeapMax = int64(h), true
+	if h, ok := lx.HeapMax(); ok {
+		irOpts.HeapMin, irOpts.HeapMax, irOpts.HasHeapMax = lx.HeapMin(), h, true
 	}
 	if opts.Target == TargetWin32 {
 		irOpts.DataBase = pe.FirstSectionVA // .data ist der erste Abschnitt der .exe
@@ -409,6 +414,27 @@ func parseSystem(defines []string) (*ast.Unit, error) {
 }
 
 // diagnostic wandelt interne Compilerfehler in *Diagnostic um.
+// targetLayout liefert das Ziel-Layout; beide Ziele sind 32 Bit.
+func targetLayout(Target) *types.Layout { return types.Layout32 }
+
+// checkHeapSize prüft heapmin und heapmax aus {$M} gegen die Breite von
+// USize des Ziels (Etappe 32): Eine feste Obergrenze gibt es nicht, wie viel
+// Heap es wirklich gibt, entscheidet die Laufzeit.
+func checkHeapSize(lx *lexer.Lexer, layout *types.Layout) error {
+	h, ok := lx.HeapMax()
+	if !ok {
+		return nil
+	}
+	max := uint64(math.MaxUint64)
+	if layout.PtrSize < 8 {
+		max = 1<<(8*layout.PtrSize) - 1
+	}
+	if h > max || lx.HeapMin() > max {
+		return source.Errorf(lx.HeapPos(), source.ErrInvalidDirective, "heap size above %d", max)
+	}
+	return nil
+}
+
 func diagnostic(err error) error {
 	var se *source.Error
 	if errors.As(err, &se) {

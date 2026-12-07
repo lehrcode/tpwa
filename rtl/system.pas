@@ -129,10 +129,12 @@ function _TzOffsetMin: LongInt;
 implementation
 
 var
-  { Obergrenze des Heaps in Byte (heapmax, dritter Wert von $M). Der Compiler
-    traegt _HeapMax und _HasHeapMax = True im Datensegment ein. }
+  { Obergrenze des Heaps in Byte (heapmax aus $M) und Heap, den das Programm
+    beim Start mindestens braucht (heapmin, Etappe 32). Der Compiler traegt
+    _HeapMax, _HeapMin und _HasHeapMax = True im Datensegment ein. }
   _HasHeapMax: Boolean = False;
   _HeapMax: USize = 0;
+  _HeapMin: USize = 0;
 
 { ------------------------------------------------------------ Importe
 
@@ -194,27 +196,57 @@ const
   PAGE_READWRITE = 4;
 
 var
-  HeapRes: USize;      { reservierter Bereich, 0 = noch nicht reserviert }
-  HeapResSize: USize;  { seine Groesse: heapmax auf 64 KB aufgerundet, sonst HeapReserve }
+  HeapRes: USize;      { reservierter Bereich (beim Start angelegt, HeapInit) }
+  HeapResSize: USize;  { seine Groesse (Vielfaches von 64 KB) }
   HeapCommit: USize;   { davon bereitgestellt (Vielfaches von 64 KB) }
 
 { Heap ueber VirtualAlloc; die Namen ueberdecken die Intrinsics von wasip1. }
 function _HeapBase: USize;
 begin
-  if HeapRes = 0 then
-  begin
-    HeapResSize := HeapReserve;
-    if _HasHeapMax then
-    begin
-      HeapResSize := _HeapMax;
-      if HeapResSize mod 65536 <> 0 then
-        HeapResSize := HeapResSize - (HeapResSize mod 65536) + 65536
-    end;
-    if HeapResSize = 0 then
-      HeapResSize := 65536;   { VirtualAlloc braucht mindestens eine Seite }
-    HeapRes := VirtualAlloc(0, HeapResSize, MEM_RESERVE, PAGE_NOACCESS)
-  end;
   _HeapBase := HeapRes
+end;
+
+{ Groesse auf 64 KB aufgerundet, hoechstens bis HeapTop (ohne Ueberlauf) }
+function RoundPages(Size: USize): USize;
+begin
+  if Size > $FFFF0000 then
+    Size := $FFFF0000;
+  RoundPages := (Size + 65535) and not USize(65535)
+end;
+
+{ Reserviert beim Start den Adressraum des Heaps (Etappe 32): heapmax auf
+  64 KB aufgerundet (ohne heapmax HeapReserve). Scheitert die Reserve, wird
+  die Groesse halbiert, aber nicht unter heapmin (mindestens 64 KB). False,
+  wenn nicht einmal das gelingt. }
+function HeapReserveInit: Boolean;
+var
+  Size, Min: USize;
+begin
+  Size := HeapReserve;
+  if _HasHeapMax then
+    Size := RoundPages(_HeapMax);
+  Min := RoundPages(_HeapMin);
+  if Min = 0 then
+    Min := 65536;   { VirtualAlloc braucht mindestens eine Seite }
+  if Size < Min then
+    Size := Min;
+  repeat
+    HeapRes := VirtualAlloc(0, Size, MEM_RESERVE, PAGE_NOACCESS);
+    if HeapRes <> 0 then
+    begin
+      HeapResSize := Size;
+      HeapReserveInit := True;
+      Exit
+    end;
+    if Size = Min then
+    begin
+      HeapReserveInit := False;
+      Exit
+    end;
+    Size := (Size div 2) and not USize(65535);
+    if Size < Min then
+      Size := Min
+  until False
 end;
 
 function _MemSize: USize;
@@ -3799,7 +3831,19 @@ begin
   F.BufPtr := @F.Buffer
 end;
 
+{ Heap beim Start (Etappe 32): Obergrenze HeapLimit aus dem verfuegbaren
+  Bereich (wasip1: bis HeapTop, win32: die Reserve), mit heapmax enger;
+  heapmin wird gleich bereitgestellt. False, wenn heapmin nicht zu bekommen
+  ist. }
+function HeapInit: Boolean;
+var
+  Need: USize;
 begin
+  HeapInit := False;
+{$IFDEF WIN32}
+  if not HeapReserveInit then
+    Exit;
+{$ENDIF}
   HeapPtr := _HeapBase;
   HeapEnd := _MemSize * PageSize;
   HeapLimit := HeapTop;
@@ -3808,6 +3852,28 @@ begin
 {$ENDIF}
   if _HasHeapMax and (_HeapMax < HeapLimit - HeapPtr) then
     HeapLimit := HeapPtr + _HeapMax;
+  if _HeapMin > HeapLimit - HeapPtr then
+    Exit;
+  if _HeapMin > HeapEnd - HeapPtr then
+  begin
+    Need := (_HeapMin - (HeapEnd - HeapPtr) + PageSize - 1) div PageSize;
+    if _MemGrow(Need) < 0 then
+      Exit;
+    MemGrown;
+    HeapEnd := HeapEnd + Need * PageSize
+  end;
+  HeapInit := True
+end;
+
+begin
+{$IFDEF WIN32}
+  LastOut := #10;   { fuer die Meldung eines Fehlers beim Start }
+{$ENDIF}
+  { TP-ANNAHME: Ist heapmin nicht zu bekommen (DOS: "Program too big to fit
+    in memory"), endet das Programm vor der ersten Anweisung mit Runtime
+    error 203 ohne Stelle; Exit-Prozeduren gibt es noch keine. }
+  if not HeapInit then
+    _RunError(203);
   FreeList := nil;
   InOutRes := 0;
   CurDir := '';

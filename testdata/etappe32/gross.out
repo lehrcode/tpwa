@@ -1,0 +1,4 @@
+MemAvail > 0: TRUE
+MemAvail <= 4000000000: TRUE
+MaxAvail = MemAvail: TRUE
+GetMem ok

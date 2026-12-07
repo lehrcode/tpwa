@@ -3,6 +3,7 @@ package lexer
 import (
 	"errors"
 	"io/fs"
+	"math"
 	"path"
 	"strconv"
 	"strings"
@@ -10,11 +11,6 @@ import (
 
 	"github.com/lehrcode/tpwa/compiler/internal/source"
 )
-
-// MaxHeapSize ist der größte Wert für heapmax in {$M} (1,5 GB): Der Heap
-// liegt unter 2 GB, damit Adressen als LongInt positiv bleiben, und unter
-// win32 brauchen Code, Stack und DLLs ebenfalls Adressraum.
-const MaxHeapSize = 1536 << 20
 
 // maxIncludeDepth begrenzt die Verschachtelung von {$I}-Dateien (fängt auch
 // rekursive Includes ab).
@@ -54,8 +50,11 @@ type Lexer struct {
 	cond      source.Conditionals
 	switches  map[byte]bool
 	stackSize int
-	heapMax   int    // heapmax aus {$M}, -1 ohne Angabe
-	appType   string // CONSOLE oder GUI aus {$APPTYPE}, sonst ""
+	heapMin   uint64     // heapmin aus {$M}, sonst 0
+	heapMax   uint64     // heapmax aus {$M}, gültig mit hasHeap
+	hasHeap   bool       // die letzte {$M}-Direktive nennt heapmax
+	heapPos   source.Pos // Stelle der letzten {$M}-Direktive mit heapmax
+	appType   string     // CONSOLE oder GUI aus {$APPTYPE}, sonst ""
 	resources []Resource
 	typeMode  bool
 	prev      Kind
@@ -89,7 +88,6 @@ func New(loader *source.Loader, name string, defines source.Defines) (*Lexer, er
 		files:    []*fileState{{f: f, line: 1}},
 		defines:  defines.Clone(),
 		switches: map[byte]bool{},
-		heapMax:  -1,
 		prev:     -1,
 	}
 	for k, v := range defaultSwitches {
@@ -107,9 +105,19 @@ func (l *Lexer) SetTypeMode(on bool) { l.typeMode = on }
 // StackSize liefert den ersten Wert der letzten {$M}-Direktive, sonst 0.
 func (l *Lexer) StackSize() int { return l.stackSize }
 
-// HeapMax liefert den dritten Wert (heapmax) der letzten {$M}-Direktive,
-// -1 ohne Angabe.
-func (l *Lexer) HeapMax() int { return l.heapMax }
+// HeapMin liefert heapmin der letzten {$M}-Direktive (dritte Form
+// {$M stack,heapmin,heapmax}), sonst 0.
+func (l *Lexer) HeapMin() uint64 { return l.heapMin }
+
+// HeapMax liefert heapmax der letzten {$M}-Direktive (zweiter Wert von
+// {$M stack,heapmax} bzw. dritter von {$M stack,heapmin,heapmax}); ok ist
+// false, wenn sie keinen nennt. Die Werte prüft der Lexer nur auf 64 Bit;
+// gegen die Breite von USize des Ziels prüft der Compiler (Etappe 32).
+func (l *Lexer) HeapMax() (max uint64, ok bool) { return l.heapMax, l.hasHeap }
+
+// HeapPos liefert die Stelle der letzten {$M}-Direktive mit heapmax (für
+// Fehlermeldungen zu HeapMin und HeapMax).
+func (l *Lexer) HeapPos() source.Pos { return l.heapPos }
 
 // AppType liefert CONSOLE oder GUI aus der letzten {$APPTYPE}-Direktive
 // (wie Delphi, Etappe 23), sonst "".
@@ -574,7 +582,8 @@ func (l *Lexer) directive(text string, pos source.Pos) error {
 		}
 		return l.resource(name, arg, pos)
 	case name == "M":
-		// {$M stack,heapmin,heapmax}; heapmin wird nur geprüft
+		// {$M stack}, {$M stack,heapmax} (wie Free Pascal) oder
+		// {$M stack,heapmin,heapmax} (Etappe 32)
 		parts := strings.Split(arg, ",")
 		if len(parts) > 3 {
 			return bad("{$M stack,heapmin,heapmax} expected")
@@ -588,24 +597,30 @@ func (l *Lexer) directive(text string, pos source.Pos) error {
 		if max := l.loader.StackLimit(); max >= 0 && v > max {
 			return bad("stack size above " + strconv.Itoa(max))
 		}
-		heapMin, heapMax := 0, -1
-		if len(parts) >= 2 {
-			if heapMin, ok = parseNumber(strings.TrimSpace(parts[1])); !ok || heapMin < 0 {
+		var heap [2]uint64
+		for i, p := range parts[1:] {
+			h, err := parseUint(strings.TrimSpace(p))
+			if errors.Is(err, strconv.ErrRange) {
+				return bad("heap size above " + strconv.FormatUint(math.MaxUint64, 10))
+			}
+			if err != nil {
 				return bad("heap size expected")
 			}
+			heap[i] = h
 		}
-		if len(parts) == 3 {
-			if heapMax, ok = parseNumber(strings.TrimSpace(parts[2])); !ok || heapMax < 0 {
-				return bad("heap size expected")
-			}
-			if heapMin > heapMax {
+		l.stackSize, l.heapMin, l.heapMax, l.hasHeap = v, 0, 0, len(parts) > 1
+		switch len(parts) {
+		case 2:
+			l.heapMax = heap[0]
+		case 3:
+			if heap[0] > heap[1] {
 				return bad("heapmin above heapmax")
 			}
-			if heapMax > MaxHeapSize {
-				return bad("heap size above " + strconv.Itoa(MaxHeapSize))
-			}
+			l.heapMin, l.heapMax = heap[0], heap[1]
 		}
-		l.stackSize, l.heapMax = v, heapMax
+		if l.hasHeap {
+			l.heapPos = pos
+		}
 	case name == "APPTYPE":
 		t := strings.ToUpper(arg)
 		if t != "CONSOLE" && t != "GUI" {
@@ -721,6 +736,20 @@ func parseNumber(s string) (int, bool) {
 	}
 	v, err := strconv.ParseInt(s, base, 32)
 	return int(v), err == nil
+}
+
+// parseUint liest eine Zahl ohne Vorzeichen, dezimal oder hexadezimal ($),
+// bis 64 Bit.
+func parseUint(s string) (uint64, error) {
+	base := 10
+	if strings.HasPrefix(s, "$") {
+		s, base = s[1:], 16
+	}
+	v, err := strconv.ParseUint(s, base, 64)
+	if err != nil && errors.Is(err, strconv.ErrRange) {
+		return 0, strconv.ErrRange
+	}
+	return v, err
 }
 
 func identPrefix(s string) string {

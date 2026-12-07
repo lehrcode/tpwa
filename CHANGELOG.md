@@ -12,6 +12,28 @@ ausdrücklich genannt. Einzelheiten zu jeder Änderung stehen in
 
 ## [Unreleased]
 
+Etappe 32: `{$M}` mit einer bis drei Zahlen, `heapmax` ohne feste Grenze.
+
+### Geändert
+
+- **Inkompatibel:** `{$M stack,heapmax}` mit zwei Zahlen setzt jetzt Stack
+  und `heapmax` (wie Free Pascal); bis 0.10.0 war die zweite Zahl
+  `heapmin`. `{$M stack}` setzt nur die Stackgröße,
+  `{$M stack,heapmin,heapmax}` bleibt wie in TP.
+- `heapmax` und `heapmin` dürfen bis `High(USize)` gehen (4294967295 auf
+  beiden Zielen) statt bis 1,5 GB; größer ist Error 17. Wie viel Heap es
+  wirklich gibt, entscheidet die Laufzeit.
+- `heapmin` wirkt wie in TP: Der Heap wird beim Start bereitgestellt; ist
+  er nicht zu bekommen, endet das Programm vor der ersten Anweisung mit
+  `Runtime error 203` (Exit-Code 203).
+- `win32`: Die Reserve für den Heap entsteht beim Start; scheitert sie
+  (zu großes `heapmax`), wird sie halbiert, bis sie gelingt, aber nicht
+  unter `heapmin`.
+
+### Behoben
+
+- `win32`: Eine gescheiterte Heap-Reserve hinterließ `_HeapBase` = 0.
+
 ## [0.10.0] - 2026-12-06
 
 Etappe 31: Bibliotheken mit `library` und `exports`, dazu `USize` mit

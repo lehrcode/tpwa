@@ -1,0 +1,4 @@
+MemAvail < 4000000000: TRUE
+MemAvail >= 65536: TRUE
+Vielfaches von 64 KB: TRUE
+GetMem ok

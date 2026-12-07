@@ -3283,3 +3283,176 @@ wasmtime …) aufrufen kann. Unter `win32` gibt es keine `.dll` mit Exporten
   - **Doku:** neues [docs/bibliotheken.md](bibliotheken.md), `PLAN.md`,
     `README.md`, `docs/abweichungen.md`, `testdata/README.md`, `CLAUDE.md`,
     `CHANGELOG.md`.
+
+## Etappe 32: `{$M}` mit einer bis drei Zahlen, `heapmax` ohne feste Grenze ✅
+
+**Ziel:** Seit Etappe 31 (`USize`, vorzeichenlose Adressen) reicht der Heap
+unter `wasip1` bis knapp 4 GB, `heapmax` aus `{$M}` ist aber noch auf 1,5 GB
+begrenzt (`lexer.MaxHeapSize`, aus der Zeit, als Adressen als `LongInt`
+positiv bleiben mussten). Diese feste Grenze entfällt: Der Compiler prüft
+nur noch, ob der Wert in den Adressraum des Ziels passt; wie viel Heap es
+wirklich gibt, entscheidet die Laufzeit. Dazu bekommt `heapmin` wieder eine
+Bedeutung wie in TP, und `{$M}` nimmt auch eine oder zwei Zahlen an.
+
+**Entscheidungen (nach Rückfrage, Dec 6, 2026):**
+
+- `{$M stack}`, `{$M stack,heapmax}` und `{$M stack,heapmin,heapmax}`. Die
+  Form mit zwei Zahlen folgt Free Pascal (`{$M StackSize,HeapSize}`); in
+  Delphi bedeuten zwei Zahlen dagegen kleinste und größte Stackgröße.
+  **Inkompatibel** zu 0.10.0, wo die zweite Zahl `heapmin` war.
+- Keine feste Obergrenze für `heapmax` im Compiler, nur die Breite der
+  Adressen (`USize`). `heapmax` ist eine Obergrenze, keine Zusage: Gibt es
+  weniger Speicher, endet der Heap eben früher (Runtime error 203 bei der
+  Anforderung, die nicht mehr passt, wie bisher).
+- `heapmin` ist wie in TP der Heap, den das Programm beim Start mindestens
+  braucht. Ist er nicht zu bekommen, bricht das Programm vor der ersten
+  Anweisung mit Runtime error 203 ab (TP/DOS: „Program too big to fit in
+  memory“).
+
+### Direktive
+
+| Form | Bedeutung |
+| --- | --- |
+| `{$M stack}` | nur die Stackgröße; Heap wie ohne `{$M}` |
+| `{$M stack,heapmax}` | Stackgröße und Obergrenze des Heaps (wie Free Pascal); `heapmin` = 0 |
+| `{$M stack,heapmin,heapmax}` | wie TP |
+
+- Zahlen dezimal oder hexadezimal (`$`), wie bisher. Mehr als drei Zahlen,
+  leere Teile (`{$M 16384,,655360}`), negative Werte oder `heapmin` über
+  `heapmax`: Error 17 wie bisher.
+- Stackgröße: unverändert (größer 0, höchstens `Limits.MaxStackSize`).
+- `heapmax` und `heapmin` dürfen bis `High(USize)` des Ziels gehen (auf
+  beiden 32-Bit-Zielen 4294967295), größer: Error 17 („heap size above
+  4294967295“). Weil der Lexer das Ziel nicht kennt, liefert er die Werte
+  als `uint64` samt Stelle (`HeapMin`, `HeapMax`, `HeapPos`), und
+  `compiler.go` prüft sie gegen `types.Layout` (mit `Layout64` später ohne
+  Änderung größer). `lexer.MaxHeapSize` entfällt.
+- `heapmax` 0 bleibt „kein Heap“; `{$M 16384,0,655360}` ergibt weiter
+  640 KB wie unter DOS.
+- Gilt weiter nur im Hauptprogramm; in Units und Bibliotheken ohne Wirkung
+  (wie bisher).
+
+### Laufzeit
+
+Der Compiler trägt neben `_HeapMax`/`_HasHeapMax` auch `_HeapMin`
+(`USize`, Vorgabe 0) in die Laufzeit ein. Die Obergrenze `HeapLimit` ist
+wie bisher `HeapPtr + heapmax`, höchstens das Ende des verfügbaren
+Bereichs.
+
+| Ziel | Verhalten |
+| --- | --- |
+| `wasip1` | Verfügbar ist `HeapTop - _HeapBase` (`HeapTop = $FFFF0000`). Ein größeres `heapmax` wird stillschweigend auf diesen Bereich gekürzt (`MemAvail`/`MaxAvail` zählen nie über ihn hinaus). Der Heap wächst wie bisher bei Bedarf mit `memory.grow`; scheitert es (Laufzeitumgebung mit kleinerer Speichergrenze), Runtime error 203 bei dieser Anforderung. Ist `heapmin` > 0, wächst der Speicher beim Start in der Initialisierung der System-Unit gleich um so viele Seiten, dass `heapmin` Byte bereitstehen; liegt `heapmin` über dem verfügbaren Bereich oder scheitert `memory.grow`: Runtime error 203. |
+| `win32` | Die Reserve (`VirtualAlloc` mit `MEM_RESERVE`) wird **beim Start** angelegt, nicht erst beim ersten Zugriff. Versucht wird `heapmax` auf 64 KB aufgerundet (ohne `heapmax` wie bisher 256 MB); scheitert es, wird die Größe halbiert (auf 64 KB abgerundet), bis die Reserve gelingt, aber nicht unter `heapmin` (auf 64 KB aufgerundet, mindestens 64 KB). Gelingt nicht einmal das: Runtime error 203. Die tatsächliche Größe begrenzt `HeapLimit`, `MemAvail` und `MaxAvail`. Behebt nebenbei, dass eine gescheiterte Reserve heute `HeapRes = 0` hinterlässt und `_HeapBase` 0 liefert. `heapmin` wird zusätzlich gleich bereitgestellt (`MEM_COMMIT`), damit er wirklich zugesagt ist; scheitert das: 203. |
+
+- Der Fehler beim Start erscheint ohne Stelle (`Runtime error 203`, wie
+  ein Fehler vor der ersten Anweisung, `ErrLine` = 0), Exit-Code 203. Es
+  laufen noch keine Exit-Prozeduren; unter `{$APPTYPE GUI}` wie üblich eine
+  `MessageBoxW`.
+- Doku-Hinweis für `win32`: Die Reserve kostet keinen Speicher, aber
+  Adressraum. Ein `heapmax` nahe am ganzen Adressraum (mit
+  `LARGE_ADDRESS_AWARE` unter 64-Bit-Windows bis 4 GB, unter 32-Bit-Windows
+  2 GB) lässt für DLLs, Thread-Stacks und Windows selbst (z. B. `user32.dll`
+  für die Fehlermeldung, GDI) wenig übrig; sinnvoll sind Werte bis etwa
+  1 GB. Der Compiler verbietet nichts.
+
+### Umsetzung
+
+- `compiler/internal/lexer/lexer.go`: `{$M}` mit 1–3 Zahlen, Werte als
+  `uint64` mit Stelle; `HeapMin()`, `HeapMax()` (−1/ok-Flag ohne Angabe),
+  `HeapPos()`; `MaxHeapSize` entfällt.
+- `compiler/compiler.go`: Prüfung gegen `layout` (Error 17 an der Stelle
+  der Direktive), `ir.Options.HeapMin` neben `HeapMax`.
+- `compiler/internal/ir/lower.go`: `_HeapMin` wie `_HeapMax` ins
+  Datensegment schreiben (32/64 Bit nach `layout`).
+- `rtl/system.pas`: `_HeapMin: USize = 0`; `wasip1`: Kürzen von
+  `HeapLimit` auf `HeapTop`, Vorab-Wachstum für `heapmin`; `win32`: Reserve
+  beim Start mit Halbieren, Commit von `heapmin`, Fehler 203 ohne Stelle.
+  Reihenfolge in der Initialisierung: Heap vor allem anderen, das Speicher
+  braucht.
+
+### Tests
+
+- Lexer: `{$M 65536}`, `{$M 65536,655360}` (heapmax), `{$M 65536,0,655360}`,
+  `{$M $10000,$FFFFFFFF}`; Fehler 17 bei vier Zahlen, leerem Teil,
+  `heapmin > heapmax`, negativen Werten. Compiler: `4294967296` als
+  `heapmax` bzw. `heapmin` ergibt Error 17 an der Direktive.
+- `testdata/etappe32` (beide Ziele):
+  - `zwei.pas`: `{$M 1048576,655360}`, `MemAvail` = 655360, `GetMem`
+    darüber hinaus ergibt 203.
+  - `gross.pas`: `{$M 1048576,0,4000000000}` übersetzt und läuft;
+    `MemAvail` > 0 und ≤ 4000000000 (unter `wasip1` gleich
+    `HeapTop - HeapBase`, unter `win32` die gelungene Reserve).
+  - `heapmin.pas`: `{$M 1048576,1048576,2097152}`, `MemAvail` = 2097152.
+  - `zuviel.pas`: `{$M 1048576,4000000000,4000000000}` bricht unter beiden
+    Zielen vor der ersten Ausgabe mit `Runtime error 203` und Exit-Code 203
+    ab.
+  - `nurstack.pas`: `{$M 65536}`, Heap wie ohne `{$M}`.
+- Bestehende Tests (`testdata/etappe5/heapmax`, `heapnull`) unverändert
+  grün; Lexer-Test für 1,5 GB anpassen.
+- `testdata/win32`: `gross.pas` und `zuviel.pas` auch unter Windows
+  (Halbieren wirklich ausgelöst: 4 GB passen nie). Hinweis in
+  `testdata/README.md`: Mit dem Registry-Wert `AllocationPreference` =
+  `0x100000` (Speicher von oben) lassen sich Adressen über 2 GB erzwingen.
+
+### Doku
+
+- `PLAN.md`: Direktiven-Absatz (oben), Größengrenzen (`{$M}` mit einer bis
+  drei Zahlen, keine 1,5-GB-Grenze, `heapmin`), Speichermodell `win32`
+  (Reserve beim Start, Halbieren).
+- `docs/abweichungen.md`: Zeilen „Heap“ und „Ziel `win32`“; neue Zeile
+  `{$M}` (Formen, Free Pascal statt Delphi bei zwei Zahlen, `heapmin` als
+  Startbedingung, `// TP-ANNAHME` für den Fehler ohne Stelle).
+- `docs/units.md`: `MemAvail`/`MaxAvail`, Hinweis zum Adressraum unter
+  `win32`.
+- `CLAUDE.md`, `CHANGELOG.md` (**Inkompatibel:** zweite Zahl ist jetzt
+  `heapmax`), `docs/etappen.md` nach Abschluss.
+
+**Fertig, wenn:** `{$M}` mit einer, zwei und drei Zahlen wie beschrieben
+wirkt, `heapmax` bis 4294967295 übersetzt, ein unerreichbarer `heapmin`
+unter beiden Zielen Runtime error 203 beim Start ergibt, die Reserve unter
+`win32` bei zu großem `heapmax` kleiner ausfällt statt zu scheitern, und
+alle Tests (auch unter Windows) grün sind.
+
+### Umgesetzt (Stand Dec 7, 2026)
+
+- **Lexer:** `{$M}` mit 1–3 Zahlen; `HeapMin() uint64`,
+  `HeapMax() (uint64, bool)`, `HeapPos()`; Heapwerte über `parseUint`
+  (dezimal oder `$`, bis 64 Bit, darüber „heap size above
+  18446744073709551615“). `MaxHeapSize` entfällt. Eine spätere `{$M}`
+  ersetzt alle drei Werte (auch `heapmin` auf 0).
+- **Compiler:** `checkHeapSize` prüft gleich nach dem Parsen gegen
+  `High(USize)` des Ziel-Layouts (`targetLayout`, beide Ziele
+  `Layout32`); Error 17 an der Direktive. `ir.Options.HeapMin`/`HeapMax`
+  sind `uint64`; `ir.Lower` schreibt `_HeapMin` (nur wenn > 0) und
+  `_HeapMax` über `putUSize`.
+- **Laufzeit:** `HeapInit` in der Initialisierung der System-Unit vor allem
+  anderen: unter `win32` zuerst `HeapReserveInit` (Reserve beim Start,
+  Halbieren auf 64 KB abgerundet bis `heapmin`, mindestens 64 KB;
+  `RoundPages` kappt bei `$FFFF0000`, damit das Aufrunden nicht
+  überläuft); dann `HeapLimit` wie bisher, Vorab-Wachstum um `heapmin` über
+  `_MemGrow` (unter `win32` der Commit). Scheitert etwas: `_RunError(203)`.
+  Weil Laufzeitroutinen die Fehlerstelle nicht pflegen, ist sie noch 0: die
+  Meldung kommt ohne Stelle, `ErrorAddr` = `Ptr(0, 1)`, Exit-Code 203; die
+  Kette der Exit-Prozeduren ist noch leer. Unter `win32` steht `LastOut`
+  jetzt schon vor `HeapInit` auf `#10` (sonst eine Leerzeile vor der
+  Meldung). `_HeapBase` reserviert nicht mehr träge, sondern liefert nur
+  `HeapRes`.
+- **Tests:** Lexer (`TestHeapMax` mit `HeapMin`/`HeapPos`, Fehler bei vier
+  Zahlen, leeren Teilen, negativen Werten, `heapmin > heapmax`, über
+  64 Bit), `compiler/etappe32_test.go` (`TestHeapSizeLimit`: 4294967295
+  geht, 4294967296 als `heapmax`/`heapmin` Error 17 an der Direktive, beide
+  Ziele; `TestHeapMinStartupError`: Exit-Code 203, keine Stelle, keine
+  Ausgabe), `testdata/etappe32/` unter beiden Zielen (`zwei`, `gross`,
+  `heapmin`, `zuviel`, `nurstack`, dazu `zwei_null` für die inkompatible
+  Bedeutung von `{$M stack,0}`), `testdata/win32/heapreserve` (Halbieren
+  wirklich ausgelöst, `MemAvail` < 4000000000 und Vielfaches von 64 KB;
+  unter WSL geprüft). Exit-Code 203 von `zuviel.exe` unter Windows (WSL)
+  von Hand geprüft.
+- **Abweichungen vom Plan:** `zuviel.pas` nimmt `$FFFFFFFF` statt
+  4000000000 für `heapmin`: 4000000000 liegt unter `wasip1` unter
+  `HeapTop - HeapBase`, wazero ließe den Speicher (Grenze 65536 Seiten)
+  wirklich auf fast 4 GB wachsen. Ebenso ist `MemAvail` in `gross.pas`
+  unter `wasip1` gleich `heapmax` (4000000000), nicht
+  `HeapTop - HeapBase`, weil `heapmax` kleiner ist; die Ausgabe prüft daher
+  nur Grenzen, das Halbieren unter `win32` prüft
+  `testdata/win32/heapreserve`.

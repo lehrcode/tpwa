@@ -417,8 +417,8 @@ Mit einer `Char`-Laufvariable läuft `for c in s` weiter über die Bytes.
 | `FreeMem(var P: Pointer; Size: USize)` | Gibt `Size` Bytes frei. Eine Adresse außerhalb des Heaps (globale oder lokale Variable, Literal) ergibt Laufzeitfehler 204, wie bei `Dispose`. |
 | `Mark(var P: Pointer)` | Merkt sich den aktuellen Stand des Heaps. |
 | `Release(var P: Pointer)` | Gibt alles frei, was nach dem zugehörigen `Mark` angelegt wurde. |
-| `MemAvail: USize` | Freier Heap-Speicher insgesamt in Byte (bis zur Obergrenze: `heapmax` aus `{$M stack,heapmin,heapmax}`, sonst knapp 4 GB, unter `win32` 256 MB). |
-| `MaxAvail: USize` | Größter zusammenhängender freier Block in Byte. |
+| `MemAvail: USize` | Freier Heap-Speicher insgesamt in Byte bis zur Obergrenze: `heapmax` aus `{$M stack,heapmax}` bzw. `{$M stack,heapmin,heapmax}`, höchstens der verfügbare Bereich (unter `wasip1` knapp 4 GB, unter `win32` die beim Start gelungene Reserve, ohne `heapmax` 256 MB). Unter `win32` kostet die Reserve Adressraum: `heapmax` über etwa 1 GB lässt DLLs und Windows wenig Platz, eine zu große Reserve wird halbiert (Etappe 32). |
+| `MaxAvail: USize` | Größter zusammenhängender freier Block in Byte (mit derselben Obergrenze wie `MemAvail`). |
 | `SizeOf(X): USize` | Größe eines Typs oder einer Variablen in Byte (siehe Tabelle der Typen; `string` = 256). Bei Objekten mit VMT ist `SizeOf(X)` die Größe des tatsächlichen Typs. |
 | `TypeOf(X): Pointer` | Adresse der VMT eines Objekttyps bzw. VMT-Feld einer Objektvariable (TP 5.5). |
 | `Fail` | Nur in Konstruktoren: beendet ihn mit `False` (TP 6.0, [objekte.md](objekte.md)). |
