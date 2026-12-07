@@ -292,7 +292,7 @@ Eine Prozedur mit `goto` wird als Dispatch-Schleife übersetzt (`loop` + `br_tab
 
 ## Etappen mit Akzeptanzkriterien
 
-Zweiunddreißig Etappen (0 bis 31). Jede endet mit grünen Tests und einem Commit; die nächste beginnt erst danach. Nach jeder Etappe kurz berichten und auf Freigabe warten.
+Vierunddreißig Etappen (0 bis 33). Jede endet mit grünen Tests und einem Commit; die nächste beginnt erst danach. Nach jeder Etappe kurz berichten und auf Freigabe warten.
 
 Erledigte Etappen stehen mit allen Entscheidungen, Umsetzungsnotizen und Tests in
 [docs/etappen.md](docs/etappen.md); hier bleibt nur die Übersicht. Was dort
@@ -334,6 +334,8 @@ festgelegt wurde, gilt weiter, soweit die Abschnitte oben oder
 | 29 | `LongBool` und kleine Sprachmittel aus TP 7 und Delphi | 0.9.0 |
 | 30 | Ressourcen in der `.exe`: `{$R}`, `{$ICON}`, `{$MANIFEST}`, `{$INCLUDE}` | 0.9.0 |
 | 31 | Bibliotheken mit `library` und `exports` | 0.10.0 |
+| 32 | `{$M}` mit einer bis drei Zahlen, `heapmax` ohne feste Grenze | geplant |
+| 33 | Erste Optimierungen: Fehlerstellen, Sprünge, Befehlsauswahl `win32` | geplant |
 
 ### Etappen 23–26: Natives Ziel `win32` (x86-32, PE) ✅
 
@@ -453,6 +455,333 @@ docs/etappen.md).
 **Spätere Option (nicht geplant):** Ziel `linux386` mit ELF-Ausgabe
 (`compiler/internal/elf`) und einer Laufzeitschicht über Linux-Systemaufrufe
 (`int 0x80`); der Codegenerator bleibt derselbe.
+
+### Etappe 32: `{$M}` mit einer bis drei Zahlen, `heapmax` ohne feste Grenze
+
+**Ziel:** Seit Etappe 31 (`USize`, vorzeichenlose Adressen) reicht der Heap
+unter `wasip1` bis knapp 4 GB, `heapmax` aus `{$M}` ist aber noch auf 1,5 GB
+begrenzt (`lexer.MaxHeapSize`, aus der Zeit, als Adressen als `LongInt`
+positiv bleiben mussten). Diese feste Grenze entfällt: Der Compiler prüft
+nur noch, ob der Wert in den Adressraum des Ziels passt; wie viel Heap es
+wirklich gibt, entscheidet die Laufzeit. Dazu bekommt `heapmin` wieder eine
+Bedeutung wie in TP, und `{$M}` nimmt auch eine oder zwei Zahlen an.
+
+**Entscheidungen (nach Rückfrage, Dec 6, 2026):**
+
+- `{$M stack}`, `{$M stack,heapmax}` und `{$M stack,heapmin,heapmax}`. Die
+  Form mit zwei Zahlen folgt Free Pascal (`{$M StackSize,HeapSize}`); in
+  Delphi bedeuten zwei Zahlen dagegen kleinste und größte Stackgröße.
+  **Inkompatibel** zu 0.10.0, wo die zweite Zahl `heapmin` war.
+- Keine feste Obergrenze für `heapmax` im Compiler, nur die Breite der
+  Adressen (`USize`). `heapmax` ist eine Obergrenze, keine Zusage: Gibt es
+  weniger Speicher, endet der Heap eben früher (Runtime error 203 bei der
+  Anforderung, die nicht mehr passt, wie bisher).
+- `heapmin` ist wie in TP der Heap, den das Programm beim Start mindestens
+  braucht. Ist er nicht zu bekommen, bricht das Programm vor der ersten
+  Anweisung mit Runtime error 203 ab (TP/DOS: „Program too big to fit in
+  memory“).
+
+#### Direktive
+
+| Form | Bedeutung |
+| --- | --- |
+| `{$M stack}` | nur die Stackgröße; Heap wie ohne `{$M}` |
+| `{$M stack,heapmax}` | Stackgröße und Obergrenze des Heaps (wie Free Pascal); `heapmin` = 0 |
+| `{$M stack,heapmin,heapmax}` | wie TP |
+
+- Zahlen dezimal oder hexadezimal (`$`), wie bisher. Mehr als drei Zahlen,
+  leere Teile (`{$M 16384,,655360}`), negative Werte oder `heapmin` über
+  `heapmax`: Error 17 wie bisher.
+- Stackgröße: unverändert (größer 0, höchstens `Limits.MaxStackSize`).
+- `heapmax` und `heapmin` dürfen bis `High(USize)` des Ziels gehen (auf
+  beiden 32-Bit-Zielen 4294967295), größer: Error 17 („heap size above
+  4294967295“). Weil der Lexer das Ziel nicht kennt, liefert er die Werte
+  als `uint64` samt Stelle (`HeapMin`, `HeapMax`, `HeapPos`), und
+  `compiler.go` prüft sie gegen `types.Layout` (mit `Layout64` später ohne
+  Änderung größer). `lexer.MaxHeapSize` entfällt.
+- `heapmax` 0 bleibt „kein Heap“; `{$M 16384,0,655360}` ergibt weiter
+  640 KB wie unter DOS.
+- Gilt weiter nur im Hauptprogramm; in Units und Bibliotheken ohne Wirkung
+  (wie bisher).
+
+#### Laufzeit
+
+Der Compiler trägt neben `_HeapMax`/`_HasHeapMax` auch `_HeapMin`
+(`USize`, Vorgabe 0) in die Laufzeit ein. Die Obergrenze `HeapLimit` ist
+wie bisher `HeapPtr + heapmax`, höchstens das Ende des verfügbaren
+Bereichs.
+
+| Ziel | Verhalten |
+| --- | --- |
+| `wasip1` | Verfügbar ist `HeapTop - _HeapBase` (`HeapTop = $FFFF0000`). Ein größeres `heapmax` wird stillschweigend auf diesen Bereich gekürzt (`MemAvail`/`MaxAvail` zählen nie über ihn hinaus). Der Heap wächst wie bisher bei Bedarf mit `memory.grow`; scheitert es (Laufzeitumgebung mit kleinerer Speichergrenze), Runtime error 203 bei dieser Anforderung. Ist `heapmin` > 0, wächst der Speicher beim Start in der Initialisierung der System-Unit gleich um so viele Seiten, dass `heapmin` Byte bereitstehen; liegt `heapmin` über dem verfügbaren Bereich oder scheitert `memory.grow`: Runtime error 203. |
+| `win32` | Die Reserve (`VirtualAlloc` mit `MEM_RESERVE`) wird **beim Start** angelegt, nicht erst beim ersten Zugriff. Versucht wird `heapmax` auf 64 KB aufgerundet (ohne `heapmax` wie bisher 256 MB); scheitert es, wird die Größe halbiert (auf 64 KB abgerundet), bis die Reserve gelingt, aber nicht unter `heapmin` (auf 64 KB aufgerundet, mindestens 64 KB). Gelingt nicht einmal das: Runtime error 203. Die tatsächliche Größe begrenzt `HeapLimit`, `MemAvail` und `MaxAvail`. Behebt nebenbei, dass eine gescheiterte Reserve heute `HeapRes = 0` hinterlässt und `_HeapBase` 0 liefert. `heapmin` wird zusätzlich gleich bereitgestellt (`MEM_COMMIT`), damit er wirklich zugesagt ist; scheitert das: 203. |
+
+- Der Fehler beim Start erscheint ohne Stelle (`Runtime error 203`, wie
+  ein Fehler vor der ersten Anweisung, `ErrLine` = 0), Exit-Code 203. Es
+  laufen noch keine Exit-Prozeduren; unter `{$APPTYPE GUI}` wie üblich eine
+  `MessageBoxW`.
+- Doku-Hinweis für `win32`: Die Reserve kostet keinen Speicher, aber
+  Adressraum. Ein `heapmax` nahe am ganzen Adressraum (mit
+  `LARGE_ADDRESS_AWARE` unter 64-Bit-Windows bis 4 GB, unter 32-Bit-Windows
+  2 GB) lässt für DLLs, Thread-Stacks und Windows selbst (z. B. `user32.dll`
+  für die Fehlermeldung, GDI) wenig übrig; sinnvoll sind Werte bis etwa
+  1 GB. Der Compiler verbietet nichts.
+
+#### Umsetzung
+
+- `compiler/internal/lexer/lexer.go`: `{$M}` mit 1–3 Zahlen, Werte als
+  `uint64` mit Stelle; `HeapMin()`, `HeapMax()` (−1/ok-Flag ohne Angabe),
+  `HeapPos()`; `MaxHeapSize` entfällt.
+- `compiler/compiler.go`: Prüfung gegen `layout` (Error 17 an der Stelle
+  der Direktive), `ir.Options.HeapMin` neben `HeapMax`.
+- `compiler/internal/ir/lower.go`: `_HeapMin` wie `_HeapMax` ins
+  Datensegment schreiben (32/64 Bit nach `layout`).
+- `rtl/system.pas`: `_HeapMin: USize = 0`; `wasip1`: Kürzen von
+  `HeapLimit` auf `HeapTop`, Vorab-Wachstum für `heapmin`; `win32`: Reserve
+  beim Start mit Halbieren, Commit von `heapmin`, Fehler 203 ohne Stelle.
+  Reihenfolge in der Initialisierung: Heap vor allem anderen, das Speicher
+  braucht.
+
+#### Tests
+
+- Lexer: `{$M 65536}`, `{$M 65536,655360}` (heapmax), `{$M 65536,0,655360}`,
+  `{$M $10000,$FFFFFFFF}`; Fehler 17 bei vier Zahlen, leerem Teil,
+  `heapmin > heapmax`, negativen Werten. Compiler: `4294967296` als
+  `heapmax` bzw. `heapmin` ergibt Error 17 an der Direktive.
+- `testdata/etappe32` (beide Ziele):
+  - `zwei.pas`: `{$M 1048576,655360}`, `MemAvail` = 655360, `GetMem`
+    darüber hinaus ergibt 203.
+  - `gross.pas`: `{$M 1048576,0,4000000000}` übersetzt und läuft;
+    `MemAvail` > 0 und ≤ 4000000000 (unter `wasip1` gleich
+    `HeapTop - HeapBase`, unter `win32` die gelungene Reserve).
+  - `heapmin.pas`: `{$M 1048576,1048576,2097152}`, `MemAvail` = 2097152.
+  - `zuviel.pas`: `{$M 1048576,4000000000,4000000000}` bricht unter beiden
+    Zielen vor der ersten Ausgabe mit `Runtime error 203` und Exit-Code 203
+    ab.
+  - `nurstack.pas`: `{$M 65536}`, Heap wie ohne `{$M}`.
+- Bestehende Tests (`testdata/etappe5/heapmax`, `heapnull`) unverändert
+  grün; Lexer-Test für 1,5 GB anpassen.
+- `testdata/win32`: `gross.pas` und `zuviel.pas` auch unter Windows
+  (Halbieren wirklich ausgelöst: 4 GB passen nie). Hinweis in
+  `testdata/README.md`: Mit dem Registry-Wert `AllocationPreference` =
+  `0x100000` (Speicher von oben) lassen sich Adressen über 2 GB erzwingen.
+
+#### Doku
+
+- `PLAN.md`: Direktiven-Absatz (oben), Größengrenzen (`{$M}` mit einer bis
+  drei Zahlen, keine 1,5-GB-Grenze, `heapmin`), Speichermodell `win32`
+  (Reserve beim Start, Halbieren).
+- `docs/abweichungen.md`: Zeilen „Heap“ und „Ziel `win32`“; neue Zeile
+  `{$M}` (Formen, Free Pascal statt Delphi bei zwei Zahlen, `heapmin` als
+  Startbedingung, `// TP-ANNAHME` für den Fehler ohne Stelle).
+- `docs/units.md`: `MemAvail`/`MaxAvail`, Hinweis zum Adressraum unter
+  `win32`.
+- `CLAUDE.md`, `CHANGELOG.md` (**Inkompatibel:** zweite Zahl ist jetzt
+  `heapmax`), `docs/etappen.md` nach Abschluss.
+
+**Fertig, wenn:** `{$M}` mit einer, zwei und drei Zahlen wie beschrieben
+wirkt, `heapmax` bis 4294967295 übersetzt, ein unerreichbarer `heapmin`
+unter beiden Zielen Runtime error 203 beim Start ergibt, die Reserve unter
+`win32` bei zu großem `heapmax` kleiner ausfällt statt zu scheitern, und
+alle Tests (auch unter Windows) grün sind.
+
+### Etappe 33: Erste Optimierungen – Fehlerstellen, Sprünge, Befehlsauswahl `win32`
+
+**Ziel:** Kleinerer und schnellerer Code, vor allem unter `win32`, ohne
+Registerzuteilung über Anweisungen hinweg und ohne Änderung des Verhaltens.
+Laufzeitfehler melden weiter genau dieselbe Stelle. Es geht um die
+einfachen, sicheren Gewinne; größere Umbauten (Registervariablen,
+Zeilentabelle über Code-Adressen) kommen später.
+
+**Ausgangslage** (gemessen an `e0bdd86`, `demos/notepad.pas` für `win32`):
+
+| Messung | Wert |
+| --- | --- |
+| `.text` mit Fehlerstellen / mit `-nolines` | 37 169 / 26 909 Byte: Das Vormerken der Stellen macht 28 % des Codes aus |
+| Je Anweisung | 2 Speicherbefehle (Datei, Zeile), je 10 Byte; nach **jedem** Aufruf 3 (Datei, Zeile, Routine), auch nach Aufrufen der Laufzeit, die die Stelle nie ändert |
+| Sprünge mit 32-Bit-Abstand, die in 8 Bit passen | 783 (2 729 Byte) |
+| `jcc` gefolgt von `jmp` / Sprung auf ein `jmp` / `jmp` direkt nach `jmp` | 273 / 219 / 97 |
+| `nop`-Füllung im Prolog (Platz für Stackprüfung und gesicherte Register) | 263 |
+| Aufrufergebnis in Hilfsvariable speichern und gleich wieder laden | etwa 170 |
+| `imul` mit Zweierpotenz / `cmp reg,0` | 23 / 99 |
+
+Beispiel aus einer Summenschleife (`T := T + X[I] * 2`):
+`mov eax,[ebp-8]` / `sub eax,1` / `imul eax,eax,4` / `mov ecx,[ebp+8]` /
+`add ecx,eax` / `mov ecx,[ecx]` / `imul ecx,ecx,2` / `mov eax,[ebp-0xc]` /
+`add eax,ecx` / `mov [ebp-0xc],eax`, davor zwei Stellen-Speicherbefehle.
+Ziel: `mov eax,[ebp-8]` / `mov ecx,[ebp+8]` / `mov ecx,[ecx+eax*4-4]` /
+`add ecx,ecx` / `add [ebp-0xc],ecx` und ein Stellen-Speicherbefehl.
+
+**Entscheidungen (nach Rückfrage, Dec 6, 2026):**
+
+- Optimierungen sind immer an. Neue Option `compiler.Options.NoOptimize`
+  und `pascal build -noopt` schalten sie zur Fehlersuche ab (wie `-nolines`
+  bisher). Ergebnis bleibt deterministisch; der als WASM übersetzte
+  Compiler erzeugt weiter byteweise dieselben Dateien.
+- Über eine Anweisung hinweg bleibt weiter nichts in Registern (bis auf das
+  Weiterreichen von Aufrufergebnissen, siehe unten).
+
+#### 1. Fehlerstellen als eine Nummer (beide Ziele)
+
+- Statt Datei, Zeile und Routine in drei Variablen merkt der Code eine
+  **Stellennummer** vor: ein Speicherbefehl (`win32`) bzw. ein `global.set`
+  (`wasip1`) statt zwei oder drei. Die Nummer zeigt in eine Tabelle aus
+  (Datei, Zeile, Routine); 0 = keine Stelle. Die Codegeneratoren vergeben
+  die Nummern in der Reihenfolge des ersten Auftretens (deterministisch)
+  über eine gemeinsame Hilfe in `ir` (`Module.PosID(pos, fn)`).
+- `win32`: `_RtPos` ersetzt `_RtFile`/`_RtLine`/`_RtFunc`; die Tabelle
+  liegt in `.rdata` (je Eintrag Datei-, Routinen-Index und Zeile, je 4
+  Byte), ihre Adresse kommt wie die Namentabelle in `_RtNames`
+  (Kopf um Anzahl und Lage der Stellen erweitert). `CatchPos` liest die
+  Stelle über die Tabelle.
+- `wasip1`: Global `__rt_pos` statt `__rt_file`/`__rt_line`/`__rt_func`;
+  die Tabelle steht in einem eigenen Abschnitt `tpwa.pos` (je Eintrag drei
+  ULEB128-Zahlen) und wird nicht in den Speicher geladen. `runner`
+  (`rterror.go`, auch `runner.Load`) liest sie über
+  `CompiledModule.CustomSections()`.
+- Der Eintrag der Routine im Prolog entfällt (die erste Stelle enthält sie);
+  der Überlauf-Pfad im Prolog (Fehler 202 an der Deklaration) setzt seine
+  Stelle wie bisher selbst.
+- **Weniger Speicherbefehle:**
+  - Nach einem Aufruf wird die eigene Stelle nur wiederhergestellt, wenn
+    der Aufgerufene sie ändern kann. Neue Analyse
+    `analysis.KeepsPos(m)`: Eine Laufzeitroutine (`fn.RTL`) lässt die
+    Stelle unverändert, wenn sie und alles, was sie (transitiv) aufruft,
+    nur Laufzeitroutinen aufruft, keine indirekten Aufrufe
+    (`CallIndirect`, prozedurale Werte, virtuelle Methoden) und keine
+    `external`-Routinen enthält (Rückrufe wie `DispatchMessageW` → Fenster-
+    prozedur). Für `WriteLn`, Zeichenketten, Mengen, Heap usw. entfällt die
+    Wiederherstellung damit.
+  - Sie entfällt auch, wenn die nächste Anweisung ohnehin eine neue Stelle
+    setzt (`ir.Line` folgt direkt) oder der Block mit `Jump`/`Return` ohne
+    weitere Befehle endet.
+  - Eine Stelle, die schon gilt (mehrere Anweisungen in einer Zeile, keine
+    Änderung dazwischen), wird nicht noch einmal gesetzt.
+- `-nolines` wie bisher: keine Stellen, keine Tabelle.
+- Wenn ein Laufzeitfehler in einer Laufzeitroutine auftritt, wird wie
+  bisher die Stelle des Aufrufs im Programm gemeldet.
+
+#### 2. Kontrollfluss aufräumen (IR, beide Ziele)
+
+Neuer Durchgang `ir.Simplify(fn)` nach dem Lowering (nicht bei
+`NoOptimize`):
+
+- `Branch` mit gleichem Ziel in beiden Zweigen wird `Jump`.
+- Sprünge auf leere Blöcke (keine Befehle, nur `Jump`) gehen direkt ans
+  Ziel (Ketten auflösen, Zyklen aus leeren Blöcken stehen lassen).
+- Ein Block mit genau einem Vorgänger, der unbedingt zu ihm springt, wird
+  an diesen angehängt.
+- Unerreichbare Blöcke fallen weg.
+- `for`-Schleifen: Ein konstanter Anfangswert wird direkt der
+  Laufvariable zugewiesen statt über eine Hilfsvariable; eine konstante
+  Grenze wird direkt verglichen (keine Hilfsvariable). Die
+  Auswertungsreihenfolge von TP bleibt erhalten.
+
+Die Struktur für WASM (`codegen/structure.go`) arbeitet auf dem
+vereinfachten Graphen; die Reduzierbarkeit bleibt erhalten.
+
+#### 3. Sprünge und Prolog (`win32`, Assembler)
+
+- **Kurze Sprünge:** `Jmp`/`Jcc` merken sich ihr Ziel; `Asm.Finish` wählt
+  in einer Relaxation (Start: alles kurz, lange Sprünge so lange
+  verlängern, bis alles passt) `EB`/`7x` mit 8-Bit-Abstand, wo es reicht.
+  Marken, Fixups, absolute Marken-Adressen (prozedurale Werte, Rückrufe)
+  und Relocations werden verschoben. Alles, was auf eine Code-Stelle
+  zeigt, muss über Marke, Fixup oder Relocation laufen, nicht über eine
+  gespeicherte Byte-Position (prüfen: `PatchJmp`, `subAt`, `checkAt`,
+  `traps`).
+- **Prolog ohne Füllung:** Der Platz für Stackseiten-Prüfung und
+  gesicherte Register wird als „löschbar“ markiert (`Asm.Reserve(n)`);
+  was am Ende der Routine nicht gebraucht wird, entfernt `Finish` beim
+  Verschieben mit. Statt `nop` keine Bytes.
+- **Blockreihenfolge:** Nach einem `Branch` folgt, wenn möglich, ein noch
+  nicht platzierter Nachfolger, der nur diesen Vorgänger hat (`Then` vor
+  `Else`), damit der Sprung durchfällt statt `jcc` + `jmp`; sonst
+  Reihenfolge der IR. Schleifenköpfe: Rumpf direkt nach dem Kopf.
+
+#### 4. Befehlsauswahl (`win32`)
+
+| Muster | Bisher | Neu |
+| --- | --- | --- |
+| `x * 2^k` (auch negative Zweierpotenz, 0, 1) | `imul` | `shl` / `add r,r` / `neg`; `* 3, 5, 9` als `lea r,[r+r*2]` usw. Nur Multiplikation; Division nicht (Rundung bei negativen Werten). |
+| Array-Element `base + (i - lo) * s`, `s` ∈ {1, 2, 4, 8} | `sub`, `imul`, `add`, Zugriff | ein Speicheroperand `[base + i*s - lo*s]` (SIB); auch für `Addr` von Elementen und mit konstantem `i` als reiner Versatz |
+| Vergleich mit 0 (`=`, `<>`, `<`, `>=`) | `cmp r,0` | `test r,r` |
+| `x := x op e` für skalare Variable in Frame/Datensegment, `op` ∈ `+ - and or xor` (auch `Inc`/`Dec`) | laden, rechnen, speichern | `add [x], r/imm` usw.; `±1` als `add`/`sub` mit 8-Bit-Konstante. Nur bei gleicher Speichergröße und ohne Bereichsprüfung im Ausdruck. |
+| Ergebnis eines Aufrufs in einer Hilfsvariable (`Temp`), die genau einmal im direkt folgenden Befehl oder im Terminator gelesen wird | `mov [t],eax` / `mov eax,[t]` | bleibt in `eax` (bzw. `edx:eax`, `xmm0`), als festgehaltener Wert; die Hilfsvariable bekommt keinen Slot. Zählung der Lesezugriffe je `Temp` beim Layout. |
+| Konstante 0 in Register | `mov r,0` | `xor r,r` (nur wo die Flags nicht gebraucht werden) |
+
+Alle Muster gelten für die passenden Speichertypen (`MemI8` … `MemI32`);
+`Int64` und Gleitkomma bleiben, wie sie sind, bis auf das Weiterreichen
+von Ergebnissen.
+
+#### Nicht in dieser Etappe
+
+Registervariablen (skalare Locals ohne Adresse in `ebx`/`esi`/`edi`),
+gemeinsame Teilausdrücke, Einbetten kleiner Routinen, eine Zeilentabelle
+über Code-Adressen statt Speicherbefehlen (spart die Stellen ganz, braucht
+aber ein Durchlaufen der `ebp`-Kette, auch durch Hilfsroutinen, die `ebp`
+als Register nutzen). Mögliche nächste Etappe.
+
+#### Tests
+
+- Alle bestehenden Tests unverändert grün, unter `wasip1` und unter
+  Windows (`testdata/win32`), einschließlich aller erwarteten
+  Fehlermeldungen mit Datei, Zeile und Routine. Das Windows-Testskript
+  läuft zusätzlich einmal mit `-noopt`; die Ausgaben müssen gleich sein.
+- `x86/asm_test.go`: kurze und lange Sprünge (Grenzen −128/+127),
+  Relaxation mit Ketten, die erst durch Verlängerung eines anderen
+  Sprungs zu lang werden, entfernte Reserve vor einer Marke, absolute
+  Marken-Adressen und Relocations nach dem Verschieben; Kodierung von SIB
+  mit Versatz, `test`, `shl`, `lea` mit Faktor, `add [m],imm8`.
+- `ir`: `Simplify` an kleinen Graphen (Ketten, gleiche Zweige, Zyklus aus
+  leeren Blöcken, Anhängen); `analysis.KeepsPos` (Laufzeitroutine mit
+  indirektem Aufruf, mit `external`, transitiv).
+- `testdata/etappe33` (beide Ziele, Ausgabe wie erwartet):
+  - `mult.pas`: Multiplikation mit 0, 1, −1, 2, −2, 3, 5, 9, 1024,
+    `$40000000`, Überlauf (gleiche Bits wie `imul`), `Byte`/`Word`/`ShortInt`.
+  - `index.pas`: Arrays mit Untergrenze 0, 1, −5, 1000; Elemente mit 1,
+    2, 4, 8 (`Int64`, `Double`) und 12 Byte (kein SIB); `var`-Parameter,
+    Zeiger auf Arrays, zweidimensional, `Addr` eines Elements.
+  - `rmw.pas`: `x := x + 1` usw. für globale, lokale, `Byte`-, `Word`-,
+    Teilbereichsvariablen (mit Bereichsprüfung bleibt es beim alten Code),
+    `Inc`/`Dec` mit Schrittweite.
+  - `forkonst.pas`: konstante und variable Grenzen, leere Schleifen,
+    `downto`, Grenze ändert sich im Rumpf (wirkt nicht, wie TP).
+  - `stellen.pas`: Laufzeitfehler (a) direkt nach einem Aufruf einer
+    Laufzeitroutine in derselben Anweisung, (b) nach einem Aufruf einer
+    eigenen Routine in derselben Anweisung, (c) in einer Laufzeitroutine
+    (`Str`-Index, Heap), (d) in einer Methode über einen virtuellen Aufruf,
+    (e) zweite Anweisung in derselben Zeile nach einem Aufruf, (f) in einer
+    `ExitProc`; jeweils erwartete Meldung mit Datei, Zeile, Routine.
+  - `win32`: Fehler in einer Fensterprozedur während `DispatchMessageW`
+    (Stelle der Fensterprozedur, danach wieder richtig beim Aufrufer).
+- Größe: Test `TestCodeSize` übersetzt `demos/notepad.pas`,
+  `demos/fenster.pas` und einige `testdata` für `win32` und vergleicht die
+  `.text`-Größe mit `testdata/etappe33/size.golden` (nur kleiner oder
+  gleich erlaubt; `-update` schreibt neu). So fallen spätere
+  Verschlechterungen auf.
+- Laufzeit: `testdata/bench` mit Sieb des Eratosthenes, Bubblesort,
+  rekursivem Fibonacci, `string`-Verkettung und einer `Real`-Schleife; von
+  Hand unter Windows vor und nach der Etappe gemessen (Tabelle in
+  `docs/etappen.md`), nicht Teil der automatischen Tests.
+
+#### Doku
+
+- `docs/abweichungen.md`: Zeile „Laufzeitfehler“ (Stellennummer,
+  Abschnitt `tpwa.pos`, `__rt_pos`), neue Zeile „Optimierungen“
+  (was der Compiler tut, `-noopt`).
+- `README.md` und Hilfe von `pascal` (`cmd/pascal`): `-noopt` neben `-nolines`.
+- `PLAN.md` (Abschnitt `win32` und Laufzeitfehler), `CLAUDE.md`,
+  `CHANGELOG.md` (WASM-Module exportieren `__rt_pos` statt der drei
+  Globalen – betrifft eigene Hosts, die sie lesen), `docs/etappen.md`
+  mit Messwerten vorher/nachher.
+
+**Fertig, wenn:** alle Tests unter beiden Zielen und unter Windows grün
+sind (auch mit `-noopt` gleich), Fehlermeldungen unverändert stimmen,
+`notepad.exe` mit Fehlerstellen mindestens 25 % weniger `.text` hat als
+heute (37 169 Byte, also höchstens etwa 27 900 Byte) und die Benchmarks
+unter Windows nicht langsamer, die Schleifen-Benchmarks spürbar schneller
+sind.
 
 ## Arbeitsregeln für Claude Code
 
