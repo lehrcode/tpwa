@@ -461,21 +461,26 @@ docs/etappen.md).
 
 **Ziel:** Kleinerer und schnellerer Code, vor allem unter `win32`, ohne
 Registerzuteilung über Anweisungen hinweg und ohne Änderung des Verhaltens.
-Laufzeitfehler melden weiter genau dieselbe Stelle. Es geht um die
-einfachen, sicheren Gewinne; größere Umbauten (Registervariablen,
+Laufzeitfehler melden weiter dieselbe Stelle; einzige gewollte Änderung:
+Fehler in einer Schleifenbedingung melden die Zeile der Bedingung (bisher
+die zuletzt ausgeführte Anweisung des Rumpfs, siehe Teil 1). Es geht um
+die einfachen, sicheren Gewinne; größere Umbauten (Registervariablen,
 Zeilentabelle über Code-Adressen) kommen später.
 
-**Ausgangslage** (gemessen an `e0bdd86`, `demos/notepad.pas` für `win32`):
+**Ausgangslage** (gemessen an `eef6824`, `demos/notepad.pas` für `win32`,
+gezählt mit `objdump`; Werte an `e0bdd86` in Klammern):
 
 | Messung | Wert |
 | --- | --- |
-| `.text` mit Fehlerstellen / mit `-nolines` | 37 169 / 26 909 Byte: Das Vormerken der Stellen macht 28 % des Codes aus |
-| Je Anweisung | 2 Speicherbefehle (Datei, Zeile), je 10 Byte; nach **jedem** Aufruf 3 (Datei, Zeile, Routine), auch nach Aufrufen der Laufzeit, die die Stelle nie ändert |
-| Sprünge mit 32-Bit-Abstand, die in 8 Bit passen | 783 (2 729 Byte) |
-| `jcc` gefolgt von `jmp` / Sprung auf ein `jmp` / `jmp` direkt nach `jmp` | 273 / 219 / 97 |
-| `nop`-Füllung im Prolog (Platz für Stackprüfung und gesicherte Register) | 263 |
-| Aufrufergebnis in Hilfsvariable speichern und gleich wieder laden | etwa 170 |
-| `imul` mit Zweierpotenz / `cmp reg,0` | 23 / 99 |
+| `.text` mit Fehlerstellen / mit `-nolines` | 37 731 / 27 471 Byte (37 169 / 26 909): Das Vormerken der Stellen macht 27 % des Codes aus |
+| Speicherbefehle für Stellen | 1 026 zu je 10 Byte = genau die 10 260 Byte Unterschied: 432 Datei, 432 Zeile, 162 Routine. Je Anweisung 2 (Datei, Zeile); nach jedem `Call`/`CallIndirect` 3 (Datei, Zeile, Routine), auch nach Aufrufen der Laufzeit, die die Stelle nie ändert; im Prolog 1 (Routine) |
+| Nach `HostCall` (`external`) | keine Wiederherstellung, auf beiden Zielen (`x86/instr.go`, `codegen.go`): Nach `DispatchMessageW` gilt noch die Stelle der Fensterprozedur |
+| Sprünge mit 32-Bit-Abstand, die in 8 Bit passen | 732, etwa 2 570 Byte (783, 2 729 Byte) |
+| `jcc` gefolgt von `jmp` / Sprung auf ein `jmp` / `jmp` direkt nach `jmp` | 271 / 214 / 93 (273 / 219 / 97) |
+| `nop`-Füllung im Prolog (Platz für Stackprüfung und gesicherte Register) | 275 Befehle, 567 Byte (263 Befehle) |
+| `sub esp,imm32` / `lea eax,[esp-imm32]` (Stackprüfung), deren Wert in 8 Bit passt | 60 von 75 / 50 von 64, je 3 Byte zu viel |
+| Aufrufergebnis in Hilfsvariable speichern und gleich wieder laden | etwa 170 (an `e0bdd86`) |
+| `imul` mit Zweierpotenz / `cmp reg,0` | 28 / 99 (23 / 99) |
 
 Beispiel aus einer Summenschleife (`T := T + X[I] * 2`):
 `mov eax,[ebp-8]` / `sub eax,1` / `imul eax,eax,4` / `mov ecx,[ebp+8]` /
@@ -484,7 +489,26 @@ Beispiel aus einer Summenschleife (`T := T + X[I] * 2`):
 Ziel: `mov eax,[ebp-8]` / `mov ecx,[ebp+8]` / `mov ecx,[ecx+eax*4-4]` /
 `add ecx,ecx` / `add [ebp-0xc],ecx` und ein Stellen-Speicherbefehl.
 
-**Entscheidungen (nach Rückfrage, Dec 6, 2026):**
+Bestehendes Verhalten, das Teil 1 berücksichtigen muss (geprüft an
+`eef6824`):
+
+- Geprüfte Fehler (`ir.Trap` ohne `KeepPos`: Division durch 0, `nil`,
+  E/A-Prüfung nach Aufrufen) setzen ihre Stelle selbst. Die vorgemerkte
+  Stelle zählt nur für Fehler **in** Laufzeitroutinen (`_RunError`,
+  `KeepPos`) und für Abbrüche der Hardware (WASM: Speicherzugriff außerhalb,
+  Überlauf bei `div`, Gleitkomma → Ganzzahl; `win32`: Zugriffsverletzung,
+  `idiv`-Überlauf, Stapelüberlauf über die Guard-Page).
+- `ir.Line` steht nur am Anfang einer Anweisung. Schleifenköpfe (`while`,
+  `until`) haben keins: `while Ln(R) > -100 do begin R := R - 1; Foo end`
+  meldet heute `Runtime error 207 at …(Zeile von Foo)` statt der Zeile des
+  `while`.
+- Nur die System-Unit ist Laufzeit (`Func.RTL`); `Crt`, `Dos`, `Strings`,
+  `Windows` pflegen ihre Stellen wie Programme. Die Stubs der
+  Funktionstabelle für `external` (`lowerer.tableFunc`) tragen ebenfalls
+  `RTL: true`.
+- Ihre `external`-Routinen (WASI, 43 aus `kernel32.dll`) rufen nie zurück.
+
+**Entscheidungen (nach Rückfrage, Dec 6, 2026; ergänzt Dec 8, 2026):**
 
 - Optimierungen sind immer an. Neue Option `compiler.Options.NoOptimize`
   und `pascal build -noopt` schalten sie zur Fehlersuche ab (wie `-nolines`
@@ -492,44 +516,97 @@ Ziel: `mov eax,[ebp-8]` / `mov ecx,[ebp+8]` / `mov ecx,[ecx+eax*4-4]` /
   Compiler erzeugt weiter byteweise dieselben Dateien.
 - Über eine Anweisung hinweg bleibt weiter nichts in Registern (bis auf das
   Weiterreichen von Aufrufergebnissen, siehe unten).
+- Stellen werden nicht mehr an jeder Anweisung gesetzt, sondern erst vor
+  dem ersten Befehl, der eine braucht (Teil 1). Das ersetzt die bisher
+  geplanten Einzelregeln (Wiederherstellung nur nach bestimmten Aufrufen,
+  entfällt vor `Line` oder `Jump`), die bei Schleifenköpfen falsche
+  Routinen gemeldet hätten.
+- Fehler in Schleifenbedingungen melden künftig die Zeile der Bedingung
+  (wie TP, das die Code-Adresse der Bedingung meldet). Betroffene
+  erwartete Ausgaben werden angepasst und im Bericht genannt.
+- `external`-Routinen der System-Unit gelten als „ruhig“ (kein Rückruf);
+  alle anderen nicht.
+- WASM: Die Stellentabelle kommt als Version 2 in den bestehenden Abschnitt
+  `tpwa.lines`, kein neuer Abschnitt; `runner` versteht Version 1 (alte
+  Globale) und 2.
+- Der WASM-Encoder bleibt, wie er ist (siehe „Nicht in dieser Etappe“).
 
-#### 1. Fehlerstellen als eine Nummer (beide Ziele)
+#### 1. Fehlerstellen als eine Nummer, nur wo nötig (beide Ziele)
+
+**Stellennummer:**
 
 - Statt Datei, Zeile und Routine in drei Variablen merkt der Code eine
   **Stellennummer** vor: ein Speicherbefehl (`win32`) bzw. ein `global.set`
   (`wasip1`) statt zwei oder drei. Die Nummer zeigt in eine Tabelle aus
-  (Datei, Zeile, Routine); 0 = keine Stelle. Die Codegeneratoren vergeben
-  die Nummern in der Reihenfolge des ersten Auftretens (deterministisch)
-  über eine gemeinsame Hilfe in `ir` (`Module.PosID(pos, fn)`).
+  (Datei, Zeile, Routine); 0 = keine Stelle. Vergeben werden die Nummern
+  in `ir` (siehe `ir.PlacePos`) in der Reihenfolge des ersten Auftretens
+  (`Module.Funcs`, dann Blöcke und Befehle; deterministisch); die Tabelle
+  steht in `Module.Positions`.
 - `win32`: `_RtPos` ersetzt `_RtFile`/`_RtLine`/`_RtFunc`; die Tabelle
   liegt in `.rdata` (je Eintrag Datei-, Routinen-Index und Zeile, je 4
   Byte), ihre Adresse kommt wie die Namentabelle in `_RtNames`
   (Kopf um Anzahl und Lage der Stellen erweitert). `CatchPos` liest die
-  Stelle über die Tabelle.
-- `wasip1`: Global `__rt_pos` statt `__rt_file`/`__rt_line`/`__rt_func`;
-  die Tabelle steht in einem eigenen Abschnitt `tpwa.pos` (je Eintrag drei
-  ULEB128-Zahlen) und wird nicht in den Speicher geladen. `runner`
-  (`rterror.go`, auch `runner.Load`) liest sie über
-  `CompiledModule.CustomSections()`.
-- Der Eintrag der Routine im Prolog entfällt (die erste Stelle enthält sie);
+  Stelle über die Tabelle; `_ErrorTrap` übergibt `ErrLine` statt
+  `_RtLine` an `_ErrorExit`.
+- `wasip1`: Global `__rt_pos` statt `__rt_file`/`__rt_line`/`__rt_func`.
+  `tpwa.lines` bekommt Version 2: wie bisher Dateien und Routinen, danach
+  die Stellen (Anzahl, je Eintrag Datei, Zeile, Routinen-Index als
+  ULEB128); nicht im Speicher. `runner` liest sie wie bisher aus den
+  Bytes des Moduls (`customSection`, nicht über wazero). Anzupassen sind
+  `runtimeError` (`rterror.go`), `errorExit` (`runner.go`, liest heute
+  `__rt_line` für das Argument `line` von `_exit`) und `library.go`. Module
+  mit Version 1 und den drei alten Globalen meldet `runner` weiter richtig.
+- Der Eintrag der Routine im Prolog entfällt (jede Stelle enthält sie);
   der Überlauf-Pfad im Prolog (Fehler 202 an der Deklaration) setzt seine
   Stelle wie bisher selbst.
-- **Weniger Speicherbefehle:**
-  - Nach einem Aufruf wird die eigene Stelle nur wiederhergestellt, wenn
-    der Aufgerufene sie ändern kann. Neue Analyse
-    `analysis.KeepsPos(m)`: Eine Laufzeitroutine (`fn.RTL`) lässt die
-    Stelle unverändert, wenn sie und alles, was sie (transitiv) aufruft,
-    nur Laufzeitroutinen aufruft, keine indirekten Aufrufe
-    (`CallIndirect`, prozedurale Werte, virtuelle Methoden) und keine
-    `external`-Routinen enthält (Rückrufe wie `DispatchMessageW` → Fenster-
-    prozedur). Für `WriteLn`, Zeichenketten, Mengen, Heap usw. entfällt die
-    Wiederherstellung damit.
-  - Sie entfällt auch, wenn die nächste Anweisung ohnehin eine neue Stelle
-    setzt (`ir.Line` folgt direkt) oder der Block mit `Jump`/`Return` ohne
-    weitere Befehle endet.
-  - Eine Stelle, die schon gilt (mehrere Anweisungen in einer Zeile, keine
-    Änderung dazwischen), wird nicht noch einmal gesetzt.
-- `-nolines` wie bisher: keine Stellen, keine Tabelle.
+
+**Stellen nur, wo sie gebraucht werden (`ir.PlacePos`):**
+
+Neuer Durchgang `ir.PlacePos(m)` nach `ir.Simplify` und
+`analysis.KeepsPos`. `ir.Line` wird zur reinen Markierung „ab hier gilt
+diese Anweisung“ und erzeugt selbst keinen Code; `PlacePos` setzt
+`SetPos{ID}` genau dort, wo eine Stelle gebraucht wird und die bekannte
+nicht passt. Die Codegeneratoren übersetzen nur noch `SetPos` (keine
+eigene Logik nach Aufrufen mehr, `afterCall` entfällt).
+
+- **Eine Stelle braucht** (vor dem Befehl muss die eigene gelten):
+  - ein `Call` einer Laufzeitroutine, jeder `CallIndirect` und jeder
+    `HostCall` (der Aufgerufene setzt keine eigene Stelle);
+  - ein Befehl, den die Hardware abbrechen kann: `Load`/`Store`/`Copy`/
+    `Fill` über eine berechnete Adresse (Zeiger, `var`-Parameter, Element
+    mit variablem Index; nicht eine Variable in Frame oder Datensegment),
+    ganzzahliges `div`/`mod`, Gleitkomma → Ganzzahl;
+  - ein `ir.Trap` ohne `KeepPos` (wie bisher mit eigener Stelle).
+  - Ein `Call` einer eigenen Routine braucht keine: Sie setzt vor ihrem
+    ersten Bedarf ihre eigene Stelle. (`TP-ANNAHME`: Ein Stapelüberlauf
+    über die Guard-Page beim Übergeben der Argumente meldet dann die
+    zuletzt gesetzte Stelle.)
+- **Bekannte Stelle** als Vorwärts-Datenfluss je Routine: am Eintritt
+  unbekannt; `SetPos` macht sie bekannt; nach einem Aufruf, der die Stelle
+  ändern kann, wieder unbekannt; am Blockanfang bekannt, wenn alle
+  Vorgänger dieselbe liefern. Gebraucht wird jeweils die Stelle der
+  zuletzt markierten Anweisung (`Line`) auf dem Weg dorthin; ist sie
+  bekannt, entfällt `SetPos`. So fallen weg: Stellen für Anweisungen ohne
+  Bedarf (`I := I + 1`), mehrfaches Setzen in einer Zeile, die
+  Wiederherstellung nach Aufrufen ohne folgenden Bedarf.
+- **Schleifenköpfe:** Das Lowering markiert den Block der Bedingung von
+  `while` und `until` mit `Line` an der Stelle der Bedingung. Weil `Line`
+  keinen Code mehr erzeugt, kostet das nur dort etwas, wo die Bedingung
+  eine Stelle braucht.
+- **Aufrufe, die die Stelle nicht ändern:** Neue Analyse
+  `analysis.KeepsPos(m)`. Eine Laufzeitroutine (`fn.RTL`, ohne `Host`,
+  kein Stub `$wrap`) lässt die Stelle unverändert, wenn alles, was sie
+  (transitiv) aufruft, Laufzeitroutinen oder `external`-Routinen der
+  System-Unit sind und sie keine indirekten Aufrufe enthält
+  (`CallIndirect`, prozedurale Werte, virtuelle Methoden). Damit ändern
+  `WriteLn`, Zeichenketten, Mengen, Heap usw. die Stelle nicht; `_Halt`
+  (Exit-Prozeduren über prozedurale Werte) dagegen schon. `external`-
+  Routinen außerhalb der System-Unit (Unit `Windows`, Programme) gelten
+  als ändernd (Rückrufe wie `DispatchMessageW` → Fensterprozedur); das
+  behebt nebenbei die fehlende Wiederherstellung nach `HostCall`.
+- `-noopt`: `SetPos` an jeder `Line` und nach jedem Aufruf, auch nach
+  `HostCall` (das bisherige Verhalten plus diese Korrektur). `-nolines`
+  wie bisher: keine Stellen, keine Tabelle.
 - Wenn ein Laufzeitfehler in einer Laufzeitroutine auftritt, wird wie
   bisher die Stelle des Aufrufs im Programm gemeldet.
 
@@ -538,19 +615,27 @@ Ziel: `mov eax,[ebp-8]` / `mov ecx,[ebp+8]` / `mov ecx,[ecx+eax*4-4]` /
 Neuer Durchgang `ir.Simplify(fn)` nach dem Lowering (nicht bei
 `NoOptimize`):
 
-- `Branch` mit gleichem Ziel in beiden Zweigen wird `Jump`.
-- Sprünge auf leere Blöcke (keine Befehle, nur `Jump`) gehen direkt ans
-  Ziel (Ketten auflösen, Zyklen aus leeren Blöcken stehen lassen).
+- `Branch` mit gleichem Ziel in beiden Zweigen oder mit konstanter
+  Bedingung wird `Jump` (z. B. der erste Vergleich bei
+  `for I := 1 to 10`, `while True do`).
+- Sprünge auf leere Blöcke (keine Befehle außer `Line`, nur `Jump`) gehen
+  direkt ans Ziel (Ketten auflösen, Zyklen aus leeren Blöcken stehen
+  lassen). Eine `Line` darin wandert nicht mit; sie erzeugt ohnehin keinen
+  Code.
 - Ein Block mit genau einem Vorgänger, der unbedingt zu ihm springt, wird
   an diesen angehängt.
 - Unerreichbare Blöcke fallen weg.
-- `for`-Schleifen: Ein konstanter Anfangswert wird direkt der
-  Laufvariable zugewiesen statt über eine Hilfsvariable; eine konstante
-  Grenze wird direkt verglichen (keine Hilfsvariable). Die
-  Auswertungsreihenfolge von TP bleibt erhalten.
 
-Die Struktur für WASM (`codegen/structure.go`) arbeitet auf dem
-vereinfachten Graphen; die Reduzierbarkeit bleibt erhalten.
+Im Lowering (`forStmt`, nicht bei `NoOptimize`): Ein konstanter
+Anfangswert wird direkt der Laufvariable zugewiesen statt über eine
+Hilfsvariable; eine konstante Grenze wird direkt verglichen (keine
+Hilfsvariable). Die Auswertungsreihenfolge von TP bleibt erhalten: erst
+Anfangswert und Grenze auswerten, dann zuweisen (wichtig bei
+`for I := 1 to I + 5`).
+
+Die Struktur für WASM (`codegen/structure.go`) und die Dispatch-Schleife
+für `goto` arbeiten auf dem vereinfachten Graphen; die Reduzierbarkeit
+bleibt erhalten.
 
 #### 3. Sprünge und Prolog (`win32`, Assembler)
 
@@ -561,11 +646,17 @@ vereinfachten Graphen; die Reduzierbarkeit bleibt erhalten.
   und Relocations werden verschoben. Alles, was auf eine Code-Stelle
   zeigt, muss über Marke, Fixup oder Relocation laufen, nicht über eine
   gespeicherte Byte-Position (prüfen: `PatchJmp`, `subAt`, `checkAt`,
-  `traps`).
+  `probeAt`, `saveAt`, `traps`; `Asm.Offset` erst nach `Finish` benutzen:
+  `CodeRefs` in `.data` und `f.Entry` in `gen.go`).
 - **Prolog ohne Füllung:** Der Platz für Stackseiten-Prüfung und
   gesicherte Register wird als „löschbar“ markiert (`Asm.Reserve(n)`);
   was am Ende der Routine nicht gebraucht wird, entfernt `Finish` beim
   Verschieben mit. Statt `nop` keine Bytes.
+- **Kurze Konstanten im Prolog:** `sub esp,imm8` (`83 EC`) und die
+  Stackprüfung `lea eax,[esp-disp8]`, wenn der Wert in 8 Bit passt; bei
+  Frame-Größe 0 kein `sub`. Beides steht erst am Ende der Routine fest und
+  läuft daher ebenfalls über `Asm.Reserve` (lange Form reservieren,
+  Überschuss entfernen).
 - **Blockreihenfolge:** Nach einem `Branch` folgt, wenn möglich, ein noch
   nicht platzierter Nachfolger, der nur diesen Vorgänger hat (`Then` vor
   `Else`), damit der Sprung durchfällt statt `jcc` + `jmp`; sonst
@@ -575,58 +666,89 @@ vereinfachten Graphen; die Reduzierbarkeit bleibt erhalten.
 
 | Muster | Bisher | Neu |
 | --- | --- | --- |
-| `x * 2^k` (auch negative Zweierpotenz, 0, 1) | `imul` | `shl` / `add r,r` / `neg`; `* 3, 5, 9` als `lea r,[r+r*2]` usw. Nur Multiplikation; Division nicht (Rundung bei negativen Werten). |
-| Array-Element `base + (i - lo) * s`, `s` ∈ {1, 2, 4, 8} | `sub`, `imul`, `add`, Zugriff | ein Speicheroperand `[base + i*s - lo*s]` (SIB); auch für `Addr` von Elementen und mit konstantem `i` als reiner Versatz |
-| Vergleich mit 0 (`=`, `<>`, `<`, `>=`) | `cmp r,0` | `test r,r` |
-| `x := x op e` für skalare Variable in Frame/Datensegment, `op` ∈ `+ - and or xor` (auch `Inc`/`Dec`) | laden, rechnen, speichern | `add [x], r/imm` usw.; `±1` als `add`/`sub` mit 8-Bit-Konstante. Nur bei gleicher Speichergröße und ohne Bereichsprüfung im Ausdruck. |
-| Ergebnis eines Aufrufs in einer Hilfsvariable (`Temp`), die genau einmal im direkt folgenden Befehl oder im Terminator gelesen wird | `mov [t],eax` / `mov eax,[t]` | bleibt in `eax` (bzw. `edx:eax`, `xmm0`), als festgehaltener Wert; die Hilfsvariable bekommt keinen Slot. Zählung der Lesezugriffe je `Temp` beim Layout. |
+| `x * 2^k` (auch negative Zweierpotenz, 0, 1) | `imul` | `shl` / `add r,r` / `neg`; `* 3, 5, 9` als `lea r,[r+r*2]` usw. `x` wird auch bei `* 0` ausgewertet. Nur Multiplikation; Division nicht (Rundung bei negativen Werten). |
+| Array-Element `base + (i - lo) * s`, `s` ∈ {1, 2, 4, 8} | `sub`, `imul`, `add`, Zugriff | ein Speicheroperand `[base + i*s - lo*s]` (SIB; der Versatz rechnet modulo 2³²); auch für `Addr` von Elementen und mit konstantem `i` als reiner Versatz |
+| Vergleich mit 0 (`=`, `<>`, `<`, `>=`) | `cmp r,0` | `test r,r` (auch ohne Vorzeichen richtig: `test` löscht CF) |
+| `x := x op e` für skalare Variable in Frame/Datensegment, `op` ∈ `+ - and or xor` (auch `Inc`/`Dec`) | laden, rechnen, speichern | `add [x], r/imm` usw.; `±1` als `add`/`sub` mit 8-Bit-Konstante. Nur Ganzzahlen bei gleicher Speichergröße (bei `Byte`/`Word` dieselben unteren Bits wie bisher); nicht für `Boolean` (`or`/`and` mit Kurzschluss sind Verzweigungen). `x` wird wie bisher erst nach `e` gelesen (`T := T + F`, `F` ändert `T`: heute 101, bleibt so). |
+| Ergebnis eines Aufrufs in einer Hilfsvariable (`Temp`), die genau einmal im direkt folgenden Befehl oder im Terminator gelesen wird | `mov [t],eax` / `mov eax,[t]` | bleibt in `eax` bzw. `edx:eax`, als festgehaltener Wert; die Hilfsvariable bekommt keinen Slot. Zählung der Lesezugriffe je `Temp` beim Layout. Nicht für Gleitkomma: Das Ergebnis kommt in `ST0` und geht ohnehin über den Speicher nach `xmm`. Ein `SetPos` dazwischen stört nicht (Speicherbefehl mit Konstante). |
 | Konstante 0 in Register | `mov r,0` | `xor r,r` (nur wo die Flags nicht gebraucht werden) |
 
 Alle Muster gelten für die passenden Speichertypen (`MemI8` … `MemI32`);
 `Int64` und Gleitkomma bleiben, wie sie sind, bis auf das Weiterreichen
-von Ergebnissen.
+von `Int64`-Ergebnissen. Bereichsprüfungen gibt es nicht (`{$R+}` wird
+ignoriert, docs/abweichungen.md); sie spielen für die Muster keine Rolle.
 
 #### Nicht in dieser Etappe
 
-Registervariablen (skalare Locals ohne Adresse in `ebx`/`esi`/`edi`),
-gemeinsame Teilausdrücke, Einbetten kleiner Routinen, eine Zeilentabelle
-über Code-Adressen statt Speicherbefehlen (spart die Stellen ganz, braucht
-aber ein Durchlaufen der `ebp`-Kette, auch durch Hilfsroutinen, die `ebp`
-als Register nutzen). Mögliche nächste Etappe.
+- Registervariablen (skalare Locals ohne Adresse in `ebx`/`esi`/`edi`),
+  gemeinsame Teilausdrücke, Einbetten kleiner Routinen, eine Zeilentabelle
+  über Code-Adressen statt Speicherbefehlen (spart die Stellen ganz,
+  braucht aber ein Durchlaufen der `ebp`-Kette, auch durch Hilfsroutinen,
+  die `ebp` als Register nutzen). Mögliche nächste Etappe.
+- **WASM-Encoder** (`compiler/internal/wasm`) mit `bytes.Buffer` und
+  `Grow()`-Vorschätzung statt vieler kleiner Appends: kein Gewinn.
+  `Encode` hängt schon an wachsende `[]byte` an (amortisiert wie
+  `bytes.Buffer`) und kostet beim Übersetzen von
+  `testdata/etappe14/ganzzahl16.pas` etwa 1 % der Rechenzeit (Profil an
+  `eef6824`; Lexer etwa 38 %, Typprüfung 18 %, `codegen.Generate` 3 %).
+  Ändert nichts am erzeugten Code. Der größte Posten im Lexer (Map-Literale
+  in `Lexer.next`, bei jedem Satzzeichen neu aufgebaut) ist schon vor
+  dieser Etappe behoben (Tabellen `pairSymbols`/`singleSymbols`): 13,6 →
+  8,3 ms und 8,4 → 4,5 MB je Übersetzung. Danach liegen Parser und
+  Typprüfung vorn (`check.(*checker).record` allein knapp ein Viertel des
+  Speichers), im Lexer noch `strings.ToLower` und `skipTrivia` mit je etwa
+  4 %. Weitere Arbeit an der Übersetzungszeit wäre eine eigene Etappe.
 
 #### Tests
 
 - Alle bestehenden Tests unverändert grün, unter `wasip1` und unter
   Windows (`testdata/win32`), einschließlich aller erwarteten
-  Fehlermeldungen mit Datei, Zeile und Routine. Das Windows-Testskript
-  läuft zusätzlich einmal mit `-noopt`; die Ausgaben müssen gleich sein.
+  Fehlermeldungen mit Datei, Zeile und Routine; Ausnahme nur Fehler in
+  Schleifenbedingungen (siehe Entscheidungen), jede Änderung einer
+  erwarteten Ausgabe im Bericht begründen. `TestPrograms` (wasip1) und
+  `TestProgramsWin32` laufen zusätzlich mit `NoOptimize`; die Ausgaben
+  müssen gleich sein. `TestForceFrame` bleibt grün.
 - `x86/asm_test.go`: kurze und lange Sprünge (Grenzen −128/+127),
   Relaxation mit Ketten, die erst durch Verlängerung eines anderen
   Sprungs zu lang werden, entfernte Reserve vor einer Marke, absolute
   Marken-Adressen und Relocations nach dem Verschieben; Kodierung von SIB
-  mit Versatz, `test`, `shl`, `lea` mit Faktor, `add [m],imm8`.
-- `ir`: `Simplify` an kleinen Graphen (Ketten, gleiche Zweige, Zyklus aus
-  leeren Blöcken, Anhängen); `analysis.KeepsPos` (Laufzeitroutine mit
-  indirektem Aufruf, mit `external`, transitiv).
+  mit Versatz, `test`, `shl`, `lea` mit Faktor, `add [m],imm8`,
+  `sub esp,imm8`.
+- `ir`: `Simplify` an kleinen Graphen (Ketten, gleiche Zweige, konstante
+  Bedingung, Zyklus aus leeren Blöcken, Anhängen); `PlacePos` (Anweisung
+  ohne Bedarf, zwei Anweisungen in einer Zeile, Aufruf einer eigenen
+  Routine vor und nach Bedarf, Zusammenführung mit gleicher und
+  verschiedener Stelle, Schleifenkopf); `analysis.KeepsPos`
+  (Laufzeitroutine mit indirektem Aufruf, mit `external` der System-Unit,
+  mit `external` außerhalb, Stub der Funktionstabelle, transitiv).
+- `runner`: Modul mit `tpwa.lines` Version 1 (alte Globale) und Version 2.
 - `testdata/etappe33` (beide Ziele, Ausgabe wie erwartet):
   - `mult.pas`: Multiplikation mit 0, 1, −1, 2, −2, 3, 5, 9, 1024,
-    `$40000000`, Überlauf (gleiche Bits wie `imul`), `Byte`/`Word`/`ShortInt`.
+    `$40000000`, Überlauf (gleiche Bits wie `imul`), `Byte`/`Word`/`ShortInt`;
+    `F * 0` ruft `F` auf.
   - `index.pas`: Arrays mit Untergrenze 0, 1, −5, 1000; Elemente mit 1,
     2, 4, 8 (`Int64`, `Double`) und 12 Byte (kein SIB); `var`-Parameter,
     Zeiger auf Arrays, zweidimensional, `Addr` eines Elements.
   - `rmw.pas`: `x := x + 1` usw. für globale, lokale, `Byte`-, `Word`-,
-    Teilbereichsvariablen (mit Bereichsprüfung bleibt es beim alten Code),
-    `Inc`/`Dec` mit Schrittweite.
+    Teilbereichsvariablen mit Überlauf, `Inc`/`Dec` mit Schrittweite,
+    `T := T + F` mit `F`, das `T` ändert.
   - `forkonst.pas`: konstante und variable Grenzen, leere Schleifen,
-    `downto`, Grenze ändert sich im Rumpf (wirkt nicht, wie TP).
+    `downto`, Grenze ändert sich im Rumpf (wirkt nicht, wie TP),
+    `for I := 1 to I + 5`.
   - `stellen.pas`: Laufzeitfehler (a) direkt nach einem Aufruf einer
     Laufzeitroutine in derselben Anweisung, (b) nach einem Aufruf einer
     eigenen Routine in derselben Anweisung, (c) in einer Laufzeitroutine
     (`Str`-Index, Heap), (d) in einer Methode über einen virtuellen Aufruf,
     (e) zweite Anweisung in derselben Zeile nach einem Aufruf, (f) in einer
-    `ExitProc`; jeweils erwartete Meldung mit Datei, Zeile, Routine.
+    `ExitProc`, (g) in einer `while`-Bedingung, nachdem der Rumpf mit dem
+    Aufruf einer eigenen Routine endete, (h) in einer `until`-Bedingung,
+    (i) über einen Zeiger in einer Anweisung ohne Aufruf nach einer
+    Anweisung ohne Bedarf; jeweils erwartete Meldung mit Datei, Zeile,
+    Routine.
   - `win32`: Fehler in einer Fensterprozedur während `DispatchMessageW`
-    (Stelle der Fensterprozedur, danach wieder richtig beim Aufrufer).
+    (Stelle der Fensterprozedur), danach ein Fehler in einer
+    Laufzeitroutine in derselben Anweisung des Aufrufers (Stelle des
+    Aufrufers).
 - Größe: Test `TestCodeSize` übersetzt `demos/notepad.pas`,
   `demos/fenster.pas` und einige `testdata` für `win32` und vergleicht die
   `.text`-Größe mit `testdata/etappe33/size.golden` (nur kleiner oder
@@ -640,20 +762,24 @@ als Register nutzen). Mögliche nächste Etappe.
 #### Doku
 
 - `docs/abweichungen.md`: Zeile „Laufzeitfehler“ (Stellennummer,
-  Abschnitt `tpwa.pos`, `__rt_pos`), neue Zeile „Optimierungen“
-  (was der Compiler tut, `-noopt`).
-- `README.md` und Hilfe von `pascal` (`cmd/pascal`): `-noopt` neben `-nolines`.
-- `PLAN.md` (Abschnitt `win32` und Laufzeitfehler), `CLAUDE.md`,
+  `tpwa.lines` Version 2, `__rt_pos`, Zeile der Bedingung bei Schleifen),
+  neue Zeile „Optimierungen“ (was der Compiler tut, `-noopt`).
+- `README.md` und Hilfe von `pascal` (`cmd/pascal`): `-noopt` neben
+  `-nolines`; `serve` (`internal/compilereq`) bekommt kein Feld dafür
+  (es kennt auch `nolines` nicht), übersetzt also immer optimiert.
+- `PLAN.md` (Abschnitt `win32` und Laufzeitfehler), `CLAUDE.md`
+  (Pipeline: `Simplify`, `KeepsPos`, `PlacePos`; Laufzeitfehler),
   `CHANGELOG.md` (WASM-Module exportieren `__rt_pos` statt der drei
-  Globalen – betrifft eigene Hosts, die sie lesen), `docs/etappen.md`
-  mit Messwerten vorher/nachher.
+  Globalen, `tpwa.lines` Version 2 – betrifft eigene Hosts, die sie
+  lesen), `docs/etappen.md` mit Messwerten vorher/nachher.
 
 **Fertig, wenn:** alle Tests unter beiden Zielen und unter Windows grün
-sind (auch mit `-noopt` gleich), Fehlermeldungen unverändert stimmen,
-`notepad.exe` mit Fehlerstellen mindestens 25 % weniger `.text` hat als
-heute (37 169 Byte, also höchstens etwa 27 900 Byte) und die Benchmarks
-unter Windows nicht langsamer, die Schleifen-Benchmarks spürbar schneller
-sind.
+sind (auch mit `-noopt` gleich), Fehlermeldungen stimmen (unverändert bis
+auf Schleifenbedingungen), `notepad.exe` mit Fehlerstellen höchstens
+27 900 Byte `.text` hat (heute 37 731, also gut 26 % weniger; grob
+geschätzt: Stellen −6 000 bis −7 000, Sprünge −2 600, `jcc`+`jmp` −500,
+Ergebnisse weiterreichen −1 000, Prolog −900) und die Benchmarks unter
+Windows nicht langsamer, die Schleifen-Benchmarks spürbar schneller sind.
 
 ## Arbeitsregeln für Claude Code
 

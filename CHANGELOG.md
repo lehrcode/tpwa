@@ -29,6 +29,8 @@ Etappe 32: `{$M}` mit einer bis drei Zahlen, `heapmax` ohne feste Grenze.
 - `win32`: Die Reserve für den Heap entsteht beim Start; scheitert sie
   (zu großes `heapmax`), wird sie halbiert, bis sie gelingt, aber nicht
   unter `heapmin`.
+- Der Compiler übersetzt etwa 40 % schneller und braucht knapp halb so
+  viel Speicher: Der Lexer baute für jedes Satzzeichen eine Map neu auf.
 
 ### Behoben
 

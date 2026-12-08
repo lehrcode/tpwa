@@ -181,6 +181,27 @@ func (k Kind) String() string {
 // IsKeyword meldet, ob k ein reserviertes Wort ist.
 func (k Kind) IsKeyword() bool { return k > keywordStart && k < keywordEnd }
 
+// pairSymbols sind die Symbole aus zwei Zeichen. Feste Tabellen statt
+// Map-Literalen in Lexer.next: Ein Literal dort würde bei jedem Token neu
+// aufgebaut.
+var pairSymbols = [...]struct {
+	first, second byte
+	text          string
+	kind          Kind
+}{
+	{':', '=', ":=", Assign}, {'<', '=', "<=", Le}, {'>', '=', ">=", Ge},
+	{'<', '>', "<>", Ne}, {'.', '.', "..", DotDot}, {'(', '.', "(.", LBrack},
+	{'.', ')', ".)", RBrack},
+}
+
+// singleSymbols ordnet den Symbolen aus einem Zeichen ihre Art zu; EOF (0)
+// heißt „kein Symbol“.
+var singleSymbols = [256]Kind{
+	'+': Plus, '-': Minus, '*': Star, '/': Slash, '=': Eq, '<': Lt, '>': Gt,
+	'[': LBrack, ']': RBrack, '.': Dot, ',': Comma, '(': LParen, ')': RParen,
+	':': Colon, ';': Semicolon, '^': Caret, '@': At,
+}
+
 // TP-ANNAHME: Reserviert sind die Wörter, die auch spätere TP-Versionen
 // reservieren (einschließlich inline). absolute, external, forward und
 // interrupt gelten wie ab TP 5 als Standarddirektiven, also normale Bezeichner,

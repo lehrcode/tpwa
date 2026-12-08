@@ -235,20 +235,16 @@ func (l *Lexer) next() (Token, error) {
 		return Token{}, source.Errorf(pos, source.ErrNonASCII, "%q", r)
 	}
 
-	two := string([]byte{c, s.peek(1)})
-	switch two {
-	case ":=", "<=", ">=", "<>", "..", "(.", ".)":
-		s.off += 2
-		tok.Text = two
-		tok.Kind = map[string]Kind{":=": Assign, "<=": Le, ">=": Ge, "<>": Ne, "..": DotDot, "(.": LBrack, ".)": RBrack}[two]
-		return tok, nil
+	next := s.peek(1)
+	for _, p := range pairSymbols {
+		if p.first == c && p.second == next {
+			s.off += 2
+			tok.Kind, tok.Text = p.kind, p.text
+			return tok, nil
+		}
 	}
-	k, ok := map[byte]Kind{
-		'+': Plus, '-': Minus, '*': Star, '/': Slash, '=': Eq, '<': Lt, '>': Gt,
-		'[': LBrack, ']': RBrack, '.': Dot, ',': Comma, '(': LParen, ')': RParen,
-		':': Colon, ';': Semicolon, '^': Caret, '@': At,
-	}[c]
-	if !ok {
+	k := singleSymbols[c]
+	if k == EOF { // EOF (0) steht in der Tabelle für „kein Symbol“
 		// TP-ANNAHME: Ein unzulässiges ASCII-Zeichen ergibt Error 5.
 		return Token{}, source.Errorf(pos, source.ErrSyntax, "invalid character %q", rune(c))
 	}
