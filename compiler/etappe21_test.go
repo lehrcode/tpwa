@@ -77,11 +77,11 @@ end.
 `
 
 // Ein Programm mit allen früheren Anhaltepunkten exportiert nur noch
-// memory, _start, _exit und die Globalen __rt_*.
+// memory, _start, _exit und die Globalen __rt_code und __rt_pos.
 func TestNoSchedulerExports(t *testing.T) {
 	got := modExports(t, compilePascal(t, schedSrc))
 	slices.Sort(got)
-	want := []string{"__rt_code", "__rt_file", "__rt_func", "__rt_line", "_exit", "_start", "memory"}
+	want := []string{"__rt_code", "__rt_pos", "_exit", "_start", "memory"}
 	if !slices.Equal(got, want) {
 		t.Errorf("Exporte %v, want %v", got, want)
 	}

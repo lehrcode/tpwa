@@ -112,7 +112,7 @@ func Load(ctx context.Context, wasm []byte, opts Options) (lib *Library, err err
 	if err := instantiateImports(ctx, rt, compiled, opts.Imports); err != nil {
 		return nil, err
 	}
-	// _initialize selbst aufrufen, damit bei einem Trap darin __rt_* lesbar
+	// _initialize selbst aufrufen, damit bei einem Trap darin __rt_code/__rt_pos lesbar
 	// bleibt und _exit laufen kann.
 	cfg := newModuleConfig(opts)
 	mod, err := rt.InstantiateModule(ctx, compiled, cfg.WithStartFunctions())
@@ -196,7 +196,7 @@ func (l *Library) Memory() Memory {
 }
 
 // Exports liefert die Namen aller exportierten Pascal-Routinen (ohne interne
-// Exporte wie memory, _initialize, _exit oder __rt_*), alphabetisch sortiert.
+// Exporte wie memory, _initialize, _exit, __rt_code oder __rt_pos), alphabetisch sortiert.
 func (l *Library) Exports() []string {
 	return append([]string(nil), l.exports...)
 }

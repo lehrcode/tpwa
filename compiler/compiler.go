@@ -88,6 +88,11 @@ type Options struct {
 	StackSize int
 	// NoLines lässt Zeilentabelle und Name Section weg.
 	NoLines bool
+	// NoOptimize schaltet die Optimierungen ab (Etappe 33), etwa zur
+	// Fehlersuche im Compiler: kein Vereinfachen des Kontrollflusses, eine
+	// Quelltextstelle an jeder Anweisung und nach jedem Aufruf, unter win32
+	// keine kurzen Sprünge und keine besondere Befehlsauswahl.
+	NoOptimize bool
 	// Limits begrenzt Arbeit und Speicher der Übersetzung, etwa für
 	// Quelltexte aus fremder Hand; der Nullwert sind sichere Voreinstellungen.
 	Limits Limits
@@ -271,7 +276,7 @@ func compile(ctx context.Context, mainFile string, opts Options, emit bool) (res
 	if stack == 0 {
 		stack = 1 << 20
 	}
-	irOpts := ir.Options{StackSize: stack, NoLines: opts.NoLines}
+	irOpts := ir.Options{StackSize: stack, NoLines: opts.NoLines, NoOptimize: opts.NoOptimize}
 	if h, ok := lx.HeapMax(); ok {
 		irOpts.HeapMin, irOpts.HeapMax, irOpts.HasHeapMax = lx.HeapMin(), h, true
 	}
@@ -285,11 +290,22 @@ func compile(ctx context.Context, mainFile string, opts Options, emit bool) (res
 	}
 	// Nur erreichbare Routinen ins Modul (docs/etappen.md, Etappe 18)
 	analysis.Prune(m)
+	// Quelltextstellen für Laufzeitfehler (Etappe 33)
+	if !opts.NoLines {
+		ir.PlacePos(m, analysis.KeepsPos(m), !opts.NoOptimize)
+	}
+	// Kontrollfluss aufräumen (Etappe 33), nach PlacePos: Line ist dann nur
+	// noch eine Markierung
+	if !opts.NoOptimize {
+		for _, f := range m.Funcs {
+			ir.Simplify(f)
+		}
+	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	if opts.Target == TargetWin32 {
-		return compileWin32(m, lx.AppType(), opts.NoLines, resources)
+		return compileWin32(m, lx.AppType(), opts, resources)
 	}
 	wasm := codegen.Generate(m, codegen.Options{ForceFrame: opts.forceFrame, NoLines: opts.NoLines})
 	if opts.inspect != nil {
@@ -383,8 +399,8 @@ func targetDefines(t Target) []string {
 // compileWin32 erzeugt aus der IR eine .exe (Etappe 23): x86-Code als
 // obj.File, daraus PE32. appType ist CONSOLE, GUI oder leer ({$APPTYPE});
 // resources kommen nach .rsrc (Etappe 30).
-func compileWin32(m *ir.Module, appType string, noLines bool, resources []pe.Resource) (*Result, error) {
-	f, err := x86.Generate(m, x86.Options{NoLines: noLines})
+func compileWin32(m *ir.Module, appType string, opts Options, resources []pe.Resource) (*Result, error) {
+	f, err := x86.Generate(m, x86.Options{NoLines: opts.NoLines, NoOptimize: opts.NoOptimize})
 	if err != nil {
 		return nil, diagnostic(err)
 	}

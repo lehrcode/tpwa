@@ -201,11 +201,7 @@ func errorExit(ctx context.Context, mod api.Module, wasm []byte, rte *RuntimeErr
 		return rte.Code, rte
 	}
 	for i := 0; i < maxErrorExits; i++ {
-		line := uint64(0)
-		if g := mod.ExportedGlobal("__rt_line"); g != nil {
-			line = g.Get()
-		}
-		_, err := exit.Call(ctx, uint64(uint32(rte.Code)), line)
+		_, err := exit.Call(ctx, uint64(uint32(rte.Code)), errorLine(mod, wasm))
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return 0, ctxErr
 		}

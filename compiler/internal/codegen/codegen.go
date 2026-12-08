@@ -27,13 +27,11 @@ type Options struct {
 const (
 	globalSP   = 0 // Schatten-Stack-Zeiger
 	globalCode = 1 // Nummer des Laufzeitfehlers (0: echter WASM-Trap)
-	globalFile = 2 // Datei der aktuellen Anweisung (Index in tpwa.lines)
-	globalLine = 3 // Zeile der aktuellen Anweisung
-	globalFunc = 4 // Funktionsindex der aktuellen Prozedur
+	globalPos  = 2 // Nummer der vorgemerkten Stelle (tpwa.lines, Etappe 33)
 )
 
 // GlobalExports sind die Namen der exportierten Globalen.
-var GlobalExports = [...]string{"", "__rt_code", "__rt_file", "__rt_line", "__rt_func"}
+var GlobalExports = [...]string{"", "__rt_code", "__rt_pos"}
 
 // Generate erzeugt das Binärmodul.
 //
@@ -95,7 +93,7 @@ func Generate(m *ir.Module, opts Options) []byte {
 	i32 := func(v int64) wasm.Global {
 		return wasm.Global{Type: wasm.I32, Mutable: true, Init: wasm.AppendS32([]byte{wasm.OpI32Const}, int32(v))}
 	}
-	mod.Globals = []wasm.Global{i32(g.stackTop), i32(0), i32(0), i32(0), i32(0)}
+	mod.Globals = []wasm.Global{i32(g.stackTop), i32(0), i32(0)}
 	if len(m.Data) > 0 {
 		mod.Data = []wasm.Data{{Offset: uint32(m.DataBase), Bytes: m.Data}}
 	}
@@ -121,7 +119,7 @@ func Generate(m *ir.Module, opts Options) []byte {
 			Index: uint32(len(mod.Imports) + len(mod.Funcs))})
 		mod.Funcs = append(mod.Funcs, g.exitFunc())
 	}
-	for i := globalCode; i <= globalFunc; i++ {
+	for i := globalCode; i <= globalPos; i++ {
 		mod.Exports = append(mod.Exports, wasm.Export{Name: GlobalExports[i], Kind: wasm.ExportGlobal, Index: uint32(i)})
 	}
 	// Exporte einer Bibliothek (Etappe 31): Pascal-Routinen über eine dünne
@@ -350,10 +348,6 @@ func (g *generator) function(f *ir.Func) *wasm.Func {
 	typ := g.mod.TypeIndex(wasm.FuncType{Params: params, Results: results})
 
 	c := &fg.code
-	if !g.opts.NoLines && !f.RTL {
-		c.I32Const(int32(g.funcIndex[f]))
-		c.Index(wasm.OpGlobalSet, globalFunc)
-	}
 	// Prolog: Frame reservieren (mit Prüfung auf Überlauf), Parameter ablegen
 	if fg.frameSize > 0 {
 		c.Index(wasm.OpGlobalGet, globalSP)
@@ -363,7 +357,7 @@ func (g *generator) function(f *ir.Func) *wasm.Func {
 		c.I32Const(int32(g.stackBase))
 		c.Op(wasm.OpI32LtU)
 		c.Block(wasm.OpIf, wasm.BlockEmpty)
-		fg.trap(ir.Trap{Code: ir.ErrStackOver, Pos: f.Pos, KeepPos: f.RTL})
+		fg.trap(ir.Trap{Code: ir.ErrStackOver, Pos: f.Pos, PosID: f.PosID, KeepPos: f.RTL})
 		c.Op(wasm.OpEnd)
 		c.Index(wasm.OpLocalGet, fg.fp)
 		c.Index(wasm.OpGlobalSet, globalSP)
@@ -415,21 +409,21 @@ func (fg *funcGen) trap(t ir.Trap) {
 		c.I32Const(int32(t.Code))
 	}
 	c.Index(wasm.OpGlobalSet, globalCode)
-	if !fg.g.opts.NoLines && !t.KeepPos {
-		fg.setPos(t.Pos)
+	if !t.KeepPos {
+		fg.setPos(t.PosID)
 	}
 	c.Op(wasm.OpUnreachable)
 }
 
-// setPos merkt Datei, Zeile und Funktion für Laufzeitfehler vor.
-func (fg *funcGen) setPos(pos ir.Pos) {
+// setPos merkt die Stelle Nummer id (Module.Positions) für Laufzeitfehler
+// vor.
+func (fg *funcGen) setPos(id int) {
+	if fg.g.opts.NoLines || id == 0 {
+		return
+	}
 	c := &fg.code
-	c.I32Const(int32(pos.File))
-	c.Index(wasm.OpGlobalSet, globalFile)
-	c.I32Const(int32(pos.Line))
-	c.Index(wasm.OpGlobalSet, globalLine)
-	c.I32Const(int32(fg.g.funcIndex[fg.fn]))
-	c.Index(wasm.OpGlobalSet, globalFunc)
+	c.I32Const(int32(id))
+	c.Index(wasm.OpGlobalSet, globalPos)
 }
 
 // ---------------------------------------------------------------------------
@@ -724,18 +718,12 @@ func (fg *funcGen) instr(in ir.Instr) {
 			c.Op(wasm.OpMemoryGrow, 0)
 		})
 	case ir.Line:
-		if !fg.g.opts.NoLines {
-			c.I32Const(int32(in.Pos.File))
-			c.Index(wasm.OpGlobalSet, globalFile)
-			c.I32Const(int32(in.Pos.Line))
-			c.Index(wasm.OpGlobalSet, globalLine)
-		}
+		// nur Markierung (Etappe 33)
+	case ir.SetPos:
+		fg.setPos(in.ID)
 	case ir.Call:
 		_, hasResult := in.Fn.ResultVT()
 		fg.call(in.Args, in.Dst, func() { c.Index(wasm.OpCall, fg.g.funcIndex[in.Fn]) }, hasResult)
-		if !fg.g.opts.NoLines && !fg.fn.RTL {
-			fg.setPos(in.Pos) // nach der Rückkehr gilt wieder die eigene Stelle
-		}
 	case ir.CallIndirect:
 		typ := fg.g.mod.TypeIndex(wasm.FuncType{Params: valTypes(in.Sig.Params), Results: valTypes(in.Sig.Results)})
 		fg.call(in.Args, in.Dst, func() {
@@ -743,9 +731,6 @@ func (fg *funcGen) instr(in ir.Instr) {
 			c.Index(wasm.OpCallIndirect, typ)
 			c.B = append(c.B, 0) // Tabelle 0
 		}, len(in.Sig.Results) > 0)
-		if !fg.g.opts.NoLines && !fg.fn.RTL {
-			fg.setPos(in.Pos)
-		}
 	case ir.HostCall:
 		fg.call(in.Args, in.Dst, func() {
 			c.Index(wasm.OpCall, fg.g.hostIndex[in.Fn])
@@ -807,12 +792,14 @@ func (g *generator) nameSection() wasm.Custom {
 	return wasm.Custom{Name: "name", Bytes: append(b, names...)}
 }
 
-// linesSection erzeugt tpwa.lines: Version, Dateinamen und je Funktion
-// Index, Anzeigename, Datei und Zeile der Deklaration. Der Runner übersetzt
-// damit die Laufzeitfehler-Globalen in eine Meldung. Eingebettet wird nur der
-// Dateiname ohne Verzeichnis, damit das Modul keine Hostpfade enthält.
+// linesSection erzeugt tpwa.lines (Version 2, Etappe 33): Version,
+// Dateinamen, je Funktion Index, Anzeigename, Datei und Zeile der
+// Deklaration, dann die Stellen (Module.Positions) mit Datei, Zeile und
+// Funktionsindex. Der Runner übersetzt damit das Global __rt_pos in eine
+// Meldung. Eingebettet wird nur der Dateiname ohne Verzeichnis, damit das
+// Modul keine Hostpfade enthält.
 func (g *generator) linesSection() wasm.Custom {
-	b := wasm.AppendU32(nil, 1)
+	b := wasm.AppendU32(nil, 2)
 	b = wasm.AppendU32(b, uint32(len(g.m.Files)))
 	for _, f := range g.m.Files {
 		b = appendName(b, path.Base(f))
@@ -823,6 +810,12 @@ func (g *generator) linesSection() wasm.Custom {
 		b = appendName(b, f.Display)
 		b = wasm.AppendU32(b, uint32(f.Pos.File))
 		b = wasm.AppendU32(b, uint32(f.Pos.Line))
+	}
+	b = wasm.AppendU32(b, uint32(len(g.m.Positions)))
+	for _, p := range g.m.Positions {
+		b = wasm.AppendU32(b, uint32(p.Pos.File))
+		b = wasm.AppendU32(b, uint32(p.Pos.Line))
+		b = wasm.AppendU32(b, g.funcIndex[p.Func])
 	}
 	return wasm.Custom{Name: "tpwa.lines", Bytes: b}
 }

@@ -3606,14 +3606,15 @@ begin
   IsGui := PWord16(Ptr(0, B + USize(PLongInt(Ptr(0, B + $3C))^) + 24 + 68))^ = 2
 end;
 
-{ Laufzeitfehler unter win32 (Etappe 26). Der Codegenerator merkt die
-  Quelltextstelle in _RtFile, _RtLine und _RtFunc vor (wie die Globalen
-  __rt_* unter wasip1) und traegt in _RtNames die Adresse der Namentabelle
-  in .rdata ein: Anzahl Dateien, Anzahl Routinen, dann je ein Zeiger auf den
-  Namen (ShortString). Ein Trap ruft _ErrorTrap; die Meldung gibt die
-  Laufzeit selbst aus. }
+{ Laufzeitfehler unter win32 (Etappe 26, 33). Der Codegenerator merkt die
+  Nummer der Quelltextstelle in _RtPos vor (wie das Global __rt_pos unter
+  wasip1, 0 = keine) und traegt in _RtNames die Adresse der Namentabelle in
+  .rdata ein: Anzahl Dateien, Anzahl Routinen, Anzahl Stellen, Zeiger auf
+  die Stellen (je Datei-Index, Routine ab 1 und Zeile als LongInt), dann je
+  ein Zeiger auf den Namen (ShortString). Ein Trap ruft _ErrorTrap; die
+  Meldung gibt die Laufzeit selbst aus. }
 var
-  _RtFile, _RtLine, _RtFunc: LongInt;
+  _RtPos: LongInt;
   _RtNames: USize = 0;
   ErrLine: LongInt;
   ErrFile, ErrProc, ErrMsg: string;   { global: wenig Stack bei Fehler 202 }
@@ -3636,17 +3637,26 @@ begin
     Exit;
   N := PLongInt(Ptr(0, _RtNames))^ + PLongInt(Ptr(0, _RtNames + 4))^;
   if (I >= 0) and (I < N) then
-    RtName := PShortStr(Ptr(0, PUSize(Ptr(0, _RtNames + 8 + SizeOf(Pointer) * USize(I)))^))^
+    RtName := PShortStr(Ptr(0, PUSize(Ptr(0, _RtNames + 16 + SizeOf(Pointer) * USize(I)))^))^
 end;
 
-{ Fehlerstelle festhalten (Exit-Prozeduren setzen _Rt* weiter) }
+{ Fehlerstelle festhalten (Exit-Prozeduren setzen _RtPos weiter) }
 procedure CatchPos;
+var
+  E: USize;
+  F: LongInt;
 begin
-  ErrLine := _RtLine;
-  ErrFile := RtName(_RtFile);
+  ErrLine := 0;
+  ErrFile := '';
   ErrProc := '';
-  if _RtFunc > 0 then
-    ErrProc := RtName(PLongInt(Ptr(0, _RtNames))^ + _RtFunc - 1)
+  if (_RtNames = 0) or (_RtPos <= 0) or (_RtPos > PLongInt(Ptr(0, _RtNames + 8))^) then
+    Exit;
+  E := PUSize(Ptr(0, _RtNames + 12))^ + 12 * USize(_RtPos - 1);
+  ErrFile := RtName(PLongInt(Ptr(0, E))^);
+  F := PLongInt(Ptr(0, E + 4))^;
+  if F > 0 then
+    ErrProc := RtName(PLongInt(Ptr(0, _RtNames))^ + F - 1);
+  ErrLine := PLongInt(Ptr(0, E + 8))^
 end;
 
 function NoMessageBox: Boolean;
@@ -3749,7 +3759,7 @@ end;
 procedure _ErrorTrap(Code: LongInt);
 begin
   CatchPos;
-  _ErrorExit(Code, _RtLine)
+  _ErrorExit(Code, ErrLine)
 end;
 
 type

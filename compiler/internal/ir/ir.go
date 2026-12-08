@@ -417,11 +417,13 @@ type Grow struct {
 // Pos ist eine Quelltextstelle: Index in Module.Files und Zeile.
 type Pos struct{ File, Line int }
 
-// Line merkt die aktuelle Quelltextstelle für Laufzeitfehler vor.
+// Line markiert den Anfang einer Anweisung (bzw. einer Schleifenbedingung)
+// an der Stelle Pos. Sie erzeugt keinen Code; PlacePos setzt daraus SetPos,
+// wo eine Stelle gebraucht wird (Etappe 33).
 type Line struct{ Pos Pos }
 
 // Call ruft eine Funktion auf; Dst nimmt ein skalares Ergebnis auf. Pos ist
-// die Stelle des Aufrufs; sie wird nach der Rückkehr wieder vorgemerkt.
+// die Stelle des Aufrufs (ohne Optimierung danach wieder vorgemerkt).
 type Call struct {
 	Fn   *Func
 	Args []Expr
@@ -457,13 +459,18 @@ type Host struct {
 	Params       []ValType
 	Result       []ValType
 	Cdecl        bool // win32: der Aufrufer räumt die Argumente ab (Etappe 25)
+	// Quiet: in der System-Unit deklariert; ruft nie in Pascal-Code zurück
+	// und lässt die vorgemerkte Stelle unverändert (Etappe 33).
+	Quiet bool
 }
 
-// HostCall ruft eine importierte Funktion auf.
+// HostCall ruft eine importierte Funktion auf; Pos ist die Stelle des
+// Aufrufs.
 type HostCall struct {
 	Fn   *Host
 	Args []Expr
 	Dst  *Var
+	Pos  Pos
 }
 
 func (s Set) String() string { return fmt.Sprintf("%s := %s", s.Var.Name, s.Val) }
@@ -514,12 +521,13 @@ type Return struct{}
 type Unreachable struct{}
 
 // Trap bricht mit dem Laufzeitfehler Code (oder dem Wert von CodeVar) an
-// der Stelle Pos ab. KeepPos: die vorgemerkte Stelle des Aufrufers behalten
-// (Fehler in der Laufzeit).
+// der Stelle Pos ab (Nummer PosID, von PlacePos vergeben). KeepPos: die
+// vorgemerkte Stelle des Aufrufers behalten (Fehler in der Laufzeit).
 type Trap struct {
 	Code    int
 	CodeVar *Var
 	Pos     Pos
+	PosID   int
 	KeepPos bool
 }
 
@@ -552,9 +560,12 @@ func (b *Block) Succs() []*Block {
 // Func ist eine übersetzte Prozedur, Funktion oder das Hauptprogramm.
 type Func struct {
 	Name string
-	// Display ist der Name in Laufzeitfehlermeldungen; Pos die Deklaration.
+	// Display ist der Name in Laufzeitfehlermeldungen; Pos die Deklaration,
+	// PosID ihre Nummer in Module.Positions (für Fehler 202 im Prolog;
+	// 0 bei Routinen der Laufzeit).
 	Display string
 	Pos     Pos
+	PosID   int
 	Proc    *types.Proc // nil beim Hauptprogramm
 	// Parent ist die umschließende Funktion bei verschachtelten Prozeduren.
 	// Dann ist StaticLink der versteckte erste Parameter: die Frame-Adresse
@@ -678,11 +689,15 @@ type Module struct {
 	// Export _exit. nil ohne System-Unit.
 	ErrorExit *Func
 	// Nur win32 (Etappe 26): ErrorTrap (rtl: _ErrorTrap(Code)) meldet einen
-	// Laufzeitfehler an der vorgemerkten Stelle; RtFile, RtLine und RtFunc
-	// nehmen die Stelle auf (wie die Globalen __rt_* unter wasip1), RtNames
-	// die Adresse der Namentabelle des Codegenerators.
-	ErrorTrap                       *Func
-	RtFile, RtLine, RtFunc, RtNames *Var
+	// Laufzeitfehler an der vorgemerkten Stelle; RtPos nimmt die
+	// Stellennummer auf (wie das Global __rt_pos unter wasip1, Etappe 33),
+	// RtNames die Adresse der Namentabelle des Codegenerators.
+	ErrorTrap      *Func
+	RtPos, RtNames *Var
+	// Positions ist die Stellentabelle (Etappe 33): Nummer i+1 ist
+	// Positions[i]; PosID legt Einträge an.
+	Positions []PosEntry
+	posIndex  map[posKey]int
 	// Table ist die Funktionstabelle für prozedurale Typen: Table[i] hat den
 	// Index i+1, Index 0 ist nil. Ein Eintrag mit Host ist der Import selbst
 	// (external-Routine) und steht nicht in Funcs.

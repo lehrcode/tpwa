@@ -1,0 +1,13 @@
+1..10: 55
+10 downto 1: 9217
+leer: 0 5
+genau einmal 1
+Grenze geändert: 6 10
+2 3 4 
+alte Grenze: 5
+Byte bis 255: 6 255
+LongWord bis High: 6
+Int64: 0
+abcde
+-3 -4 -5 
+2147483646 2147483647 

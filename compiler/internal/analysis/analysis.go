@@ -57,3 +57,53 @@ func Prune(m *ir.Module) {
 	}
 	m.Funcs = out
 }
+
+// KeepsPos bestimmt die Laufzeitroutinen, deren Aufruf die vorgemerkte
+// Quelltextstelle unverändert lässt (Etappe 33): Laufzeitroutinen
+// (Func.RTL, alle eingebetteten Units), die selbst keine Stelle setzen und
+// auch über das, was sie aufrufen, nie in Pascal-Code außerhalb der
+// Laufzeit gelangen. Ausgeschlossen
+// sind Routinen mit indirekten Aufrufen (prozedurale Werte, virtuelle
+// Methoden, Exit-Prozeduren), mit external-Routinen außerhalb der
+// System-Unit (Host.Quiet ist false, etwa Rückrufe über DispatchMessageW)
+// und die Einträge der Funktionstabelle für external-Routinen. Danach muss
+// der Aufrufer seine Stelle nicht neu setzen.
+func KeepsPos(m *ir.Module) func(*ir.Func) bool {
+	keeps := map[*ir.Func]bool{}
+	for _, f := range m.Funcs {
+		if f.RTL && f.Host == nil {
+			keeps[f] = true
+		}
+	}
+	// größter Fixpunkt: so lange streichen, bis sich nichts mehr ändert
+	for changed := true; changed; {
+		changed = false
+		for _, f := range m.Funcs {
+			if keeps[f] && !bodyKeepsPos(f, keeps) {
+				keeps[f] = false
+				changed = true
+			}
+		}
+	}
+	return func(f *ir.Func) bool { return keeps[f] }
+}
+
+func bodyKeepsPos(f *ir.Func, keeps map[*ir.Func]bool) bool {
+	for _, b := range f.Blocks {
+		for _, in := range b.Instrs {
+			switch in := in.(type) {
+			case ir.Call:
+				if !keeps[in.Fn] {
+					return false
+				}
+			case ir.CallIndirect:
+				return false
+			case ir.HostCall:
+				if !in.Fn.Quiet {
+					return false
+				}
+			}
+		}
+	}
+	return true
+}

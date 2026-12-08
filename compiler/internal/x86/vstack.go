@@ -423,12 +423,23 @@ func (g *gen) operand(v *val, mask uint8) (imm int32, isImm bool, m Mem, isMem b
 // Anweisung).
 func (g *gen) live() bool {
 	for _, w := range g.regs {
-		if w != nil {
+		if w != nil && !g.isPending(w) {
 			return true
 		}
 	}
 	for _, w := range g.xregs {
 		if w != nil {
+			return true
+		}
+	}
+	return false
+}
+
+// isPending meldet, ob w ein weitergereichtes Aufrufergebnis ist, das der
+// nächste Befehl liest (forward.go).
+func (g *gen) isPending(w *val) bool {
+	for _, p := range g.pending {
+		if p == w {
 			return true
 		}
 	}

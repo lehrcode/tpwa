@@ -11,12 +11,15 @@ func (g *gen) instr(in ir.Instr) {
 	a := &g.a
 	switch in := in.(type) {
 	case ir.Line:
-		if !g.opts.NoLines {
-			g.setLine(in.Pos)
-		}
+		// nur Markierung (Etappe 33)
+	case ir.SetPos:
+		g.setPos(in.ID)
 	case ir.Set:
 		g.storeVar(in.Var, g.eval(in.Val))
 	case ir.Store:
+		if g.rmwStore(in) {
+			return
+		}
 		v := g.eval(in.Val)
 		pin(v)
 		m, base := g.addrMem(in.Addr, in.Off)
@@ -43,7 +46,15 @@ func (g *gen) instr(in ir.Instr) {
 		n, v, dst := g.eval(in.N), g.eval(in.Val), g.eval(in.Dst)
 		g.fix(n, ECX)
 		pin(n)
-		g.fix(v, EAX)
+		if v.loc == lConst && v.c == 0 && !g.opts.NoOptimize {
+			// xor statt mov eax,0; die Flags sind hier frei (Etappe 33)
+			g.evict(EAX)
+			a.AluRR(XOR, EAX, EAX)
+			v.loc, v.r = lReg, EAX
+			g.own(EAX, v)
+		} else {
+			g.fix(v, EAX)
+		}
 		pin(v)
 		g.fix(dst, EDI)
 		a.RepStosb()
@@ -57,7 +68,6 @@ func (g *gen) instr(in ir.Instr) {
 		n := g.pushArgs(in.Args)
 		a.Call(g.funcs[in.Fn])
 		g.cleanup(in.Fn.Conv == types.ConvCdecl, n)
-		g.afterCall(in.Pos)
 		vt, ok := in.Fn.ResultVT()
 		g.result(in.Dst, vt, ok)
 	case ir.HostCall:
@@ -79,7 +89,6 @@ func (g *gen) instr(in ir.Instr) {
 		}
 		g.release(t)
 		g.cleanup(in.Sig.Cdecl, n)
-		g.afterCall(in.Pos)
 		var vt ir.ValType
 		if len(in.Sig.Results) == 1 {
 			vt = in.Sig.Results[0]
@@ -127,15 +136,6 @@ func (g *gen) branch(cond ir.Expr, then, els Label, thenNext, elseNext bool) {
 	default:
 		a.Jcc(c, then)
 		a.Jmp(els)
-	}
-}
-
-// afterCall merkt nach der Rückkehr wieder die eigene Stelle vor (nicht in
-// Routinen der Laufzeit, wie unter wasip1). Das Ergebnis in eax/edx/ST0
-// bleibt dabei unberührt.
-func (g *gen) afterCall(pos ir.Pos) {
-	if !g.fn.RTL {
-		g.setPos(pos)
 	}
 }
 
@@ -250,9 +250,9 @@ func (g *gen) result(dst *ir.Var, vt ir.ValType, ok bool) {
 		v.loc, v.r, v.hi = lReg, EAX, EDX
 		g.own(EAX, v)
 		g.own(EDX, v)
-		g.storeVar(dst, v)
+		g.storeResult(dst, v)
 	default:
-		g.storeVar(dst, g.regVal(EAX))
+		g.storeResult(dst, g.regVal(EAX))
 	}
 }
 
@@ -286,4 +286,143 @@ func (g *gen) setOp(in ir.SetOp) {
 		unpin(v)
 		g.release(v)
 	}
+}
+
+// storeResult speichert das Ergebnis eines Aufrufs oder lässt es für den
+// nächsten Befehl im Register (forward.go).
+func (g *gen) storeResult(dst *ir.Var, v *val) {
+	if g.fr.forward[dst] {
+		g.pending[dst] = v
+		return
+	}
+	g.storeVar(dst, v)
+}
+
+// ---------------------------------------------------------------------------
+// Rechnen im Speicher (Etappe 33)
+
+// rmwOperand erkennt x op e (bzw. e op x bei vertauschbarem op) mit op aus
+// + - and or xor, wobei isX den Ausdruck x erkennt; geliefert wird e.
+func rmwOperand(val ir.Expr, isX func(ir.Expr) bool) (Alu, ir.Expr, bool) {
+	b, ok := val.(ir.Bin)
+	if !ok {
+		return 0, nil, false
+	}
+	alu, ok := aluOps[b.Op]
+	if !ok {
+		return 0, nil, false
+	}
+	switch {
+	case isX(b.X):
+		return alu, b.Y, true
+	case commutative(b.Op) && isX(b.Y):
+		return alu, b.X, true
+	}
+	return 0, nil, false
+}
+
+// stripNarrow entfernt das Kürzen auf die Speicherbreite size (and 255,
+// Ext8 bzw. and $FFFF, Ext16): Das Speichern behält ohnehin nur diese Bits.
+func stripNarrow(e ir.Expr, size int) ir.Expr {
+	switch e := e.(type) {
+	case ir.Bin:
+		if c, ok := e.Y.(ir.IntConst); ok && e.Op == ir.AndI &&
+			(size == 1 && c.V == 0xFF || size == 2 && c.V == 0xFFFF) {
+			return e.X
+		}
+	case ir.Un:
+		if size == 1 && e.Op == ir.Ext8 || size == 2 && e.Op == ir.Ext16 {
+			return e.X
+		}
+	}
+	return e
+}
+
+// memSize ist die Breite eines ganzzahligen Speichertyps bis 32 Bit (sonst 0).
+func memSize(mt ir.MemType) int {
+	switch mt {
+	case ir.MemI8, ir.MemU8:
+		return 1
+	case ir.MemI16, ir.MemU16:
+		return 2
+	case ir.MemI32:
+		return 4
+	}
+	return 0
+}
+
+// rmwStore übersetzt [a] := [a] op e (gleiche Adresse, gleiche Breite) als
+// op [a], e; die Adresse wird nur einmal berechnet. Die unteren Bits sind
+// dieselben wie beim Speichern des 32-Bit-Ergebnisses; [a] wird wie bisher
+// erst nach e gelesen.
+//
+// Für einfache Variablen (Set, etwa Schleifenzähler) gibt es das bewusst
+// nicht: Sie werden meist gleich wieder geladen, und CPUs mit Memory
+// Renaming (AMD Zen 2) reichen mov [x],r → mov r,[x] ohne Wartezeit weiter,
+// add [x],r aber nicht; eine Zählschleife wurde damit um 10 % langsamer
+// (Etappe 33, testdata/bench).
+func (g *gen) rmwStore(in ir.Store) bool {
+	size := memSize(in.Mem)
+	if g.opts.NoOptimize || size == 0 || in.Val.VT() != ir.I32 {
+		return false
+	}
+	alu, e, ok := rmwOperand(stripNarrow(in.Val, size), func(x ir.Expr) bool {
+		ld, ok := x.(ir.Load)
+		return ok && ld.Off == in.Off && memSize(ld.Mem) == size && sameAddr(ld.Addr, in.Addr)
+	})
+	if !ok {
+		return false
+	}
+	y := g.eval(e)
+	pin(y)
+	m, base := g.addrMem(in.Addr, in.Off)
+	unpin(y)
+	pin(base)
+	g.aluMem(alu, m, size, y)
+	unpin(base)
+	g.release(base)
+	return true
+}
+
+// sameAddr meldet, ob zwei Adressausdrücke ohne Speicherzugriff denselben
+// Wert haben (Konstanten, Variablen, Adressen, Rechnung daraus).
+func sameAddr(x, y ir.Expr) bool {
+	switch x := x.(type) {
+	case ir.IntConst:
+		y, ok := y.(ir.IntConst)
+		return ok && x == y
+	case ir.Get:
+		y, ok := y.(ir.Get)
+		return ok && x.Var == y.Var
+	case ir.Addr:
+		y, ok := y.(ir.Addr)
+		return ok && x == y
+	case ir.Bin:
+		y, ok := y.(ir.Bin)
+		return ok && x.Op == y.Op && sameAddr(x.X, y.X) && sameAddr(x.Y, y.Y)
+	}
+	return false
+}
+
+// aluMem rechnet op [m], y mit size Byte und verbraucht y; ±1 als inc/dec.
+func (g *gen) aluMem(alu Alu, m Mem, size int, y *val) {
+	a := &g.a
+	if y.loc == lConst {
+		c := int32(y.c)
+		switch {
+		case alu == ADD && c == 1, alu == SUB && c == -1:
+			a.IncM(m, size, false)
+		case alu == ADD && c == -1, alu == SUB && c == 1:
+			a.IncM(m, size, true)
+		default:
+			a.AluMI(alu, m, c, size)
+		}
+	} else {
+		mask := maskAll
+		if size == 1 {
+			mask = maskByte
+		}
+		a.AluMR(alu, m, g.toReg(y, mask), size)
+	}
+	g.release(y)
 }

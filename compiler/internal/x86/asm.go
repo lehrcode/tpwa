@@ -30,11 +30,14 @@ var regNames = [...]string{"eax", "ecx", "edx", "ebx", "esp", "ebp", "esi", "edi
 func (r Reg) String() string { return regNames[r] }
 
 // Mem ist ein Speicheroperand [Base+Disp] oder, ohne Base, [Disp] (absolute
-// Adresse). Mit Sym ist Disp relativ zu einem Symbol, das erst das
+// Adresse), mit Scale ≠ 0 zusätzlich Index*Scale (SIB, Etappe 33; Index
+// nicht ESP). Mit Sym ist Disp relativ zu einem Symbol, das erst das
 // Dateiformat auflöst (Relocation, z. B. Konstanten in .rdata).
 type Mem struct {
 	Base    Reg
 	HasBase bool
+	Index   Reg
+	Scale   uint8 // 0 (kein Index), 1, 2, 4 oder 8
 	Disp    int32
 	Sym     string
 }
@@ -47,6 +50,15 @@ func Abs(addr int32) Mem { return Mem{Disp: addr} }
 
 // SymAt ist [sym+disp].
 func SymAt(sym string, disp int32) Mem { return Mem{Disp: disp, Sym: sym} }
+
+// WithIndex liefert den Operanden mit Index r*scale (1, 2, 4 oder 8).
+func (m Mem) WithIndex(r Reg, scale uint8) Mem {
+	if r == ESP || scale == 0 || scale&(scale-1) != 0 || scale > 8 {
+		panic("x86: ungültiger Index")
+	}
+	m.Index, m.Scale = r, scale
+	return m
+}
 
 // Off liefert den Operanden um d Byte verschoben.
 func (m Mem) Off(d int32) Mem { m.Disp += d; return m }
@@ -132,11 +144,50 @@ type fixup struct {
 const TextSym = "$text"
 
 // Asm sammelt Maschinencode.
+//
+// Mit Relax (Etappe 33) bekommen Jmp und Jcc einen 8-Bit-Abstand, wo er
+// reicht, und Finish entfernt den nicht gebrauchten Teil reservierter
+// Bereiche (Reserve/Keep); dabei verschiebt sich der Code. Alles, was auf
+// eine Stelle im Code zeigt, muss deshalb über Marken, Fixups oder
+// Relocations laufen; Byte-Positionen aus len(B) gelten nur bis Finish.
 type Asm struct {
 	B      []byte
 	Relocs []Reloc
 	labels []int // Offset je Marke, -1 solange offen
 	fixups []fixup
+	// Relax: kurze Sprünge und Kürzen reservierter Bereiche in Finish
+	Relax    bool
+	jumps    []jumpSite
+	reserves []reserved
+}
+
+// jumpSite ist ein Sprung, dessen Länge erst Finish festlegt.
+type jumpSite struct {
+	at    int  // Anfang des Befehls (lange Form im Puffer)
+	cond  Cond // Bedingung bei Jcc
+	isJcc bool
+	label Label
+	long  bool
+}
+
+func (j *jumpSite) oldLen() int {
+	if j.isJcc {
+		return 6
+	}
+	return 5
+}
+
+func (j *jumpSite) newLen() int {
+	if j.long {
+		return j.oldLen()
+	}
+	return 2
+}
+
+// reserved ist ein Bereich, von dem Finish nur die ersten keep Bytes
+// behält.
+type reserved struct {
+	at, n, keep int
 }
 
 // NewLabel legt eine noch offene Marke an.
@@ -156,8 +207,35 @@ func (a *Asm) Bind(l Label) {
 // Offset liefert die Stelle einer gesetzten Marke.
 func (a *Asm) Offset(l Label) int { return a.labels[l] }
 
-// Finish setzt die Abstände aller Sprünge auf Marken ein.
+// Reserve hält n Bytes frei (mit nop gefüllt) und liefert ihre Nummer für
+// Keep und ReserveAt. Ohne Relax bleiben alle n Bytes stehen.
+func (a *Asm) Reserve(n int) int {
+	a.reserves = append(a.reserves, reserved{at: len(a.B), n: n, keep: n})
+	for i := 0; i < n; i++ {
+		a.B = append(a.B, 0x90)
+	}
+	return len(a.reserves) - 1
+}
+
+// ReserveAt liefert die Stelle des reservierten Bereichs r (bis Finish).
+func (a *Asm) ReserveAt(r int) int { return a.reserves[r].at }
+
+// Keep legt fest, dass von Bereich r nur die ersten k Bytes bleiben (mit
+// Relax; sonst bleibt der Rest als nop stehen).
+func (a *Asm) Keep(r, k int) {
+	if a.Relax {
+		a.reserves[r].keep = k
+	}
+}
+
+// Finish setzt die Abstände aller Sprünge auf Marken ein; mit Relax wählt
+// es zuvor die kürzesten Sprünge und kürzt reservierte Bereiche.
 func (a *Asm) Finish() error {
+	if a.Relax {
+		if err := a.relax(); err != nil {
+			return err
+		}
+	}
 	for _, f := range a.fixups {
 		to := a.labels[f.label]
 		if to < 0 {
@@ -185,8 +263,16 @@ func fitsInt8(v int32) bool { return v >= -128 && v <= 127 }
 // reg ist das Registerfeld bzw. /digit. Es liefert die Stelle eines
 // 32-Bit-Displacements (für Relocations) oder -1.
 func (a *Asm) modrm(reg byte, m Mem) int {
+	var ss byte
+	if m.Scale != 0 {
+		ss = map[uint8]byte{1: 0, 2: 1, 4: 2, 8: 3}[m.Scale]
+	}
 	if !m.HasBase {
-		a.byte1(0x05 | reg<<3) // mod 00, rm 101: [disp32]
+		if m.Scale != 0 {
+			a.byte1(0x04|reg<<3, ss<<6|byte(m.Index)<<3|5) // [index*s+disp32]
+		} else {
+			a.byte1(0x05 | reg<<3) // mod 00, rm 101: [disp32]
+		}
 		at := len(a.B)
 		a.imm32(m.Disp)
 		a.symReloc(at, m)
@@ -204,9 +290,13 @@ func (a *Asm) modrm(reg byte, m Mem) int {
 	default:
 		mod = 2
 	}
-	a.byte1(mod<<6 | reg<<3 | base)
-	if m.Base == ESP {
-		a.byte1(0x24) // SIB: Basis ESP, kein Index
+	switch {
+	case m.Scale != 0:
+		a.byte1(mod<<6|reg<<3|4, ss<<6|byte(m.Index)<<3|base)
+	case m.Base == ESP:
+		a.byte1(mod<<6|reg<<3|base, 0x24) // SIB: Basis ESP, kein Index
+	default:
+		a.byte1(mod<<6 | reg<<3 | base)
 	}
 	switch mod {
 	case 1:
@@ -360,6 +450,66 @@ func (a *Asm) AluRI(op Alu, r Reg, v int32) {
 	a.imm32(v)
 }
 
+// AluMI ist op [m], imm mit size Byte (1, 2 oder 4); imm8 mit Vorzeichen,
+// wo es passt.
+func (a *Asm) AluMI(op Alu, m Mem, v int32, size int) {
+	switch size {
+	case 1:
+		a.byte1(0x80)
+		a.modrm(byte(op), m)
+		a.byte1(byte(v))
+		return
+	case 2:
+		a.byte1(0x66)
+		v = int32(int16(v))
+	}
+	if fitsInt8(v) {
+		a.byte1(0x83)
+		a.modrm(byte(op), m)
+		a.byte1(byte(int8(v)))
+		return
+	}
+	a.byte1(0x81)
+	a.modrm(byte(op), m)
+	if size == 2 {
+		a.imm16(uint16(v))
+	} else {
+		a.imm32(v)
+	}
+}
+
+// AluMR ist op [m], r mit size Byte (1: r ist AL bis BL).
+func (a *Asm) AluMR(op Alu, m Mem, r Reg, size int) {
+	switch size {
+	case 1:
+		a.byte1(byte(op) << 3)
+		a.modrm(byte(r), m)
+		return
+	case 2:
+		a.byte1(0x66)
+	}
+	a.byte1(byte(op)<<3 | 0x01)
+	a.modrm(byte(r), m)
+}
+
+// IncM ist inc [m] (dec mit dec) mit size Byte.
+func (a *Asm) IncM(m Mem, size int, dec bool) {
+	d := byte(0)
+	if dec {
+		d = 1
+	}
+	switch size {
+	case 1:
+		a.byte1(0xFE)
+		a.modrm(d, m)
+		return
+	case 2:
+		a.byte1(0x66)
+	}
+	a.byte1(0xFF)
+	a.modrm(d, m)
+}
+
 // Imul ist imul dst, src.
 func (a *Asm) Imul(dst, src Reg) { a.byte1(0x0F, 0xAF); a.modrmReg(byte(dst), byte(src)) }
 
@@ -458,11 +608,27 @@ func (a *Asm) rel32(l Label) {
 	a.imm32(0)
 }
 
-// Jmp ist jmp rel32 zur Marke.
-func (a *Asm) Jmp(l Label) { a.byte1(0xE9); a.rel32(l) }
+// Jmp ist jmp zur Marke (rel32, mit Relax wenn möglich rel8).
+func (a *Asm) Jmp(l Label) {
+	if a.Relax {
+		a.jumps = append(a.jumps, jumpSite{at: len(a.B), label: l})
+		a.byte1(0xE9, 0, 0, 0, 0)
+		return
+	}
+	a.byte1(0xE9)
+	a.rel32(l)
+}
 
-// Jcc ist jcc rel32 zur Marke.
-func (a *Asm) Jcc(c Cond, l Label) { a.byte1(0x0F, 0x80+byte(c)); a.rel32(l) }
+// Jcc ist jcc zur Marke (rel32, mit Relax wenn möglich rel8).
+func (a *Asm) Jcc(c Cond, l Label) {
+	if a.Relax {
+		a.jumps = append(a.jumps, jumpSite{at: len(a.B), cond: c, isJcc: true, label: l})
+		a.byte1(0x0F, 0x80+byte(c), 0, 0, 0, 0)
+		return
+	}
+	a.byte1(0x0F, 0x80+byte(c))
+	a.rel32(l)
+}
 
 // Call ist call rel32 zur Marke.
 func (a *Asm) Call(l Label) { a.byte1(0xE8); a.rel32(l) }

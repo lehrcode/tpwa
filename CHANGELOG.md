@@ -13,8 +13,27 @@ ausdrücklich genannt. Einzelheiten zu jeder Änderung stehen in
 ## [Unreleased]
 
 Etappe 32: `{$M}` mit einer bis drei Zahlen, `heapmax` ohne feste Grenze.
+Etappe 33: Erste Optimierungen – Fehlerstellen, Sprünge, Befehlsauswahl `win32`.
+
+### Hinzugefügt
+
+- `pascal build -noopt` bzw. `compiler.Options.NoOptimize` schaltet die
+  Optimierungen zur Fehlersuche im Compiler ab.
 
 ### Geändert
+
+- Kleinerer Code: Fehlerstellen werden nur noch vor Befehlen vorgemerkt, die
+  abbrechen können, als eine Nummer statt Datei, Zeile und Routine; der
+  Kontrollfluss wird aufgeräumt. Unter `win32` zusätzlich kurze Sprünge,
+  Prolog ohne Füllung, bessere Blockreihenfolge und Befehlsauswahl
+  (`demos/notepad.pas`: `.text` 37 731 → 24 000 Byte; WASM-Module etwa 17 %
+  kleiner).
+- **Inkompatibel:** WASM-Module exportieren `__rt_pos` statt `__rt_file`,
+  `__rt_line` und `__rt_func`; `tpwa.lines` hat Version 2 mit einer Tabelle
+  der Stellen. Betrifft nur eigene Hosts, die diese Werte lesen; `runner`
+  versteht beide Fassungen.
+- Ein Laufzeitfehler in der Bedingung von `while` oder `until` nennt die
+  Zeile der Bedingung statt der zuletzt ausgeführten Anweisung des Rumpfs.
 
 - **Inkompatibel:** `{$M stack,heapmax}` mit zwei Zahlen setzt jetzt Stack
   und `heapmax` (wie Free Pascal); bis 0.10.0 war die zweite Zahl
@@ -35,6 +54,9 @@ Etappe 32: `{$M}` mit einer bis drei Zahlen, `heapmax` ohne feste Grenze.
 ### Behoben
 
 - `win32`: Eine gescheiterte Heap-Reserve hinterließ `_HeapBase` = 0.
+- Nach dem Aufruf einer `external`-Routine, die in Pascal-Code zurückruft
+  (z. B. `DispatchMessageW` → Fensterprozedur), nannte ein folgender
+  Laufzeitfehler die Stelle in der Rückrufroutine.
 
 ## [0.10.0] - 2026-12-06
 

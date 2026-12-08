@@ -24,6 +24,14 @@ Pascal-Testprogramme für den Test-Harness (`harness_test.go` im Wurzelverzeichn
   Dateizugriffe. Eigene `external`-Routinen bekommen ihre Test-Importe
   (Module `test` und `gojs`) von `internal/wasmtest.Imports`.
 
+Ohne `*.out` und damit kein Testfall sind die Laufzeitmessungen in
+`bench/` (Etappe 33, von Hand gemessen, Ergebnisse in `docs/etappen.md`).
+`TestCodeSize` (`codesize_test.go`) vergleicht die Größe von `.text` einiger
+Programme unter `win32` mit `etappe33/size.golden`; größer ist ein Fehler,
+`go test . -run TestCodeSize -update` schreibt die Datei neu.
+`TestProgramsNoOpt` und `TestProgramsWin32NoOpt` laufen wie `TestPrograms`
+bzw. `TestProgramsWin32`, aber ohne Optimierungen (`NoOptimize`).
+
 `TestProgramsWin32` (`win32_test.go`) übersetzt alle Programme mit `*.out`
 für das Ziel `win32`, startet die `.exe` direkt (Windows, WSL) oder mit Wine
 und erwartet dieselbe `*.out` (mit `name.in` auf stdin); ohne beides wird er

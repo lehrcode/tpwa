@@ -43,7 +43,13 @@ const pfade = "Pfade unter win32 nativ statt im virtuellen Wurzelverzeichnis (Te
 // und Exit-Code mit derselben *.out wie unter wasip1. Gestartet wird direkt
 // (Windows, WSL mit Interop), sonst mit Wine; ohne beides wird der Test
 // übersprungen.
-func TestProgramsWin32(t *testing.T) {
+func TestProgramsWin32(t *testing.T) { testProgramsWin32(t, false) }
+
+// TestProgramsWin32NoOpt ist TestProgramsWin32 ohne Optimierungen
+// (Etappe 33): Die Ausgaben müssen dieselben sein.
+func TestProgramsWin32NoOpt(t *testing.T) { testProgramsWin32(t, true) }
+
+func testProgramsWin32(t *testing.T, noOpt bool) {
 	run := exeRunner(t)
 	fsys := os.DirFS("testdata")
 	cases, err := harness{fsys: fsys, win32: true}.cases()
@@ -66,7 +72,7 @@ func TestProgramsWin32(t *testing.T) {
 			case win32Skip[base] != "":
 				t.Skip(win32Skip[base])
 			}
-			res, err := compiler.Compile(t.Context(), c, compiler.Options{Target: compiler.TargetWin32, FS: fsys})
+			res, err := compiler.Compile(t.Context(), c, compiler.Options{Target: compiler.TargetWin32, FS: fsys, NoOptimize: noOpt})
 			if err != nil {
 				t.Fatal(err)
 			}

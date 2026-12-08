@@ -149,6 +149,25 @@ func TestEncode(t *testing.T) {
 		{"mov word ptr [eax+2], 1000", func(a *Asm) { a.StoreI16(At(EAX, 2), 1000) }, "66c74002e803"},
 		{"fstp st(0)", func(a *Asm) { a.FstpST0() }, "ddd8"},
 		{"setp al", func(a *Asm) { a.Setcc(CondP, EAX) }, "0f9ac0"},
+		// Etappe 33: Index (SIB), test, shl, lea mit Faktor, Rechnen im Speicher
+		{"mov eax, [ecx+eax*4-4]", func(a *Asm) { a.Load(EAX, At(ECX, -4).WithIndex(EAX, 4)) }, "8b4481fc"},
+		{"mov [ebx*8+0x401000], eax", func(a *Asm) { a.Store(Abs(0x401000).WithIndex(EBX, 8), EAX) }, "8904dd00104000"},
+		{"mov eax, [edx+esi*2+0x200]", func(a *Asm) { a.Load(EAX, At(EDX, 0x200).WithIndex(ESI, 2)) }, "8b847200020000"},
+		{"lea eax, [eax+eax*2]", func(a *Asm) { a.Lea(EAX, At(EAX, 0).WithIndex(EAX, 2)) }, "8d0440"},
+		{"lea ecx, [ebp+esi*1+0]", func(a *Asm) { a.Lea(ECX, At(EBP, 0).WithIndex(ESI, 1)) }, "8d4c3500"},
+		{"test eax, eax", func(a *Asm) { a.Test(EAX, EAX) }, "85c0"},
+		{"shl ecx, 3", func(a *Asm) { a.ShiftRI(SHL, ECX, 3) }, "c1e103"},
+		{"add dword ptr [ebp-8], 1", func(a *Asm) { a.AluMI(ADD, At(EBP, -8), 1, 4) }, "8345f801"},
+		{"and dword ptr [ebp-8], 0x100", func(a *Asm) { a.AluMI(AND, At(EBP, -8), 0x100, 4) }, "8165f800010000"},
+		{"add word ptr [ebp-8], 1000", func(a *Asm) { a.AluMI(ADD, At(EBP, -8), 1000, 2) }, "668145f8e803"},
+		{"or word ptr [ecx], 0xffff", func(a *Asm) { a.AluMI(OR, At(ECX, 0), 0xFFFF, 2) }, "668309ff"},
+		{"add byte ptr [eax], 200", func(a *Asm) { a.AluMI(ADD, At(EAX, 0), 200, 1) }, "8000c8"},
+		{"sub [ebp-4], ecx", func(a *Asm) { a.AluMR(SUB, At(EBP, -4), ECX, 4) }, "294dfc"},
+		{"xor [ebx+2], ax", func(a *Asm) { a.AluMR(XOR, At(EBX, 2), EAX, 2) }, "66314302"},
+		{"add [ecx], dl", func(a *Asm) { a.AluMR(ADD, At(ECX, 0), EDX, 1) }, "0011"},
+		{"inc dword ptr [0x401000]", func(a *Asm) { a.IncM(Abs(0x401000), 4, false) }, "ff0500104000"},
+		{"dec byte ptr [ebp-1]", func(a *Asm) { a.IncM(At(EBP, -1), 1, true) }, "fe4dff"},
+		{"dec word ptr [eax]", func(a *Asm) { a.IncM(At(EAX, 0), 2, true) }, "66ff08"},
 	}
 	for _, c := range cases {
 		var a Asm
@@ -226,6 +245,133 @@ func TestRelocs(t *testing.T) {
 	for i, r := range wantRel {
 		if a.Relocs[i] != r {
 			t.Errorf("Reloc %d: %+v, want %+v", i, a.Relocs[i], r)
+		}
+	}
+}
+
+// Mit Relax werden Sprünge kurz, wo der Abstand in 8 Bit passt (Etappe 33).
+func TestRelax(t *testing.T) {
+	a := Asm{Relax: true}
+	start, end := a.NewLabel(), a.NewLabel()
+	a.Bind(start)
+	a.Jcc(CondE, end) // 74 rel8
+	a.Call(start)     // E8 rel32 bleibt
+	a.Jmp(start)      // EB rel8
+	a.Bind(end)
+	a.Ret(0)
+	if err := a.Finish(); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := hex.EncodeToString(a.B), "7407"+"e8f9ffffff"+"ebf7"+"c3"; got != want {
+		t.Errorf("%s, want %s", got, want)
+	}
+}
+
+func nops(a *Asm, n int) {
+	for i := 0; i < n; i++ {
+		a.byte1(0x90)
+	}
+}
+
+// Grenzen des 8-Bit-Abstands: +127 und −128 sind kurz, eins weiter lang.
+func TestRelaxBounds(t *testing.T) {
+	for _, tt := range []struct {
+		n        int
+		backward bool
+		want     string // die ersten Bytes (vorwärts) bzw. die letzten
+	}{
+		{127, false, "eb7f"},
+		{128, false, "e980000000"},
+		{126, true, "eb80"},
+		{127, true, "e97cffffff"},
+	} {
+		a := Asm{Relax: true}
+		l := a.NewLabel()
+		if tt.backward {
+			a.Bind(l)
+			nops(&a, tt.n)
+			a.Jmp(l)
+		} else {
+			a.Jmp(l)
+			nops(&a, tt.n)
+			a.Bind(l)
+		}
+		if err := a.Finish(); err != nil {
+			t.Fatal(err)
+		}
+		var got string
+		if tt.backward {
+			got = hex.EncodeToString(a.B[tt.n:])
+		} else {
+			got = hex.EncodeToString(a.B[:len(tt.want)/2])
+		}
+		if got != tt.want {
+			t.Errorf("%d %v: %s, want %s", tt.n, tt.backward, got, tt.want)
+		}
+	}
+}
+
+// Ein langer Sprung verschiebt das Ziel eines anderen aus der Reichweite.
+func TestRelaxChain(t *testing.T) {
+	a := Asm{Relax: true}
+	la, lb := a.NewLabel(), a.NewLabel()
+	a.Jmp(la)
+	nops(&a, 123)
+	a.Jmp(lb) // 200 Byte weit: lang
+	a.Bind(la)
+	nops(&a, 200)
+	a.Bind(lb)
+	if err := a.Finish(); err != nil {
+		t.Fatal(err)
+	}
+	// la liegt bei 5+123+5 = 133, Abstand ab Ende des ersten Sprungs 128
+	if got := hex.EncodeToString(a.B[:5]); got != "e980000000" {
+		t.Errorf("erster Sprung %s", got)
+	}
+	if got := hex.EncodeToString(a.B[128:133]); got != "e9c8000000" {
+		t.Errorf("zweiter Sprung %s", got)
+	}
+	if len(a.B) != 333 {
+		t.Errorf("Länge %d", len(a.B))
+	}
+}
+
+// Gekürzte reservierte Bereiche verschieben Marken, Adressen von Marken und
+// Relocations; ohne Relax bleibt alles stehen.
+func TestReserve(t *testing.T) {
+	for _, relax := range []bool{true, false} {
+		a := Asm{Relax: relax}
+		l, back := a.NewLabel(), a.NewLabel()
+		a.Bind(back)
+		a.MovRLabel(ECX, l) // B9 imm32, Relocation bei 1
+		r := a.Reserve(6)
+		copy(a.B[a.ReserveAt(r):], []byte{0x83, 0xEC, 0x10})
+		a.Keep(r, 3)
+		empty := a.Reserve(5)
+		a.Keep(empty, 0)
+		a.Bind(l)
+		a.PushLabel(l) // 68 imm32
+		a.CallSym("x")
+		a.Jmp(back)
+		if err := a.Finish(); err != nil {
+			t.Fatal(err)
+		}
+		want := "b908000000" + "83ec10" + "6808000000" + "ff1500000000" + "ebeb"
+		wantRel := []Reloc{{1, Abs32, TextSym}, {9, Abs32, TextSym}, {15, Abs32, "x"}}
+		if !relax {
+			want = "b910000000" + "83ec10909090" + "9090909090" + "6810000000" + "ff1500000000" + "e9e0ffffff"
+			wantRel = []Reloc{{1, Abs32, TextSym}, {17, Abs32, TextSym}, {23, Abs32, "x"}}
+		}
+		if got := hex.EncodeToString(a.B); got != want {
+			t.Errorf("Relax %v: %s, want %s", relax, got, want)
+		}
+		if len(a.Relocs) != len(wantRel) {
+			t.Fatalf("Relax %v: Relocs %v", relax, a.Relocs)
+		}
+		for i, r := range wantRel {
+			if a.Relocs[i] != r {
+				t.Errorf("Relax %v: Reloc %d %+v, want %+v", relax, i, a.Relocs[i], r)
+			}
 		}
 	}
 }

@@ -113,9 +113,10 @@ Eine übersetzte Bibliothek exportiert:
   Unit-Initialisierung sowie `begin … end.` aus, leert `Output` und kehrt
   zurück (kein `proc_exit`). Der Host muss `_initialize` genau einmal vor dem
   ersten Export-Aufruf ausführen.
-- `_exit` und `__rt_code`, `__rt_file`, `__rt_line`, `__rt_func` (plus Custom
-  Section `tpwa.lines`, sofern ohne `-nolines` übersetzt): Fehlerprotokoll für
-  den Go-Runner.
+- `_exit` und `__rt_code`, `__rt_pos` (plus Custom Section `tpwa.lines`,
+  sofern ohne `-nolines` übersetzt): Fehlerprotokoll für den Go-Runner (bis
+  0.10.0 `__rt_file`, `__rt_line`, `__rt_func`; seit Etappe 33 eine
+  Stellennummer in die Tabelle von `tpwa.lines`).
 - Alle Exporte aus den `exports`-Abschnitten.
 
 Jede exportierte Pascal-Routine läuft über eine dünne Export-Hülle (bei

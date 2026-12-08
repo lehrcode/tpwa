@@ -25,6 +25,8 @@ type Options struct {
 	DataBase int64
 	// NoLines lässt die Vormerkung der Quelltextstellen weg (-nolines).
 	NoLines bool
+	// NoOptimize: keine Optimierungen im Lowering (Etappe 33, -noopt).
+	NoOptimize bool
 	// Win32: Ziel win32 (Etappe 25). Importe kommen aus DLLs (ohne Endung
 	// wird .dll angehängt, wasi_snapshot_preview1 ist Error 902), und
 	// Aufrufe von Routinen mit stdcall/cdecl übergeben Single und Comp im
@@ -148,8 +150,9 @@ func Lower(prog *ast.Program, system *ast.Unit, info *check.Info, opts Options) 
 	}
 	var bodies []*ast.ProcDecl
 	var inits []*Func
-	for _, u := range units {
+	for i, u := range units {
 		l.rtlMode = u.RTL
+		l.systemMode = system != nil && i == 0
 		l.declare(u.Intf, nil, u.Name)
 		l.declare(u.Impl, nil, u.Name)
 		bodies = append(bodies, procDecls(u.AST.Impl)...)
@@ -160,7 +163,7 @@ func Lower(prog *ast.Program, system *ast.Unit, info *check.Info, opts Options) 
 			inits = append(inits, f)
 		}
 	}
-	l.rtlMode = false
+	l.rtlMode, l.systemMode = false, false
 	l.declare(info.Root, nil, "")
 	bodies = append(bodies, procDecls(prog.Block.Decls)...)
 	l.pending[main] = bodyJob{f: main, stmts: prog.Block.Body.Stmts}
@@ -177,7 +180,7 @@ func Lower(prog *ast.Program, system *ast.Unit, info *check.Info, opts Options) 
 		if l.opts.Win32 {
 			// Laufzeitfehler unter win32 (Etappe 26)
 			l.m.ErrorTrap = l.rtl("_ErrorTrap")
-			l.m.RtFile, l.m.RtLine, l.m.RtFunc = l.rtlVar("_RtFile"), l.rtlVar("_RtLine"), l.rtlVar("_RtFunc")
+			l.m.RtPos = l.rtlVar("_RtPos")
 			l.m.RtNames = l.rtlVar("_RtNames")
 		}
 	}
@@ -253,6 +256,8 @@ type lowerer struct {
 	hosts   map[string]*Host      // Importe nach Modul + "\x00" + Name
 	externs map[*types.Proc]*Host // external-Routinen
 	rtlMode bool                  // es werden Routinen einer Laufzeit-Unit angelegt
+	// systemMode: es werden Routinen der System-Unit angelegt (Etappe 33)
+	systemMode bool
 	// table: Index der Routinen in der Funktionstabelle (ab 1);
 	// tableProcs in Reihenfolge der Indizes.
 	table      map[*types.Proc]int32
@@ -1090,9 +1095,7 @@ func (s *fnState) stmt(st ast.Stmt) {
 	if _, isCompound := st.(*ast.CompoundStmt); !isCompound {
 		s.at = s.l.pos(st.Pos())
 		s.io = ioChecks(st)
-		if !s.l.opts.NoLines && !s.rtl {
-			s.emit(Line{Pos: s.at})
-		}
+		s.mark()
 	}
 	switch st := st.(type) {
 	case *ast.EmptyStmt:
@@ -1127,8 +1130,11 @@ func (s *fnState) stmt(st ast.Stmt) {
 		s.cur = join
 	case *ast.WhileStmt:
 		head, body, exit := s.fn.NewBlock(), s.fn.NewBlock(), s.fn.NewBlock()
+		at := s.at
 		s.jump(head)
 		s.cur = head
+		s.at = at
+		s.mark() // Fehler in der Bedingung: Zeile des while (Etappe 33)
 		s.cond(st.Cond, body, exit)
 		s.cur = body
 		s.loop(exit, head, func() { s.stmt(st.Body) })
@@ -1145,6 +1151,9 @@ func (s *fnState) stmt(st ast.Stmt) {
 		})
 		s.jump(test)
 		s.cur = test
+		// Fehler in der Bedingung: ihre Zeile (Etappe 33), wie TP
+		s.at = s.l.pos(st.Cond.Pos())
+		s.mark()
 		s.cond(st.Cond, exit, body)
 		s.cur = exit
 	case *ast.ForStmt:
@@ -1165,6 +1174,14 @@ func (s *fnState) stmt(st ast.Stmt) {
 		s.jump(s.labelBlock(st.Label))
 	default:
 		panic("ir: unbekannte Anweisung")
+	}
+}
+
+// mark markiert den Anfang einer Anweisung oder Schleifenbedingung an der
+// Stelle s.at (ir.Line; außer in der Laufzeit und mit -nolines).
+func (s *fnState) mark() {
+	if !s.l.opts.NoLines && !s.rtl {
+		s.emit(Line{Pos: s.at})
 	}
 }
 
@@ -1278,12 +1295,14 @@ func (s *fnState) directVar(e ast.Expr) (*Var, bool) {
 }
 
 func (s *fnState) forStmt(st *ast.ForStmt) {
+	at := s.at
 	v := s.variable(s.l.info.Uses[st.Var].(*types.Var), st.Var.Pos())
-	from := s.temp(v.Type)
-	s.emit(Set{Var: from, Val: s.value(st.From, v.Type)})
-	end := s.temp(v.Type)
-	s.emit(Set{Var: end, Val: s.value(st.To, v.Type)})
-	s.emit(Set{Var: v, Val: Get{Var: from}})
+	// Anfangswert und Grenze in dieser Reihenfolge auswerten, dann zuweisen
+	// (for I := 1 to I + 5 sieht das alte I). Konstanten brauchen keine
+	// Hilfsvariable (Etappe 33).
+	from := s.forBound(s.value(st.From, v.Type), v.Type)
+	end := s.forBound(s.value(st.To, v.Type), v.Type)
+	s.emit(Set{Var: v, Val: from})
 	body, incr, step, exit := s.fn.NewBlock(), s.fn.NewBlock(), s.fn.NewBlock(), s.fn.NewBlock()
 	cmp, inc, eq := LeI, AddI, EqI
 	if st.Down {
@@ -1301,20 +1320,35 @@ func (s *fnState) forStmt(st *ast.ForStmt) {
 		}
 		inc, eq, one = Long(inc), EqL, Int64Const{V: 1}
 	}
-	s.branch(Bin{Op: cmp, X: Get{Var: from}, Y: Get{Var: end}}, body, exit)
+	s.branch(Bin{Op: cmp, X: from, Y: end}, body, exit)
 	s.cur = body
 	s.loop(exit, incr, func() { s.stmt(st.Body) })
 	s.jump(incr)
 	s.cur = incr
-	s.branch(Bin{Op: eq, X: Get{Var: v}, Y: Get{Var: end}}, exit, step)
+	s.at = at
+	s.mark()
+	s.branch(Bin{Op: eq, X: Get{Var: v}, Y: end}, exit, step)
 	s.cur = step
 	s.emit(Set{Var: v, Val: Bin{Op: inc, X: Get{Var: v}, Y: one}})
 	s.jump(body)
 	s.cur = exit
 }
 
+// forBound liefert Anfangswert oder Grenze einer for-Schleife: Konstanten
+// direkt (außer mit NoOptimize), sonst einmal ausgewertet in einer
+// Hilfsvariable.
+func (s *fnState) forBound(e Expr, t types.Type) Expr {
+	if !s.l.opts.NoOptimize && isConst(e) {
+		return e
+	}
+	tmp := s.temp(t)
+	s.emit(Set{Var: tmp, Val: e})
+	return Get{Var: tmp}
+}
+
 // forIn läuft über Array-Elemente, String-Zeichen oder Mengenelemente.
 func (s *fnState) forIn(st *ast.ForInStmt) {
+	at := s.at
 	v := s.variable(s.l.info.Uses[st.Var].(*types.Var), st.Var.Pos())
 	coll := s.typeOf(st.In)
 	idx := s.temp(types.LongInt)
@@ -1367,6 +1401,8 @@ func (s *fnState) forIn(st *ast.ForInStmt) {
 	head, body, next, exit := s.fn.NewBlock(), s.fn.NewBlock(), s.fn.NewBlock(), s.fn.NewBlock()
 	s.jump(head)
 	s.cur = head
+	s.at = at
+	s.mark() // das Element wird vor dem Rumpf geladen (Etappe 33)
 	s.branch(Bin{Op: LeI, X: Get{Var: idx}, Y: Get{Var: end}}, body, exit)
 	s.cur = body
 	if skip != nil {
@@ -1556,6 +1592,8 @@ func (l *lowerer) externHost(p *types.Proc) *Host {
 	h, ok := l.hosts[key]
 	if !ok {
 		h = &Host{Module: mod, Name: p.External.Name, Cdecl: p.Sig.Conv == types.ConvCdecl}
+		// TP-ANNAHME: Die external-Routinen der System-Unit (WASI,
+		// kernel32.dll) rufen nie in Pascal-Code zurück (Etappe 33).
 		for _, prm := range p.Sig.Params {
 			h.Params = append(h.Params, l.boundaryVT(prm.Type, prm.Mode))
 		}
@@ -1563,6 +1601,9 @@ func (l *lowerer) externHost(p *types.Proc) *Host {
 			h.Result = []ValType{l.boundaryVT(p.Sig.Result, types.ByValue)}
 		}
 		l.hosts[key] = h
+	}
+	if l.systemMode {
+		h.Quiet = true
 	}
 	l.externs[p] = h
 	return h
@@ -1624,7 +1665,7 @@ func (s *fnState) emitHostCall(p *types.Proc, h *Host, args []ast.Expr, dst *Var
 	for i, prm := range p.Sig.Params {
 		in = append(in, toBoundary(s.arg(args[i], prm.Mode, prm.Type), h.Params[i]))
 	}
-	s.emit(HostCall{Fn: h, Args: in, Dst: dst})
+	s.emit(HostCall{Fn: h, Args: in, Dst: dst, Pos: s.at})
 	s.normalizeBool(p.Sig, dst)
 }
 

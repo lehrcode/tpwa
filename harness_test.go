@@ -49,6 +49,28 @@ func TestPrograms(t *testing.T) {
 	}
 }
 
+// TestProgramsNoOpt führt die Testprogramme wie TestPrograms aus, aber ohne
+// Optimierungen (Etappe 33): Die Ausgaben müssen dieselben sein.
+func TestProgramsNoOpt(t *testing.T) {
+	noOpt := func(ctx context.Context, f string, o compiler.Options) (*compiler.Result, error) {
+		o.NoOptimize = true
+		return compiler.Compile(ctx, f, o)
+	}
+	h := harness{fsys: os.DirFS("testdata"), dir: "testdata", compile: noOpt}
+	cases, err := h.cases()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range cases {
+		t.Run(strings.TrimSuffix(c, ".pas"), func(t *testing.T) {
+			t.Parallel()
+			if err := h.check(t.Context(), c, t.TempDir()); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+}
+
 // compileFunc hat die Signatur von compiler.Compile; Tests des Harness
 // setzen eine Attrappe ein.
 type compileFunc func(ctx context.Context, mainFile string, opts compiler.Options) (*compiler.Result, error)

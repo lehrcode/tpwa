@@ -1,10 +1,12 @@
 package x86
 
 import (
+	"cmp"
 	"encoding/binary"
 	"fmt"
 	"math"
 	"path"
+	"slices"
 
 	"github.com/lehrcode/tpwa/compiler/internal/ir"
 	"github.com/lehrcode/tpwa/compiler/internal/obj"
@@ -33,19 +35,20 @@ import (
 //     Importe darin zeigen auf eine Sprungstelle jmp [IAT].
 //   - Die Frame-Adresse einer Funktion (für Static Links und
 //     ir.FrameBase) ist ihr ebp.
-//   - Laufzeitfehler (Etappe 26): ir.Line und die Rückkehr aus Aufrufen
-//     schreiben Datei, Zeile und Routine in die Variablen _RtFile, _RtLine
-//     und _RtFunc der Laufzeit (wie __rt_* unter wasip1); ir.Trap ruft
-//     _ErrorTrap(Fehlernummer), das wie _exit unter wasip1 die
-//     Exit-Prozeduren ausführt und die Meldung ausgibt. Die Namen der
-//     Dateien und Routinen stehen in einer Tabelle in .rdata, deren
-//     Adresse in _RtNames.
+//   - Laufzeitfehler (Etappe 26, 33): ir.SetPos schreibt die Stellennummer
+//     in die Variable _RtPos der Laufzeit (wie __rt_pos unter wasip1);
+//     ir.Trap ruft _ErrorTrap(Fehlernummer), das wie _exit unter wasip1 die
+//     Exit-Prozeduren ausführt und die Meldung ausgibt. Stellen- und
+//     Namentabelle stehen in .rdata, ihre Adresse in _RtNames.
 
 // Options steuert die Codegenerierung.
 type Options struct {
 	// NoLines lässt das Vormerken der Quelltextstellen und die Namentabelle
 	// weg (-nolines); Laufzeitfehler melden dann nur die Nummer.
 	NoLines bool
+	// NoOptimize: keine kurzen Sprünge, keine besondere Befehlsauswahl
+	// (Etappe 33, -noopt).
+	NoOptimize bool
 }
 
 // Generate übersetzt das Modul in ein obj.File mit den Abschnitten .data
@@ -53,10 +56,10 @@ type Options struct {
 // .rdata (Konstanten). Was der Codegenerator nicht kann, ergibt Error 902
 // an der betroffenen Routine.
 func Generate(m *ir.Module, opts Options) (f *obj.File, err error) {
-	g := &gen{m: m, opts: opts, file: &obj.File{}, funcs: map[*ir.Func]Label{}, layouts: map[*ir.Func]*frame{},
+	g := &gen{a: Asm{Relax: !opts.NoOptimize}, m: m, opts: opts, file: &obj.File{}, funcs: map[*ir.Func]Label{}, layouts: map[*ir.Func]*frame{},
 		thunks: map[*ir.Host]Label{}, helpers: map[string]Label{}, poolIdx: map[string]int32{},
 		funcID: map[*ir.Func]int32{}}
-	if m.RtLine == nil {
+	if m.RtPos == nil {
 		g.opts.NoLines = true // ohne Laufzeit keine Stellen
 	}
 	// Grenze des Stacks (4 Byte hinter dem BSS, setzt das Hauptprogramm)
@@ -115,15 +118,18 @@ type gen struct {
 	dataRefs   []dataRef
 
 	// Funktion in Arbeit
-	fn     *ir.Func
-	fr     *frame
-	regs   [8]*val
-	xregs  [8]*val
-	saved  uint8 // benutzte Register aus maskSaved
-	slots  map[int32][]int32
-	traps  map[int]Label
-	ret    Label
-	nextID int
+	fn        *ir.Func
+	fr        *frame
+	regs      [8]*val
+	xregs     [8]*val
+	saved     uint8 // benutzte Register aus maskSaved
+	slots     map[int32][]int32
+	traps     map[trapKey]Label
+	trapOrder []trapKey
+	// weitergereichte Aufrufergebnisse bis zum Lesen (forward.go)
+	pending map[*ir.Var]*val
+	ret     Label
+	nextID  int
 }
 
 // dataRef ist ein prozeduraler Wert im Datensegment.
@@ -137,7 +143,8 @@ type frame struct {
 	off      map[*ir.Var]int32
 	argOff   map[*ir.Var]int32 // Parameter, die der Prolog umwandelt
 	conv     []*ir.Var
-	size     int32 // Bytes unterhalb von ebp (wächst beim Auslagern)
+	forward  map[*ir.Var]bool // Aufrufergebnisse im Register (forward.go)
+	size     int32            // Bytes unterhalb von ebp (wächst beim Auslagern)
 	argBytes int32
 }
 
@@ -184,6 +191,9 @@ func (g *gen) layout(fn *ir.Func) *frame {
 		size = alignUp(size+n, al)
 		fr.off[v] = int32(-size)
 	}
+	if !g.opts.NoOptimize {
+		fr.forward = forwardTemps(fn)
+	}
 	vars := fn.Vars
 	if fn.Result != nil && fn.Result.Owner == nil && fn.Result.Storage != ir.Indirect {
 		vars = append(vars[:len(vars):len(vars)], fn.Result) // Ergebnis einer Hüllfunktion
@@ -200,7 +210,7 @@ func (g *gen) layout(fn *ir.Func) *frame {
 			} else {
 				fr.off[v] = fr.argOff[v]
 			}
-		case v.Storage == ir.Global:
+		case v.Storage == ir.Global, fr.forward[v]:
 		default:
 			local(v)
 		}
@@ -291,7 +301,9 @@ func (g *gen) function(fn *ir.Func) {
 	g.regs, g.xregs = [8]*val{}, [8]*val{}
 	g.saved = 0
 	g.slots = map[int32][]int32{}
-	g.traps = map[int]Label{}
+	g.traps = map[trapKey]Label{}
+	g.pending = map[*ir.Var]*val{}
+	g.trapOrder = nil
 	g.ret = g.a.NewLabel()
 	a := &g.a
 
@@ -302,43 +314,40 @@ func (g *gen) function(fn *ir.Func) {
 	a.MovRR(EBP, ESP)
 	// Stapelüberlauf wie unter wasip1 vor dem Anlegen des Frames prüfen
 	// (Fehler 202 an der Deklaration); das Hauptprogramm setzt die Grenze.
+	// Die reservierten Bereiche füllt das Ende von function(); mit
+	// Optimierung bleibt davon nur das Nötige (Etappe 33).
 	var overflow Label
-	checkAt := -1
+	checkRes := -1
 	if fn == g.m.Main {
 		a.Lea(EAX, At(EBP, -int32(g.m.StackSize)+stackMargin(g.m.StackSize)))
 		a.Store(Abs(g.stackLimit), EAX)
 	} else {
-		a.Lea(EAX, At(ESP, -0x7FFFFFF0)) // Abstand wird eingetragen
-		checkAt = len(a.B) - 4
+		checkRes = a.Reserve(7) // lea eax, [esp-Frame]
 		a.AluRM(CMP, EAX, Abs(g.stackLimit))
 		overflow = a.NewLabel()
 		a.Jcc(CondB, overflow)
 	}
-	subAt := len(a.B)
-	a.byte1(0x81, 0xEC, 0, 0, 0, 0) // sub esp, imm32
-	probeAt := len(a.B)
-	a.Nop5()
+	subRes := a.Reserve(6)   // sub esp, Frame
+	probeRes := a.Reserve(5) // jmp zur Prüfung der Stackseiten
 	afterProbe := a.NewLabel()
 	a.Bind(afterProbe)
-	saveAt := len(a.B)
-	a.byte1(0x90, 0x90, 0x90) // push ebx/esi/edi
+	saveRes := a.Reserve(3) // push ebx/esi/edi
 	for _, v := range g.fr.conv {
 		x := g.memVal(ir.F64, At(EBP, g.fr.argOff[v]), ir.MemF64)
 		g.storeTo(v.Mem, At(EBP, g.fr.off[v]), x)
 	}
-	if !g.opts.NoLines && !fn.RTL {
-		a.StoreI(Abs(int32(g.m.RtFunc.Offset)), g.funcID[fn])
-	}
 
-	// Blöcke in der Reihenfolge der IR, nur erreichbare
-	reach := reachable(fn)
+	// Blöcke, nur erreichbare; mit Optimierung gehen Abbrüche ohne eigenen
+	// Code an gemeinsame Stellen am Ende (sharedTrap)
 	labels := map[*ir.Block]Label{}
 	var order []*ir.Block
-	for _, b := range fn.Blocks {
-		if reach[b] {
-			labels[b] = a.NewLabel()
-			order = append(order, b)
+	for _, b := range blockOrder(fn, !g.opts.NoOptimize) {
+		if l, ok := g.sharedTrap(b); ok {
+			labels[b] = l
+			continue
 		}
+		labels[b] = a.NewLabel()
+		order = append(order, b)
 	}
 	for i, b := range order {
 		a.Bind(labels[b])
@@ -351,6 +360,9 @@ func (g *gen) function(fn *ir.Func) {
 			next = order[i+1]
 		}
 		g.term(b.Term, labels, next)
+		if len(g.pending) > 0 {
+			panic(fmt.Sprintf("x86: weitergereichtes Ergebnis in %s nicht gelesen", fn.Name))
+		}
 		g.checkFree(b.Term)
 	}
 
@@ -377,31 +389,52 @@ func (g *gen) function(fn *ir.Func) {
 		a.Ret(uint16(g.fr.argBytes))
 	}
 
-	if checkAt >= 0 {
-		binary.LittleEndian.PutUint32(a.B[checkAt:], uint32(-(size + 4*int32(len(pushes)))))
+	if checkRes >= 0 {
+		d := -(size + 4*int32(len(pushes)))
+		long := binary.LittleEndian.AppendUint32([]byte{0x8D, 0x84, 0x24}, uint32(d))
+		short := long
+		if d >= -128 {
+			short = []byte{0x8D, 0x44, 0x24, byte(int8(d))}
+		}
+		g.fillReserve(checkRes, long, short)
 		a.Bind(overflow)
 		// Exit-Prozeduren und Meldung laufen im Rest des Stacks ohne
 		// weitere Prüfung (unter wasip1 wird der Schatten-Stack frei)
 		a.StoreI(Abs(g.stackLimit), 0)
 		if !fn.RTL {
-			g.setPos(fn.Pos)
+			g.setPos(fn.PosID)
 		}
 		g.exitWith(202)
 	}
 
 	// Laufzeitfehler außerhalb der Reihe
-	for _, code := range sortedKeys(g.traps) {
-		a.Bind(g.traps[code])
-		g.exitWith(code)
+	// nach Fehlernummer und Stelle, wie bis Etappe 32 nach Nummer
+	slices.SortFunc(g.trapOrder, func(x, y trapKey) int {
+		return cmp.Or(cmp.Compare(x.code, y.code), cmp.Compare(x.pos, y.pos))
+	})
+	for _, k := range g.trapOrder {
+		a.Bind(g.traps[k])
+		g.setPos(k.pos)
+		g.exitWith(k.code)
 	}
 
 	// Prolog eintragen
-	binary.LittleEndian.PutUint32(a.B[subAt+2:], uint32(size))
-	if size >= 4096 {
+	long := binary.LittleEndian.AppendUint32([]byte{0x81, 0xEC}, uint32(size))
+	short := long
+	switch {
+	case size == 0:
+		short = nil
+	case size <= 127:
+		short = []byte{0x83, 0xEC, byte(size)}
+	}
+	g.fillReserve(subRes, long, short)
+	if size < 4096 {
+		g.fillReserve(probeRes, []byte{0x0F, 0x1F, 0x44, 0x00, 0x00}, nil) // nop
+	} else {
 		// große Frames: jede Seite der Reihe nach berühren, damit die
 		// Schutzseite des Stacks mitwächst
 		probe := a.NewLabel()
-		a.PatchJmp(probeAt, probe)
+		a.PatchJmp(a.ReserveAt(probeRes), probe)
 		a.Bind(probe)
 		loop := a.NewLabel()
 		a.MovRR(EAX, EBP)
@@ -412,9 +445,24 @@ func (g *gen) function(fn *ir.Func) {
 		a.TestMR(At(EAX, 0), EAX)
 		a.Jmp(loop)
 	}
+	save := []byte{0x90, 0x90, 0x90}
 	for i, r := range pushes {
-		a.B[saveAt+i] = 0x50 + byte(r)
+		save[i] = 0x50 + byte(r)
 	}
+	g.fillReserve(saveRes, save, save[:len(pushes)])
+}
+
+// fillReserve schreibt in den reservierten Bereich r die lange Form (ohne
+// Optimierung, wie bis Etappe 32) oder die kurze, von der Finish den Rest
+// entfernt.
+func (g *gen) fillReserve(r int, long, short []byte) {
+	at := g.a.ReserveAt(r)
+	if g.a.Relax {
+		copy(g.a.B[at:], short)
+		g.a.Keep(r, len(short))
+		return
+	}
+	copy(g.a.B[at:], long)
 }
 
 // checkFree prüft, dass nach einer Anweisung kein Wert mehr ein Register
@@ -429,19 +477,6 @@ func (g *gen) checkFree(what any) {
 // für Exit-Prozeduren und die Meldung (bei kleinen Stacks ein Viertel).
 func stackMargin(size int64) int32 {
 	return int32(min(size/4, 64<<10))
-}
-
-func sortedKeys(m map[int]Label) []int {
-	keys := make([]int, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	for i := 1; i < len(keys); i++ {
-		for j := i; j > 0 && keys[j] < keys[j-1]; j-- {
-			keys[j], keys[j-1] = keys[j-1], keys[j]
-		}
-	}
-	return keys
 }
 
 func reachable(fn *ir.Func) map[*ir.Block]bool {
@@ -463,12 +498,153 @@ func reachable(fn *ir.Func) map[*ir.Block]bool {
 // trap liefert die Marke einer Stelle, die mit dem Laufzeitfehler code
 // abbricht (am Ende der Funktion).
 func (g *gen) trap(code int) Label {
-	l, ok := g.traps[code]
+	return g.trapAt(trapKey{code: code})
+}
+
+// trapKey ist ein Abbruch am Ende der Funktion: Stelle (0: keine setzen)
+// und Laufzeitfehler.
+type trapKey struct{ pos, code int }
+
+func (g *gen) trapAt(k trapKey) Label {
+	l, ok := g.traps[k]
 	if !ok {
 		l = g.a.NewLabel()
-		g.traps[code] = l
+		g.traps[k] = l
+		g.trapOrder = append(g.trapOrder, k)
 	}
 	return l
+}
+
+// sharedTrap liefert für einen Block, der nur mit einem festen
+// Laufzeitfehler abbricht, die gemeinsame Stelle am Ende der Funktion (nur
+// mit Optimierung, Etappe 33).
+func (g *gen) sharedTrap(b *ir.Block) (Label, bool) {
+	t, ok := b.Term.(ir.Trap)
+	if g.opts.NoOptimize || !ok || t.CodeVar != nil || !onlyMarks(b) {
+		return 0, false
+	}
+	k := trapKey{code: t.Code}
+	if !t.KeepPos && !g.opts.NoLines {
+		k.pos = t.PosID
+	}
+	return g.trapAt(k), true
+}
+
+// loopDepth zählt je Block die Schleifen, in denen er liegt: Rückwärtskanten
+// aus einer Tiefensuche, je Kante die Blöcke, die den Ursprung erreichen,
+// ohne über den Kopf zu gehen (natürliche Schleife).
+func loopDepth(fn *ir.Func) map[*ir.Block]int {
+	const onStack, done = 1, 2
+	state := map[*ir.Block]int{}
+	preds := map[*ir.Block][]*ir.Block{}
+	type edge struct{ latch, head *ir.Block }
+	var back []edge
+	var visit func(b *ir.Block)
+	visit = func(b *ir.Block) {
+		state[b] = onStack
+		for _, s := range b.Succs() {
+			preds[s] = append(preds[s], b)
+			switch state[s] {
+			case onStack:
+				back = append(back, edge{b, s})
+			case 0:
+				visit(s)
+			}
+		}
+		state[b] = done
+	}
+	visit(fn.Entry)
+	depth := map[*ir.Block]int{}
+	for _, e := range back {
+		body := map[*ir.Block]bool{e.head: true}
+		work := []*ir.Block{e.latch}
+		for len(work) > 0 {
+			b := work[len(work)-1]
+			work = work[:len(work)-1]
+			if body[b] {
+				continue
+			}
+			body[b] = true
+			work = append(work, preds[b]...)
+		}
+		for b := range body {
+			depth[b]++
+		}
+	}
+	return depth
+}
+
+// onlyMarks meldet, ob b außer Markierungen (Line) keine Befehle hat.
+func onlyMarks(b *ir.Block) bool {
+	for _, in := range b.Instrs {
+		if _, ok := in.(ir.Line); !ok {
+			return false
+		}
+	}
+	return true
+}
+
+// blockOrder legt die Reihenfolge der erreichbaren Blöcke fest. Ohne
+// Optimierung ist es die der IR; mit Optimierung folgt auf jeden Block
+// möglichst ein noch nicht platzierter Nachfolger, damit der Sprung dorthin
+// entfällt (Etappe 33). Bei Branch zuerst einer, der in der Schleife bleibt
+// (größere Schleifentiefe: das Weiterzählen von for vor dem Ausgang), dann
+// einer, der nicht abbricht, dann Then. Blöcke, die nur abbrechen, kommen
+// ans Ende.
+func blockOrder(fn *ir.Func, optimize bool) []*ir.Block {
+	reach := reachable(fn)
+	var order []*ir.Block
+	if !optimize {
+		for _, b := range fn.Blocks {
+			if reach[b] {
+				order = append(order, b)
+			}
+		}
+		return order
+	}
+	cold := func(b *ir.Block) bool {
+		switch b.Term.(type) {
+		case ir.Trap, ir.Unreachable:
+			return onlyMarks(b)
+		}
+		return false
+	}
+	depth := loopDepth(fn)
+	placed := map[*ir.Block]bool{}
+	free := func(b *ir.Block) bool { return reach[b] && !placed[b] }
+	next := 0 // nächster Kandidat in IR-Reihenfolge
+	for b := fn.Entry; b != nil; {
+		placed[b] = true
+		order = append(order, b)
+		var succ *ir.Block
+		switch t := b.Term.(type) {
+		case ir.Jump:
+			if free(t.To) {
+				succ = t.To
+			}
+		case ir.Branch:
+			for _, c := range []*ir.Block{t.Then, t.Else} {
+				if free(c) && !cold(c) && (succ == nil || depth[c] > depth[succ]) {
+					succ = c
+				}
+			}
+		}
+		if succ == nil {
+			for ; next < len(fn.Blocks); next++ {
+				if c := fn.Blocks[next]; free(c) && !cold(c) {
+					succ = c
+					break
+				}
+			}
+		}
+		b = succ
+	}
+	for _, b := range fn.Blocks {
+		if free(b) {
+			order = append(order, b)
+		}
+	}
+	return order
 }
 
 // exitWith meldet den Laufzeitfehler code an der vorgemerkten Stelle über
@@ -489,18 +665,12 @@ func (g *gen) callTrap() {
 	g.a.Ud2()
 }
 
-// setPos merkt Datei, Zeile und Routine der Stelle pos vor.
-func (g *gen) setPos(pos ir.Pos) {
-	if g.opts.NoLines {
+// setPos merkt die Stelle Nummer id (Module.Positions) vor.
+func (g *gen) setPos(id int) {
+	if g.opts.NoLines || id == 0 {
 		return
 	}
-	g.setLine(pos)
-	g.a.StoreI(Abs(int32(g.m.RtFunc.Offset)), g.funcID[g.fn])
-}
-
-func (g *gen) setLine(pos ir.Pos) {
-	g.a.StoreI(Abs(int32(g.m.RtFile.Offset)), int32(pos.File))
-	g.a.StoreI(Abs(int32(g.m.RtLine.Offset)), int32(pos.Line))
+	g.a.StoreI(Abs(int32(g.m.RtPos.Offset)), int32(id))
 }
 
 func (g *gen) term(t ir.Term, labels map[*ir.Block]Label, next *ir.Block) {
@@ -521,7 +691,7 @@ func (g *gen) term(t ir.Term, labels map[*ir.Block]Label, next *ir.Block) {
 		}
 	case ir.Trap:
 		if !t.KeepPos {
-			g.setPos(t.Pos)
+			g.setPos(t.PosID)
 		}
 		if t.CodeVar != nil {
 			v := g.getVar(t.CodeVar)
@@ -646,6 +816,14 @@ func (g *gen) frameBase(target *ir.Func, r Reg) {
 
 // getVar liest eine skalare Variable.
 func (g *gen) getVar(v *ir.Var) *val {
+	if g.fr.forward[v] {
+		p := g.pending[v]
+		if p == nil {
+			panic("x86: weitergereichtes Ergebnis " + v.Name + " fehlt")
+		}
+		delete(g.pending, v)
+		return p
+	}
 	m, base := g.varRef(v)
 	if base == nil {
 		return g.memVal(v.VT, m, v.Mem)
@@ -755,11 +933,13 @@ func (g *gen) store64(m Mem, v *val) {
 // ---------------------------------------------------------------------------
 // Zusammensetzen
 
-// names legt die Namentabelle für Laufzeitfehlermeldungen in .rdata an:
-// Anzahl der Dateien, Anzahl der Routinen, dann je ein Zeiger auf den Namen
-// als ShortString (Dateien ohne Verzeichnis, Routinen mit ihrem
-// Anzeigenamen in der Reihenfolge von funcID). Ihre Adresse kommt in die
-// Variable _RtNames.
+// names legt die Namen- und Stellentabelle für Laufzeitfehlermeldungen in
+// .rdata an: Anzahl der Dateien, Anzahl der Routinen, Anzahl der Stellen,
+// Zeiger auf die Stellen, dann je ein Zeiger auf den Namen als ShortString
+// (Dateien ohne Verzeichnis, Routinen mit ihrem Anzeigenamen in der
+// Reihenfolge von funcID). Die Stellen (Module.Positions, Etappe 33) sind
+// je drei LongInt: Datei-Index, funcID und Zeile. Die Adresse der Tabelle
+// kommt in die Variable _RtNames.
 func (g *gen) names(data, rdata *obj.Section) {
 	var names []string
 	for _, f := range g.m.Files {
@@ -774,6 +954,9 @@ func (g *gen) names(data, rdata *obj.Section) {
 	table := int64(len(rdata.Data))
 	rdata.Data = binary.LittleEndian.AppendUint32(rdata.Data, uint32(len(g.m.Files)))
 	rdata.Data = binary.LittleEndian.AppendUint32(rdata.Data, uint32(len(g.m.Funcs)))
+	rdata.Data = binary.LittleEndian.AppendUint32(rdata.Data, uint32(len(g.m.Positions)))
+	posPtr := int64(len(rdata.Data))
+	rdata.Data = append(rdata.Data, 0, 0, 0, 0)
 	ptrs := int64(len(rdata.Data))
 	rdata.Data = append(rdata.Data, make([]byte, 4*len(names))...)
 	for i, n := range names {
@@ -784,6 +967,16 @@ func (g *gen) names(data, rdata *obj.Section) {
 		binary.LittleEndian.PutUint32(rdata.Data[at:], uint32(len(rdata.Data)))
 		rdata.Relocs = append(rdata.Relocs, obj.Reloc{Off: at, Kind: obj.Abs32, Target: obj.Ref{Sec: rdata}})
 		rdata.Data = append(append(rdata.Data, byte(len(n))), n...)
+	}
+	for len(rdata.Data)%4 != 0 {
+		rdata.Data = append(rdata.Data, 0)
+	}
+	binary.LittleEndian.PutUint32(rdata.Data[posPtr:], uint32(len(rdata.Data)))
+	rdata.Relocs = append(rdata.Relocs, obj.Reloc{Off: posPtr, Kind: obj.Abs32, Target: obj.Ref{Sec: rdata}})
+	for _, p := range g.m.Positions {
+		rdata.Data = binary.LittleEndian.AppendUint32(rdata.Data, uint32(p.Pos.File))
+		rdata.Data = binary.LittleEndian.AppendUint32(rdata.Data, uint32(g.funcID[p.Func]))
+		rdata.Data = binary.LittleEndian.AppendUint32(rdata.Data, uint32(p.Pos.Line))
 	}
 	off := g.m.RtNames.Offset - g.m.DataBase
 	binary.LittleEndian.PutUint32(data.Data[off:], uint32(table))

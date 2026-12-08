@@ -8,39 +8,82 @@ import (
 )
 
 // runtimeError übersetzt einen Trap in einen Pascal-Laufzeitfehler. Der
-// Compiler hinterlegt Fehlernummer, Datei, Zeile und Funktion in exportierten
-// Globalen; bei einem echten WASM-Trap (Nummer 0) bestimmt die Art des Traps
-// die Nummer. Namen kommen aus der Custom Section tpwa.lines. Für Module
-// ohne diese Globalen liefert runtimeError nil.
+// Compiler hinterlegt die Fehlernummer und die Nummer der Fehlerstelle in
+// exportierten Globalen (__rt_code, __rt_pos); bei einem echten WASM-Trap
+// (Nummer 0) bestimmt die Art des Traps die Nummer. Datei, Zeile und
+// Routine kommen aus der Custom Section tpwa.lines. Module bis Version
+// 0.10 (tpwa.lines Version 1) haben statt __rt_pos die Globalen
+// __rt_file, __rt_line und __rt_func. Für Module ohne __rt_code liefert
+// runtimeError nil.
 func runtimeError(mod api.Module, wasm []byte, trap error) *RuntimeError {
-	get := func(name string) (uint32, bool) {
-		g := mod.ExportedGlobal(name)
-		if g == nil {
-			return 0, false
-		}
-		return uint32(g.Get()), true
-	}
-	code, ok := get("__rt_code")
+	code, ok := exportedU32(mod, "__rt_code")
 	if !ok {
 		return nil
 	}
-	file, _ := get("__rt_file")
-	line, _ := get("__rt_line")
-	fn, _ := get("__rt_func")
 	// RunError setzt Bit 16, damit auch RunError(0) von einem echten Trap
 	// (Nummer 0) zu unterscheiden ist.
 	e := &RuntimeError{Code: int(code & 0xFFFF)}
 	if code == 0 {
 		e.Code = trapCode(trap.Error())
 	}
-	if files, funcs, ok := readLines(wasm); ok && line > 0 {
-		if int(file) < len(files) {
-			e.File = files[file]
-		}
-		e.Line = int(line)
-		e.Proc = funcs[fn]
+	if p, ok := errorPos(mod, wasm); ok && p.line > 0 {
+		e.File, e.Line, e.Proc = p.file, p.line, p.proc
 	}
 	return e
+}
+
+func exportedU32(mod api.Module, name string) (uint32, bool) {
+	g := mod.ExportedGlobal(name)
+	if g == nil {
+		return 0, false
+	}
+	return uint32(g.Get()), true
+}
+
+// rtPos ist eine Fehlerstelle mit Namen.
+type rtPos struct {
+	file string
+	line int
+	proc string
+}
+
+// errorPos liefert die vorgemerkte Stelle des Moduls; false ohne
+// tpwa.lines.
+func errorPos(mod api.Module, wasm []byte) (rtPos, bool) {
+	t, ok := readLines(wasm)
+	if !ok {
+		return rtPos{}, false
+	}
+	var file, line, fn uint32
+	if id, ok := exportedU32(mod, "__rt_pos"); ok {
+		if id == 0 || int(id) > len(t.positions) {
+			return rtPos{}, true
+		}
+		p := t.positions[id-1]
+		file, line, fn = p.file, p.line, p.fn
+	} else {
+		file, _ = exportedU32(mod, "__rt_file")
+		line, _ = exportedU32(mod, "__rt_line")
+		fn, _ = exportedU32(mod, "__rt_func")
+	}
+	var p rtPos
+	if int(file) < len(t.files) {
+		p.file = t.files[file]
+	}
+	p.line = int(line)
+	p.proc = t.funcs[fn]
+	return p, true
+}
+
+// errorLine liefert die Zeile der vorgemerkten Stelle für _exit (0 =
+// unbekannt).
+func errorLine(mod api.Module, wasm []byte) uint64 {
+	if _, ok := exportedU32(mod, "__rt_pos"); !ok {
+		line, _ := exportedU32(mod, "__rt_line")
+		return uint64(line)
+	}
+	p, _ := errorPos(mod, wasm)
+	return uint64(p.line)
 }
 
 // trapCode ordnet einem WASM-Trap eine TP-Fehlernummer zu.
@@ -58,29 +101,46 @@ func trapCode(msg string) int {
 	return 216
 }
 
-// readLines liest Dateinamen und Prozedurnamen aus tpwa.lines.
-func readLines(wasm []byte) (files []string, funcs map[uint32]string, ok bool) {
+// linesTable ist der Inhalt von tpwa.lines.
+type linesTable struct {
+	files     []string
+	funcs     map[uint32]string
+	positions []struct{ file, line, fn uint32 } // ab Version 2
+}
+
+// readLines liest Dateinamen, Prozedurnamen und (ab Version 2, Etappe 33)
+// die Stellentabelle aus tpwa.lines.
+func readLines(wasm []byte) (t linesTable, ok bool) {
 	payload, found := customSection(wasm, "tpwa.lines")
 	if !found {
-		return nil, nil, false
+		return t, false
 	}
 	r := reader{b: payload, ok: true}
-	if r.u32() != 1 {
-		return nil, nil, false
+	version := r.u32()
+	if version != 1 && version != 2 {
+		return t, false
 	}
 	n := r.u32()
 	for i := uint32(0); i < n && r.ok; i++ {
-		files = append(files, r.name())
+		t.files = append(t.files, r.name())
 	}
-	funcs = map[uint32]string{}
+	t.funcs = map[uint32]string{}
 	n = r.u32()
 	for i := uint32(0); i < n && r.ok; i++ {
 		idx := r.u32()
-		funcs[idx] = r.name()
+		t.funcs[idx] = r.name()
 		r.u32() // Datei der Deklaration
 		r.u32() // Zeile der Deklaration
 	}
-	return files, funcs, r.ok
+	if version == 2 {
+		n = r.u32()
+		for i := uint32(0); i < n && r.ok; i++ {
+			var p struct{ file, line, fn uint32 }
+			p.file, p.line, p.fn = r.u32(), r.u32(), r.u32()
+			t.positions = append(t.positions, p)
+		}
+	}
+	return t, r.ok
 }
 
 // customSection sucht eine Custom Section im Binärmodul.

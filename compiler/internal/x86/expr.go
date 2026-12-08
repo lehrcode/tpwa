@@ -3,6 +3,7 @@ package x86
 import (
 	"fmt"
 	"math"
+	"math/bits"
 
 	"github.com/lehrcode/tpwa/compiler/internal/ir"
 )
@@ -35,6 +36,11 @@ func (g *gen) eval(e ir.Expr) *val {
 	case ir.FrameBase:
 		return g.frameBaseVal(e.F)
 	case ir.Bin:
+		if e.Op == ir.AddI && !g.opts.NoOptimize {
+			if _, _, ok := scaledIndex(e.Y); ok {
+				return g.leaVal(e)
+			}
+		}
 		switch {
 		case e.Op <= ir.GeI, e.Op >= ir.LtU && e.Op <= ir.RemU:
 			return g.binI(e.Op, g.eval(e.X), g.eval(e.Y))
@@ -77,7 +83,12 @@ func (g *gen) addrOf(v *ir.Var) *val {
 
 // addrMem liefert den Speicheroperanden für die Adresse addr+off; feste
 // Adressen und Variablen im eigenen Frame brauchen kein Register. Sonst
-// gehört das Register dem gelieferten Wert.
+// gehört das Register dem gelieferten Wert. Mit Optimierung wird bei
+// base + i*s (etwa ein Array-Element) der Index im Register mit s
+// multipliziert (shl, lea) und Basis, Untergrenze und Versatz gehen in den
+// Operanden [r+disp] (Etappe 33); der Versatz rechnet modulo 2^32 wie die
+// Addition. Operanden mit skaliertem Index (SIB) waren in Messungen auf
+// AMD Zen 2 langsamer als diese einfache Form.
 func (g *gen) addrMem(addr ir.Expr, off int64) (Mem, *val) {
 	switch e := addr.(type) {
 	case ir.IntConst:
@@ -94,10 +105,74 @@ func (g *gen) addrMem(addr ir.Expr, off int64) (Mem, *val) {
 		if c, ok := e.Y.(ir.IntConst); ok && e.Op == ir.AddI {
 			return g.addrMem(e.X, off+int64(c.V))
 		}
+		if i, s, ok := scaledIndex(e.Y); ok && e.Op == ir.AddI && !g.opts.NoOptimize {
+			// Basis zuerst, wie bei der Auswertung von Bin
+			ie, d := indexOffset(i)
+			m, base := g.addrMem(e.X, off+d*int64(s))
+			pin(base)
+			iv := g.eval(ie)
+			r := g.toReg(iv, maskAll)
+			unpin(base)
+			if !g.mulConst(r, s) {
+				g.a.ImulRRI(r, r, s)
+			}
+			switch {
+			case base != nil:
+				// die Auswertung des Index kann die Basis verschoben haben
+				pin(iv)
+				g.a.AluRR(ADD, r, g.toReg(base, maskAll))
+				unpin(iv)
+				g.release(base)
+			case m.HasBase: // Variable im eigenen Frame
+				g.a.AluRR(ADD, r, m.Base)
+			}
+			return At(r, m.Disp), iv
+		}
 	}
 	v := g.eval(addr)
 	r := g.toReg(v, maskAll)
 	return At(r, int32(off)), v
+}
+
+// scaledIndex erkennt i*s mit konstantem s ≠ 0 als Index.
+func scaledIndex(e ir.Expr) (ir.Expr, int32, bool) {
+	if b, ok := e.(ir.Bin); ok && b.Op == ir.MulI {
+		if c, ok := b.Y.(ir.IntConst); ok && c.V != 0 {
+			return b.X, c.V, true
+		}
+	}
+	return nil, 0, false
+}
+
+// indexOffset zerlegt i ± c1 ± c2 … (etwa Index plus Konstante minus
+// Untergrenze) in i und die Summe der Konstanten.
+func indexOffset(e ir.Expr) (ir.Expr, int64) {
+	d := int64(0)
+	for {
+		b, ok := e.(ir.Bin)
+		if !ok {
+			return e, d
+		}
+		c, ok := b.Y.(ir.IntConst)
+		switch {
+		case ok && b.Op == ir.AddI:
+			d += int64(c.V)
+		case ok && b.Op == ir.SubI:
+			d -= int64(c.V)
+		default:
+			return e, d
+		}
+		e = b.X
+	}
+}
+
+// leaVal berechnet eine Adresse base + i*s wie addrMem (Etappe 33).
+func (g *gen) leaVal(e ir.Expr) *val {
+	m, v := g.addrMem(e, 0)
+	if m.Disp != 0 {
+		g.a.Lea(v.r, m)
+	}
+	return v
 }
 
 // ---------------------------------------------------------------------------
@@ -173,6 +248,12 @@ func (g *gen) binI(op ir.Op, x, y *val) *val {
 		g.release(y)
 		return x
 	}
+	if op == ir.SubI && x.loc == lConst && x.c == 0 && !g.opts.NoOptimize {
+		r := g.toReg(y, maskAll) // 0 - y
+		a.Neg(r)
+		g.release(x)
+		return y
+	}
 	if commutative(op) && x.loc == lConst && y.loc != lConst {
 		x, y = y, x
 	}
@@ -183,6 +264,7 @@ func (g *gen) binI(op ir.Op, x, y *val) *val {
 	unpin(x, y)
 	if op == ir.MulI {
 		switch {
+		case isImm && !g.opts.NoOptimize && g.mulConst(r, imm):
 		case isImm:
 			a.ImulRRI(r, r, imm)
 		case isMem:
@@ -208,6 +290,46 @@ func (g *gen) binI(op ir.Op, x, y *val) *val {
 	return x
 }
 
+// mulConst multipliziert r mit der Konstante k ohne imul, wenn es kürzer
+// geht (Etappe 33): 0, ±1, ±2^n, 3, 5, 9. Die unteren 32 Bit sind dieselben
+// wie bei imul, auch bei Überlauf.
+func (g *gen) mulConst(r Reg, k int32) bool {
+	a := &g.a
+	pow := func(u uint32) (uint8, bool) {
+		if u == 0 || u&(u-1) != 0 {
+			return 0, false
+		}
+		return uint8(bits.TrailingZeros32(u)), true
+	}
+	shift := func(n uint8) {
+		switch n {
+		case 0:
+		case 1:
+			a.AluRR(ADD, r, r)
+		default:
+			a.ShiftRI(SHL, r, n)
+		}
+	}
+	switch k {
+	case 0:
+		a.AluRR(XOR, r, r)
+		return true
+	case 3, 5, 9:
+		a.Lea(r, At(r, 0).WithIndex(r, uint8(k-1)))
+		return true
+	}
+	if n, ok := pow(uint32(k)); ok {
+		shift(n)
+		return true
+	}
+	if n, ok := pow(uint32(-k)); ok {
+		shift(n)
+		a.Neg(r)
+		return true
+	}
+	return false
+}
+
 // cmpI bereitet den Vergleich x ? y vor: Die Operanden stehen danach fest
 // (festgehalten), cmp erzeugt den Befehl. Der Aufrufer gibt beide frei.
 func (g *gen) cmpI(x, y *val, c Cond) (Cond, func()) {
@@ -222,6 +344,10 @@ func (g *gen) cmpI(x, y *val, c Cond) (Cond, func()) {
 	pin(y)
 	return c, func() {
 		switch {
+		case isImm && imm == 0 && !g.opts.NoOptimize:
+			// test setzt ZF und SF wie cmp r,0 und löscht CF und OF wie
+			// dieses; jede Bedingung bleibt richtig (Etappe 33)
+			g.a.Test(r, r)
 		case isImm:
 			g.a.AluRI(CMP, r, imm)
 		case isMem:
