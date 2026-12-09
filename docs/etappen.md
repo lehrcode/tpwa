@@ -4693,8 +4693,9 @@ Laufzeitfehler mit Stelle stimmen schon.
   umgestellt (Ausgabe unter `wasip1`/`win32` unverändert):
   `etappe33/mult` (32-Bit-Überlauf), `etappe6/typdatei`,
   `etappe11/filemode`, `etappe22a/textbuf` (Dateien aus `LongInt`).
-  Angepasst: `etappe27/integer_longint` (unter `CPU64` `LongInt = Int64`,
-  `High(LongInt)` statt `MaxLongInt`), `etappe27/longword` (`C: LongWord`
+  Angepasst: `etappe27/integer_longint` (prüft mit dem Typ `TGleich`, der
+  auf 32-Bit-Zielen `LongInt` und unter `CPU64` `Int64` ist, also jeweils
+  mit `Integer` identisch; `LongInt` selbst bleibt 32 Bit), `etappe27/longword` (`C: LongWord`
   statt `Cardinal`), `etappe5/adressen` (`Integer(p)` statt
   `LongInt(p)`), `etappe5/heap203` (`GetMem` mit `High(Cardinal)` statt
   `$FFFF0000`, der unter `win64` gelingt), `etappe32/zuviel` (unter

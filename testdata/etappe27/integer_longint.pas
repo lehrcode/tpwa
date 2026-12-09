@@ -1,27 +1,30 @@
 program IntegerLongInt;
 { Integer und LongInt sind derselbe Typ (Etappe 27, wie Delphi). Unter
-  win64 ist Integer Int64 (Etappe 35); dort prueft der Test dasselbe mit
-  LongInt = Int64 (Etappe 37). }
+  win64 ist Integer dagegen Int64 (Etappe 35), LongInt bleibt 32 Bit.
+  TGleich ist der feste Typ, der jeweils mit Integer identisch ist:
+  LongInt auf 32-Bit-Zielen, Int64 unter win64 (Etappe 37). }
 type
 {$IFDEF CPU64}
-  LongInt = Int64;
+  TGleich = Int64;
+{$ELSE}
+  TGleich = LongInt;
 {$ENDIF}
   PInt = ^Integer;
-  TF = function(X: LongInt): Integer;
+  TF = function(X: TGleich): Integer;
   TA = object
     procedure M(X: Integer); virtual;
     constructor Init;
   end;
   TB = object(TA)
-    procedure M(X: LongInt); virtual;
+    procedure M(X: TGleich); virtual;
   end;
 
-procedure Setze(var X: LongInt; V: Integer);
+procedure Setze(var X: TGleich; V: Integer);
 begin
   X := V
 end;
 
-procedure Tausche(var A: Integer; var B: LongInt);
+procedure Tausche(var A: Integer; var B: TGleich);
 var
   T: Integer;
 begin
@@ -30,7 +33,7 @@ begin
   B := T
 end;
 
-function Doppelt(X: Integer): LongInt;
+function Doppelt(X: Integer): TGleich;
 begin
   Doppelt := 2 * X
 end;
@@ -50,16 +53,16 @@ constructor TA.Init;
 begin
 end;
 
-procedure TB.M(X: LongInt);
+procedure TB.M(X: TGleich);
 begin
   WriteLn('TB.M ', X)
 end;
 
 var
   I: Integer;
-  L: LongInt;
+  L: TGleich;
   P: PInt;
-  Q: ^LongInt;
+  Q: ^TGleich;
   F: TF;
   B: TB;
   A: ^TA;
@@ -73,7 +76,7 @@ begin
   Q^ := 100;
   WriteLn(L, ' ', P^);
   F := Doppelt;
-  WriteLn(F(21), ' ', Spaeter(1), ' ', SizeOf(Integer) = SizeOf(LongInt), ' ', High(Integer) = High(LongInt));
+  WriteLn(F(21), ' ', Spaeter(1), ' ', SizeOf(Integer) = SizeOf(TGleich), ' ', High(Integer) = High(TGleich));
   B.Init;
   A := @B;
   A^.M(5)
