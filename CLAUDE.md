@@ -92,7 +92,9 @@ Standardroutinen oder `rtl/*.pas` mitpflegen. `docs/objekte.md` beschreibt die O
   `CSeg`/`DSeg`/`SSeg`/`SPtr`/`PrefixSeg`/`FreePtr`/`FreeMin` sind Compilerfehler. Vordefinierte Zielsymbole: `WASIP1`/`CPU32` bzw. `WIN32`/`CPU32`/`CPUX86`; PE32 setzt `IMAGE_FILE_LARGE_ADDRESS_AWARE`.
 - **Laufzeitfehler:** `Runtime error NNN at datei.pas(zeile) in Prozedur` (nur Dateiname, ohne Verzeichnis); Traps über Name Section und Custom Section
   `tpwa.lines` (Version 2 mit Stellentabelle, Etappe 33); `-nolines` lässt beides weg. Der Code merkt eine Stellennummer vor
-  (`ir.SetPos`, WASM-Global `__rt_pos`, win32 `_RtPos`), nur vor Befehlen, die abbrechen können (`ir.PlacePos`). Nach dem Trap ruft der Host den Export `_exit(code, zeile)`
+  (`ir.SetPos`, WASM-Global `__rt_pos`, win32 `_RtPos`), nur vor Befehlen, die abbrechen können (`ir.PlacePos`); unter win32
+  seit Etappe 34 nur noch vor Aufrufen der Laufzeit, indirekten Aufrufen und Importen, sonst über die Code-Adresse
+  (Einträge −1: Aufrufer über `[ebp+4]`, −2: über `[esp]`). Nach dem Trap ruft der Host den Export `_exit(code, zeile)`
   (Exit-Prozeduren, `_ErrorExit` in `rtl/system.pas`); das Programm endet mit Exit-Code `ExitCode*2+1` (Meldung)
   bzw. `ExitCode*2` (`ErrorAddr = nil`). Programmende und `Halt` laufen über `_Halt` und die Kette. Unter win32 schreibt
   der Code die Stellennummer nach `_RtPos` der Laufzeit, ein Trap ruft `_ErrorTrap`, die Meldung gibt
@@ -112,10 +114,10 @@ Parser-Golden-Tests: `compiler/internal/parser/testdata/*.pas` → `*.ast`, neu 
 Symbol-Golden-Tests der Typprüfung: `compiler/internal/check/testdata/*.pas` → `*.sym`, neu schreiben mit
 `go test ./compiler/internal/check -update`.
 
-## Pipeline (Stand Etappe 33)
+## Pipeline (Stand Etappe 34)
 
 `source` → `lexer` → `parser` (AST) → `check` (Typprüfung, `check.Info`) → `ir.Lower` (CFG; Rümpfe lazy über Arbeitsliste, nur erreichbare) → `analysis.Prune` (erreichbare Funktionen, Etappe 18) →
-`ir.PlacePos` (Stellennummern, mit `analysis.KeepsPos`; nicht bei `NoLines`) → `ir.Simplify` (Kontrollfluss; nicht bei `NoOptimize`, Etappe 33) →
+`ir.PlacePos` (Stellennummern, mit `analysis.KeepsPos`; nicht bei `NoLines`; unter win32 mit `PosOptions.HardwarePC`: `Line.ID`/`Block.PosID` für die Tabelle der Code-Adressen, Etappe 34) → `ir.Simplify` (Kontrollfluss; nicht bei `NoOptimize`, Etappe 33) →
 `codegen.Generate` (Ablage, Frames, Static Links; strukturierter Kontrollfluss oder Dispatch-Schleife für
 `goto`, siehe `codegen/dispatch.go`; einen Scheduler gibt es seit Etappe 21 nicht mehr) → `wasm` (Encoder). Die System-Unit
 `rtl/system.pas` (eingebettet über `rtl.FS`) wird immer mitgeprüft und mitübersetzt; sie enthält die gesamte
@@ -135,7 +137,10 @@ Ziel: `wasip1` (WASI Preview 1, seit Etappe 20; `wasi` als Alias in CLI, `serve`
 Ziel `win32` (Etappen 23–26): `ir.Module` → `x86.Generate` (Encoder `asm.go`; Codegenerator `gen.go`,
 `expr.go`, `instr.go` mit Wertestapel und Registerzuteilung in `vstack.go`, Hilfsroutinen `runtime.go`; seit Etappe 33
 Relaxation kurzer Sprünge und `Asm.Reserve` in `relax.go`, Blockreihenfolge `blockOrder`, Aufrufergebnisse im Register
-`forward.go`, alles nur ohne `x86.Options.NoOptimize`; Aufrufkonvention
+`forward.go`; seit Etappe 34 Registervariablen `ebx`/`esi`/`edi` `regvar.go` (Auswahl `analysis.Regs`/`RegCandidates`),
+rotierte Schleifen `rotateLoops`, Werte im Block `cache.go`, `div`/`mod` durch Konstanten `divconst.go`, alles nur ohne
+`x86.Options.NoOptimize`; Tabelle der Code-Adressen `pcMarks`/`pcTable` in `.rdata`, ausgewertet von
+`rtl/win32/pcpos.inc`, per `{$I}` in `system.pas`, damit dessen Zeilen gleich bleiben; Aufrufkonvention
 wie `stdcall`, Gleitkomma SSE2, Ergebnis in `eax`/`edx:eax`/`ST0`) → `obj.File` → `pe.Write` (PE32, `.data` als erster
 Abschnitt an `pe.FirstSectionVA`, daher `ir.Options.DataBase`; `ir.Options.Win32`: Importe aus DLLs, Single/Comp an der
 Grenze, `Func.Conv`/`FuncSig.Cdecl`/`Host.Cdecl`). Laufzeit unter `{$IFDEF WIN32}` über `kernel32.dll` (native Pfade,

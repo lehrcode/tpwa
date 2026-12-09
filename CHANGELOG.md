@@ -14,6 +14,8 @@ ausdrücklich genannt. Einzelheiten zu jeder Änderung stehen in
 
 Etappe 32: `{$M}` mit einer bis drei Zahlen, `heapmax` ohne feste Grenze.
 Etappe 33: Erste Optimierungen – Fehlerstellen, Sprünge, Befehlsauswahl `win32`.
+Etappe 34: Optimierungen II – Stellen über Code-Adressen, Registervariablen,
+Schleifen `win32`.
 
 ### Hinzugefügt
 
@@ -34,6 +36,15 @@ Etappe 33: Erste Optimierungen – Fehlerstellen, Sprünge, Befehlsauswahl `win3
   versteht beide Fassungen.
 - Ein Laufzeitfehler in der Bedingung von `while` oder `until` nennt die
   Zeile der Bedingung statt der zuletzt ausgeführten Anweisung des Rumpfs.
+- Schnellere Schleifen unter `win32` (Etappe 34): Laufzeitfehler finden ihre
+  Stelle über die Code-Adresse statt über Speicherbefehle im Code, bis zu
+  drei Variablen je Routine liegen in Registern (auch Schleifenzähler des
+  Hauptprogramms), Schleifen werden rotiert, Werte im Block gemerkt,
+  `div`/`mod` durch Konstanten ohne `idiv` (`testdata/bench`: `bubble`
+  0,94 → 0,32 s, `sieb` 1,19 → 0,81 s; `demos/notepad.pas`: `.text`
+  24 000 → 22 205 Byte, `.rdata` wächst um die Tabelle). Auch mit `-noopt`
+  schneller, weil die vorgemerkte Stelle nicht mehr neben den Daten des
+  Programms liegt. WASM-Module unverändert.
 
 - **Inkompatibel:** `{$M stack,heapmax}` mit zwei Zahlen setzt jetzt Stack
   und `heapmax` (wie Free Pascal); bis 0.10.0 war die zweite Zahl

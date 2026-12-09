@@ -22,6 +22,9 @@ const (
 	lLabel            // Code-Adresse einer Marke (prozeduraler Wert)
 	lReg              // r (Int64: r und hi; Gleitkomma: x)
 	lMem              // Speicheroperand m mit Speichertyp mt, ohne Register
+	// lRVar ist eine Registervariable in r (Etappe 34): nur lesen; wer den
+	// Wert verändern will, holt ihn mit toReg in ein eigenes Register.
+	lRVar
 )
 
 type val struct {
@@ -34,9 +37,10 @@ type val struct {
 	x    XReg
 	m    Mem
 	mt   ir.MemType
-	slot int32 // ausgelagert: Offset des Slots (sonst 0)
-	pin  bool  // darf gerade nicht ausgelagert werden
-	id   int   // Alter (für die Wahl beim Auslagern)
+	slot int32   // ausgelagert: Offset des Slots (sonst 0)
+	src  *ir.Var // das Register hält den Wert dieser Variable (cache.go)
+	pin  bool    // darf gerade nicht ausgelagert werden
+	id   int     // Alter (für die Wahl beim Auslagern)
 }
 
 // Registermengen (Bitmasken über Reg).
@@ -82,6 +86,7 @@ func (g *gen) own(r Reg, v *val) {
 		panic("x86: Register " + r.String() + " doppelt belegt")
 	}
 	g.regs[r] = v
+	g.cache.g[r] = nil
 	if bit(r)&maskSaved != 0 {
 		g.saved |= bit(r)
 	}
@@ -101,6 +106,7 @@ func (g *gen) release(v *val) {
 		default:
 			g.regs[v.r] = nil
 		}
+		g.remember(v)
 	}
 	g.freeSlot(v)
 	v.loc = lConst // verbraucht
@@ -160,6 +166,7 @@ func (g *gen) spill(v *val) {
 // nicht festgehaltene Wert ausgelagert. Das Register gehört danach noch
 // niemandem (own).
 func (g *gen) alloc(mask uint8) Reg {
+	mask &= g.avail
 	for {
 		for _, r := range allocOrder {
 			if mask&bit(r) != 0 && g.regs[r] == nil {
@@ -234,8 +241,14 @@ func (g *gen) loadMem(r Reg, mt ir.MemType, m Mem) {
 	}
 }
 
-// toReg bringt einen I32-Wert in ein Register aus mask.
+// toReg bringt einen I32-Wert in ein Register aus mask, das der Aufrufer
+// verändern darf.
 func (g *gen) toReg(v *val, mask uint8) Reg {
+	v.src = nil
+	return g.reg(v, mask)
+}
+
+func (g *gen) reg(v *val, mask uint8) Reg {
 	if v.loc == lReg && mask&bit(v.r) != 0 {
 		return v.r
 	}
@@ -260,6 +273,10 @@ func (g *gen) loadInto(v *val, r Reg) {
 		}
 		a.MovRR(r, v.r)
 		g.regs[v.r] = nil
+	case lRVar:
+		if v.r != r {
+			a.MovRR(r, v.r)
+		}
 	case lMem:
 		g.loadMem(r, v.mt, v.m)
 		g.freeSlot(v)
@@ -268,9 +285,26 @@ func (g *gen) loadInto(v *val, r Reg) {
 	g.own(r, v)
 }
 
+// readReg liefert einen I32-Wert in einem Register aus mask, das nur
+// gelesen wird: eine Registervariable direkt, sonst wie toReg.
+func (g *gen) readReg(v *val, mask uint8) Reg {
+	if v.loc == lRVar && mask&bit(v.r) != 0 {
+		return v.r
+	}
+	return g.reg(v, mask)
+}
+
+// rvarVal ist das Lesen der Registervariable in r.
+func (g *gen) rvarVal(r Reg) *val {
+	v := g.newVal(ir.I32)
+	v.loc, v.r = lRVar, r
+	return v
+}
+
 // fix bringt den I32-Wert v genau in das Register r; ein anderer Wert dort
 // zieht in ein anderes Register um (oder wird ausgelagert).
 func (g *gen) fix(v *val, r Reg) {
+	v.src = nil
 	if v.loc == lReg && v.r == r {
 		return
 	}
@@ -283,12 +317,13 @@ func (g *gen) fix(v *val, r Reg) {
 // evict macht r frei. Der Wert dort zieht in ein freies Register um oder
 // wird ausgelagert; wer ihn festhält, muss danach seinen Ort neu lesen.
 func (g *gen) evict(r Reg) {
+	g.forgetReg(r) // der Aufrufer beschreibt r
 	w := g.regs[r]
 	if w == nil {
 		return
 	}
 	for _, to := range allocOrder {
-		if to == r || g.regs[to] != nil {
+		if to == r || g.regs[to] != nil || g.avail&bit(to) == 0 {
 			continue
 		}
 		g.a.MovRR(to, r)
@@ -311,8 +346,12 @@ func (g *gen) clobber(mask uint8, xs bool) {
 		if mask&bit(r) != 0 && g.regs[r] != nil {
 			g.spill(g.regs[r])
 		}
+		if mask&bit(r) != 0 {
+			g.forgetReg(r)
+		}
 	}
 	if xs {
+		g.cache.x = [8]*ir.Var{}
 		for _, w := range g.xregs {
 			if w != nil {
 				g.spill(w)
@@ -325,6 +364,7 @@ func (g *gen) clobber(mask uint8, xs bool) {
 // 32 Bit) aus mask.
 func (g *gen) toReg64(v *val, mask uint8) {
 	a := &g.a
+	v.src = nil
 	if v.loc == lReg && mask&bit(v.r) != 0 && mask&bit(v.hi) != 0 {
 		return
 	}
@@ -358,8 +398,16 @@ func (g *gen) toReg64(v *val, mask uint8) {
 	g.own(hi, v)
 }
 
-// toX bringt einen Gleitkommawert (F64 oder F32) in ein SSE-Register.
+// toX bringt einen Gleitkommawert (F64 oder F32) in ein SSE-Register, das
+// der Aufrufer verändern darf.
 func (g *gen) toX(v *val) XReg {
+	v.src = nil
+	return g.readX(v)
+}
+
+// readX bringt einen Gleitkommawert in ein SSE-Register, das nur gelesen
+// wird.
+func (g *gen) readX(v *val) XReg {
 	if v.loc == lReg {
 		return v.x
 	}
@@ -396,14 +444,20 @@ func (g *gen) loadX(v *val, x XReg) {
 	}
 	g.freeSlot(v)
 	v.loc, v.x = lReg, x
+	g.ownX(x, v)
+}
+
+// ownX macht x zum Register von v.
+func (g *gen) ownX(x XReg, v *val) {
 	g.xregs[x] = v
+	g.cache.x[x] = nil
 }
 
 // newX macht x (frei) zum Register eines neuen Gleitkommawerts.
 func (g *gen) newX(x XReg, vt ir.ValType) *val {
 	v := g.newVal(vt)
 	v.loc, v.x = lReg, x
-	g.xregs[x] = v
+	g.ownX(x, v)
 	return v
 }
 
@@ -416,7 +470,7 @@ func (g *gen) operand(v *val, mask uint8) (imm int32, isImm bool, m Mem, isMem b
 	case v.loc == lMem && v.mt == ir.MemI32:
 		return 0, false, v.m, true, 0
 	}
-	return 0, false, Mem{}, false, g.toReg(v, mask)
+	return 0, false, Mem{}, false, g.readReg(v, mask)
 }
 
 // live meldet, ob noch ein Wert ein Register belegt (Prüfung am Ende jeder

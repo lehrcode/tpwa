@@ -292,7 +292,7 @@ Eine Prozedur mit `goto` wird als Dispatch-Schleife übersetzt (`loop` + `br_tab
 
 ## Etappen mit Akzeptanzkriterien
 
-Vierunddreißig Etappen (0 bis 33). Jede endet mit grünen Tests und einem Commit; die nächste beginnt erst danach. Nach jeder Etappe kurz berichten und auf Freigabe warten.
+Einundvierzig Etappen (0 bis 40). Jede endet mit grünen Tests und einem Commit; die nächste beginnt erst danach. Nach jeder Etappe kurz berichten und auf Freigabe warten.
 
 Erledigte Etappen stehen mit allen Entscheidungen, Umsetzungsnotizen und Tests in
 [docs/etappen.md](docs/etappen.md); hier bleibt nur die Übersicht. Was dort
@@ -336,6 +336,13 @@ festgelegt wurde, gilt weiter, soweit die Abschnitte oben oder
 | 31 | Bibliotheken mit `library` und `exports` | 0.10.0 |
 | 32 | `{$M}` mit einer bis drei Zahlen, `heapmax` ohne feste Grenze | Unreleased |
 | 33 | Erste Optimierungen: Fehlerstellen, Sprünge, Befehlsauswahl `win32` | Unreleased |
+| 34 | Optimierungen II: Stellen über Code-Adressen, Registervariablen, Schleifen `win32` | Unreleased |
+| 35 | `QWord`/`UInt64`, `Integer`/`Cardinal` plattformabhängig statt `USize`, `MSWINDOWS` | geplant |
+| 36 | Ziel `win64`: Gerüst, Laufzeit für 64 Bit, Encoder, PE32+ – erstes `.exe` | geplant |
+| 37 | Ziel `win64`: vollständiger Codegenerator mit Optimierungen | geplant |
+| 38 | Ziel `win64`: Windows-Schicht der Laufzeit, DLLs, Rückrufe, Unit `Windows` | geplant |
+| 39 | Ziel `win64`: Laufzeitfehler, Exit-Prozeduren, Werkzeuge | geplant |
+| 40 | Ziel `win64`: Registervariablen und weitere Geschwindigkeitsoptimierungen | geplant |
 
 ### Etappen 23–26: Natives Ziel `win32` (x86-32, PE) ✅
 
@@ -456,6 +463,538 @@ docs/etappen.md).
 **Spätere Option (nicht geplant):** Ziel `linux386` mit ELF-Ausgabe
 (`compiler/internal/elf`) und einer Laufzeitschicht über Linux-Systemaufrufe
 (`int 0x80`); der Codegenerator bleibt derselbe.
+
+### Etappen 35–40: Ziel `win64` (AMD64, PE32+) und `QWord`
+
+Ein drittes Ziel `win64`: 64-Bit-Maschinencode für x86-64, direkt als
+`.exe` im Format PE32+, ab Windows 7. Vorbereitet ist schon viel:
+`types.Layout64` (Zeiger 8 Byte, bisher `USize` 64 Bit, `PtrDiff` = `Int64`,
+`TFileRec`/`TTextRec` mit 280/552 Byte), `ir.Module.AddrVT`/`AddrMem`,
+`Addr{Wide}`/`FuncRef{Wide}`, die vorzeichenlosen 64-Bit-Operatoren
+(`LtUL` … `GeUL`, `DivUL`, `RemUL`), `CPU64` in `rtl/system.pas` und
+`TestLayout64CheckAndIR`. Die Etappen 33 und 34 (Optimierungen `win32`)
+kommen vorher; ihre IR-Durchgänge (`ir.Simplify`, `ir.PlacePos` mit
+`HardwarePC`, `analysis.KeepsPos`, `analysis.RegCandidates`), die
+Stellentabelle über Code-Adressen und die Muster der Befehlsauswahl gelten
+für `win64` von Anfang an.
+
+```
+            ┌─► codegen (WASM) ──► wasm ──────────────────────► .wasm (wasip1)
+ir.Module ──┼─► x86   (32 Bit) ──► obj.File ──► pe (PE32)  ───► .exe (win32)
+            └─► amd64 (64 Bit) ──► obj.File ──► pe (PE32+, .pdata) ─► .exe (win64)
+                   │
+                   └── native: Marken, Relaxation, Blockreihenfolge, Temp-Zählung
+                       (gemeinsam mit x86)
+```
+
+| Etappe | Inhalt |
+| --- | --- |
+| 35 | `QWord`/`UInt64`, `Integer`/`Cardinal` plattformabhängig statt `USize`, Symbol `MSWINDOWS` – auf den bestehenden Zielen `wasip1` und `win32` |
+| 36 | `win64`: Gerüst – Ziel, Symbole, Laufzeit für 64 Bit, Encoder, PE32+ mit `.pdata`, erstes `.exe` |
+| 37 | `win64`: vollständiger Codegenerator mit den Optimierungen aus den Etappen 33 und 34 |
+| 38 | `win64`: Windows-Schicht der Laufzeit, DLLs, Rückrufe, Unit `Windows`, Ressourcen, Demos |
+| 39 | `win64`: Laufzeitfehler (Vectored Exception Handler, Unwind-Daten), Exit-Prozeduren, Werkzeuge |
+| 40 | `win64`: Registervariablen und weitere Geschwindigkeitsoptimierungen |
+
+**Gemeinsame Entscheidungen (Vorschlag, Dec 8, 2026; vor Etappe 35 bestätigen):**
+
+- **Betriebssystem:** nur API-Funktionen, die es ab Windows 7 gibt
+  (`kernel32`, `user32`, `gdi32` …), z. B. `SetThreadStackGuarantee`,
+  `AddVectoredExceptionHandler`, `GetTickCount64`. PE-Kopf:
+  Betriebssystem- und Subsystem-Version 6.1, Manifest `supportedOS` ab
+  Windows 7. Getestet unter Windows 10/11 und, falls vorhanden, Wine
+  (64 Bit); Windows 7 einmal von Hand in einer VM.
+- **CPU:** Grundbefehlssatz x86-64 (SSE2 ist darin enthalten, `cmov`
+  auch). Kein SSE3/SSE4, kein `popcnt`, kein BMI/AVX: Rechner mit
+  Windows 7 sollen laufen.
+- **Typen (Entscheidung Dec 9, 2026, ab Etappe 35):** `Integer` und
+  `Cardinal` sind plattformabhängig und so breit wie ein Zeiger: unter
+  `win64` ist `Integer` = `Int64` und `Cardinal` = `QWord`. Fest bleiben
+  `ShortInt`/`SmallInt`/`LongInt` (8/16/32 Bit mit Vorzeichen),
+  `Byte`/`Word`/`LongWord` (ohne) und `Int64`/`QWord`. `USize` gibt es
+  nicht mehr, `NativeInt`/`NativeUInt` gibt es nicht. **Anders als
+  Delphi**, wo `Integer` und `Cardinal` unter Win64 32 Bit bleiben (LLP64);
+  Folgen siehe Etappe 35. `Extended` bleibt `Double` (wie überall in TPWA
+  und wie Delphi Win64), `Comp` ist `Int64` im Speicher.
+  `SizeOf(Pointer)` = 8; `MaxStructSize` bleibt 2 GB.
+- **Aufrufkonvention:** überall die von Windows x64 (Microsoft x64), auch
+  intern: Argumente in `rcx`, `rdx`, `r8`, `r9` bzw. `xmm0`–`xmm3` nach
+  Position, weitere auf dem Stack, 32 Byte Schattenbereich, `rsp` beim
+  Aufruf auf 16 Byte ausgerichtet, Ergebnis in `rax`/`xmm0`; `rbx`, `rbp`,
+  `rsi`, `rdi`, `r12`–`r15`, `xmm6`–`xmm15` bleiben erhalten. `stdcall`
+  und `cdecl` werden angenommen und haben keine Wirkung (wie Delphi und
+  Free Pascal unter Win64). Versteckte Parameter (Static Link, `Self`,
+  Ergebnisadresse) sind normale erste Argumente. So taugt jede eigene
+  Routine der obersten Ebene als Rückruf.
+- **Speicher und Adressen:** feste Basisadresse `0x140000000`, keine
+  `.reloc`, kein ASLR (`DYNAMICBASE` aus), `LARGE_ADDRESS_AWARE` an. Code
+  und Daten werden RIP-relativ angesprochen (`[rip+disp32]`); absolute
+  64-Bit-Adressen stehen nur in Daten (VMTs, Funktionstabelle, Zeiger in
+  typisierten Konstanten, `CodeRefs`) und werden beim Schreiben der `.exe`
+  eingesetzt (`obj.Abs64`). Heap wie unter `win32` über `VirtualAlloc`
+  (Etappe 32), aber Vorgabe ohne `heapmax` 4 GB Reserve (nur Adressraum,
+  Commit bei Bedarf); `heapmax` bis `High(Cardinal)`. ASLR mit `.reloc` ist
+  eine spätere Option.
+- **Laufzeitfehler:** über `AddVectoredExceptionHandler` für Ausnahmen im
+  eigenen Code (Adresse in `.text`) und `SetUnhandledExceptionFilter` für
+  alles andere; jede Routine bekommt Unwind-Daten (`.pdata`/`.xdata`),
+  damit Windows über die eigenen Frames hinweg abwickeln kann (Fehler in
+  einer DLL, Debugger, Ausnahmen in Fensterprozeduren unter 64-Bit-
+  Windows 7). Einzelheiten in Etappe 39.
+- **Pakete:** neues Paket `compiler/internal/amd64` (Encoder und
+  Codegenerator), getrennt von `x86`: REX-Präfixe, RIP-relative
+  Adressierung, 16 Register und eine andere Aufrufkonvention ändern fast
+  jede Zeile. Was nicht vom Befehlssatz abhängt (Marken, Fixups, kurze
+  Sprünge mit Relaxation, löschbare Reserve aus Etappe 33,
+  Blockreihenfolge, Zählung der Lesezugriffe je `Temp`), wandert in ein
+  gemeinsames Paket `compiler/internal/native`; `x86` benutzt es danach
+  ebenfalls (byte-gleiche `.exe` für `win32`, Vergleichstest).
+- **Optimierungen von Anfang an** (Etappe 37): alles aus den Etappen 33
+  und 34 (Stellen über Code-Adressen, Werte im Block, Schleifen rotieren,
+  Division durch Konstanten) und zusätzlich ein Wertestapel mit 7
+  flüchtigen Ganzzahl-Registern und `xmm0`–`xmm5`; in Etappe 40
+  Registervariablen nach dem Verfahren aus Etappe 34 mit allen
+  gesicherten Registern. `-noopt` schaltet wie unter `win32` alles ab.
+- **Bibliotheken** (`library`) bleiben nur `wasip1` (Error 902 unter
+  `win64` wie unter `win32`). Ziel `linux-amd64` (ELF) wäre später mit
+  demselben `amd64`-Codegenerator möglich, ist aber nicht geplant.
+
+#### Etappe 35: `QWord`, `Integer`/`Cardinal` plattformabhängig, `MSWINDOWS` (alle bestehenden Ziele)
+
+**Ziel:** Ein vorzeichenloser 64-Bit-Typ `QWord`, bevor es `win64` gibt,
+und eine Unit `Windows` mit zeigergroßen Typen, damit Programme, Laufzeit
+und Unit schon unter `wasip1` und `win32` 64-Bit-tauglich geschrieben
+werden können. Dazu werden `Integer` und `Cardinal` plattformabhängig
+und ersetzen `USize` (Entscheidung Dec 9, 2026). `NativeInt`/`NativeUInt`
+gibt es nicht (Entscheidung Dec 8, 2026). Unter `wasip1` und `win32`
+ändert sich am erzeugten Code nichts.
+
+**Typen:**
+
+| Name | `wasip1`/`win32` | `win64` | Bemerkung |
+| --- | --- | --- | --- |
+| `QWord` | 64 Bit, 0..18446744073709551615 | gleich | neuer Grundtyp (`types.UInt64`, bisher nur intern als `USize` unter `Layout64`, wird umbenannt) |
+| `UInt64` | = `QWord` | gleich | zweiter Name wie in Delphi |
+| `Integer` | = `LongInt` (32 Bit) | = `Int64` | plattformabhängig, ersetzt `Layout.PtrDiff` |
+| `Cardinal` | = `LongWord` (32 Bit) | = `QWord` | plattformabhängig, ersetzt `USize` (`Layout.USize`) |
+| `LongInt`, `LongWord` | 32 Bit | 32 Bit | fest; bisher waren `Integer` = `LongInt` und `Cardinal` = `LongWord` überall |
+| `USize` | – | – | **entfällt** (inkompatibel zu 0.10.0) |
+
+**`Integer` und `Cardinal` plattformabhängig:**
+
+- **Typidentität:** `Integer` ist auf 32-Bit-Zielen derselbe Typ wie
+  `LongInt` (wie heute, auch für `var`-Parameter), unter `Layout64`
+  derselbe wie `Int64`; `Cardinal` entsprechend `LongWord` bzw. `QWord`.
+  `types.Layout` bekommt `Integer` und `Cardinal` statt `USize` und
+  `PtrDiff`; `universe.go` trägt die Namen je Layout ein. Grundtypen sind
+  nur noch die festen Typen: `types.Integer` (heute 32 Bit mit dem Namen
+  „Integer“) wird `types.LongInt` mit dem Namen „LongInt“, und `Integer`
+  ist wie `Cardinal` nur ein zweiter Name (auf 32 Bit für `LongInt` bzw.
+  `LongWord`, unter `Layout64` für `Int64` bzw. `QWord`). Meldungen nennen
+  deshalb den festen Typ: „LongInt“ statt „Integer“ (z. B. bei Error 26
+  „Type mismatch“), unter `win64` „Int64“. Betroffene erwartete Ausgaben
+  und Check-Tests (`check_test.go`: `x + 1` ergibt `LongInt`) werden
+  angepasst und im Bericht genannt.
+- **Was mitwandert** (alles, was heute `USize` bzw. `PtrDiff` ist, und was
+  `Integer` liefert): `SizeOf`, `Ofs`, `MemAvail`, `MaxAvail`, Größen bei
+  `GetMem`/`FreeMem`/`Move`/`FillChar`, Längen in `Strings`/`WideStrUtils`
+  → `Cardinal`; `P - Q` → `Integer`; `MaxInt` = `High(Integer)`. Was heute
+  `Integer` liefert (`Length`, `Pos`, `Ord` von Ganzzahlen, `Random`,
+  Indizes …), wird unter `win64` 64 Bit breit. `Trunc`/`Round` liefern
+  `Integer` statt `LongInt` (auf 32 Bit dasselbe).
+- **Konstanten und gemischte Operanden:** Die Regeln aus Etappe 27 und
+  dieser Etappe gelten für die tatsächlichen Typen; dadurch bleibt
+  `Integer` mit `Cardinal` auf beiden Breiten `Int64`. Die Regel `Hex32`
+  gilt im Zusammenhang mit `Cardinal` (bisher `USize`): `$FFFFFFFF` ist
+  dort auf beiden Breiten 4294967295, sonst −1, auch in einem `Integer`
+  unter `win64`.
+- **Laufzeit:** `rtl/system.pas`, `crt.pas`, `dos.pas`, `strings.pas`,
+  `widestrutils.pas`, `rtl/win32/windows.pas` und die Demos ersetzen
+  `USize` durch `Cardinal`. Wo die Breite fest sein muss, steht
+  `LongInt`/`LongWord`: Felder von Betriebssystem-Strukturen (WASI,
+  Windows), Parameter und Ergebnisse von `external`-Routinen, die in C
+  `int`/`unsigned`/`DWORD` sind, Dateiformate. Die Durchsicht der 68
+  Stellen mit `Integer` in `rtl/system.pas` geschieht hier, auch wenn sie
+  sich erst unter `win64` auswirkt. `TFileRec`/`TTextRec` und ihre
+  Größen in `types` prüfen (Felder, die `Integer` sind, wachsen unter
+  `Layout64`).
+- **`external`:** Bei C-Funktionen entspricht `int` → `LongInt`,
+  `unsigned`/`DWORD` → `LongWord`, `INT_PTR`/`SSIZE_T` → `Integer`,
+  `UINT_PTR`/`SIZE_T` → `Cardinal`. Unter `win64` ist ein als `Integer`
+  deklariertes Ergebnis einer C-Funktion, die `int` liefert, falsch (die
+  obere Hälfte von `rax` ist undefiniert). In docs/abweichungen.md und
+  docs/units.md deutlich nennen.
+- **Folgen unter `win64`** (in docs/abweichungen.md): `Integer` rechnet
+  modulo 2⁶⁴ statt 2³², `SizeOf(Integer)` = 8, Arrays aus `Integer`
+  brauchen doppelt so viel Speicher, typisierte Dateien und `BlockRead`/
+  `BlockWrite` mit `Integer` sind zwischen den Zielen nicht austauschbar
+  (dafür `LongInt`), `div`/`mod` mit 64 Bit ist auf älteren CPUs
+  langsamer.
+- `testdata`, Demos, VS-Code-Erweiterung (`USize` raus, Test der
+  Grammatik), README, CLAUDE.md und docs ohne `USize`; `testdata/usize`
+  wird `testdata/cardinal`.
+- Wertebereich von `QWord` passt nicht in `Basic.Lo`/`Hi` (`int64`):
+  Prüfungen über eine Hilfe `types.InRange(t, v)` mit Sonderfall
+  `KUInt64` statt direkter Vergleiche mit `Hi`.
+
+**Konstanten:**
+
+- Dezimale Literale von 9223372036854775808 bis 18446744073709551615 sind
+  Konstanten vom Typ `QWord`; `types.Value` bekommt dafür eine Kennung
+  `U64` (der Wert steht als Bitmuster in `Int`). Größer: Error 76
+  („Constant out of range“) wie bisher bei zu großen Zahlen.
+- Hex-Literale `$8000000000000000`..`$FFFFFFFFFFFFFFFF` bleiben `Int64`
+  (negativ, wie Free Pascal), gelten aber im Zusammenhang mit `QWord`
+  ohne Vorzeichen, genau wie die bestehende Regel `Hex32` für
+  `$80000000`..`$FFFFFFFF` und `LongWord` (Kennung `Hex64`). So geht
+  `Q := $FFFFFFFFFFFFFFFF` ohne Typumwandlung, anders als in Free Pascal.
+- Konstantenausdrücke mit `QWord` rechnen ohne Vorzeichen
+  (`div`, `mod`, `shr`, Vergleiche); Überlauf ergibt wie bei `Int64`
+  Error 76.
+- `High(QWord)` = 18446744073709551615, `Low(QWord)` = 0.
+
+**Ausdrücke** (in die Tabelle der gemischten Operanden aus Etappe 27
+einordnen):
+
+| Operanden | Ergebnis |
+| --- | --- |
+| `QWord` mit `QWord`, `LongWord`, `Word`, `Byte` oder einer Konstante ≥ 0 | `QWord`, modulo 2⁶⁴; `div`/`mod`/`shr` ohne Vorzeichen |
+| `QWord` mit einem Typ mit Vorzeichen (`ShortInt` … `Int64`) | `Int64` (dieselben Bits bei `+ - *`, `div`/`mod` mit Vorzeichen); es gibt keinen breiteren Typ. Wer ohne Vorzeichen rechnen will, wandelt mit `QWord(…)` um. |
+| Vergleich `QWord` mit Typ mit Vorzeichen | mathematisch richtig (negativer Wert ist kleiner), nicht über die Bits |
+| `QWord` mit `Real`/`Double`/`Single` | Gleitkomma; Umwandlung `QWord` → `f64` exakt gerundet |
+| `QWord` → `Int64`/kleinere Typen und umgekehrt | Zuweisung wie zwischen den anderen Ganzzahltypen (Bits abschneiden bzw. erweitern, keine Prüfung, `{$R}` gibt es nicht) |
+
+- `Ord`, `Succ`, `Pred`, `Inc`, `Dec`, `Odd`, `Abs` (ohne Wirkung), `for`
+  mit `QWord`-Laufvariable (auch bis `High(QWord)` ohne Endlosschleife),
+  `case` mit `QWord`-Selektor. Als Indextyp von Arrays und Basistyp von
+  Mengen wie `Int64` nicht erlaubt. Teilbereiche mit Grenzen über
+  `High(Int64)`: Error 76 (später möglich).
+- `Write`/`WriteLn`, `Str`, `Val`, `Read`/`ReadLn` mit `QWord` (neue
+  Laufzeitroutinen `_WriteQWord`, `_StrQWord`, `_ValQWord` in reinem
+  Pascal über `DivUL`/`RemUL`).
+- `external` und `stdcall`/`cdecl`-Rückrufe: `QWord` an der Grenze wie
+  `Int64` (Error 909 bleibt für alles andere).
+
+**Backends:**
+
+- `wasip1`: `i64.div_u`, `rem_u`, `shr_u`, `lt_u` … (schon im IR),
+  `f64.convert_i64_u`; `f64` → `QWord` gibt es nur über `Trunc`/`Round`
+  (Ergebnis `Int64`), keine neue Umwandlung.
+- `win32`: Hilfsroutinen für `DivUL`/`RemUL` (wie die vorhandenen für
+  `Int64`, ohne Vorzeichen), Vergleiche ohne Vorzeichen über `edx:eax`
+  (obere Hälfte ohne Vorzeichen), `QWord` → `f64` über `fild` und
+  Korrektur um 2⁶⁴, wenn das oberste Bit gesetzt ist.
+
+**Symbole und Unit `Windows`:**
+
+- `MSWINDOWS` unter `win32` (und später `win64`), wie in Delphi und Free
+  Pascal. Die Laufzeit unterscheidet danach `{$IFDEF MSWINDOWS}`
+  (Windows allgemein) von `{$IFDEF WIN32}`/`{$IFDEF CPU32}` (nur 32 Bit).
+- Unit `Windows`: zeigergroße Typen mit den Namen des Windows-SDK:
+  `UINT_PTR`, `ULONG_PTR`, `SIZE_T` = `Cardinal`; `INT_PTR`, `LONG_PTR`
+  = `Integer` (ohne `{$IFDEF}`). Darauf aufbauend
+  `THandle`, `HWND`, `HINST`, `HMODULE`, `HICON`, `HCURSOR`, `HBRUSH`,
+  `HMENU`, `HDC`, `HFONT`, `HGDIOBJ`, `HRSRC`, `HGLOBAL`, `WPARAM` =
+  `UINT_PTR`; `LPARAM`, `LRESULT` = `LONG_PTR`; `UINT`, `DWORD` bleiben
+  `LongWord`. Unter `win32` dieselben Typen wie bisher,
+  die Demos laufen unverändert; neu `GetWindowLongPtrW`/
+  `SetWindowLongPtrW` (unter `win32` die Einsprungpunkte
+  `GetWindowLongW`/`SetWindowLongW`, die `…Ptr…`-Namen gibt es in der
+  32-Bit-`user32.dll` nicht). `HInstance` in der System-Unit wird
+  `Cardinal`. Alle C-`int`-Parameter und -Ergebnisse der Unit sind
+  `LongInt` (heute schon: die Unit benutzt `Integer` nirgends).
+- VS-Code-Erweiterung: `QWord`, `UInt64` als Typen hervorheben.
+
+**Tests:** `testdata/etappe35` (beide Ziele, gleiche Ausgabe):
+Literale (dezimal, hex, Grenzen, Error 76 bei 18446744073709551616 und
+`Q := -1` als Konstante), Rechnen nahe `High(QWord)` und 2⁶³ (Überlauf
+modulo 2⁶⁴, `div`/`mod`/`shr` großer Werte), gemischte Operanden und
+Vergleiche (`QWord` gegen −1), Umwandlung nach `Double`
+(`High(QWord)` → `1.8446744073709552E+0019`, 2⁶³ + 1 rundet), `Str`/`Val`/
+`Read`, `for` bis `High(QWord)`, `case`, `SizeOf(LONG_PTR)` aus der Unit
+`Windows` (nur `win32`), `SizeOf(Integer)`/`SizeOf(Cardinal)`/
+`High(Cardinal)`, `SizeOf` und `MemAvail` als `Cardinal`, `$FFFFFFFF` in
+`Cardinal` und in `Integer`, `external` mit `QWord` (wasip1:
+`internal/wasmtest`; win32: kleine Test-DLL oder `kernel32`-Funktion mit
+64-Bit-Wert, z. B. `GetTickCount64` geht erst ab Vista, daher
+`QueryPerformanceFrequency` über einen Zeiger). Fehlertests für Indextyp
+und Menge; Error 3 („Unknown identifier“) für `USize`. Check-Tests für
+die Tabelle der gemischten Operanden. `TestLayout64CheckAndIR` erweitert:
+`Integer` = `Int64`, `Cardinal` = `QWord`, `LongInt` bleibt 4 Byte,
+`SizeOf`/`Ofs`/`MemAvail` sind `QWord`, `P - Q` ist `Int64`; die ganze
+Laufzeit übersetzt mit `Layout64` bis zur IR. Alle bisherigen `testdata`
+unter `wasip1` und `win32` unverändert (byte-gleiche Module bis auf
+verschobene Zeilennummern der Laufzeit).
+
+**Doku:** `docs/abweichungen.md` (Typen, Literale, gemischte Operanden,
+Abweichung zu Free Pascal bei Hex-Literalen, `Integer`/`Cardinal` je
+Ziel und Abweichung zu Delphi, Zeile 27 ohne `USize`), `docs/units.md`
+(`Cardinal` statt `USize` überall, Unit `Windows`: neue Typen, Hinweis zu
+C-`int`), PLAN.md „Typabbildung“ und „Größengrenzen“ (`MemAvail` …
+`Cardinal`), CHANGELOG (**Inkompatibel:** `USize` entfällt).
+
+**Fertig, wenn:** `QWord` und `UInt64` unter `wasip1` und `win32` mit
+gleichen Ergebnissen laufen, `USize` nirgends mehr vorkommt, `Integer`/
+`Cardinal` unter `Layout64` 64 Bit breit sind, die Unit `Windows`
+mit den zeigergroßen Typen übersetzt, die Demos unverändert laufen und
+alle Tests grün sind.
+
+#### Etappe 36: `win64` – Gerüst, Laufzeit für 64 Bit, Encoder, PE32+, erstes `.exe`
+
+**Ziel:** wie Etappe 23 für `win32`: Ziel und Werkzeugkette stehen, ein
+einfaches Programm läuft als 64-Bit-`.exe`.
+
+- **Ziel und Symbole:** `compiler.TargetWin64` (Wert 2), Layout
+  `types.Layout64`; Symbole `WIN64`, `MSWINDOWS`, `CPU64`, `CPUX64`
+  (Delphi) und `CPUX86_64` (Free Pascal); **nicht** `WIN32` und `CPUX86`
+  (wie Delphi; Programme mit `{$IFDEF WIN32}` für „Windows“ stellen auf
+  `MSWINDOWS` um, in docs/abweichungen.md nennen). CLI
+  `pascal build -target win64`; `-o name.exe` ohne `-target` bleibt
+  `win32`. `pascal run` lehnt `win64` ab wie `win32`; `pascal serve` und
+  `compilereq` nehmen `"target": "win64"`.
+- **Laufzeit 64-Bit-fest machen:** `rtl/system.pas` unter `Layout64` mit
+  `MSWINDOWS` übersetzen: `{$IFDEF WIN32}`-Teile in Windows-allgemein
+  (`MSWINDOWS`) und 32-Bit-spezifisch trennen; alle Zeiger, Handles und
+  Größen als `Cardinal`/`Pointer` (aus Etappe 35), keine
+  `LongInt`-Annahmen über Adressen (die `Hex32`-Konstanten,
+  `_RtNames`-Tabelle mit 8-Byte-Zeigern, Zugriffe über Zeiger auf
+  `Cardinal`). `rtl/win32/windows.pas` zieht nach `rtl/windows/`
+  (gilt für beide Windows-Ziele). Prüfstein: Alle `testdata`-Programme
+  übersetzen für `win64` bis zur IR (`TestLowerWin64`, ohne
+  Codegenerator), und `TestLayout64CheckAndIR`/`frame_test` decken
+  `WIN64` ab.
+- **`external` unter `win64`:** Typen an der Grenze wie unter `win32`
+  plus 64-Bit-Ganzzahlen; Boolesche Parameter normalisiert wie in Etappe
+  29. Ganzzahlen unter 64 Bit: Die oberen Bits eines Argumentregisters
+  sind nach der Windows-Konvention undefiniert; beim Empfang (Rückrufe)
+  wird daher immer auf 64 Bit erweitert, beim Aufruf schreibt der Code
+  volle Register. `Integer`/`Cardinal` sind hier 64 Bit; ein Ergebnis
+  einer C-Funktion mit `int` muss `LongInt` sein (Etappe 35).
+- **`compiler/internal/native`:** Code-Puffer mit Marken, Fixups,
+  Relaxation und Reserve aus Etappe 33 (`x86.Asm` stützt sich darauf;
+  `win32`-Ausgabe byte-gleich, Vergleich über alle `testdata`).
+- **`compiler/internal/amd64`, Encoder:** Register `rax`–`r15`,
+  `xmm0`–`xmm15`, REX (W/R/X/B), ModRM/SIB, `[rip+disp32]`, Operanden
+  8/16/32/64 Bit, `movzx`/`movsx`/`movsxd`, Ganzzahlbefehle, `imul`,
+  `div`/`idiv`, `cqo`/`cdq`, Schiebebefehle, `setcc`, `cmovcc`, `jmp`/
+  `jcc` kurz und lang, `call` direkt/indirekt/über IAT (`call [rip+x]`),
+  `push`/`pop`, SSE2 (`movsd`, `movss`, `movq`, `movdqu`, `addsd` …,
+  `cvtsi2sd`/`cvttsd2si`/`cvtsd2si` mit 32 und 64 Bit, `ucomisd`,
+  `pand`/`por`/`pxor`/`pandn` für Mengen). Tabellengetriebene Tests
+  (Befehl → Bytes nach Intel-Handbuch); zusätzlich, wenn `objdump`
+  vorhanden ist, ein Gegenlesen aller Testbefehle.
+- **`obj` und `pe`:** Relocations `Abs64` und `Rel32` (RIP-relativ, auch
+  auf Daten); PE32+ (Magic `0x20B`, Maschine `0x8664`, 64-Bit-Basis und
+  Stack-/Heap-Felder, IAT/ILT mit 8-Byte-Einträgen, Ordinal-Bit 63),
+  Abschnitte `.text`, `.rdata`, `.data`, `.idata`, `.pdata` (Verzeichnis
+  `IMAGE_DIRECTORY_ENTRY_EXCEPTION`) und Unwind-Daten in `.rdata`, `.rsrc`
+  unverändert aus Etappe 30. `{$APPTYPE}`, `{$M}` (Stack-Reserve) wie
+  unter `win32`. Tests: Kopf-Felder, Importe, `.pdata` sortiert und
+  lückenlos.
+- **Codegenerator (Teilmenge):** `i32`/`i64`-Arithmetik und Vergleiche,
+  Kontrollfluss aus dem CFG, Frames über `rbp` mit Unwind-Daten (Prolog
+  `push rbp` / gesicherte Register / `sub rsp,N` / `lea rbp,[rsp+X]`,
+  Epilog in der Form, die der Unwinder von Windows erkennt: `lea rsp`/
+  `add rsp`, `pop`s, `ret`), Static Links, Stackprüfung und Proben ab 4 KB,
+  direkte, indirekte und Import-Aufrufe mit Schattenbereich und
+  ausgerichtetem `rsp` (fester Ausgabebereich im Frame, kein `push` für
+  Argumente), `Copy`/`Fill`, `Halt` über `ExitProcess`, Ausgabe über
+  `WriteFile`. Alles andere: Error 902 „win64: … ab Etappe 37“.
+- **Vorläufig bis Etappe 39:** `ir.Trap` endet mit
+  `ExitProcess(Fehlernummer)`; Ausnahmen enden mit dem Code von Windows.
+
+**Tests:** Encoder- und PE-Tests; `TestLowerWin64`; `TestCompileWin64`
+(übersetzt, was die Teilmenge kann); `testdata/win64/erstes.pas`
+(Schleife, `if`, `Halt(3)`) unter Windows/Wine64.
+
+**Fertig, wenn:** das Programm mit Schleife, `if` und `Halt(3)` als
+64-Bit-`.exe` unter Windows (bzw. Wine64) Exit-Code 3 liefert, die
+`win32`-Ausgabe nach dem Umzug nach `native` byte-gleich ist und alle
+`testdata` für `win64` bis zur IR übersetzen.
+
+#### Etappe 37: `win64` – vollständiger Codegenerator mit Optimierungen
+
+**Ziel:** alle IR-Befehle, damit alle `testdata`-Programme unter `win64`
+dieselbe Ausgabe liefern wie unter `wasip1` (außer Fehlerstellen,
+Etappe 39); der Code ist von Anfang an so gut wie der von `win32` nach
+Etappe 34 (Registervariablen erst in Etappe 40).
+
+- **Vollständig:** Gleitkomma mit SSE2 (`Double` in `xmm`, `Single` nur
+  im Speicher und an der Grenze, `Int64`/`QWord`/`Comp` ↔ `f64` direkt mit
+  `cvtsi2sd`/`cvttsd2si` 64 Bit, `QWord` → `f64` mit Korrektur, kein
+  x87), `Int64`/`QWord` als ein Register (die Hilfsroutinen von `win32`
+  entfallen; `idiv` mit Prüfung auf `Low(Int64) div -1` → Fehler 200 wie
+  heute), Mengen mit 128-Bit-SSE, Strings, Records, Arrays, Objekte mit
+  VMT (8-Byte-Einträge), prozedurale Werte (Code-Adressen, 8 Byte),
+  verschachtelte Routinen, `goto`, `with`, `Exit`, `Break`/`Continue`,
+  `ExitProc`, initialisierte Variablen. Stellen wie unter `win32` nach
+  Etappe 34: `PlacePos` mit `HardwarePC`, Tabelle über Code-Adressen in
+  `.rdata`, `SetPos` nur noch vor Aufrufen der Laufzeit, indirekten
+  Aufrufen und `external` (`mov dword [rip+_RtPos], imm32`).
+- **Wertestapel** wie `x86/vstack.go`, aber mit den flüchtigen Registern
+  `rax`, `rcx`, `rdx`, `r8`–`r11` und `xmm0`–`xmm5`: deutlich weniger
+  Auslagerungen. Über eine Anweisung hinweg bleibt nichts in Registern
+  (bis Etappe 40).
+- **Aus Etappe 33 übernommen** (über `native` und eigene Muster):
+  kurze Sprünge mit Relaxation, Prolog ohne Füllung und mit kurzen
+  Konstanten, Blockreihenfolge mit Schleifentiefe, gemeinsame Abbrüche,
+  Array-Elemente wie unter `win32` (Index mit `shl` im Register, Basis und
+  Untergrenze im Versatz; SIB nur, wenn Messungen auf x86-64 dafür
+  sprechen), `shl`/`lea` statt `imul` mit Zweierpotenz/3/5/9, `test r,r`
+  statt `cmp r,0`, Rechnen im Speicher nur über Adressen,
+  Weiterreichen von Aufrufergebnissen in `rax`/`xmm0`, `xor r32,r32` für 0
+  (32-Bit-Form, setzt die oberen Bits mit 0); aus Etappe 34 Werte im Block
+  merken, Schleifen rotieren, `cmp [m],imm`, Division durch Konstanten
+  (auch für `Int64`/`QWord` mit `imul`/`mul` 64 Bit und `rdx`).
+- **Zusätzlich für x86-64:**
+  - Argumente, deren Ausdruck keinen Aufruf enthält, werden direkt in
+    `rcx`/`rdx`/`r8`/`r9`/`xmm0`–`xmm3` berechnet statt über den
+    Wertestapel und den Ausgabebereich.
+  - Konstanten bis 32 Bit mit `mov r32, imm32` (5 Byte), 64-Bit-
+    Konstanten nur, wo nötig, mit `mov r64, imm64`.
+  - Vergleiche mit anschließendem `Branch` direkt als `cmp` + `jcc`
+    (ohne `setcc`), `Boolean`-Ergebnisse aus Vergleichen mit `setcc`.
+  - Kleine `Copy`/`Fill` mit fester Länge bis 64 Byte als Folge von
+    `mov`/`movdqu` statt `rep movsb`.
+- `-noopt`: nur die direkte Übersetzung (Wertestapel bleibt).
+
+**Tests:** `TestProgramsWin64` wie `TestProgramsWin32` (Windows, WSL oder
+Wine64; sonst übersprungen), gleiche `*.out`, eigene `win64Skip`-Liste mit
+Grund (leer am Ende von Etappe 39). Weil `Integer`/`Cardinal` unter `win64`
+64 Bit breit sind, weichen Ausgaben ab, die von deren Breite abhängen
+(Überlauf, `SizeOf`, `High(Integer)`, `MaxInt`, Speicherangaben): Solche
+Programme bekommen eine `name.win64.out`, die der Test bevorzugt; soll ein
+Test gerade den 32-Bit-Überlauf prüfen, wird er auf `LongInt`
+umgestellt (Durchsicht aller `testdata`, jede Datei im Bericht nennen); `TestCompileWin64` übersetzt alle
+Programme auch ohne Windows; zusätzlich mit `NoOptimize`. Encoder-Tests
+für jeden neuen Befehl. `testdata/win64`: `Int64`/`QWord` an Grenzen
+(`Low(Int64) div -1`, Schieben um 63/64), Gleitkomma-Umwandlungen,
+Rekursion mit vielen Argumenten (mehr als 4, gemischt Ganzzahl/
+Gleitkomma), verschachtelte Routinen mit Static Link, Adressen über 4 GB
+(großer Heap, `Int64(Pointer)`, `P - Q`; Hinweis auf
+`AllocationPreference` aus testdata/README.md). Größentest wie Etappe 33
+mit `size.golden` für `win64`.
+
+**Fertig, wenn:** alle Programme mit `*.out` unter `win64` dieselbe
+Ausgabe liefern (bis auf die Liste mit Fehlerstellen), auch mit `-noopt`.
+
+#### Etappe 38: `win64` – Windows-Schicht der Laufzeit, DLLs, Rückrufe, Unit `Windows`
+
+**Ziel:** alles, was Etappe 25 für `win32` gebracht hat, unter `win64`.
+
+- Dateien, Verzeichnisse, Uhr, Argumente, Umgebung, Konsole (VT und UTF-8
+  wie `win32`; unter Windows 7 gibt es kein VT, die Sequenzen erscheinen
+  roh wie bei `win32` auf alten Systemen). **Prüfen:** Die Konsole von
+  Windows 7 meldet bei Codepage 65001 nach `WriteFile` die Zahl der
+  Zeichen statt der Bytes; die Ausgabe darf daraus keine Wiederholung
+  machen (Ausgabe in Konsolen besser über `WriteConsoleW` nach
+  UTF-16-Umwandlung, falls `GetConsoleMode` gelingt; Entscheidung in der
+  Etappe, gilt dann auch für `win32`).
+- Heap über `VirtualAlloc` mit der Vorgabe aus den Entscheidungen.
+- `external` aus beliebigen DLLs, Rückrufe (Fensterprozedur,
+  `EnumWindows`, `SetTimer`), `{$APPTYPE GUI}` mit `MessageBoxW`,
+  Ressourcen (`{$R}`, `{$ICON}`, `{$MANIFEST}`) in PE32+, `HInstance`.
+- Unit `Windows` für beide Ziele aus Etappe 35; was es nur unter 64 Bit
+  gibt oder anders heißt, über `{$IFDEF WIN64}`. Strukturen mit Zeigern
+  und Handles (`TMsg`, `TWndClassExW` …) richten sich über die Typen
+  selbst richtig aus; Test der Größen gegen die SDK-Werte (`TMsg` 48 Byte,
+  `TWndClassExW` 80 Byte unter `win64`).
+- Demos (`notepad`, `fenster`) laufen unter beiden Windows-Zielen aus
+  demselben Quelltext; nötige Anpassungen (z. B. `GetWindowLongPtrW`)
+  gehen auch unter `win32`.
+
+**Tests:** `testdata/win32` läuft auch als `win64` (Verzeichnis in
+`testdata/windows` umbenennen; Programme, die nur ein Ziel betreffen,
+mit Zielsymbol im Namen oder einer Liste); Rückrufe mit fünf und mehr
+Argumenten; GUI-Fehlermeldung; Ressourcen im PE32+.
+
+**Fertig, wenn:** alle Windows-Tests unter `win64` dieselbe Ausgabe wie
+unter `win32` liefern und beide Demos als 64-Bit-Programme unter Windows
+10/11 und (von Hand) Windows 7 laufen.
+
+#### Etappe 39: `win64` – Laufzeitfehler, Exit-Prozeduren, Werkzeuge
+
+**Ziel:** Laufzeitfehler mit Datei, Zeile und Routine wie unter `win32`,
+auch bei Ausnahmen der CPU, ohne dass ein Fehler in fremdem Code
+falsch gedeutet wird.
+
+- **Stellen:** `_RtPos`, Stellentabelle (Etappe 33) und Tabelle über
+  Code-Adressen (Etappe 34), 8-Byte-Zeiger in `_RtNames`; geprüfte Fehler
+  (`ir.Trap`) wie unter `win32` über `_ErrorTrap`.
+- **Ausnahmen:**
+  - `AddVectoredExceptionHandler(1, …)`: Liegt `ExceptionAddress` im
+    eigenen `.text`, wird daraus sofort ein Laufzeitfehler an der Stelle
+    aus der Tabelle über Code-Adressen, sonst an `_RtPos` (200 für
+    Division durch 0 und Überlauf bei `idiv`, 202 Stapelüberlauf, 216
+    Zugriffsverletzung) – Windows muss dafür nicht abwickeln. Ausnahmen in
+    fremdem Code gibt der Handler weiter (`EXCEPTION_CONTINUE_SEARCH`):
+    DLLs fangen manche ihrer Ausnahmen selbst.
+  - `SetUnhandledExceptionFilter` wie unter `win32` für Ausnahmen, die
+    niemand fängt (z. B. `nil` an eine API-Funktion übergeben): Fehler 216
+    an der zuletzt gemerkten Stelle.
+  - `.pdata`/`.xdata` für **jede** Routine samt Hilfsroutinen, damit
+    Windows bis zum Filter abwickeln kann; ohne sie ist der Weg zum Filter
+    nicht verlässlich. Test: Die Unwind-Daten jeder Routine passen zu
+    ihrem Prolog (Codegenerator-Test, der Prolog und Unwind-Codes
+    gegeneinander prüft).
+  - Stapelüberlauf: `SetThreadStackGuarantee` beim Start (z. B. 32 KB),
+    damit Handler und Meldung noch Stack haben; die Stackprüfung im
+    Prolog (202 an der Deklaration) bleibt der Normalfall.
+  - Ausnahmen in Fensterprozeduren: Unter 64-Bit-Windows 7 verschluckt
+    Windows Ausnahmen in Rückrufen aus dem Kernel (z. B. `WM_PAINT`)
+    ohne Weiteres; der Vectored Handler kommt vorher zum Zug, deshalb
+    meldet TPWA sie trotzdem. Test mit einem Fehler in `WM_PAINT`.
+- Exit-Prozeduren, `ExitCode`, `ErrorAddr` (`Ptr(0, Zeile)` wie bisher),
+  Fehler in Exit-Prozeduren, `Halt` in Rückrufen wie unter `win32`.
+- `-nolines` ohne Tabelle; `-noopt`.
+- **Werkzeuge und Doku:** VS-Code-Erweiterung (Ziel `win64` in den
+  Aufgaben), README, docs/abweichungen.md (Spalte bzw. Zeilen „Ziel
+  `win64`“), PLAN.md „Architektur“, CHANGELOG, Version.
+
+**Tests:** alle erwarteten Laufzeitfehler aus `testdata` unter `win64`
+(`win64Skip` leer); eigene Fälle für Zugriffsverletzung, Stapelüberlauf
+durch Rekursion, Division durch 0 in `Int64`/`QWord`, Fehler in einer
+DLL-Funktion (unbehandelt) und in einer Fensterprozedur.
+
+**Fertig, wenn:** alle Tests unter `win64` grün sind wie unter `win32`,
+einschließlich der Fehlermeldungen, und eine 64-Bit-`.exe` unter
+Windows 7 (VM, von Hand) Laufzeitfehler richtig meldet.
+
+#### Etappe 40: `win64` – Registervariablen und weitere Geschwindigkeitsoptimierungen
+
+**Ziel:** Schleifen und kleine Routinen spürbar schneller, ohne
+aufwendige Registerzuteilung (keine Lebensdaueranalyse, keine Intervalle).
+
+- **Registervariablen** nach dem Verfahren aus Etappe 34
+  (`analysis.RegCandidates`, dieselben Kandidaten und Ausschlüsse, auch
+  globale Variablen, die nur im Hauptprogramm vorkommen), aber mit bis zu
+  7 Ganzzahl- oder Adressvariablen in `rbx`, `rsi`, `rdi`, `r12`–`r15`
+  (auch `Byte`/`Word`/`Boolean` erweitert im Register, `Int64`/`QWord`) und
+  bis zu 10 `Double`-Variablen in `xmm6`–`xmm15`. Gesichert werden nur die
+  benutzten Register (`push`/`movdqu` im Prolog, Unwind-Codes
+  `UWOP_PUSH_NONVOL`/`UWOP_SAVE_XMM128`). Werteparameter in Registern
+  werden im Prolog aus `rcx`/… übernommen.
+- **Muster mit Registervariablen:** `inc`/`add` direkt im Register,
+  Vergleich `cmp reg, imm` für Schleifenenden, Array-Zugriff
+  `[base+reg*s]` mit Index im Register.
+- **Routinen ohne Aufrufe** (Blätter) brauchen keinen Schattenbereich und
+  keinen Ausgabebereich; Frame und Stackprüfung bleiben (einfacher für
+  Unwind-Daten und Fehlerstellen).
+
+**Tests:** alle Tests unter `win64`, auch mit `-noopt`, gleiche Ausgabe;
+neue Fälle: Variable in Register und gleichzeitig Laufzeitfehler (Wert
+nach Exit-Prozedur), Rekursion mit Registervariablen (Sichern und
+Wiederherstellen), verschachtelte Routinen (Variable des Äußeren darf
+nicht ins Register), `var`-Parameter, `with`, `goto` aus Schleifen,
+`Double`-Akkumulator in `xmm6`, `Byte`-Zähler im Register. Codegenerator-
+Test: Unwind-Daten passen auch mit gesicherten `xmm`. Benchmarks aus
+`testdata/bench` (Etappe 33)
+unter `win32` und `win64` vor und nach der Etappe, Tabelle in
+docs/etappen.md.
+
+**Fertig, wenn:** alle Tests grün sind, die Schleifen-Benchmarks unter
+`win64` messbar schneller sind als nach Etappe 37 und als unter `win32`,
+und `size.golden` für `win64` nicht wächst.
 
 ## Arbeitsregeln für Claude Code
 

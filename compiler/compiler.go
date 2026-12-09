@@ -292,7 +292,7 @@ func compile(ctx context.Context, mainFile string, opts Options, emit bool) (res
 	analysis.Prune(m)
 	// Quelltextstellen für Laufzeitfehler (Etappe 33)
 	if !opts.NoLines {
-		ir.PlacePos(m, analysis.KeepsPos(m), !opts.NoOptimize)
+		ir.PlacePos(m, analysis.KeepsPos(m), ir.PosOptions{Optimize: !opts.NoOptimize, HardwarePC: opts.Target == TargetWin32})
 	}
 	// Kontrollfluss aufräumen (Etappe 33), nach PlacePos: Line ist dann nur
 	// noch eine Markierung

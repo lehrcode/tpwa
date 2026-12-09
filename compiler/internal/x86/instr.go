@@ -9,12 +9,22 @@ import (
 
 func (g *gen) instr(in ir.Instr) {
 	a := &g.a
+	switch in.(type) {
+	case ir.Store, ir.Copy, ir.Fill, ir.SetOp, ir.Grow:
+		// Schreiben über eine Adresse (cache.go)
+		defer g.forgetAliased()
+	}
 	switch in := in.(type) {
 	case ir.Line:
-		// nur Markierung (Etappe 33)
+		// nur Markierung (Etappe 33), Eintrag der Tabelle (Etappe 34)
+		g.curPos = in.ID
+		g.markPC(in.ID)
 	case ir.SetPos:
 		g.setPos(in.ID)
 	case ir.Set:
+		if r := g.fr.reg[in.Var]; r != 0 && g.rmwReg(in, r) {
+			return
+		}
 		g.storeVar(in.Var, g.eval(in.Val))
 	case ir.Store:
 		if g.rmwStore(in) {
@@ -30,6 +40,10 @@ func (g *gen) instr(in ir.Instr) {
 		g.release(base)
 	case ir.Copy:
 		n, src, dst := g.eval(in.N), g.eval(in.Src), g.eval(in.Dst)
+		if g.avail&(bit(ESI)|bit(EDI)) != bit(ESI)|bit(EDI) {
+			g.copyAround(n, src, dst)
+			return
+		}
 		g.fix(n, ECX)
 		pin(n)
 		g.fix(src, ESI)
@@ -37,7 +51,7 @@ func (g *gen) instr(in ir.Instr) {
 		g.fix(dst, EDI)
 		pin(dst)
 		g.clobber(bit(EAX), false)
-		a.Call(g.helper("$memmove"))
+		g.callHelper("$memmove")
 		for _, v := range []*val{n, src, dst} {
 			unpin(v)
 			g.release(v)
@@ -56,23 +70,33 @@ func (g *gen) instr(in ir.Instr) {
 			g.fix(v, EAX)
 		}
 		pin(v)
+		// edi als Registervariable sichern (Etappe 34)
+		keep := g.avail&bit(EDI) == 0
+		if keep {
+			a.PushR(EDI)
+		}
 		g.fix(dst, EDI)
 		a.RepStosb()
 		for _, w := range []*val{n, v, dst} {
 			unpin(w)
 			g.release(w)
 		}
+		if keep {
+			a.PopR(EDI)
+		}
 	case ir.SetOp:
 		g.setOp(in)
 	case ir.Call:
 		n := g.pushArgs(in.Args)
 		a.Call(g.funcs[in.Fn])
+		g.forgetAll()
 		g.cleanup(in.Fn.Conv == types.ConvCdecl, n)
 		vt, ok := in.Fn.ResultVT()
 		g.result(in.Dst, vt, ok)
 	case ir.HostCall:
 		n := g.pushArgs(in.Args)
 		a.CallSym(g.importSym(in.Fn.Module, in.Fn.Name))
+		g.forgetAll()
 		g.cleanup(in.Fn.Cdecl, n)
 		var vt ir.ValType
 		if len(in.Fn.Result) == 1 {
@@ -85,9 +109,10 @@ func (g *gen) instr(in ir.Instr) {
 		if t.loc == lMem && t.mt == ir.MemI32 {
 			a.CallM(t.m)
 		} else {
-			a.CallR(g.toReg(t, maskAll))
+			a.CallR(g.readReg(t, maskAll))
 		}
 		g.release(t)
+		g.forgetAll()
 		g.cleanup(in.Sig.Cdecl, n)
 		var vt ir.ValType
 		if len(in.Sig.Results) == 1 {
@@ -99,10 +124,41 @@ func (g *gen) instr(in ir.Instr) {
 	}
 }
 
+// copyAround kopiert wie Copy, wenn esi oder edi Registervariablen sind:
+// Diese werden gesichert, Quelle und Ziel gehen über den Stack in ihre
+// Register (Etappe 34).
+func (g *gen) copyAround(n, src, dst *val) {
+	a := &g.a
+	var keep []Reg
+	for _, r := range []Reg{ESI, EDI} {
+		if g.avail&bit(r) == 0 {
+			keep = append(keep, r)
+			a.PushR(r)
+		}
+	}
+	pin(n)
+	g.pushVal(dst)
+	g.pushVal(src)
+	unpin(n)
+	g.fix(n, ECX)
+	pin(n)
+	g.clobber(bit(EAX)|bit(ESI)|bit(EDI), false)
+	g.saved |= bit(ESI) | bit(EDI) // $memmove verändert beide
+	a.PopR(ESI)
+	a.PopR(EDI)
+	g.callHelper("$memmove")
+	unpin(n)
+	g.release(n)
+	for i := len(keep) - 1; i >= 0; i-- {
+		a.PopR(keep[i])
+	}
+}
+
 // branch springt nach then, wenn cond ungleich 0 ist, sonst nach els;
-// thenNext/elseNext: das Ziel folgt direkt. Ganzzahlvergleiche werden
+// thenNext/elseNext: das Ziel folgt direkt; preferElse: folgt keines, geht
+// der bedingte Sprung nach els. Ganzzahlvergleiche werden
 // direkt zu cmp und jcc.
-func (g *gen) branch(cond ir.Expr, then, els Label, thenNext, elseNext bool) {
+func (g *gen) branch(cond ir.Expr, then, els Label, thenNext, elseNext, preferElse bool) {
 	a := &g.a
 	neg := false
 	if u, ok := cond.(ir.Un); ok && u.Op == ir.EqzI {
@@ -120,8 +176,13 @@ func (g *gen) branch(cond ir.Expr, then, els Label, thenNext, elseNext bool) {
 		g.release(y)
 	} else {
 		v := g.eval(cond)
-		r := g.toReg(v, maskAll)
-		a.Test(r, r)
+		zero := &val{loc: lConst}
+		if size, _, ok := g.cmpMemImm(v, zero, CondNE); ok {
+			a.AluMI(CMP, v.m, 0, size) // cmp byte [m],0 (Etappe 34)
+		} else {
+			r := g.readReg(v, maskAll)
+			a.Test(r, r)
+		}
 		g.release(v)
 		c = CondNE
 	}
@@ -133,6 +194,9 @@ func (g *gen) branch(cond ir.Expr, then, els Label, thenNext, elseNext bool) {
 		a.Jcc(c^1, els)
 	case elseNext:
 		a.Jcc(c, then)
+	case preferElse:
+		a.Jcc(c^1, els)
+		a.Jmp(then)
 	default:
 		a.Jcc(c, then)
 		a.Jmp(els)
@@ -176,7 +240,7 @@ func (g *gen) pushVal(v *val) {
 		case v.loc == lMem && v.mt == ir.MemI32:
 			a.PushM(v.m)
 		default:
-			a.PushR(g.toReg(v, maskAll))
+			a.PushR(g.readReg(v, maskAll))
 		}
 	case ir.I64:
 		switch {
@@ -196,7 +260,7 @@ func (g *gen) pushVal(v *val) {
 			a.PushM(v.m)
 			break
 		}
-		x := g.toX(v)
+		x := g.readX(v)
 		a.AluRI(SUB, ESP, 8)
 		a.SseRM(MOVSDst, uint8(x), At(ESP, 0))
 	case ir.F32:
@@ -228,6 +292,7 @@ func (g *gen) result(dst *ir.Var, vt ir.ValType, ok bool) {
 	switch {
 	case float:
 		if dst.Storage == ir.Global || dst.Owner == g.fn && dst.Storage != ir.Indirect {
+			g.forget(dst)
 			m, _ := g.varRef(dst)
 			switch dst.Mem {
 			case ir.MemF32:

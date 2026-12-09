@@ -29,6 +29,10 @@ Ohne `*.out` und damit kein Testfall sind die Laufzeitmessungen in
 `TestCodeSize` (`codesize_test.go`) vergleicht die Größe von `.text` einiger
 Programme unter `win32` mit `etappe33/size.golden`; größer ist ein Fehler,
 `go test . -run TestCodeSize -update` schreibt die Datei neu.
+`TestPCTable` (`pctable_test.go`, Etappe 34) prüft die Tabelle der
+Code-Adressen in `.rdata` einiger `win32`-Programme: aufsteigend, gültige
+Stellen, jeder Eintrag auf einem Befehlsanfang (mit `objdump`, sonst nur
+die Tabelle selbst).
 `TestProgramsNoOpt` und `TestProgramsWin32NoOpt` laufen wie `TestPrograms`
 bzw. `TestProgramsWin32`, aber ohne Optimierungen (`NoOptimize`).
 

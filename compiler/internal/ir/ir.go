@@ -419,8 +419,12 @@ type Pos struct{ File, Line int }
 
 // Line markiert den Anfang einer Anweisung (bzw. einer Schleifenbedingung)
 // an der Stelle Pos. Sie erzeugt keinen Code; PlacePos setzt daraus SetPos,
-// wo eine Stelle gebraucht wird (Etappe 33).
-type Line struct{ Pos Pos }
+// wo eine Stelle gebraucht wird (Etappe 33). ID ist die Nummer der Stelle
+// (nur mit PosOptions.HardwarePC, sonst 0; Etappe 34).
+type Line struct {
+	Pos Pos
+	ID  int
+}
 
 // Call ruft eine Funktion auf; Dst nimmt ein skalares Ergebnis auf. Pos ist
 // die Stelle des Aufrufs (ohne Optimierung danach wieder vorgemerkt).
@@ -539,11 +543,15 @@ func (Return) String() string      { return "return" }
 func (Unreachable) String() string { return "unreachable" }
 func (t Trap) String() string      { return fmt.Sprintf("trap %d", t.Code) }
 
-// Block ist ein Basisblock.
+// Block ist ein Basisblock. PosID ist die am Anfang gewünschte Stelle (nur
+// mit PosOptions.HardwarePC, Etappe 34): eine Nummer, 0 bei
+// widersprüchlichen Stellen der Vorgänger, PosCaller vor der ersten
+// Markierung der Routine.
 type Block struct {
 	ID     int
 	Instrs []Instr
 	Term   Term
+	PosID  int
 }
 
 // Succs liefert die Nachfolger.

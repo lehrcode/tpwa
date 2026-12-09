@@ -43,13 +43,34 @@ func (m *Module) PosID(pos Pos, fn *Func) int {
 	return id
 }
 
+// PosOptions steuert PlacePos.
+type PosOptions struct {
+	// Optimize: Stellen nur, wo sie gebraucht werden (sonst an jeder
+	// Anweisung und nach jedem Aufruf wie bis Etappe 32, -noopt).
+	Optimize bool
+	// HardwarePC: Das Ziel findet die Stelle eines Abbruchs der Hardware
+	// (Speicherzugriff, Division, Stapelüberlauf beim Übergeben von
+	// Argumenten) über die Code-Adresse in einer Tabelle (win32, Etappe 34).
+	// Dafür bekommen jede Markierung (Line.ID) und jeder Blockanfang
+	// (Block.PosID) die dort gewünschte Stelle. Mit Optimize brauchen solche
+	// Befehle und der Aufruf einer eigenen Routine dann nur noch eine
+	// vorgemerkte Stelle, wenn die gewünschte nicht eindeutig ist
+	// (Zusammenfluss verschiedener Stellen): Dort steht 0 in der Tabelle, und
+	// die Laufzeit nimmt die vorgemerkte.
+	HardwarePC bool
+}
+
+// PosCaller ist Block.PosID vor der ersten Markierung einer Routine: Es
+// gilt die Stelle des Aufrufers (Etappe 34).
+const PosCaller = -1
+
 // PlacePos vergibt die Stellennummern und setzt SetPos in alle Routinen
 // außerhalb der Laufzeit (Etappe 33). keeps meldet, ob ein Aufruf der
 // Laufzeitroutine f die vorgemerkte Stelle unverändert lässt
-// (analysis.KeepsPos). Ohne optimize steht SetPos an jeder Anweisung und
-// nach jedem Aufruf (wie bis Etappe 32, -noopt).
+// (analysis.KeepsPos). Ohne opts.Optimize steht SetPos an jeder Anweisung
+// und nach jedem Aufruf (wie bis Etappe 32, -noopt).
 //
-// Mit optimize wird eine Stelle erst vor dem ersten Befehl gesetzt, der sie
+// Mit Optimize wird eine Stelle erst vor dem ersten Befehl gesetzt, der sie
 // braucht (needsPos), und nur, wenn die gültige nicht schon stimmt. Die
 // gewünschte Stelle ist die der letzten Markierung Line auf dem Weg dorthin;
 // beim Eintritt in eine Routine gilt die des Aufrufers weiter. Treffen an
@@ -57,14 +78,14 @@ func (m *Module) PosID(pos Pos, fn *Func) int {
 // braucht er eine, bevor eine neue Markierung kommt, wird die Stelle am Ende
 // der Vorgänger gesetzt (Schleifenköpfe tragen dafür eigene Markierungen,
 // siehe Lowering).
-func PlacePos(m *Module, keeps func(*Func) bool, optimize bool) {
+func PlacePos(m *Module, keeps func(*Func) bool, opts PosOptions) {
 	for _, fn := range m.Funcs {
 		if fn.RTL || fn.Host != nil {
 			continue
 		}
 		fn.PosID = m.PosID(fn.Pos, fn)
-		if optimize {
-			placeOpt(m, fn, keeps)
+		if opts.Optimize {
+			placeOpt(m, fn, keeps, opts.HardwarePC)
 		} else {
 			placeAll(m, fn)
 		}
@@ -72,6 +93,57 @@ func PlacePos(m *Module, keeps func(*Func) bool, optimize bool) {
 			if t, ok := b.Term.(Trap); ok && !t.KeepPos {
 				t.PosID = m.PosID(t.Pos, fn)
 				b.Term = t
+			}
+		}
+		if opts.HardwarePC {
+			markPositions(m, fn)
+		}
+	}
+}
+
+// markPositions trägt die gewünschte Stelle an jeder Markierung (Line.ID)
+// und jedem Blockanfang (Block.PosID) ein (HardwarePC, Etappe 34).
+func markPositions(m *Module, fn *Func) {
+	preds := predecessors(fn)
+	in, out := map[*Block]want{}, map[*Block]want{}
+	for changed := true; changed; {
+		changed = false
+		for _, b := range fn.Blocks {
+			w := want{}
+			if b == fn.Entry {
+				w = want{kind: wantInherit}
+			}
+			for _, p := range preds[b] {
+				w = meetWant(w, out[p])
+			}
+			in[b] = w
+			if w.kind == wantNone {
+				continue
+			}
+			for _, instr := range b.Instrs {
+				if l, ok := instr.(Line); ok {
+					w = want{kind: wantPos, pos: l.Pos}
+				}
+			}
+			if w != out[b] {
+				out[b] = w
+				changed = true
+			}
+		}
+	}
+	for _, b := range fn.Blocks {
+		switch w := in[b]; w.kind {
+		case wantPos:
+			b.PosID = m.PosID(w.pos, fn)
+		case wantInherit:
+			b.PosID = PosCaller
+		default:
+			b.PosID = 0
+		}
+		for i, instr := range b.Instrs {
+			if l, ok := instr.(Line); ok {
+				l.ID = m.PosID(l.Pos, fn)
+				b.Instrs[i] = l
 			}
 		}
 	}
@@ -144,11 +216,11 @@ func meetState(a, b posState) posState {
 }
 
 // placeOpt setzt die Stelle nur, wo sie gebraucht wird (siehe PlacePos).
-func placeOpt(m *Module, fn *Func, keeps func(*Func) bool) {
+func placeOpt(m *Module, fn *Func, keeps func(*Func) bool, hw bool) {
 	preds := predecessors(fn)
 	force := map[*Block]bool{} // am Ende des Blocks muss die Stelle stimmen
 	for {
-		in, out := placeFlow(fn, preds, force, keeps)
+		in, out := placeFlow(fn, preds, force, keeps, hw)
 		// Bedarf bei widersprüchlicher Stelle: am Ende der Vorgänger setzen
 		added := false
 		for _, b := range fn.Blocks {
@@ -157,7 +229,7 @@ func placeOpt(m *Module, fn *Func, keeps func(*Func) bool) {
 				continue
 			}
 			var conflict bool
-			placeBlock(b, s, force[b], keeps, func(st posState) { conflict = true }, nil)
+			placeBlock(b, s, force[b], keeps, hw, func(st posState) { conflict = true }, nil)
 			if !conflict {
 				continue
 			}
@@ -174,7 +246,7 @@ func placeOpt(m *Module, fn *Func, keeps func(*Func) bool) {
 			for _, b := range fn.Blocks {
 				if s, ok := in[b]; ok && s.known {
 					var outInstrs []Instr
-					placeBlock(b, s, force[b], keeps, nil, func(in Instr) { outInstrs = append(outInstrs, in) })
+					placeBlock(b, s, force[b], keeps, hw, nil, func(in Instr) { outInstrs = append(outInstrs, in) })
 					b.Instrs = outInstrs
 				}
 			}
@@ -197,7 +269,7 @@ func (s setPosPending) String() string { return fmt.Sprintf("setpos %d:%d", s.po
 
 // placeFlow berechnet den Zustand am Anfang und Ende jedes erreichbaren
 // Blocks (Vorwärts-Datenfluss bis zum Fixpunkt).
-func placeFlow(fn *Func, preds map[*Block][]*Block, force map[*Block]bool, keeps func(*Func) bool) (in, out map[*Block]posState) {
+func placeFlow(fn *Func, preds map[*Block][]*Block, force map[*Block]bool, keeps func(*Func) bool, hw bool) (in, out map[*Block]posState) {
 	in, out = map[*Block]posState{}, map[*Block]posState{}
 	in[fn.Entry] = posState{w: want{kind: wantInherit}, ok: true, known: true}
 	for changed := true; changed; {
@@ -214,7 +286,7 @@ func placeFlow(fn *Func, preds map[*Block][]*Block, force map[*Block]bool, keeps
 			if !s.known {
 				continue
 			}
-			o := placeBlock(b, s, force[b], keeps, nil, nil)
+			o := placeBlock(b, s, force[b], keeps, hw, nil, nil)
 			if o != out[b] {
 				out[b] = o
 				changed = true
@@ -227,14 +299,15 @@ func placeFlow(fn *Func, preds map[*Block][]*Block, force map[*Block]bool, keeps
 // placeBlock geht die Befehle von b ab dem Zustand s durch und liefert den
 // Zustand am Ende. conflict wird für einen Bedarf bei widersprüchlicher
 // Stelle aufgerufen, emit (falls gesetzt) bekommt die Befehle mit SetPos.
-func placeBlock(b *Block, s posState, force bool, keeps func(*Func) bool, conflict func(posState), emit func(Instr)) posState {
+// hw: PosOptions.HardwarePC.
+func placeBlock(b *Block, s posState, force bool, keeps func(*Func) bool, hw bool, conflict func(posState), emit func(Instr)) posState {
 	put := func(in Instr) {
 		if emit != nil {
 			emit(in)
 		}
 	}
-	need := func() {
-		if s.ok {
+	need := func(n posNeed) {
+		if s.ok || n == needNone || n == needOnConflict && s.w.kind != wantConflict {
 			return
 		}
 		switch s.w.kind {
@@ -259,38 +332,118 @@ func placeBlock(b *Block, s posState, force bool, keeps func(*Func) bool, confli
 		case SetPos, setPosPending:
 			continue // aus einem früheren Durchlauf (nicht erwartet)
 		}
-		needBefore, clobber := posEffect(in, keeps)
-		if needBefore {
-			need()
-		}
+		n, clobber := posEffect(in, keeps, hw)
+		need(n)
 		put(in)
 		if clobber {
 			s.ok = false
 		}
 	}
-	if termNeedsPos(b.Term) {
-		need()
+	if br, ok := b.Term.(Branch); ok {
+		need(exprPosNeed(br.Cond, hw))
 	}
 	if force {
-		need()
+		need(needAlways)
 	}
 	return s
 }
 
+// posNeed sagt, wann ein Befehl eine vorgemerkte Stelle braucht.
+type posNeed int
+
+const (
+	needNone       posNeed = iota
+	needOnConflict         // nur ohne eindeutige gewünschte Stelle (HardwarePC)
+	needAlways
+)
+
 // posEffect meldet, ob in eine vorgemerkte Stelle braucht und ob sie danach
 // nicht mehr gilt (der Aufgerufene kann eine eigene vorgemerkt haben).
-func posEffect(in Instr, keeps func(*Func) bool) (needBefore, clobber bool) {
+func posEffect(in Instr, keeps func(*Func) bool, hw bool) (posNeed, bool) {
 	switch in := in.(type) {
 	case Call:
 		// Auch eigene Routinen: Ein Stapelüberlauf beim Aufruf (WASM-
 		// Aufrufstapel, Guard-Page unter win32) meldet die Stelle des Aufrufs.
-		return true, !in.Fn.RTL || !keeps(in.Fn)
+		// Mit HardwarePC findet das Ziel sie über die Code-Adresse.
+		clobber := !in.Fn.RTL || !keeps(in.Fn)
+		if hw && !in.Fn.RTL {
+			return needOnConflict, clobber
+		}
+		return needAlways, clobber
 	case CallIndirect:
-		return true, true
+		return needAlways, true
 	case HostCall:
-		return true, !in.Fn.Quiet
+		return needAlways, !in.Fn.Quiet
 	}
-	return instrNeedsPos(in), false
+	return instrPosNeed(in, hw), false
+}
+
+// instrPosNeed: Bedarf eines Befehls ohne Aufruf (siehe exprPosNeed).
+func instrPosNeed(in Instr, hw bool) posNeed {
+	var es []Expr
+	switch in := in.(type) {
+	case Set:
+		es = []Expr{in.Val}
+	case Store:
+		es = []Expr{in.Addr, in.Val}
+	case Copy:
+		es = []Expr{in.Dst, in.Src, in.N}
+	case Fill:
+		es = []Expr{in.Dst, in.Val, in.N}
+	case SetOp:
+		es = []Expr{in.Dst, in.A, in.B}
+	case Grow:
+		es = []Expr{in.Pages}
+	default:
+		return needNone
+	}
+	if !instrNeedsPos(in) {
+		return needNone
+	}
+	if hw {
+		for _, e := range es {
+			if needsRtPos(e) {
+				return needAlways
+			}
+		}
+		return needOnConflict
+	}
+	return needAlways
+}
+
+// exprPosNeed ist der Bedarf der Auswertung von e: Abbrüche der Hardware
+// findet das Ziel mit HardwarePC über die Code-Adresse, ebenso die eigenen
+// Abbrüche, die der Codegenerator dafür erzeugt (Überlauf bei div, Fehler
+// 207 bei Gleitkomma → Ganzzahl); nur Int64-Division läuft über eine
+// Hilfsroutine, die die vorgemerkte Stelle braucht.
+func exprPosNeed(e Expr, hw bool) posNeed {
+	switch {
+	case !exprNeedsPos(e):
+		return needNone
+	case hw && !needsRtPos(e):
+		return needOnConflict
+	}
+	return needAlways
+}
+
+// needsRtPos meldet, ob e auch mit HardwarePC eine vorgemerkte Stelle
+// braucht (Int64-Division über eine Hilfsroutine).
+func needsRtPos(e Expr) bool {
+	switch e := e.(type) {
+	case Load:
+		return needsRtPos(e.Addr)
+	case Bin:
+		switch e.Op {
+		case DivL, RemL, DivUL, RemUL:
+			return true
+		}
+		return needsRtPos(e.X) || needsRtPos(e.Y)
+	case Un:
+		return needsRtPos(e.X)
+	case SetCmp:
+		return needsRtPos(e.A) || needsRtPos(e.B)
+	}
+	return false
 }
 
 // instrNeedsPos meldet, ob ein Befehl ohne Aufruf von der Hardware
@@ -311,13 +464,6 @@ func instrNeedsPos(in Instr) bool {
 			exprNeedsPos(in.Dst) || exprNeedsPos(in.A) || exprNeedsPos(in.B)
 	case Grow:
 		return exprNeedsPos(in.Pages)
-	}
-	return false
-}
-
-func termNeedsPos(t Term) bool {
-	if br, ok := t.(Branch); ok {
-		return exprNeedsPos(br.Cond)
 	}
 	return false
 }

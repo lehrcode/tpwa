@@ -120,7 +120,7 @@ func (g *gen) addrMem(addr ir.Expr, off int64) (Mem, *val) {
 			case base != nil:
 				// die Auswertung des Index kann die Basis verschoben haben
 				pin(iv)
-				g.a.AluRR(ADD, r, g.toReg(base, maskAll))
+				g.a.AluRR(ADD, r, g.readReg(base, maskAll))
 				unpin(iv)
 				g.release(base)
 			case m.HasBase: // Variable im eigenen Frame
@@ -130,7 +130,7 @@ func (g *gen) addrMem(addr ir.Expr, off int64) (Mem, *val) {
 		}
 	}
 	v := g.eval(addr)
-	r := g.toReg(v, maskAll)
+	r := g.readReg(v, maskAll)
 	return At(r, int32(off)), v
 }
 
@@ -169,6 +169,17 @@ func indexOffset(e ir.Expr) (ir.Expr, int64) {
 // leaVal berechnet eine Adresse base + i*s wie addrMem (Etappe 33).
 func (g *gen) leaVal(e ir.Expr) *val {
 	m, v := g.addrMem(e, 0)
+	if v.loc != lReg {
+		// Registervariable als Basis: in ein eigenes Register rechnen
+		// (Etappe 34)
+		pin(v)
+		r := g.alloc(maskAll)
+		unpin(v)
+		g.a.Lea(r, m)
+		g.release(v)
+		return g.regVal(r)
+	}
+	v.src = nil
 	if m.Disp != 0 {
 		g.a.Lea(v.r, m)
 	}
@@ -337,8 +348,14 @@ func (g *gen) cmpI(x, y *val, c Cond) (Cond, func()) {
 		x, y = y, x
 		c = swapCond(c)
 	}
+	if size, cc, ok := g.cmpMemImm(x, y, c); ok {
+		m, imm := x.m, int32(y.c)
+		pin(x)
+		pin(y)
+		return cc, func() { g.a.AluMI(CMP, m, imm, size) }
+	}
 	pin(y)
-	r := g.toReg(x, maskAll)
+	r := g.readReg(x, maskAll)
 	pin(x)
 	imm, isImm, m, isMem, ry := g.operand(y, maskAll)
 	pin(y)
@@ -356,6 +373,48 @@ func (g *gen) cmpI(x, y *val, c Cond) (Cond, func()) {
 			g.a.AluRR(CMP, r, ry)
 		}
 	}
+}
+
+// cmpMemImm prüft, ob sich x c y als cmp [m],imm schreiben lässt (Etappe
+// 34): x liegt im Speicher, y ist eine Konstante im Wertebereich des
+// Speichertyps. Vorzeichenerweiterung erhält beide Ordnungen, Nullerweiterung
+// nur die ohne Vorzeichen; bei Byte und Word ohne Vorzeichen werden die
+// Bedingungen mit Vorzeichen daher zu solchen ohne (beide Seiten sind dort
+// nicht negativ).
+func (g *gen) cmpMemImm(x, y *val, c Cond) (size int, cc Cond, ok bool) {
+	if g.opts.NoOptimize || x.loc != lMem || y.loc != lConst || x.vt != ir.I32 {
+		return 0, c, false
+	}
+	k := y.c
+	switch x.mt {
+	case ir.MemI32:
+		return 4, c, true
+	case ir.MemI8:
+		return 1, c, k >= -128 && k <= 127
+	case ir.MemI16:
+		return 2, c, k >= -32768 && k <= 32767
+	case ir.MemU8:
+		return 1, unsignedCond(c), k >= 0 && k <= 255
+	case ir.MemU16:
+		return 2, unsignedCond(c), k >= 0 && k <= 65535
+	}
+	return 0, c, false
+}
+
+// unsignedCond ersetzt eine Bedingung mit Vorzeichen durch die
+// entsprechende ohne.
+func unsignedCond(c Cond) Cond {
+	switch c {
+	case CondL:
+		return CondB
+	case CondGE:
+		return CondAE
+	case CondLE:
+		return CondBE
+	case CondG:
+		return CondA
+	}
+	return c
 }
 
 // boolResult erzeugt 0/1 aus einer Bedingung: Zielregister löschen,
@@ -388,6 +447,10 @@ func (g *gen) divI(op ir.Op, x, y *val) *val {
 		a.Neg(r)
 		a.Jcc(CondO, g.trap(207))
 		return x
+	}
+	if y.loc == lConst && y.c != 0 && !g.opts.NoOptimize {
+		g.release(y)
+		return g.divConstI(op, x, int32(y.c))
 	}
 	isConst := y.loc == lConst
 	g.fix(x, EAX)
@@ -426,6 +489,10 @@ func (g *gen) divI(op ir.Op, x, y *val) *val {
 // divU: div und mod ohne Vorzeichen (LongWord, Etappe 27): edx = 0, div.
 func (g *gen) divU(op ir.Op, x, y *val) *val {
 	a := &g.a
+	if y.loc == lConst && y.c != 0 && !g.opts.NoOptimize {
+		g.release(y)
+		return g.divConstU(op, x, uint32(y.c))
+	}
 	g.fix(x, EAX)
 	pin(x)
 	g.evict(EDX)
@@ -545,7 +612,7 @@ func (g *gen) unary(op ir.Op, x *val) *val {
 		return x
 	case ir.TruncF:
 		g.fixX0(x)
-		a.Call(g.helper("$ftrunc"))
+		g.callHelper("$ftrunc")
 		return x
 	case ir.LToF:
 		xr := g.allocX()
@@ -598,6 +665,7 @@ func (g *gen) wrap(x *val) *val {
 // fixX0 bringt den Gleitkommawert v nach xmm0 (für Hilfsroutinen).
 func (g *gen) fixX0(v *val) {
 	a := &g.a
+	v.src = nil
 	if v.loc == lReg && v.x == XMM0 {
 		return
 	}
@@ -610,7 +678,7 @@ func (g *gen) fixX0(v *val) {
 		a.SseRR(MOVSD, uint8(XMM0), uint8(v.x))
 		g.xregs[v.x] = nil
 		v.x = XMM0
-		g.xregs[XMM0] = v
+		g.ownX(XMM0, v)
 		return
 	}
 	g.loadX(v, XMM0)
@@ -630,7 +698,7 @@ func (g *gen) binF(op ir.Op, x, y *val) *val {
 		if y.loc == lMem && y.mt == ir.MemF64 {
 			a.SseRM(sop, uint8(xr), y.m)
 		} else {
-			a.SseRR(sop, uint8(xr), uint8(g.toX(y)))
+			a.SseRR(sop, uint8(xr), uint8(g.readX(y)))
 		}
 		unpin(x, y)
 		g.release(y)
@@ -638,9 +706,9 @@ func (g *gen) binF(op ir.Op, x, y *val) *val {
 	}
 	// Vergleiche wie f64.eq … unter WASM: mit NaN nur <> wahr
 	pin(y)
-	xr := g.toX(x)
+	xr := g.readX(x)
 	pin(x)
-	yr := g.toX(y)
+	yr := g.readX(y)
 	res := g.regVal(g.alloc(maskByte))
 	unpin(x, y)
 	r := res.r
@@ -736,7 +804,7 @@ func (g *gen) binL(op ir.Op, x, y *val) *val {
 		g.pushVal(y)
 		g.pushVal(x)
 		g.clobber(bit(EAX)|bit(ECX)|bit(EDX), false)
-		a.Call(g.helper(name))
+		g.callHelper(name)
 		res := g.newVal(ir.I64)
 		res.loc, res.r, res.hi = lReg, EAX, EDX
 		g.own(EAX, res)
@@ -751,8 +819,55 @@ func (g *gen) binL(op ir.Op, x, y *val) *val {
 	pin(x)
 	g.operand64(y)
 	pin(y)
-	// Ergebnis über Sprünge statt setcc: x und y belegen schon vier
-	// Register, ein Byte-Register ist dann nicht mehr sicher frei
+	if g.opts.NoOptimize {
+		return g.cmpL64Noopt(op, x, y)
+	}
+	// Ergebnis über Sprünge statt setcc in die untere Hälfte von x: x und
+	// y belegen schon vier Register, mehr sind neben drei Registervariablen
+	// nicht frei (Etappe 34)
+	unpin(x, y)
+	r := x.r
+	yes, no, done := a.NewLabel(), a.NewLabel(), a.NewLabel()
+	switch op {
+	case ir.EqL:
+		g.half64(CMP, x.r, y, false)
+		a.Jcc(CondNE, no)
+		g.half64(CMP, x.hi, y, true)
+		a.Jcc(CondNE, no)
+		a.Jmp(yes)
+	case ir.NeL:
+		g.half64(CMP, x.r, y, false)
+		a.Jcc(CondNE, yes)
+		g.half64(CMP, x.hi, y, true)
+		a.Jcc(CondE, no)
+		a.Jmp(yes)
+	default:
+		hiCond, loCond := cmpL64Conds(op)
+		g.half64(CMP, x.hi, y, true)
+		a.Jcc(hiCond, yes)
+		a.Jcc(CondNE, no)
+		g.half64(CMP, x.r, y, false)
+		a.Jcc(loCond, yes)
+	}
+	a.Bind(no)
+	a.MovRI(r, 0)
+	a.Jmp(done)
+	a.Bind(yes)
+	a.MovRI(r, 1)
+	a.Bind(done)
+	g.release(y)
+	res := g.newVal(ir.I32)
+	res.loc, res.r = lReg, r
+	g.regs[x.hi] = nil
+	g.regs[r] = nil
+	g.own(r, res)
+	return res
+}
+
+// cmpL64Noopt ist der Int64-Vergleich ohne Optimierung (Stand Etappe 33):
+// Ergebnis in einem fünften Register.
+func (g *gen) cmpL64Noopt(op ir.Op, x, y *val) *val {
+	a := &g.a
 	res := g.regVal(g.alloc(maskAll))
 	unpin(x, y)
 	r := res.r
@@ -776,11 +891,7 @@ func (g *gen) binL(op ir.Op, x, y *val) *val {
 		a.MovRI(r, 1)
 		a.Bind(done)
 	default:
-		conds := map[ir.Op][2]Cond{
-			ir.LtL: {CondL, CondB}, ir.LeL: {CondL, CondBE}, ir.GtL: {CondG, CondA}, ir.GeL: {CondG, CondAE},
-			ir.LtUL: {CondB, CondB}, ir.LeUL: {CondB, CondBE}, ir.GtUL: {CondA, CondA}, ir.GeUL: {CondA, CondAE},
-		}[op]
-		hiCond, loCond := conds[0], conds[1]
+		hiCond, loCond := cmpL64Conds(op)
 		yes, done := a.NewLabel(), a.NewLabel()
 		g.half64(CMP, x.hi, y, true)
 		a.Jcc(hiCond, yes)
@@ -795,6 +906,15 @@ func (g *gen) binL(op ir.Op, x, y *val) *val {
 	g.release(x)
 	g.release(y)
 	return res
+}
+
+// cmpL64Conds liefert die Bedingungen für die obere und die untere Hälfte.
+func cmpL64Conds(op ir.Op) (hi, lo Cond) {
+	c := map[ir.Op][2]Cond{
+		ir.LtL: {CondL, CondB}, ir.LeL: {CondL, CondBE}, ir.GtL: {CondG, CondA}, ir.GeL: {CondG, CondAE},
+		ir.LtUL: {CondB, CondB}, ir.LeUL: {CondB, CondBE}, ir.GtUL: {CondA, CondA}, ir.GeUL: {CondA, CondAE},
+	}[op]
+	return c[0], c[1]
 }
 
 // shift64: shl und shr (logisch) um y mod 64 wie unter WASM.

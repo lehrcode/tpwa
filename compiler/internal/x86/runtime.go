@@ -18,6 +18,11 @@ func (g *gen) helper(name string) Label {
 func (g *gen) emitHelpers() {
 	for _, name := range g.helperUse {
 		g.a.Bind(g.helpers[name])
+		if name == "$memmove" {
+			g.markPC(pcCallerESP) // Abbruch beim Kopieren: Stelle des Aufrufers
+		} else {
+			g.markPC(0)
+		}
 		switch name {
 		case "$memmove":
 			g.emitMemmove()

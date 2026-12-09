@@ -3962,3 +3962,316 @@ Offen für eine spätere Etappe: Stellen ohne Speicherbefehle (Tabelle über
 Code-Adressen, siehe „Nicht in dieser Etappe“) und Registervariablen; mit
 Schleifenzählern im Register verschwinden die Effekte von Memory Renaming
 und Speicherbefehlen in der Schleife.
+
+## Etappe 34: Optimierungen II – Stellen über Code-Adressen, Registervariablen, Schleifen `win32` ✅
+
+**Ziel:** Die Schleifen-Benchmarks unter `win32` spürbar schneller machen;
+das hat Etappe 33 nicht erreicht. Sie baut auf deren Ergebnis auf (Branch
+`feature/opt`, `93f63ce`): `ir.PlacePos`, `ir.Simplify`,
+`analysis.KeepsPos`, Relaxation, `blockOrder` mit `loopDepth`,
+gemeinsame Abbrüche, `forward.go`. Der WASM-Code ändert sich nicht.
+
+**Ausgangslage** (an `93f63ce`, `testdata/bench` für `win32`):
+
+- In den inneren Schleifen steht je Anweisung ein Speicherbefehl für die
+  Stelle (`mov [_RtPos],imm32`), weil jeder Array-Zugriff mit variablem
+  Index eine Stelle braucht (Bubblesort: vier je Durchlauf, Sieb: einer).
+  Etappe 33 hat gemessen, dass gerade diese Speicherbefehle auf der ersten
+  Seite des Datensegments bremsen (`bubble` 0,85 s statt 0,38 s, wenn
+  `_RtPos` woanders liegt).
+- Alle Variablen liegen im Speicher, auch Schleifenzähler; in
+  `testdata/bench` sind es globale Variablen des Hauptprogramms. Jede
+  Anweisung lädt sie neu (`mov eax,[J]` dreimal im Rumpf von Bubblesort).
+- `for` und `while` kosten je Durchlauf zwei Sprünge (`je` zum Ausgang
+  nicht genommen, `jmp` zurück zum Kopf), `while` mit der Bedingung oben.
+- `Seed mod 100000` und andere Divisionen durch Konstanten laufen über
+  `idiv` (20–40 Takte).
+
+**Entscheidungen (Vorschlag, Dec 8, 2026; vor Beginn bestätigen):**
+
+- Wie in Etappe 33 wird jeder Teil einzeln unter Windows gemessen (AMD
+  Ryzen 7 3800X); was messbar langsamer macht, fällt weg oder wird
+  eingeschränkt und im Bericht begründet.
+- `-noopt` erzeugt weiter byteweise den Code von Etappe 33 mit `-noopt`.
+- Nur `win32`. `win64` übernimmt die Verfahren in den Etappen 37 und 40.
+
+### 1. Stellen über Code-Adressen statt Speicherbefehlen (`win32`)
+
+Abbrüche der Hardware passieren im eigenen Code; ihre Adresse steht in
+`ExceptionRecord.ExceptionAddress`. Eine Tabelle von Code-Adressen zu
+Stellennummern ersetzt dafür die Speicherbefehle, ohne die `ebp`-Kette
+abzulaufen.
+
+- **Tabelle:** Der Codegenerator merkt sich beim Erzeugen an jeder
+  Markierung (`ir.Line`) und an jedem Blockanfang eine Marke und die dort
+  geltende Stellennummer (die „gewünschte Stelle“ aus dem Datenfluss von
+  `PlacePos`; 0 bei einem Konflikt am Zusammenfluss), am Anfang des
+  Prologs die Stelle der Deklaration (`Func.PosID`), am Anfang jeder
+  Laufzeitroutine 0. Nach `Finish` (Relaxation) entsteht daraus eine nach
+  Adressen sortierte Tabelle in `.rdata` (Einträge mit gleicher Nummer
+  hintereinander zusammengefasst; je Eintrag Versatz in `.text` und
+  Nummer, je 4 Byte), Adresse und Länge im Kopf von `_RtNames`.
+- **Laufzeit:** `ExceptionFilter` sucht `ExceptionAddress` binär in der
+  Tabelle. Liegt sie in `.text` und ergibt eine Nummer ≠ 0, gilt diese
+  Stelle; sonst wie bisher `_RtPos` (Abbruch in einer Laufzeitroutine
+  oder in einer DLL). Stapelüberlauf über die Guard-Page beim Übergeben
+  von Argumenten trifft den `push`/`call` im Aufrufer und meldet so seine
+  Anweisung.
+- **`ir.PlacePos` mit Zieloption** `HardwarePC` (nur `win32`, später
+  `win64`): Dann brauchen `Load`/`Store`/`Copy`/`Fill`/`SetOp`/`SetCmp`
+  über Adressen, `div`/`mod`, Gleitkomma → Ganzzahl und der `Call` einer
+  eigenen Routine **keine** Stelle mehr. Eine Stelle brauchen weiter:
+  `Call` einer Laufzeitroutine (`_RunError` und Abbrüche darin),
+  `CallIndirect`, `HostCall` und `Trap` mit `KeepPos`. `Copy`/`Fill`, die
+  der Codegenerator als `rep movs`/`rep stos` im eigenen Code erzeugt,
+  sind damit abgedeckt.
+- Geprüfte Fehler (`Trap` mit eigener Nummer) ändern sich nicht.
+  `wasip1` bleibt bei Speicherbefehlen (eine WASM-Laufzeit liefert keine
+  verlässliche Code-Adresse).
+- `_RtPos` bekommt eine eigene Cache-Zeile (64 Byte ausgerichtet) am Ende
+  des BSS, nicht auf der ersten Seite des Datensegments neben
+  Programmdaten. Messen, ob das allein `bubble` mit `-noopt` schneller
+  macht.
+- `-nolines`: keine Tabelle. `-noopt`: Speicherbefehle wie bisher; die
+  Tabelle gibt es trotzdem (der Filter sucht nur, wenn sie da ist).
+
+### 2. Registervariablen (`win32`)
+
+- **Register:** `ebx`, `esi`, `edi` (bleiben über Aufrufe, Rückrufe und
+  `external` erhalten; der Prolog sichert sie schon über `Asm.Reserve`).
+  Höchstens drei je Routine; der Wertestapel behält mindestens `eax`,
+  `ecx`, `edx`. `rep movs`/`rep stos` (`Copy`, `Fill`) sichern belegte
+  `esi`/`edi` mit `push`/`pop`.
+- **Kandidaten:** skalare 32-Bit-Variablen (`Integer`, `LongWord`,
+  Zeiger, `PChar`, prozedurale Werte; nicht `Byte`/`Word`/`Boolean`,
+  `Int64`, Gleitkomma): lokale Variablen, Werteparameter, Laufvariablen,
+  `Temp`s, das Funktionsergebnis, **und globale Variablen des
+  Hauptprogramms, die nur im Rumpf des Hauptprogramms vorkommen** (in
+  keiner Routine, auch nicht in Exit-Prozeduren); das trifft die
+  Schleifenzähler typischer TP-Programme. Nicht, wenn die Adresse
+  genommen wird (`Addr`, `var`-Argument, `@`, `absolute`, `FillChar`/
+  `Move`/`BlockRead` auf sie), eine verschachtelte Routine sie über den
+  Static Link anspricht oder die Routine `goto` über eine Dispatch-
+  Schleife übersetzt.
+- **Auswahl:** Gewicht = Lese- und Schreibzugriffe × 8^Schleifentiefe
+  (`loopDepth` aus Etappe 33), bei Gleichstand Reihenfolge der
+  Deklaration; nur Variablen mit Zugriffen in einer Schleife oder
+  mindestens vier Zugriffen. Die Analyse kommt zielunabhängig nach
+  `compiler/internal/analysis` (`RegCandidates(fn, maxInt, maxFloat)`),
+  damit `win64` sie mit mehr Registern übernimmt.
+- **Muster mit Registervariablen:** `inc`/`dec`/`add reg,imm`,
+  `cmp reg,imm`, Index im Register (`shl` in ein freies Register, dann
+  `[r+A]`), Weiterreichen von Aufrufergebnissen direkt in das Register.
+- Ein Werteparameter in einem Register wird im Prolog aus dem Frame
+  geladen. Am Ende des Hauptprogramms und bei `Halt` ist nichts
+  zurückzuschreiben (nur Variablen ohne Zugriff von außen).
+
+### 3. Schleifen und Werte im Block (`win32`)
+
+- **Schleifen rotieren** (Blockreihenfolge): Der Block mit der Bedingung
+  (`while`) bzw. das Weiterzählen mit Endvergleich (`for`) kommt hinter
+  den Rumpf, davor einmal ein Sprung hinein; je Durchlauf bleibt ein
+  bedingter Sprung zurück. Gilt für natürliche Schleifen mit einem
+  Kopf, dessen Bedingung keine Stelle braucht oder sie schon hat.
+- **Werte im Block merken:** Der Wertestapel weiß, welches Register
+  gerade den Wert welcher Variable hält (nach Laden und nach Speichern).
+  Ein weiteres Lesen derselben Variable im selben Block nimmt das
+  Register, solange nichts dazwischen sie ändern kann: kein Speichern in
+  sie, kein Aufruf (bei globalen Variablen und solchen mit Adresse), kein
+  `Store`/`Copy`/`Fill` über eine Adresse (bei Variablen mit genommener
+  Adresse). Beseitigt `mov [x],eax` / `mov eax,[x]` und das doppelte
+  Laden im Schleifenende (`mov eax,[I]` / `cmp` / … / `mov eax,[I]`).
+- **Vergleiche mit Speicher:** `cmp byte [m],0` statt `movzx` + `test`,
+  `cmp [m],imm`/`cmp r,[m]`, wo der Wert sonst nicht gebraucht wird.
+
+### 4. Division durch Konstanten (`win32`)
+
+- `div`/`mod` mit konstantem Divisor für 32-Bit-Ganzzahlen (mit und ohne
+  Vorzeichen): Zweierpotenzen über `sar` mit Korrektur für negative
+  Werte (Rundung zur 0 wie TP) bzw. `shr`/`and`; sonst Multiplikation mit
+  der „magischen Zahl“ (`imul`/`mul` mit `edx`, Verfahren nach Hacker's
+  Delight / Granlund–Montgomery), `mod` als `x - q * c`. Divisor 0 bleibt
+  der Fehler 200 wie bisher, ±1 ohne Rechnung (`-1`: `neg`, `Low(LongInt)
+  div -1` wie bisher).
+- `Int64`/`QWord` und Gleitkomma nicht in dieser Etappe.
+
+### Nicht in dieser Etappe
+
+Gemeinsame Teilausdrücke über Anweisungen, Herausziehen
+schleifeninvarianter Ausdrücke, Einbetten kleiner Routinen,
+Registervariablen für `Byte`/`Word`/`Boolean` und `Double` (keine
+gesicherten `xmm` unter `win32`), Optimierungen im WASM-Code.
+
+### Tests
+
+- Alle Tests unter `wasip1` und Windows grün, auch mit `-noopt`
+  (`TestProgramsWin32NoOpt`), einschließlich aller Fehlermeldungen; die
+  WASM-Module sind byte-gleich wie an `93f63ce` (Vergleich über alle
+  `testdata`).
+- `testdata/etappe34` (beide Ziele, gleiche Ausgabe):
+  - `stellen_pc.pas`: Zugriffsverletzung über `nil`-Zeiger im Rumpf
+    einer Schleife ohne Aufrufe, `idiv` durch 0 in einer Variablen,
+    Gleitkomma → Ganzzahl, Stapelüberlauf durch Rekursion mit vielen
+    Argumenten, Fehler in der zweiten von zwei Anweisungen einer Zeile,
+    Fehler direkt nach Rückkehr aus einer eigenen Routine, Fehler in
+    einer Laufzeitroutine (Stelle des Aufrufers), in einer Schleifen-
+    bedingung; jeweils die erwartete Meldung.
+  - `regvar.pas`: Zähler in Registern in Routinen und im Hauptprogramm,
+    Rekursion (Sichern), verschachtelte Routine liest Variable des
+    Äußeren (darf nicht ins Register), `var`-Argument, `@`, `absolute`,
+    globale Variable, die eine Exit-Prozedur liest, mehr als drei
+    Kandidaten, `Copy`/`FillChar` während Register belegt sind,
+    Rückruf über `EnumWindows` in einer Schleife mit Registervariablen
+    (`testdata/win32`).
+  - `divkonst.pas`: `div`/`mod` durch 1, −1, 2, −2, 3, 7, 10, 100000,
+    $40000000, `High(LongInt)`, mit negativen Dividenden,
+    `Low(LongInt)`, `LongWord`-Werte über 2³¹, gegen die Ausgabe unter
+    `wasip1`.
+  - `schleifen.pas`: `while`, `repeat`, `for`/`downto` mit `Break`/
+    `Continue`, leere Schleifen, Schleifen mit Bedingung, die eine Stelle
+    braucht.
+- `x86`: Encoder-Tests für `cmp [m],imm8`, `mul`/`imul` mit `edx`,
+  `sar`/`shr` mit Korrektur; Test, dass die Stellentabelle sortiert ist und
+  jede Marke nach der Relaxation auf einen Befehlsanfang zeigt.
+- `analysis`: `RegCandidates` (alle Ausschlussgründe, Gewichtung,
+  Gleichstand, globale Variablen des Hauptprogramms).
+- `TestCodeSize`: `size.golden` neu; zusätzlich die Größe von `.rdata`
+  (Tabelle) im Bericht nennen.
+
+### Doku
+
+`docs/abweichungen.md` (Zeile „Optimierungen“: Registervariablen,
+Stellen über Code-Adressen unter `win32`), PLAN.md („Laufzeitfehler“),
+CLAUDE.md (Pipeline, `HardwarePC`), CHANGELOG, `docs/etappen.md` mit
+Messwerten je Teil (`.text`, `.rdata`, Benchmarks mit und ohne Stellen).
+
+**Fertig, wenn:** alle Tests grün sind (auch `-noopt`), die Fehlermeldungen
+stimmen, `bubble` und `sieb` mit Stellen unter `win32` mindestens 25 %
+schneller laufen als an `93f63ce` (heute 0,85 s und 1,12 s) und keines der
+Benchmark-Programme langsamer ist, und `.text` von `notepad.exe` nicht
+wächst (heute 24 000 Byte).
+
+### Umgesetzt (Stand Dec 9, 2026)
+
+**Teil 1, Stellen über Code-Adressen:**
+
+- `ir.PlacePos(m, keeps, ir.PosOptions{Optimize, HardwarePC})`;
+  `HardwarePC` setzt `compiler.go` für `win32`. Dann vergibt
+  `markPositions` (Vorwärts-Datenfluss über die Markierungen) `Line.ID`
+  und `Block.PosID` (gewünschte Stelle am Blockanfang, 0 bei Konflikt,
+  `ir.PosCaller` = −1 vor der ersten Markierung einer Routine). Ohne
+  `HardwarePC` bleiben beide 0: WASM unverändert.
+- Mit `HardwarePC` brauchen Befehle, die die Hardware abbricht, und der
+  `Call` einer eigenen Routine keine vorgemerkte Stelle mehr
+  (`needOnConflict`). Weiter vorgemerkt (`needAlways`): `Call` einer
+  Laufzeitroutine, `CallIndirect`, `HostCall` und **abweichend vom Plan**
+  `div`/`mod` mit `Int64` (die Hilfsroutine `$div64` meldet 200 selbst
+  über `_RtPos`).
+- `x86`: `markPC` am Prolog (`Func.PosID`), an jedem Blockanfang
+  (`Block.PosID`), an jeder `Line` (`Line.ID`), 0 vor Thunks und
+  Hilfsroutinen, **−2 vor `$memmove`** (Abbruch in der Hilfsroutine ohne
+  Frame: Stelle über die Rücksprungadresse an `[esp]`, abweichend vom
+  Plan, der `rep movs` im eigenen Code annahm). Nach der Relaxation
+  sortiert und zusammengefasst (`pcTable`), in `.rdata` hinter der
+  Stellentabelle. Kopf der Namentabelle jetzt acht Wörter: Dateien,
+  Routinen, Stellen, Zeiger auf die Stellen, Zeiger auf die Tabelle,
+  Anzahl Einträge, Anfang und Länge von `.text`; die Namen folgen ab
+  Versatz 32. Fehler, die der Code selbst meldet (207 bei `Trunc`/`Round`
+  usw.), nehmen die aktuelle Stelle (`curPos`) statt der vorgemerkten.
+- Laufzeit: `PCPos`, `FaultPos`, `TakeFaultPos` in
+  `rtl/win32/pcpos.inc`, eingebunden mit `{$I}` an Stelle einer
+  Leerzeile; die Änderungen in `system.pas` sind zeilenneutral, damit die
+  Stellen der Laufzeit unter `wasip1` (in `tpwa.lines`) gleich bleiben.
+  `FaultPos` liest `Eip`, `Ebp`, `Esp` aus dem `CONTEXT`; −1 folgt der
+  `ebp`-Kette (höchstens 64 Ebenen), −2 nimmt `[esp]`.
+- `_RtPos` liegt auf einer eigenen, auf 64 Byte ausgerichteten Zeile am
+  Ende des BSS (`ir.Lower`, nur `win32`), auch mit `-noopt`.
+- Stapelüberlauf (202) meldet weiter die Deklaration der Routine (Prüfung
+  im Prolog, Etappe 26); `stellen_pc_d` gibt `Tief` einen lokalen Puffer,
+  damit auch unter `wasip1` der Schatten-Stack überläuft und nicht der
+  WASM-Aufrufstapel (der den Aufruf meldet).
+
+**Teil 2, Registervariablen:**
+
+- `analysis.Regs` (`NewRegs` einmal je Modul: Zugriffe aus fremden
+  Routinen, genommene Adressen) und `RegCandidates`/`Candidates` wie
+  geplant; Werteparameter brauchen ohne Schleife **sechs** statt vier
+  Zugriffe (sie werden zusätzlich im Prolog geladen; `Fib` mit vier
+  Zugriffen auf `N` wurde sonst langsamer). `absolute` gibt es nicht
+  (Error 902), entfällt also als Test. Der Ausschluss bei `goto` über
+  eine Dispatch-Schleife entfällt: Die gibt es nur im WASM-Codegenerator.
+- `x86/regvar.go`: `ebx`, `esi`, `edi` in dieser Reihenfolge; in
+  Routinen mit `Int64` zwei (ein `Int64`-Vergleich braucht vier Register,
+  das Ergebnis kommt dazu in die untere Hälfte von x statt in ein fünftes
+  Register; mit `-noopt` wie bisher). Lesen liefert einen Wert `lRVar`,
+  den niemand verändert (`readReg` für reines Lesen, `toReg` kopiert);
+  `gen.avail` nimmt die Register aus der Zuteilung. `Set` mit
+  `inc`/`dec`/`add r,imm` usw. direkt im Register (`rmwReg`).
+  `Copy`/`Fill` sichern belegte `esi`/`edi` (`copyAround`).
+- Weitergereichte Aufrufergebnisse (`forward.go`) bleiben ausgeschlossen.
+- Stresstest während der Entwicklung: jede geeignete Variable als
+  Kandidat, alle Programme unter `win32` grün; mit drei Registern in
+  Routinen mit `Int64` gehen `etappe17/int64` und andere die Register aus.
+
+**Teil 3, Schleifen und Werte:**
+
+- `rotateLoops` am Ende von `blockOrder`: Kopf bzw. Weiterzählen hinter
+  den Rumpf, ein Sprung hinein, innere Schleifen zuerst; nur wenn der
+  Ausgang nicht in einen kalten Block führt. `branch` springt bei keinem
+  folgenden Ziel bevorzugt in die tiefere Schleife.
+- Werte im Block (`x86/cache.go`): Ein Wert trägt die Variable, deren
+  Wert sein Register hält (`val.src`), beim Freigeben entsteht der
+  Eintrag. Ungültig bei Speichern in die Variable, jedem Aufruf (auch
+  Hilfsroutinen), Schreiben über eine Adresse (für globale und solche mit
+  genommener Adresse), Schreiben über einen `var`-Parameter, Ändern des
+  Registers (`own`, `clobber`, `evict`). Über Blockgrenzen nur von einem
+  einzigen, schon übersetzten Vorgänger. Test `merken.pas`.
+- `cmp [m],imm` (mit 1, 2, 4 Byte; bei vorzeichenlosen Bytes und Words
+  mit Bedingungen ohne Vorzeichen) und `cmp byte [m],0` für Boolean in
+  Bedingungen. Bei der Laufzeit neutral, spart Code.
+- **Verworfen:** Index mit Skala im Adressteil (`[ebx*4+A]` statt
+  `mov eax,ebx` / `shl eax,2` / `[eax+A]`). Obwohl kürzer, auf dem Ryzen
+  3800X messbar langsamer (`bubble` 0,32 → 0,41 s, `sieb` 0,81 → 0,92 s),
+  unabhängig von der Lage des Codes (mit Verschiebungen bis 56 Byte
+  geprüft). Vermutlich die längere Latenz der Adressrechnung mit Index auf
+  dem Weg zu falsch vorhergesagten Sprüngen; nicht weiter untersucht.
+
+**Teil 4, Division durch Konstanten:** `x86/divconst.go` wie geplant
+(`magicS`/`magicU` nach Hacker's Delight, Zweierpotenzen mit Korrektur,
+Divisor über 2³¹ ohne Vorzeichen über `cmp`/`setae`); `TestDivConst`
+rechnet die Befehlsfolgen in Go gegen die Division von Go nach.
+
+**Messungen** (beste von 7 Läufen in s, `testdata/bench` für `win32`,
+Ryzen 7 3800X, Windows über WSL; Zwischenstände in Reihenfolge der
+Umsetzung):
+
+| Programm | `93f63ce` | Teil 1 | + Teile 2, 4, Rotation | + Werte merken | fertig |
+| --- | --- | --- | --- | --- | --- |
+| `sieb` | 1,19 | 0,98 | 0,81 | 0,81 | 0,81 |
+| `bubble` | 0,94 | 0,40 | 0,33 | 0,33 | 0,32 |
+| `fib` | 0,62 | 0,62 | 0,63 | 0,63 | 0,63 |
+| `strings` | 1,80 | 1,72 | 1,82 | 1,80 | 1,78 |
+| `real` | 1,08 | 1,08 | 1,12 | 1,02 | 1,02 |
+
+Ohne Stellen (`-nolines`): `sieb` 0,99 → 0,82, `bubble` 0,40 → 0,32,
+`fib` 0,62 → 0,63, `strings` 1,82 → 1,78, `real` 1,10 → 1,02. Mit
+`-noopt` (nur `_RtPos` verlegt): `sieb` 1,33 → 0,84, `bubble` 0,85 → 0,40.
+`fib` ist abwechselnd gemessen gleich (±0,5 %; der Code von `Fib` ist
+kürzer, zwei `mov [_RtPos]` je Aufruf fallen weg). `strings` hängt um
+±3 % von der Lage des Codes ab (Verschieben um 0–56 Byte: 1,78–1,84 s);
+die 1,72 nach Teil 1 ließen sich mit keiner Kombination der Teile wieder
+erreichen.
+
+Ziele: `sieb` −32 %, `bubble` −66 % mit Stellen (Ziel −25 %), kein
+Programm langsamer. **Codegröße** (`.text`): `notepad` 24 000 → 22 205,
+`fenster` 10 423 → 10 252, `int64` 26 373 → 25 174, `index` 18 847 →
+17 294 (`size.golden` neu). `.rdata` von `notepad` 3 748 → 7 716 Byte
+(Tabelle 349 Einträge = 2 792 Byte, dazu Stellen für die Markierungen).
+
+**Prüfungen:** alle WASM-Module unter `testdata` und `demos` (181
+Programme) byte-gleich mit `93f63ce`, auch mit Stellen. Mit `-noopt`
+unterscheidet sich der Code unter `win32` (disassembliert, Adressen
+gleichgesetzt) nur in den neuen Routinen aus `pcpos.inc` und ihrem
+Aufruf im Ausnahmefilter. `TestPCTable` prüft an vier Programmen, dass die
+Tabelle aufsteigend ist und jeder Eintrag auf einen Befehlsanfang zeigt
+(`objdump`, sonst übersprungen).

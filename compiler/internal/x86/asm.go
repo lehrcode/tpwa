@@ -538,6 +538,21 @@ func (a *Asm) MulM(m Mem) { a.byte1(0xF7); a.modrm(4, m) }
 // Div ist div r (edx:eax / r ohne Vorzeichen).
 func (a *Asm) Div(r Reg) { a.byte1(0xF7); a.modrmReg(6, byte(r)) }
 
+// IncR ist inc r bzw. dec r.
+func (a *Asm) IncR(r Reg, dec bool) {
+	if dec {
+		a.byte1(0x48 + byte(r))
+	} else {
+		a.byte1(0x40 + byte(r))
+	}
+}
+
+// MulR ist mul r (edx:eax = eax * r ohne Vorzeichen).
+func (a *Asm) MulR(r Reg) { a.byte1(0xF7); a.modrmReg(4, byte(r)) }
+
+// ImulR ist imul r mit einem Operanden (edx:eax = eax * r mit Vorzeichen).
+func (a *Asm) ImulR(r Reg) { a.byte1(0xF7); a.modrmReg(5, byte(r)) }
+
 // IdivM ist idiv dword [m].
 func (a *Asm) IdivM(m Mem) { a.byte1(0xF7); a.modrm(7, m) }
 

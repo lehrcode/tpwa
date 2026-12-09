@@ -108,7 +108,7 @@ func TestPlacePosStraight(t *testing.T) {
 			f.Entry.Instrs = tt.build(p, own)
 			f.Entry.Term = Return{}
 			m := &Module{Funcs: []*Func{f}}
-			PlacePos(m, tt.keeps, true)
+			PlacePos(m, tt.keeps, PosOptions{Optimize: true})
 			if got := setPosLines(m, f.Entry); !equalInts(got, tt.want) {
 				t.Errorf("SetPos in Zeilen %v, want %v\n%s", got, tt.want, f)
 			}
@@ -131,7 +131,7 @@ func TestPlacePosMergeConflict(t *testing.T) {
 	c.Instrs = []Instr{unsafeStore(p)}
 	c.Term = Return{}
 	m := &Module{Funcs: []*Func{f}}
-	PlacePos(m, keepsAll, true)
+	PlacePos(m, keepsAll, PosOptions{Optimize: true})
 	for _, tt := range []struct {
 		b    *Block
 		want []int
@@ -158,7 +158,7 @@ func TestPlacePosMergeSame(t *testing.T) {
 	c.Instrs = []Instr{unsafeStore(p)}
 	c.Term = Return{}
 	m := &Module{Funcs: []*Func{f}}
-	PlacePos(m, keepsAll, true)
+	PlacePos(m, keepsAll, PosOptions{Optimize: true})
 	if got := setPosLines(m, f.Entry); !equalInts(got, []int{2}) {
 		t.Errorf("Eintritt: %v\n%s", got, f)
 	}
@@ -184,7 +184,7 @@ func TestPlacePosLoopHead(t *testing.T) {
 	body.Term = Jump{To: head}
 	exit.Term = Return{}
 	m := &Module{Funcs: []*Func{f}}
-	PlacePos(m, keepsAll, true)
+	PlacePos(m, keepsAll, PosOptions{Optimize: true})
 	if got := setPosLines(m, head); !equalInts(got, []int{2}) {
 		t.Errorf("Kopf: %v\n%s", got, f)
 	}
@@ -202,7 +202,7 @@ func TestPlacePosNoOptimize(t *testing.T) {
 		HostCall{Fn: &Host{Quiet: true}, Pos: Pos{Line: 3}}}
 	f.Entry.Term = Return{}
 	m := &Module{Funcs: []*Func{f}}
-	PlacePos(m, keepsAll, false)
+	PlacePos(m, keepsAll, PosOptions{})
 	if got := setPosLines(m, f.Entry); !equalInts(got, []int{2, 3, 3, 3}) {
 		t.Errorf("SetPos in Zeilen %v\n%s", got, f)
 	}
@@ -223,7 +223,7 @@ func TestPlacePosIDs(t *testing.T) {
 	rtlTrap := rtl.NewBlock()
 	rtlTrap.Term = Trap{Code: 203, KeepPos: true}
 	m := &Module{Funcs: []*Func{f, rtl}}
-	PlacePos(m, keepsAll, true)
+	PlacePos(m, keepsAll, PosOptions{Optimize: true})
 	if f.PosID != 1 || rtl.PosID != 0 {
 		t.Errorf("PosID f %d, rtl %d", f.PosID, rtl.PosID)
 	}

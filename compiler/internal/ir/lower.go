@@ -239,6 +239,14 @@ func Lower(prog *ast.Program, system *ast.Unit, info *check.Info, opts Options) 
 	for _, v := range l.bss {
 		v.Offset += l.m.BSSBase
 	}
+	if rp := l.m.RtPos; rp != nil {
+		// _RtPos (win32) bekommt eine eigene Cache-Zeile am Ende des BSS:
+		// Speicherbefehle auf die erste Seite der Daten neben dem Programm
+		// waren messbar langsam (Etappe 33/34); der alte Platz bleibt frei.
+		end := l.m.BSSBase + l.m.BSSSize
+		rp.Offset = types.AlignTo(end, 64)
+		l.m.BSSSize = rp.Offset + 64 - l.m.BSSBase
+	}
 	return l.m, nil
 }
 

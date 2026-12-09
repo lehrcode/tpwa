@@ -8,6 +8,7 @@ import (
 	"path"
 	"slices"
 
+	"github.com/lehrcode/tpwa/compiler/internal/analysis"
 	"github.com/lehrcode/tpwa/compiler/internal/ir"
 	"github.com/lehrcode/tpwa/compiler/internal/obj"
 	"github.com/lehrcode/tpwa/compiler/internal/source"
@@ -73,6 +74,9 @@ func Generate(m *ir.Module, opts Options) (f *obj.File, err error) {
 			f, err = nil, e
 		}
 	}()
+	if !opts.NoOptimize {
+		g.regs32 = analysis.NewRegs(m)
+	}
 	for i, fn := range m.Funcs {
 		g.funcs[fn] = g.a.NewLabel()
 		g.layouts[fn] = g.layout(fn)
@@ -89,6 +93,9 @@ func Generate(m *ir.Module, opts Options) (f *obj.File, err error) {
 		}
 	}
 	g.emitHelpers()
+	if len(g.thunkOrder) > 0 {
+		g.markPC(0)
+	}
 	for _, h := range g.thunkOrder {
 		g.a.Bind(g.thunks[h])
 		g.a.JmpSym(g.importSym(h.Module, h.Name))
@@ -112,16 +119,19 @@ type gen struct {
 	thunkOrder []*ir.Host
 	helpers    map[string]Label // Hilfsroutinen ($mul64 …), bei Bedarf
 	helperUse  []string
+	regs32     *analysis.Regs // Auswahl der Registervariablen
 	imports    map[string]*obj.Import
 	pool       []byte // Konstanten in .rdata
 	poolIdx    map[string]int32
 	dataRefs   []dataRef
+	pcMarks    []pcMark // Stellen über Code-Adressen (Etappe 34)
 
 	// Funktion in Arbeit
 	fn        *ir.Func
 	fr        *frame
 	regs      [8]*val
 	xregs     [8]*val
+	avail     uint8 // Register für den Wertestapel (ohne Registervariablen)
 	saved     uint8 // benutzte Register aus maskSaved
 	slots     map[int32][]int32
 	traps     map[trapKey]Label
@@ -130,6 +140,34 @@ type gen struct {
 	pending map[*ir.Var]*val
 	ret     Label
 	nextID  int
+	curPos  int        // gewünschte Stelle (ir.Block.PosID, ir.Line.ID)
+	cache   cacheState // gemerkte Werte (cache.go)
+	depth   map[*ir.Block]int
+}
+
+// pcMark ist ein Eintrag der Tabelle von Code-Adressen zu Stellen: ab der
+// Marke l gilt die Stelle id (0: die vorgemerkte, ir.PosCaller: die des
+// Aufrufers über [ebp+4], pcCallerESP: die des Aufrufers über [esp]).
+type pcMark struct {
+	l  Label
+	id int
+}
+
+// pcCallerESP steht in der Tabelle für Hilfsroutinen ohne eigenen Frame,
+// deren Rücksprungadresse bei einem Abbruch an [esp] steht ($memmove).
+const pcCallerESP = -2
+
+// markPC trägt ab der aktuellen Stelle des Codes die Stelle id ein.
+func (g *gen) markPC(id int) {
+	if g.opts.NoLines {
+		return
+	}
+	if n := len(g.pcMarks); n > 0 && g.pcMarks[n-1].id == id {
+		return
+	}
+	l := g.a.NewLabel()
+	g.a.Bind(l)
+	g.pcMarks = append(g.pcMarks, pcMark{l: l, id: id})
 }
 
 // dataRef ist ein prozeduraler Wert im Datensegment.
@@ -144,6 +182,7 @@ type frame struct {
 	argOff   map[*ir.Var]int32 // Parameter, die der Prolog umwandelt
 	conv     []*ir.Var
 	forward  map[*ir.Var]bool // Aufrufergebnisse im Register (forward.go)
+	reg      map[*ir.Var]Reg  // Registervariablen (Etappe 34)
 	size     int32            // Bytes unterhalb von ebp (wächst beim Auslagern)
 	argBytes int32
 }
@@ -191,8 +230,9 @@ func (g *gen) layout(fn *ir.Func) *frame {
 		size = alignUp(size+n, al)
 		fr.off[v] = int32(-size)
 	}
-	if !g.opts.NoOptimize {
+	if !g.opts.NoOptimize && fn.Host == nil {
 		fr.forward = forwardTemps(fn)
+		fr.reg = g.regVars(fn, fr.forward)
 	}
 	vars := fn.Vars
 	if fn.Result != nil && fn.Result.Owner == nil && fn.Result.Storage != ir.Indirect {
@@ -211,6 +251,7 @@ func (g *gen) layout(fn *ir.Func) *frame {
 				fr.off[v] = fr.argOff[v]
 			}
 		case v.Storage == ir.Global, fr.forward[v]:
+		case fr.reg[v] != 0:
 		default:
 			local(v)
 		}
@@ -300,6 +341,11 @@ func (g *gen) function(fn *ir.Func) {
 	g.fn, g.fr = fn, g.layouts[fn]
 	g.regs, g.xregs = [8]*val{}, [8]*val{}
 	g.saved = 0
+	g.avail = maskAll
+	for _, r := range g.fr.reg {
+		g.avail &^= bit(r)
+		g.saved |= bit(r)
+	}
 	g.slots = map[int32][]int32{}
 	g.traps = map[trapKey]Label{}
 	g.pending = map[*ir.Var]*val{}
@@ -310,6 +356,7 @@ func (g *gen) function(fn *ir.Func) {
 	// Prolog; Größe des Frames, Prüfung der Stackseiten und gesicherte
 	// Register stehen erst am Ende fest und werden eingetragen.
 	a.Bind(g.funcs[fn])
+	g.markPC(fn.PosID) // 0 in der Laufzeit
 	a.PushR(EBP)
 	a.MovRR(EBP, ESP)
 	// Stapelüberlauf wie unter wasip1 vor dem Anlegen des Frames prüfen
@@ -336,11 +383,24 @@ func (g *gen) function(fn *ir.Func) {
 		x := g.memVal(ir.F64, At(EBP, g.fr.argOff[v]), ir.MemF64)
 		g.storeTo(v.Mem, At(EBP, g.fr.off[v]), x)
 	}
+	g.loadRegVars()
 
 	// Blöcke, nur erreichbare; mit Optimierung gehen Abbrüche ohne eigenen
 	// Code an gemeinsame Stellen am Ende (sharedTrap)
 	labels := map[*ir.Block]Label{}
 	var order []*ir.Block
+	ends := map[*ir.Block]cacheState{}
+	preds := map[*ir.Block]int{}
+	for _, b := range fn.Blocks {
+		for _, s := range b.Succs() {
+			preds[s]++
+		}
+	}
+	g.cache = cacheState{}
+	g.depth = nil
+	if !g.opts.NoOptimize {
+		g.depth = analysis.LoopDepth(fn)
+	}
 	for _, b := range blockOrder(fn, !g.opts.NoOptimize) {
 		if l, ok := g.sharedTrap(b); ok {
 			labels[b] = l
@@ -351,6 +411,9 @@ func (g *gen) function(fn *ir.Func) {
 	}
 	for i, b := range order {
 		a.Bind(labels[b])
+		g.startCache(b, ends, preds)
+		g.curPos = b.PosID
+		g.markPC(b.PosID)
 		for _, in := range b.Instrs {
 			g.instr(in)
 			g.checkFree(in)
@@ -360,6 +423,7 @@ func (g *gen) function(fn *ir.Func) {
 			next = order[i+1]
 		}
 		g.term(b.Term, labels, next)
+		ends[b] = g.cache
 		if len(g.pending) > 0 {
 			panic(fmt.Sprintf("x86: weitergereichtes Ergebnis in %s nicht gelesen", fn.Name))
 		}
@@ -498,7 +562,13 @@ func reachable(fn *ir.Func) map[*ir.Block]bool {
 // trap liefert die Marke einer Stelle, die mit dem Laufzeitfehler code
 // abbricht (am Ende der Funktion).
 func (g *gen) trap(code int) Label {
-	return g.trapAt(trapKey{code: code})
+	k := trapKey{code: code}
+	if !g.opts.NoOptimize && !g.opts.NoLines && g.curPos > 0 {
+		// mit Stellen über Code-Adressen ist die vorgemerkte Stelle hier
+		// nicht unbedingt gesetzt (ir.PosOptions.HardwarePC)
+		k.pos = g.curPos
+	}
+	return g.trapAt(k)
 }
 
 // trapKey ist ein Abbruch am Ende der Funktion: Stelle (0: keine setzen)
@@ -530,48 +600,57 @@ func (g *gen) sharedTrap(b *ir.Block) (Label, bool) {
 	return g.trapAt(k), true
 }
 
-// loopDepth zählt je Block die Schleifen, in denen er liegt: Rückwärtskanten
-// aus einer Tiefensuche, je Kante die Blöcke, die den Ursprung erreichen,
-// ohne über den Kopf zu gehen (natürliche Schleife).
-func loopDepth(fn *ir.Func) map[*ir.Block]int {
-	const onStack, done = 1, 2
-	state := map[*ir.Block]int{}
-	preds := map[*ir.Block][]*ir.Block{}
-	type edge struct{ latch, head *ir.Block }
-	var back []edge
-	var visit func(b *ir.Block)
-	visit = func(b *ir.Block) {
-		state[b] = onStack
-		for _, s := range b.Succs() {
-			preds[s] = append(preds[s], b)
-			switch state[s] {
-			case onStack:
-				back = append(back, edge{b, s})
-			case 0:
-				visit(s)
-			}
-		}
-		state[b] = done
+// rotateLoops dreht Schleifen in der Reihenfolge order so, dass ein
+// Durchlauf nur einen Sprung kostet (Etappe 34): Liegt eine Schleife ab
+// ihrem Kopf zusammenhängend und endet sie mit dem Sprung zurück zum Kopf,
+// kommt der Block mit der Abbruchbedingung (bei while der Kopf, bei for der
+// Endvergleich) ans Ende; sein bedingter Sprung führt zurück an den Anfang,
+// der Sprung zum Kopf fällt weg. Hinein geht es einmal mit einem Sprung.
+// Innere Schleifen zuerst.
+func rotateLoops(order []*ir.Block, loops map[*ir.Block]map[*ir.Block]bool, cold func(*ir.Block) bool) {
+	heads := make([]*ir.Block, 0, len(loops))
+	for h := range loops {
+		heads = append(heads, h)
 	}
-	visit(fn.Entry)
-	depth := map[*ir.Block]int{}
-	for _, e := range back {
-		body := map[*ir.Block]bool{e.head: true}
-		work := []*ir.Block{e.latch}
-		for len(work) > 0 {
-			b := work[len(work)-1]
-			work = work[:len(work)-1]
-			if body[b] {
+	slices.SortFunc(heads, func(x, y *ir.Block) int { // innere (kleinere) zuerst
+		return cmp.Or(cmp.Compare(len(loops[x]), len(loops[y])), cmp.Compare(x.ID, y.ID))
+	})
+	for _, h := range heads {
+		body := loops[h]
+		i := slices.Index(order, h)
+		if i < 0 {
+			continue
+		}
+		j := i
+		for j+1 < len(order) && body[order[j+1]] {
+			j++
+		}
+		if t, ok := order[j].Term.(ir.Jump); !ok || t.To != h || j == i {
+			continue
+		}
+		// Block mit Ausgang aus der Schleife, dessen anderer Nachfolger
+		// direkt folgt: der Kopf, sonst der letzte
+		k := -1
+		for x := i; x < j; x++ {
+			br, ok := order[x].Term.(ir.Branch)
+			if !ok {
 				continue
 			}
-			body[b] = true
-			work = append(work, preds[b]...)
+			next := order[x+1]
+			exitsTo := func(out, in *ir.Block) bool { return in == next && !body[out] && !cold(out) }
+			if exitsTo(br.Then, br.Else) || exitsTo(br.Else, br.Then) {
+				k = x
+				if x == i {
+					break
+				}
+			}
 		}
-		for b := range body {
-			depth[b]++
+		if k < 0 {
+			continue
 		}
+		seg := slices.Concat(order[k+1:j+1], order[i:k+1])
+		copy(order[i:], seg)
 	}
-	return depth
 }
 
 // onlyMarks meldet, ob b außer Markierungen (Line) keine Befehle hat.
@@ -609,7 +688,7 @@ func blockOrder(fn *ir.Func, optimize bool) []*ir.Block {
 		}
 		return false
 	}
-	depth := loopDepth(fn)
+	depth := analysis.LoopDepth(fn)
 	placed := map[*ir.Block]bool{}
 	free := func(b *ir.Block) bool { return reach[b] && !placed[b] }
 	next := 0 // nächster Kandidat in IR-Reihenfolge
@@ -644,6 +723,7 @@ func blockOrder(fn *ir.Func, optimize bool) []*ir.Block {
 			order = append(order, b)
 		}
 	}
+	rotateLoops(order, analysis.NaturalLoops(fn), cold)
 	return order
 }
 
@@ -681,7 +761,9 @@ func (g *gen) term(t ir.Term, labels map[*ir.Block]Label, next *ir.Block) {
 			a.Jmp(labels[t.To])
 		}
 	case ir.Branch:
-		g.branch(t.Cond, labels[t.Then], labels[t.Else], t.Then == next, t.Else == next)
+		// folgt keines der Ziele, springt der bedingte Sprung in die
+		// Schleife (Etappe 34), der unbedingte hinaus
+		g.branch(t.Cond, labels[t.Then], labels[t.Else], t.Then == next, t.Else == next, g.depth[t.Else] > g.depth[t.Then])
 	case ir.Return:
 		if r := g.fn.Result; r != nil && r.Scalar {
 			g.returnValue(r)
@@ -753,7 +835,7 @@ func (g *gen) toST0(v *val) {
 		g.release(v)
 		return
 	}
-	x := g.toX(v)
+	x := g.readX(v)
 	a.AluRI(SUB, ESP, 8)
 	a.SseRM(MOVSDst, uint8(x), At(ESP, 0))
 	a.X87M(FLD64, At(ESP, 0))
@@ -768,6 +850,9 @@ func (g *gen) toST0(v *val) {
 // das Ziel ihrer Adresse) und den Wert, der dafür ein Register belegt (oder
 // nil); der Aufrufer gibt ihn nach dem Zugriff frei.
 func (g *gen) varRef(v *ir.Var) (Mem, *val) {
+	if g.layouts[v.Owner] != nil && g.layouts[v.Owner].reg[v] != 0 || v.Storage == ir.Global && g.fr.reg[v] != 0 {
+		panic("x86: Registervariable " + v.Name + " im Speicher")
+	}
 	if v.Storage == ir.Global {
 		return Abs(int32(v.Offset)), nil
 	}
@@ -816,6 +901,18 @@ func (g *gen) frameBase(target *ir.Func, r Reg) {
 
 // getVar liest eine skalare Variable.
 func (g *gen) getVar(v *ir.Var) *val {
+	if r := g.fr.reg[v]; r != 0 {
+		return g.rvarVal(r)
+	}
+	if g.cacheable(v) {
+		if c := g.cached(v); c != nil {
+			return c
+		}
+		m, _ := g.varRef(v)
+		res := g.memVal(v.VT, m, v.Mem)
+		res.src = v
+		return res
+	}
 	if g.fr.forward[v] {
 		p := g.pending[v]
 		if p == nil {
@@ -835,11 +932,29 @@ func (g *gen) getVar(v *ir.Var) *val {
 // wird verbraucht.
 func (g *gen) loadVia(vt ir.ValType, mt ir.MemType, m Mem, base *val) *val {
 	a := &g.a
+	base.src = nil // das Register bekommt den geladenen Wert
 	switch vt {
 	case ir.I32:
+		if base.loc == lRVar {
+			r := g.regVal(g.alloc(maskAll))
+			g.loadMem(r.r, mt, m)
+			return r
+		}
 		g.loadMem(base.r, mt, m)
 		return base
 	case ir.I64:
+		if base.loc == lRVar {
+			pin(base)
+			v := g.newVal(ir.I64)
+			v.loc, v.r = lReg, g.alloc(maskAll)
+			g.own(v.r, v)
+			v.hi = g.alloc(maskAll)
+			g.own(v.hi, v)
+			unpin(base)
+			a.Load(v.r, m)
+			a.Load(v.hi, m.Off(4))
+			return v
+		}
 		pin(base)
 		lo := g.alloc(maskAll)
 		unpin(base)
@@ -863,6 +978,17 @@ func (g *gen) loadVia(vt ir.ValType, mt ir.MemType, m Mem, base *val) *val {
 
 // storeVar weist der Variable den Wert v zu und verbraucht ihn.
 func (g *gen) storeVar(dst *ir.Var, v *val) {
+	if r := g.fr.reg[dst]; r != 0 {
+		g.moveTo(r, v)
+		return
+	}
+	g.forget(dst)
+	if dst.Storage == ir.Indirect {
+		g.forgetAliased() // Schreiben über die Adresse eines var-Parameters
+	}
+	if g.cacheable(dst) {
+		v.src = dst // nach dem Speichern hält das Register den Wert von dst
+	}
 	pin(v)
 	m, base := g.varRef(dst)
 	unpin(v)
@@ -880,24 +1006,24 @@ func (g *gen) storeTo(mt ir.MemType, m Mem, v *val) {
 		if v.loc == lConst {
 			a.StoreI8(m, int8(v.c))
 		} else {
-			a.Store8(m, g.toReg(v, maskByte))
+			a.Store8(m, g.readReg(v, maskByte))
 		}
 	case ir.MemI16, ir.MemU16:
 		if v.loc == lConst {
 			a.StoreI16(m, int16(v.c))
 		} else {
-			a.Store16(m, g.toReg(v, maskAll))
+			a.Store16(m, g.readReg(v, maskAll))
 		}
 	case ir.MemI32:
 		if v.loc == lConst {
 			a.StoreI(m, int32(v.c))
 		} else {
-			a.Store(m, g.toReg(v, maskAll))
+			a.Store(m, g.readReg(v, maskAll))
 		}
 	case ir.MemI64:
 		g.store64(m, v)
 	case ir.MemF64:
-		a.SseRM(MOVSDst, uint8(g.toX(v)), m)
+		a.SseRM(MOVSDst, uint8(g.readX(v)), m)
 	case ir.MemF32:
 		x := g.toX(v)
 		if v.vt == ir.F64 {
@@ -934,13 +1060,17 @@ func (g *gen) store64(m Mem, v *val) {
 // Zusammensetzen
 
 // names legt die Namen- und Stellentabelle für Laufzeitfehlermeldungen in
-// .rdata an: Anzahl der Dateien, Anzahl der Routinen, Anzahl der Stellen,
-// Zeiger auf die Stellen, dann je ein Zeiger auf den Namen als ShortString
-// (Dateien ohne Verzeichnis, Routinen mit ihrem Anzeigenamen in der
-// Reihenfolge von funcID). Die Stellen (Module.Positions, Etappe 33) sind
-// je drei LongInt: Datei-Index, funcID und Zeile. Die Adresse der Tabelle
-// kommt in die Variable _RtNames.
-func (g *gen) names(data, rdata *obj.Section) {
+// .rdata an. Kopf (je 4 Byte): Anzahl der Dateien, Anzahl der Routinen,
+// Anzahl der Stellen, Zeiger auf die Stellen, Zeiger auf die Tabelle der
+// Code-Adressen, deren Anzahl Einträge, Anfang und Länge von .text; dann je
+// ein Zeiger auf den Namen als ShortString (Dateien ohne Verzeichnis,
+// Routinen mit ihrem Anzeigenamen in der Reihenfolge von funcID). Die
+// Stellen (Module.Positions, Etappe 33) sind je drei LongInt: Datei-Index,
+// funcID und Zeile. Die Tabelle der Code-Adressen (Etappe 34) hat je
+// Eintrag den Versatz in .text, ab dem er gilt, und die Stelle (pcMark),
+// aufsteigend nach Versatz. Die Adresse des Kopfs kommt in die Variable
+// _RtNames.
+func (g *gen) names(data, text, rdata *obj.Section) {
 	var names []string
 	for _, f := range g.m.Files {
 		names = append(names, path.Base(f))
@@ -948,15 +1078,26 @@ func (g *gen) names(data, rdata *obj.Section) {
 	for _, fn := range g.m.Funcs {
 		names = append(names, fn.Display)
 	}
+	pcs := g.pcTable()
 	for len(rdata.Data)%4 != 0 {
 		rdata.Data = append(rdata.Data, 0)
 	}
+	u32 := func(v uint32) { rdata.Data = binary.LittleEndian.AppendUint32(rdata.Data, v) }
+	ptr := func(at int64, target obj.Ref) {
+		rdata.Relocs = append(rdata.Relocs, obj.Reloc{Off: at, Kind: obj.Abs32, Target: target})
+	}
 	table := int64(len(rdata.Data))
-	rdata.Data = binary.LittleEndian.AppendUint32(rdata.Data, uint32(len(g.m.Files)))
-	rdata.Data = binary.LittleEndian.AppendUint32(rdata.Data, uint32(len(g.m.Funcs)))
-	rdata.Data = binary.LittleEndian.AppendUint32(rdata.Data, uint32(len(g.m.Positions)))
+	u32(uint32(len(g.m.Files)))
+	u32(uint32(len(g.m.Funcs)))
+	u32(uint32(len(g.m.Positions)))
 	posPtr := int64(len(rdata.Data))
-	rdata.Data = append(rdata.Data, 0, 0, 0, 0)
+	u32(0)
+	pcPtr := int64(len(rdata.Data))
+	u32(0)
+	u32(uint32(len(pcs) / 2))
+	ptr(int64(len(rdata.Data)), obj.Ref{Sec: text})
+	u32(0)
+	u32(uint32(len(text.Data)))
 	ptrs := int64(len(rdata.Data))
 	rdata.Data = append(rdata.Data, make([]byte, 4*len(names))...)
 	for i, n := range names {
@@ -965,22 +1106,50 @@ func (g *gen) names(data, rdata *obj.Section) {
 		}
 		at := ptrs + 4*int64(i)
 		binary.LittleEndian.PutUint32(rdata.Data[at:], uint32(len(rdata.Data)))
-		rdata.Relocs = append(rdata.Relocs, obj.Reloc{Off: at, Kind: obj.Abs32, Target: obj.Ref{Sec: rdata}})
+		ptr(at, obj.Ref{Sec: rdata})
 		rdata.Data = append(append(rdata.Data, byte(len(n))), n...)
 	}
 	for len(rdata.Data)%4 != 0 {
 		rdata.Data = append(rdata.Data, 0)
 	}
 	binary.LittleEndian.PutUint32(rdata.Data[posPtr:], uint32(len(rdata.Data)))
-	rdata.Relocs = append(rdata.Relocs, obj.Reloc{Off: posPtr, Kind: obj.Abs32, Target: obj.Ref{Sec: rdata}})
+	ptr(posPtr, obj.Ref{Sec: rdata})
 	for _, p := range g.m.Positions {
-		rdata.Data = binary.LittleEndian.AppendUint32(rdata.Data, uint32(p.Pos.File))
-		rdata.Data = binary.LittleEndian.AppendUint32(rdata.Data, uint32(g.funcID[p.Func]))
-		rdata.Data = binary.LittleEndian.AppendUint32(rdata.Data, uint32(p.Pos.Line))
+		u32(uint32(p.Pos.File))
+		u32(uint32(g.funcID[p.Func]))
+		u32(uint32(p.Pos.Line))
+	}
+	binary.LittleEndian.PutUint32(rdata.Data[pcPtr:], uint32(len(rdata.Data)))
+	ptr(pcPtr, obj.Ref{Sec: rdata})
+	for _, v := range pcs {
+		u32(uint32(v))
 	}
 	off := g.m.RtNames.Offset - g.m.DataBase
 	binary.LittleEndian.PutUint32(data.Data[off:], uint32(table))
 	data.Relocs = append(data.Relocs, obj.Reloc{Off: off, Kind: obj.Abs32, Target: obj.Ref{Sec: rdata}})
+}
+
+// pcTable liefert die Tabelle der Code-Adressen als Paare (Versatz, Stelle)
+// nach der Relaxation: aufsteigend, je Versatz der letzte Eintrag, gleiche
+// Stellen hintereinander zusammengefasst.
+func (g *gen) pcTable() []int32 {
+	var out []int32
+	for _, pm := range g.pcMarks {
+		at, id := int32(g.a.Offset(pm.l)), int32(pm.id)
+		n := len(out)
+		if n > 0 && out[n-2] == at {
+			out = out[:n-2] // spätere Markierung an derselben Stelle gilt
+			n -= 2
+		}
+		if n > 0 && out[n-1] == id {
+			continue
+		}
+		if n > 0 && out[n-2] > at {
+			panic("x86: Tabelle der Code-Adressen nicht aufsteigend")
+		}
+		out = append(out, at, id)
+	}
+	return out
 }
 
 // link legt die Abschnitte an und übersetzt die Relocations des Codes.
@@ -992,7 +1161,7 @@ func (g *gen) link() *obj.File {
 	text := &obj.Section{Name: ".text", Data: g.a.B, Exec: true}
 	rdata := &obj.Section{Name: ".rdata", Data: g.pool}
 	if !g.opts.NoLines {
-		g.names(data, rdata)
+		g.names(data, text, rdata)
 	}
 	for _, r := range g.dataRefs {
 		binary.LittleEndian.PutUint32(data.Data[r.off:], uint32(g.a.Offset(r.l)))

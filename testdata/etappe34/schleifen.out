@@ -1,0 +1,9 @@
+while: 45
+while leer: 5
+repeat: 1024
+for/Continue/Break: 147 bei I = 22
+downto: 987654321
+leer: 17 0
+verschachtelt: 55
+Feld: 8
+Runtime error 216 at schleifen.pas(91) in Schleifen
