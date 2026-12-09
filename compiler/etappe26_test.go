@@ -44,22 +44,25 @@ func TestWin32NotepadBeispiel(t *testing.T) {
 }
 
 // Ohne Zeilentabelle (-nolines) fehlen die Namen der Dateien und Routinen
-// in der .exe; mit ihr stehen sie in .rdata.
+// in der .exe; mit ihr stehen sie in .rdata (win32 und, seit Etappe 39,
+// win64).
 func TestWin32NoLines(t *testing.T) {
 	src := "program Zeilen;\nprocedure Teile;\nvar N: Integer;\nbegin N := 0; N := 1 div N end;\nbegin Teile end.\n"
-	build := func(noLines bool) []byte {
-		res, err := Compile(context.Background(), "zeilen.pas", Options{Target: TargetWin32, NoLines: noLines,
-			FS: fstest.MapFS{"zeilen.pas": {Data: []byte(src)}}})
-		if err != nil {
-			t.Fatal(err)
+	for _, target := range []Target{TargetWin32, TargetWin64} {
+		build := func(noLines bool) []byte {
+			res, err := Compile(context.Background(), "zeilen.pas", Options{Target: target, NoLines: noLines,
+				FS: fstest.MapFS{"zeilen.pas": {Data: []byte(src)}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return res.Exe
 		}
-		return res.Exe
-	}
-	with, without := build(false), build(true)
-	if !bytes.Contains(with, []byte("\x0Azeilen.pas")) || !bytes.Contains(with, []byte("\x05Teile")) {
-		t.Error("Namen fehlen mit Zeilentabelle")
-	}
-	if bytes.Contains(without, []byte("\x0Azeilen.pas")) {
-		t.Error("Namen trotz -nolines")
+		with, without := build(false), build(true)
+		if !bytes.Contains(with, []byte("\x0Azeilen.pas")) || !bytes.Contains(with, []byte("\x05Teile")) {
+			t.Errorf("Ziel %d: Namen fehlen mit Zeilentabelle", target)
+		}
+		if bytes.Contains(without, []byte("\x0Azeilen.pas")) || bytes.Contains(without, []byte("\x05Teile")) {
+			t.Errorf("Ziel %d: Namen trotz -nolines", target)
+		}
 	}
 }

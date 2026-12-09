@@ -21,7 +21,23 @@ import (
 // Stellentabelle), und jeder Versatz zeigt nach der Relaxation auf einen
 // Befehlsanfang. Die Befehlsanfänge liefert objdump; ohne objdump prüft der
 // Test nur die Tabelle selbst.
-func TestPCTable(t *testing.T) {
+func TestPCTable(t *testing.T) { testPCTable(t, compiler.TargetWin32) }
+
+// TestPCTableWin64 ist TestPCTable für win64 (Etappe 39), mit dem Kopf
+// der Namentabelle mit 8-Byte-Zeigern.
+func TestPCTableWin64(t *testing.T) { testPCTable(t, compiler.TargetWin64) }
+
+// pcHead beschreibt den Kopf der Namentabelle (gen.names in x86 bzw.
+// amd64): Versätze der Felder Zahl der Stellen, Zeiger auf die Tabelle der
+// Code-Adressen, Zahl ihrer Einträge, Anfang und Größe von .text.
+type pcHead struct{ nPos, tab, n, textVA, textSize, ptr int }
+
+var (
+	pcHead32 = pcHead{nPos: 8, tab: 16, n: 20, textVA: 24, textSize: 28, ptr: 4}
+	pcHead64 = pcHead{nPos: 8, tab: 24, n: 32, textVA: 40, textSize: 48, ptr: 8}
+)
+
+func testPCTable(t *testing.T, target compiler.Target) {
 	objdump, _ := exec.LookPath("objdump")
 	for _, p := range []string{
 		"testdata/etappe34/regvar.pas",
@@ -30,7 +46,7 @@ func TestPCTable(t *testing.T) {
 		"demos/notepad.pas",
 	} {
 		t.Run(p, func(t *testing.T) {
-			res, err := compiler.Compile(t.Context(), p, compiler.Options{Target: compiler.TargetWin32, FS: os.DirFS(".")})
+			res, err := compiler.Compile(t.Context(), p, compiler.Options{Target: target, FS: os.DirFS(".")})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -38,7 +54,14 @@ func TestPCTable(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			base := f.OptionalHeader.(*pe.OptionalHeader32).ImageBase
+			var base uint64
+			h := pcHead32
+			switch oh := f.OptionalHeader.(type) {
+			case *pe.OptionalHeader32:
+				base = uint64(oh.ImageBase)
+			case *pe.OptionalHeader64:
+				base, h = oh.ImageBase, pcHead64
+			}
 			text, rdata := f.Section(".text"), f.Section(".rdata")
 			if text == nil || rdata == nil {
 				t.Fatal(".text oder .rdata fehlt")
@@ -48,16 +71,21 @@ func TestPCTable(t *testing.T) {
 				t.Fatal(err)
 			}
 			u32 := func(at int) uint32 { return binary.LittleEndian.Uint32(rd[at:]) }
-			inRdata := func(va uint32) (int, bool) {
-				off := int(va) - int(base+rdata.VirtualAddress)
+			ptr := func(at int) uint64 {
+				if h.ptr == 8 {
+					return binary.LittleEndian.Uint64(rd[at:])
+				}
+				return uint64(u32(at))
+			}
+			inRdata := func(va uint64) (int, bool) {
+				off := int(int64(va) - int64(base+uint64(rdata.VirtualAddress)))
 				return off, off >= 0 && off < len(rd)
 			}
-			// Kopf: Dateien, Routinen, Stellen, Stellen-Zeiger, Tabellen-Zeiger,
-			// Einträge, Anfang und Größe von .text (gen.names)
+			textVA := base + uint64(text.VirtualAddress)
 			head := -1
-			for at := 0; at+32 <= len(rd); at += 4 {
-				if u32(at+24) == base+text.VirtualAddress && u32(at+28) == text.VirtualSize {
-					if _, ok := inRdata(u32(at + 16)); ok {
+			for at := 0; at+h.textSize+4 <= len(rd); at += 4 {
+				if ptr(at+h.textVA) == textVA && u32(at+h.textSize) == text.VirtualSize {
+					if _, ok := inRdata(ptr(at + h.tab)); ok {
 						head = at
 						break
 					}
@@ -66,10 +94,10 @@ func TestPCTable(t *testing.T) {
 			if head < 0 {
 				t.Fatal("Kopf der Namentabelle nicht gefunden")
 			}
-			nPos, n := int32(u32(head+8)), int(u32(head+20))
-			tab, ok := inRdata(u32(head + 16))
+			nPos, n := int32(u32(head+h.nPos)), int(u32(head+h.n))
+			tab, ok := inRdata(ptr(head + h.tab))
 			if !ok || tab+8*n > len(rd) {
-				t.Fatalf("Tabelle außerhalb von .rdata (%#x, %d Einträge)", u32(head+16), n)
+				t.Fatalf("Tabelle außerhalb von .rdata (%#x, %d Einträge)", ptr(head+h.tab), n)
 			}
 			if n == 0 {
 				t.Fatal("Tabelle leer")
@@ -101,10 +129,9 @@ func TestPCTable(t *testing.T) {
 				t.Skip("objdump fehlt: Befehlsanfänge nicht geprüft")
 			}
 			starts := instrStarts(t, objdump, res.Exe)
-			textVA := base + text.VirtualAddress
 			for i, e := range entries {
-				if !starts[textVA+e.off] {
-					t.Errorf("Eintrag %d: %#x ist kein Befehlsanfang", i, textVA+e.off)
+				if !starts[textVA+uint64(e.off)] {
+					t.Errorf("Eintrag %d: %#x ist kein Befehlsanfang", i, textVA+uint64(e.off))
 				}
 			}
 		})
@@ -113,7 +140,7 @@ func TestPCTable(t *testing.T) {
 
 // instrStarts disassembliert .text von exe mit objdump und liefert die
 // Adressen der Befehlsanfänge.
-func instrStarts(t *testing.T, objdump string, exe []byte) map[uint32]bool {
+func instrStarts(t *testing.T, objdump string, exe []byte) map[uint64]bool {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "p.exe")
 	if err := os.WriteFile(path, exe, 0o644); err != nil {
@@ -123,7 +150,7 @@ func instrStarts(t *testing.T, objdump string, exe []byte) map[uint32]bool {
 	if err != nil {
 		t.Skipf("objdump: %v", err)
 	}
-	starts := map[uint32]bool{}
+	starts := map[uint64]bool{}
 	sc := bufio.NewScanner(bytes.NewReader(out))
 	for sc.Scan() {
 		// "  402000:\t55                   \tpush   %ebp"; Fortsetzungszeilen
@@ -132,9 +159,9 @@ func instrStarts(t *testing.T, objdump string, exe []byte) map[uint32]bool {
 		if len(fields) < 3 || !strings.HasSuffix(fields[0], ":") {
 			continue
 		}
-		a, err := strconv.ParseUint(strings.TrimSpace(strings.TrimSuffix(fields[0], ":")), 16, 32)
+		a, err := strconv.ParseUint(strings.TrimSpace(strings.TrimSuffix(fields[0], ":")), 16, 64)
 		if err == nil {
-			starts[uint32(a)] = true
+			starts[a] = true
 		}
 	}
 	if len(starts) == 0 {

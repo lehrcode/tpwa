@@ -12,6 +12,53 @@ ausdrücklich genannt. Einzelheiten zu jeder Änderung stehen in
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-09
+
+Etappe 36: Ziel `win64` – Gerüst, Laufzeit für 64 Bit, Encoder, PE32+.
+Etappe 37: Ziel `win64` – vollständiger Codegenerator mit Optimierungen.
+Etappe 38: Ziel `win64` – Windows-Schicht der Laufzeit, DLLs, Rückrufe,
+Unit `Windows`, Demos.
+Etappe 39: Ziel `win64` – Laufzeitfehler, Ausnahmen der CPU, Werkzeuge.
+
+### Hinzugefügt
+
+- Neues Ziel `win64` (`pascal build -target win64`, `compiler.TargetWin64`,
+  `"target": "win64"` in `pascal serve`): eine PE32+-`.exe` für x86-64 ab
+  Windows 7, ohne Assembler und Linker, mit Unwind-Daten (`.pdata`/`.xdata`)
+  für jede Routine. Die ganze Sprache, alle Units samt `Windows`, DLLs,
+  Rückrufe, GUI-Programme, Ressourcen und Laufzeitfehler mit Datei, Zeile
+  und Routine wie unter `win32`; Demos aus demselben Quelltext. `Integer`
+  und `Cardinal` sind dort 64 Bit breit, `LongInt`/`LongWord` bleiben 32
+  Bit; Symbole `MSWINDOWS`, `WIN64`, `CPU64`, `CPUX64`, `CPUX86_64`.
+  Bibliotheken (`library`) bleiben `wasip1` vorbehalten.
+- Codegenerator `win64` mit Wertestapel in Registern, Argumenten direkt in
+  den Argumentregistern, Gleitkomma mit SSE2, `Copy`/`Fill` bis 64 Byte
+  inline und den Optimierungen von `win32` außer Registervariablen
+  (`testdata/bench` schon schneller als `win32`, `.text` rund 15 % größer).
+- Unter `win64` lässt sich eine ganzzahlige Konstante mit 4 Byte in einen
+  Zeiger umwandeln (`Pointer($12345678)`, wie Delphi).
+
+### Geändert
+
+- Windows (`win32` und `win64`): Ausgaben in eine echte Konsole gehen über
+  `WriteConsoleW` (UTF-16) statt `WriteFile`; unabhängig von der Codepage,
+  unter Windows 7 ohne doppelte Ausgabe. Dateien und Pipes unverändert.
+  Programme werden dadurch rund 1 KB größer.
+- Windows: Ein Vectored Exception Handler macht aus Ausnahmen der CPU im
+  eigenen Code sofort einen Laufzeitfehler, auch in Rückrufen aus dem
+  Kernel (`WM_PAINT`), die 64-Bit-Windows 7 sonst verschluckt; Ausnahmen in
+  DLLs gehen weiter an deren eigene Behandlung. Nach einem
+  Stapelüberlauf bleiben 32 KB für Meldung und Exit (beides ab Windows XP
+  bzw. Vista, sonst wie bisher; rund 0,6 KB mehr Code).
+- `Trunc`/`Round` mit 64-Bit-`Integer` schneiden ab und brechen außerhalb
+  des Bereichs mit Runtime error 207 ab.
+
+### Behoben
+
+- Unit `Windows`: `INVALID_HANDLE_VALUE` ist `THandle(-1)` (bisher
+  `$FFFFFFFF`, als `LongInt` −1).
+- `demos/notepad.pas` übergab Zeiger als `LongInt` an `SendMessageW`.
+
 ## [0.11.0] - 2026-12-09
 
 Etappe 32: `{$M}` mit einer bis drei Zahlen, `heapmax` ohne feste Grenze.
@@ -542,7 +589,8 @@ Erste Version: Etappen 0 bis 13.
 - Dokumentation: README, Referenz der Units (`docs/units.md`), Abweichungen
   von TP (`docs/abweichungen.md`), MIT-Lizenz.
 
-[Unreleased]: https://github.com/lehrcode/tpwa/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/lehrcode/tpwa/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/lehrcode/tpwa/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/lehrcode/tpwa/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/lehrcode/tpwa/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/lehrcode/tpwa/compare/v0.8.0...v0.9.0

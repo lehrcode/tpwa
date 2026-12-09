@@ -84,7 +84,7 @@ Bewusst nicht aufgenommen: offene Array-Parameter (`array of T`) und Standardwer
 
 ## Architektur und Repo-Struktur
 
-Gemeinsames Frontend mit zwei Backends: Quelltext → Lexer → Parser → AST → Typprüfung → IR als Kontrollflussgraph → Erreichbarkeitsanalyse → WASM-Codegenerator + Binär-Encoder (`.wasm`, `wasip1`) oder x86-Codegenerator + `obj` + PE-Writer (`.exe`, `win32`). Die Laufzeitbibliothek ist zum größten Teil in Pascal geschrieben und wird wie eine normale Unit mitübersetzt.
+Gemeinsames Frontend mit drei Backends: Quelltext → Lexer → Parser → AST → Typprüfung → IR als Kontrollflussgraph → Erreichbarkeitsanalyse → WASM-Codegenerator + Binär-Encoder (`.wasm`, `wasip1`), x86-Codegenerator (`win32`) oder AMD64-Codegenerator (`win64`) jeweils mit `obj` + PE-Writer (PE32 bzw. PE32+ mit `.pdata`, `.exe`). Die Laufzeitbibliothek ist zum größten Teil in Pascal geschrieben und wird wie eine normale Unit mitübersetzt.
 
 **Ziel-ABI `wasip1` (seit Etappe 20):**
 
@@ -108,6 +108,7 @@ const (
     TargetWASI = TargetWASIP1
 
     TargetWin32 Target = 1 // Windows PE32-.exe (x86, SSE2)
+    TargetWin64 Target = 2 // Windows PE32+-.exe (x86-64), seit Etappe 36
 )
 
 type Options struct {
@@ -195,12 +196,14 @@ compiler/           Öffentliche API: Compile, Check, Options, Result, Diagnosti
     codegen/        IR → WASM-Funktionen (strukturiert oder Zustandsmaschine)
     wasm/           Binär-Encoder (Module, Sections, LEB128, Instruktionen)
     x86/            x86-32-Encoder und -Codegenerator (win32)
+    amd64/          x86-64-Encoder und -Codegenerator samt Unwind-Daten (win64)
+    native/         Gemeinsames von x86 und amd64 (Puffer, Blockreihenfolge, Relaxation)
     obj/            Neutrales Objektmodell (Abschnitte, Symbole, Relocations, Importe)
-    pe/             PE32-Writer samt Ressourcen (.res/.ico/Manifest → .rsrc)
+    pe/             PE32/PE32+-Writer samt Ressourcen (.res/.ico/Manifest → .rsrc) und .pdata
 internal/           Hilfspakete für CLI/Server (`compilereq`) und Tests (`wasmtest`)
-rtl/                Laufzeit in Pascal: system.pas, crt.pas, dos.pas, strings.pas, widestrutils.pas, windows/windows.pas; rtl.go exportiert rtl.FS (go:embed)
+rtl/                Laufzeit in Pascal: system.pas, crt.pas, dos.pas, strings.pas, widestrutils.pas, windows/ (windows.pas, *.inc für Windows); rtl.go exportiert rtl.FS (go:embed)
 runner/             Öffentliche API: Run, Load, Library, Options; wazero-Host, Dateisystem
-demos/              Beispielprogramme für win32 (fenster.pas, notepad.pas, tpwa.ico, tpwa.manifest)
+demos/              Beispielprogramme für win32 und win64 (fenster.pas, notepad.pas, tpwa.ico, tpwa.manifest)
 docs/               Referenz und Archiv (units.md, objekte.md, bibliotheken.md, abweichungen.md, etappen.md)
 testdata/           Pascal-Testprogramme mit erwarteter Ausgabe (*.pas + *.out/*.err)
 vscode/             VS-Code-Extension für TPWA-Pascal
@@ -344,7 +347,7 @@ festgelegt wurde, gilt weiter, soweit die Abschnitte oben oder
 | 36 | Ziel `win64`: Gerüst, Laufzeit für 64 Bit, Encoder, PE32+ – erstes `.exe` | 0.12.0 |
 | 37 | Ziel `win64`: vollständiger Codegenerator mit Optimierungen | 0.12.0 |
 | 38 | Ziel `win64`: Windows-Schicht der Laufzeit, DLLs, Rückrufe, Unit `Windows` | 0.12.0 |
-| 39 | Ziel `win64`: Laufzeitfehler, Exit-Prozeduren, Werkzeuge | geplant |
+| 39 | Ziel `win64`: Laufzeitfehler, Exit-Prozeduren, Werkzeuge | 0.12.0 |
 | 40 | Ziel `win64`: Registervariablen und weitere Geschwindigkeitsoptimierungen | geplant |
 
 ### Etappen 23–26: Natives Ziel `win32` (x86-32, PE) ✅
@@ -496,7 +499,7 @@ ir.Module ──┼─► x86   (32 Bit) ──► obj.File ──► pe (PE32) 
 | 36 | `win64`: Gerüst – Ziel, Symbole, Laufzeit für 64 Bit, Encoder, PE32+ mit `.pdata`, erstes `.exe` (erledigt, [docs/etappen.md](docs/etappen.md)) |
 | 37 | `win64`: vollständiger Codegenerator mit den Optimierungen aus den Etappen 33 und 34 (erledigt, [docs/etappen.md](docs/etappen.md)) |
 | 38 | `win64`: Windows-Schicht der Laufzeit, DLLs, Rückrufe, Unit `Windows`, Ressourcen, Demos (erledigt, [docs/etappen.md](docs/etappen.md)) |
-| 39 | `win64`: Laufzeitfehler (Vectored Exception Handler, Unwind-Daten), Exit-Prozeduren, Werkzeuge |
+| 39 | `win64`: Laufzeitfehler (Vectored Exception Handler, Unwind-Daten), Exit-Prozeduren, Werkzeuge (erledigt, [docs/etappen.md](docs/etappen.md)) |
 | 40 | `win64`: Registervariablen und weitere Geschwindigkeitsoptimierungen |
 
 **Gemeinsame Entscheidungen (Vorschlag, Dec 8, 2026; vor Etappe 35 bestätigen):**
@@ -561,54 +564,6 @@ ir.Module ──┼─► x86   (32 Bit) ──► obj.File ──► pe (PE32) 
 - **Bibliotheken** (`library`) bleiben nur `wasip1` (Error 902 unter
   `win64` wie unter `win32`). Ziel `linux-amd64` (ELF) wäre später mit
   demselben `amd64`-Codegenerator möglich, ist aber nicht geplant.
-
-#### Etappe 39: `win64` – Laufzeitfehler, Exit-Prozeduren, Werkzeuge
-
-**Ziel:** Laufzeitfehler mit Datei, Zeile und Routine wie unter `win32`,
-auch bei Ausnahmen der CPU, ohne dass ein Fehler in fremdem Code
-falsch gedeutet wird.
-
-- **Stellen:** `_RtPos`, Stellentabelle (Etappe 33) und Tabelle über
-  Code-Adressen (Etappe 34), 8-Byte-Zeiger in `_RtNames`; geprüfte Fehler
-  (`ir.Trap`) wie unter `win32` über `_ErrorTrap`.
-- **Ausnahmen:**
-  - `AddVectoredExceptionHandler(1, …)`: Liegt `ExceptionAddress` im
-    eigenen `.text`, wird daraus sofort ein Laufzeitfehler an der Stelle
-    aus der Tabelle über Code-Adressen, sonst an `_RtPos` (200 für
-    Division durch 0 und Überlauf bei `idiv`, 202 Stapelüberlauf, 216
-    Zugriffsverletzung) – Windows muss dafür nicht abwickeln. Ausnahmen in
-    fremdem Code gibt der Handler weiter (`EXCEPTION_CONTINUE_SEARCH`):
-    DLLs fangen manche ihrer Ausnahmen selbst.
-  - `SetUnhandledExceptionFilter` wie unter `win32` für Ausnahmen, die
-    niemand fängt (z. B. `nil` an eine API-Funktion übergeben): Fehler 216
-    an der zuletzt gemerkten Stelle.
-  - `.pdata`/`.xdata` für **jede** Routine samt Hilfsroutinen, damit
-    Windows bis zum Filter abwickeln kann; ohne sie ist der Weg zum Filter
-    nicht verlässlich. Test: Die Unwind-Daten jeder Routine passen zu
-    ihrem Prolog (Codegenerator-Test, der Prolog und Unwind-Codes
-    gegeneinander prüft).
-  - Stapelüberlauf: `SetThreadStackGuarantee` beim Start (z. B. 32 KB),
-    damit Handler und Meldung noch Stack haben; die Stackprüfung im
-    Prolog (202 an der Deklaration) bleibt der Normalfall.
-  - Ausnahmen in Fensterprozeduren: Unter 64-Bit-Windows 7 verschluckt
-    Windows Ausnahmen in Rückrufen aus dem Kernel (z. B. `WM_PAINT`)
-    ohne Weiteres; der Vectored Handler kommt vorher zum Zug, deshalb
-    meldet TPWA sie trotzdem. Test mit einem Fehler in `WM_PAINT`.
-- Exit-Prozeduren, `ExitCode`, `ErrorAddr` (`Ptr(0, Zeile)` wie bisher),
-  Fehler in Exit-Prozeduren, `Halt` in Rückrufen wie unter `win32`.
-- `-nolines` ohne Tabelle; `-noopt`.
-- **Werkzeuge und Doku:** VS-Code-Erweiterung (Ziel `win64` in den
-  Aufgaben), README, docs/abweichungen.md (Spalte bzw. Zeilen „Ziel
-  `win64`“), PLAN.md „Architektur“, CHANGELOG, Version.
-
-**Tests:** alle erwarteten Laufzeitfehler aus `testdata` unter `win64`
-(`win64Skip` leer); eigene Fälle für Zugriffsverletzung, Stapelüberlauf
-durch Rekursion, Division durch 0 in `Int64`/`QWord`, Fehler in einer
-DLL-Funktion (unbehandelt) und in einer Fensterprozedur.
-
-**Fertig, wenn:** alle Tests unter `win64` grün sind wie unter `win32`,
-einschließlich der Fehlermeldungen, und eine 64-Bit-`.exe` unter
-Windows 7 (VM, von Hand) Laufzeitfehler richtig meldet.
 
 #### Etappe 40: `win64` – Registervariablen und weitere Geschwindigkeitsoptimierungen
 

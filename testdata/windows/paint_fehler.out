@@ -1,0 +1,3 @@
+vor RedrawWindow
+WM_PAINT
+Runtime error 200 at paint_fehler.pas(29) in WindowProc

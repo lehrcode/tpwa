@@ -58,7 +58,11 @@ sind, hat eine `name.win64.out` Vorrang vor `name.out` (Ausgaben mit
 `SizeOf`, `MaxInt`, `High(Cardinal)`); Tests, die gerade 32-Bit-Überlauf
 oder ein festes Dateiformat prüfen, rechnen mit `LongInt`.
 `TestCompileWin64` übersetzt dieselben Programme mit und ohne Optimierung,
-auch ohne Windows.
+auch ohne Windows. `TestNoLinesWin64` (Etappe 39) übersetzt alle Programme,
+deren Ausgabe mit einem Laufzeitfehler mit Stelle endet, mit `-nolines` und
+erwartet dieselbe Ausgabe ohne „ at …“. `TestUnwindWin64` prüft die
+Unwind-Daten jeder Routine gegen ihren Prolog, `TestPCTableWin64` die
+Tabelle der Code-Adressen wie `TestPCTable` unter `win32`.
 Mit dem Registry-Wert `AllocationPreference` = `0x100000` (Speicher von
 oben, unter `HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management`)
 lassen sich Adressen über 2 GB erzwingen, etwa für `etappe32/gross` und

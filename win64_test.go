@@ -213,3 +213,59 @@ func exe64Runner(t *testing.T) runExe {
 		return out.String(), nil
 	}
 }
+
+// TestNoLinesWin64 übersetzt alle Programme, deren erwartete Ausgabe mit
+// einem Laufzeitfehler mit Stelle endet, ohne Zeilentabelle (-nolines,
+// Etappe 39) und erwartet dieselbe Ausgabe, nur ohne „ at …“.
+func TestNoLinesWin64(t *testing.T) {
+	run := exe64Runner(t)
+	fsys := os.DirFS("testdata")
+	cases, want := win64Cases(t, fsys)
+	n := 0
+	for _, c := range cases {
+		base := strings.TrimSuffix(c, ".pas")
+		exp, ok := withoutPos(string(want[c]))
+		if !ok || win64Skip[base] != "" {
+			continue
+		}
+		n++
+		t.Run(base, func(t *testing.T) {
+			res, err := compiler.Compile(t.Context(), c, compiler.Options{Target: compiler.TargetWin64, FS: fsys, NoLines: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			in, _ := fs.ReadFile(fsys, base+".in")
+			var args []string
+			if a, err := fs.ReadFile(fsys, base+".args"); err == nil {
+				args = strings.Fields(string(a))
+			}
+			got, err := run(t, res.Exe, in, args)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != exp {
+				t.Errorf("Ausgabe mit -nolines weicht ab:\n%s", diff(exp, got))
+			}
+		})
+	}
+	if n == 0 {
+		t.Fatal("keine Programme mit Laufzeitfehler")
+	}
+}
+
+// withoutPos liefert die erwartete Ausgabe ohne die Stelle in der letzten
+// Zeile „Runtime error NNN at datei.pas(zeile) in Routine“; ok = false,
+// wenn sie nicht so endet.
+func withoutPos(out string) (string, bool) {
+	body := strings.TrimSuffix(out, "\n")
+	i := strings.LastIndex(body, "\n") + 1
+	last := body[i:]
+	if !strings.HasPrefix(last, "Runtime error ") {
+		return "", false
+	}
+	at := strings.Index(last, " at ")
+	if at < 0 {
+		return "", false
+	}
+	return body[:i] + last[:at] + "\n", true
+}

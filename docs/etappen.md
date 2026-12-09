@@ -4786,3 +4786,67 @@ keine Änderung mehr: Das hatten die Etappen 35–37 schon geleistet.
 (`TestPCTable` für `win64`). `win64Skip` enthält dieselben Gründe wie
 `win32Skip`, die nicht am Codegenerator hängen (Pfade, `ParamStr(0)`,
 Umgebung, Test-Importe des Hosts, Zielsymbol); sie bleiben.
+
+### Etappe 39: `win64` – Laufzeitfehler, Exit-Prozeduren, Werkzeuge ✅
+
+**Erledigt (Dec 9, 2026).** Laufzeitfehler unter `win64` melden Datei,
+Zeile und Routine wie unter `win32`, auch bei Ausnahmen der CPU, mit und
+ohne `-noopt`, ohne Stelle mit `-nolines`. Stellen, `_RtPos`, die Tabelle
+der Code-Adressen und `ir.Trap` über `_ErrorTrap` kamen schon aus Etappe
+37; diese Etappe bringt die Ausnahmebehandlung und die Tests. Version
+0.12.0 (Etappen 36–39).
+
+- **Vectored Exception Handler** (`rtl/windows/veh.inc`, per `{$I}` an das
+  Ende von `ExceptionFilter`, Aufruf `InitVectored` auf der Zeile von
+  `SetUnhandledExceptionFilter`; Zeilen von `system.pas` unverändert): Den
+  Bereich des eigenen Codes liest `InitVectored` aus den PE-Köpfen des
+  Programms (Abschnitt mit `IMAGE_SCN_CNT_CODE`, unabhängig von der
+  Namentabelle, also auch mit `-nolines`). Ein Fehler (Schweregrad 3)
+  mit `ExceptionAddress` darin geht sofort an `ExceptionFilter` (200, 202,
+  216 mit der Stelle über die Code-Adresse); alles andere gibt der Handler
+  weiter. Dazu `SetThreadStackGuarantee(32 KB)`. Beide Funktionen über
+  `GetProcAddress`, daher für **beide** Windows-Ziele (das Problem der
+  verschluckten Ausnahmen in Kernel-Rückrufen betrifft unter 64-Bit-Windows
+  7 auch 32-Bit-Programme); unter Windows 2000 bleibt es beim Filter.
+  `SetUnhandledExceptionFilter` bleibt für Ausnahmen in fremdem Code, die
+  niemand fängt (216 an der vor dem Aufruf vorgemerkten Stelle).
+  Jedes Programm wird dadurch unter `win32` 564 Byte, unter `win64` 700
+  Byte größer (`size.golden` beider Ziele neu).
+- **Unwind-Daten:** Jede Routine, Hilfsroutine und jeder Sprung zu einem
+  Import hatte schon seit Etappe 36/37 einen `.pdata`-Eintrag; neu ist
+  `TestUnwindWin64`, der für jeden Eintrag Prolog und Unwind-Codes
+  gegeneinander prüft (`push rbp`, `mov rbp, rsp`, `sub rsp, n` gegen
+  `UWOP_PUSH_NONVOL`, `UWOP_SET_FPREG`, `UWOP_ALLOC_SMALL/LARGE` an den
+  Befehlsenden, Länge des Prologs, Epilog `lea rsp, [rbp+0]; pop rbp;
+  ret`; Einträge ohne Codes beginnen nicht mit `push rbp`), mit Frames
+  über 4 KB und über 512 KB, mit und ohne Optimierung; ein verfälschter
+  Code fällt auf. Die Abwicklung selbst prüft `windows/ausnahme_dll`
+  (Fehler in `ntdll` fünf Pascal-Frames tief bis zum Filter).
+- **Tests:** `etappe39/div0_int64`, `etappe39/mod0_qword` (mit
+  Exit-Prozedur), `etappe39/rekursion202` (Frames über 4 KB) auf allen
+  Zielen; `windows/ausnahme_dll` (`lstrlenW` fängt selbst, `RtlMoveMemory`
+  mit `nil` → 216 an der Aufrufstelle, Exit-Prozedur),
+  `windows/paint_fehler` (Division durch 0 in `WM_PAINT`, erzwungen mit
+  `RedrawWindow(RDW_INTERNALPAINT or RDW_UPDATENOW)` an einem Fenster
+  außerhalb des Bildschirms), `windows/vectored` (ein eigener Filter wird
+  bei einer Zugriffsverletzung im eigenen Code nicht mehr gerufen; Reserve
+  32768; mit der alten Laufzeit schlägt der Test fehl),
+  `windows/halt_rueckruf` (`Halt(5)` in einer Fensterprozedur, Exit-
+  Prozedur, `ErrorAddr = nil`). `TestPCTableWin64` (Kopf mit
+  8-Byte-Zeigern, Befehlsanfänge mit `objdump`), `TestNoLinesWin64` (60
+  Programme mit Laufzeitfehler, Ausgabe ohne „ at …“), `TestWin32NoLines`
+  auch für `win64`. Unter Windows 11 (WSL) verhalten sich `win32` und
+  `win64` gleich; Windows 7 nur von Hand.
+- **Werkzeuge und Doku:** README (Ziel `win64`, Voraussetzungen),
+  `pascal serve`-Hilfe und `compilereq` (`exe` auch bei `win64`),
+  docs/abweichungen.md (Zeilen „Ziel `win64`“ und Laufzeitfehler),
+  PLAN.md „Architektur“ (drei Backends, `amd64`, `native`), CHANGELOG
+  0.12.0, VS-Code-Erweiterung 0.12.0. Die Erweiterung hat keine Aufgaben
+  (nur Syntax, Faltung und Formatierer), ein Ziel `win64` gab es dort
+  nicht einzutragen.
+
+**Nicht erreicht:** `win64Skip` ist nicht leer. Die neun Einträge sind
+dieselben wie in `win32Skip` und hängen nicht am Codegenerator: native
+Pfade statt des virtuellen Wurzelverzeichnisses (3), `ParamStr(0)` als
+voller Pfad, Umgebungsvariablen von Windows, Test-Importe des Hosts (3)
+und das Zielsymbol `WASIP1`.

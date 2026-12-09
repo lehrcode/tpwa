@@ -62,13 +62,13 @@ const (
 	KindTimeout  = "timeout"  // Zeitüberschreitung oder Abbruch über ctx
 )
 
-// Response ist die Antwort auf eine Anfrage: entweder Wasm (bzw. Exe beim
-// Ziel win32) oder Kind und Error (bei KindSource zusätzlich File, Line,
-// Column und Code).
+// Response ist die Antwort auf eine Anfrage: entweder Wasm (bzw. Exe bei den
+// Zielen win32 und win64) oder Kind und Error (bei KindSource zusätzlich
+// File, Line, Column und Code).
 type Response struct {
 	ID     json.RawMessage `json:"id,omitempty"`
 	Wasm   []byte          `json:"wasm,omitempty"` // in JSON base64-kodiert
-	Exe    []byte          `json:"exe,omitempty"`  // Ziel win32, base64-kodiert
+	Exe    []byte          `json:"exe,omitempty"`  // Ziele win32 und win64, base64-kodiert
 	Kind   string          `json:"kind,omitempty"`
 	Error  string          `json:"error,omitempty"`
 	File   string          `json:"file,omitempty"`

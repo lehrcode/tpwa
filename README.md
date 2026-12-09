@@ -1,10 +1,10 @@
 # Turbo Pascal WebAssembly (TPWA)
 
 Ein Compiler für Turbo Pascal 6.0 (mit einigen Erweiterungen aus TP 7 und
-Delphi) nach WebAssembly und Windows (`win32`), geschrieben in Go. Die Laufzeit
-ist selbst in Pascal geschrieben. Übersetzte Programme laufen als
+Delphi) nach WebAssembly und Windows (`win32` und `win64`), geschrieben in Go.
+Die Laufzeit ist selbst in Pascal geschrieben. Übersetzte Programme laufen als
 WASI-Preview-1-Modul (Ziel `wasip1`, z. B. mit wazero oder Node.js) oder als
-Windows-Programm (`.exe`, Ziel `win32`).
+Windows-Programm (`.exe`, Ziele `win32` für x86 und `win64` für x86-64).
 
 ```pascal
 program Mittelwert;
@@ -73,19 +73,23 @@ end.
 - **Units:** `System`, `Crt` (Farben, `ClrScr`, `GotoXY`, `Delay`, `ReadKey`
   zeilenweise), `Dos` (Datum und Uhrzeit in Ortszeit, Suche, Pfade,
   Umgebung, `TextRec`/`FileRec`), `Strings` (wie in TP 7) und
-  `WideStrUtils` (dasselbe für `PWideChar`), unter `win32` dazu `Windows`
+  `WideStrUtils` (dasselbe für `PWideChar`), unter `win32`/`win64` dazu `Windows`
   (Fenster, Nachrichten, Menüs). Alles
   Nutzbare beschreibt [docs/units.md](docs/units.md); `WhereX`, `WhereY`,
   `Window` und `KeyPressed` fehlen.
 - **Ziel:** `wasip1` (WASI Preview 1; CLI mit wazero, `node:wasi`, …; der alte
-  Name `wasi` gilt als Alias) und `win32`: eine `.exe` für Windows ohne
+  Name `wasi` gilt als Alias), `win32` und `win64`: eine `.exe` für Windows ohne
   Assembler und Linker, mit Aufrufen in DLLs (`stdcall`/`cdecl`), Rückrufen,
   `PWideChar` und GUI-Programmen (`{$APPTYPE GUI}`, Beispiel
   [demos/fenster.pas](demos/fenster.pas)) sowie Ressourcen: `.res`-Dateien
   mit `{$R}`, Programmsymbol mit `{$ICON}` und Manifest (etwa für
-  DPI-Bewusstsein) mit `{$MANIFEST}`. Voraussetzungen: x86-Prozessor mit
-  SSE2, Windows 2000 oder neuer; Farben und Cursor der Unit `Crt` brauchen
-  eine Konsole mit VT-Sequenzen (Windows 10 oder neuer).
+  DPI-Bewusstsein) mit `{$MANIFEST}`. Voraussetzungen: für `win32` ein
+  x86-Prozessor mit SSE2 und Windows 2000 oder neuer, für `win64` x86-64 und
+  Windows 7 oder neuer (dort ist `Integer` 64 Bit breit, `LongInt` bleibt 32
+  Bit; Unterschiede in [docs/abweichungen.md](docs/abweichungen.md)). Derselbe
+  Quelltext übersetzt für beide Windows-Ziele, auch die Demos. Farben und
+  Cursor der Unit `Crt` brauchen eine Konsole mit VT-Sequenzen (Windows 10
+  oder neuer).
 - **Kleine Module:** Ins Modul kommt nur, was das Programm erreicht; „Hallo
   Welt“ ist rund 2,7 KB groß, mit `uses Crt, Dos` rund 8 KB.
 - **Robust für fremde Quelltexte:** einstellbare Grenzen für Quelltextmenge,
@@ -117,7 +121,7 @@ pascal run mittel.pas
 | Befehl | Wirkung |
 | --- | --- |
 | `pascal run datei.pas [arg …]` | übersetzt und führt aus (Ziel wasip1 mit wazero, Dateizugriff im Arbeitsverzeichnis) |
-| `pascal build datei.pas` | erzeugt `datei.wasm` im aktuellen Verzeichnis (wie `go build`); `-target wasip1` (Standard) oder `wasi` (Alias), mit `-target win32` `datei.exe`; `-o` für den Namen, ohne `-target` bestimmt dessen Endung das Ziel (`.exe` = `win32`, `.wasm` = `wasip1`) |
+| `pascal build datei.pas` | erzeugt `datei.wasm` im aktuellen Verzeichnis (wie `go build`); `-target wasip1` (Standard) oder `wasi` (Alias), mit `-target win32` bzw. `win64` `datei.exe`; `-o` für den Namen, ohne `-target` bestimmt dessen Endung das Ziel (`.exe` = `win32`, `.wasm` = `wasip1`) |
 | `pascal check datei.pas` | prüft nur |
 | `pascal serve` | Compiler-Server: JSON-Anfragen zeilenweise auf stdin, Antworten auf stdout (siehe unten) |
 
@@ -287,10 +291,10 @@ echo '{"id": 1, "files": {"p.pas": "program P; begin WriteLn(6 * 7) end."}}' | p
 
 Anfrage: `files` (Dateiname → Quelltext, Pflicht), `binaryFiles` (Dateiname →
 Inhalt in Base64, etwa `.res`/`.ico` für `{$R}`/`{$ICON}`), `main` (nötig bei mehreren
-Dateien), `target` (`"wasip1"`, `"wasi"` oder `"win32"`), `defines`, `stack`, `limits` (die
+Dateien), `target` (`"wasip1"`, `"wasi"`, `"win32"` oder `"win64"`), `defines`, `stack`, `limits` (die
 Felder von `compiler.Limits` in camelCase, etwa `{"maxDepth": 100}`) und
 optional `id`, die die Antwort unverändert enthält. Antwort: `wasm`
-(base64; beim Ziel `win32` `exe`) oder `kind` mit `error`; bei `"kind": "source"` zusätzlich `file`,
+(base64; bei den Zielen `win32` und `win64` `exe`) oder `kind` mit `error`; bei `"kind": "source"` zusätzlich `file`,
 `line`, `column` und `code`. Weitere Arten sind `request` (kaputte Anfrage),
 `internal` und `timeout`. Fehler beenden den Server nicht; er endet am Ende
 der Eingabe. Optionen: `-timeout` je Anfrage (10 s), `-maxrequest` (64 MB je

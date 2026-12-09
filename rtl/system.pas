@@ -3809,7 +3809,7 @@ begin
   end;
   _ErrorTrap(E);
   ExceptionFilter := 0
-end;
+end; {$I windows/veh.inc}
 {$ENDIF}
 
 {$IFDEF MSWINDOWS}
@@ -3927,6 +3927,6 @@ begin
     InitConsole;
   LastOut := #10;
   HInstance := GetModuleHandleW(0);
-  if SetUnhandledExceptionFilter(ExceptionFilter) = 0 then;
+  if SetUnhandledExceptionFilter(ExceptionFilter) = 0 then; InitVectored;
 {$ENDIF}
 end.
