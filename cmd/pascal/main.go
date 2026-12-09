@@ -85,7 +85,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	)
 	fl.Var(&includes, "I", "Suchpfad für Units und {$I} (mehrfach möglich)")
 	fl.Var(&defines, "D", "Symbol wie {$DEFINE} setzen (mehrfach möglich)")
-	fl.StringVar(&target, "target", target, "Ziel: wasip1, wasi (Alias) oder win32 (.exe, nur build und check);\nbei build ohne -target bestimmt die Endung von -o das Ziel (.exe = win32, .wasm = wasip1)")
+	fl.StringVar(&target, "target", target, "Ziel: wasip1, wasi (Alias), win32 oder win64 (.exe, nur build und check);\nbei build ohne -target bestimmt die Endung von -o das Ziel (.exe = win32, .wasm = wasip1)")
 	if cmd == "build" {
 		fl.StringVar(&out, "o", "", "Ausgabedatei (Standard: datei.wasm bzw. datei.exe im aktuellen Verzeichnis)")
 	}
@@ -119,14 +119,18 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	switch target {
 	case "wasip1", "wasi":
 		opts.Target = compiler.TargetWASIP1
-	case "win32":
+	case "win32", "win64":
 		if cmd == "run" {
-			fmt.Fprintln(stderr, "pascal: run kann das Ziel win32 nicht ausführen; mit pascal build -target win32 bauen und die .exe direkt starten")
+			fmt.Fprintf(stderr, "pascal: run kann das Ziel %s nicht ausführen; mit pascal build -target %s bauen und die .exe direkt starten\n", target, target)
 			return 2
 		}
-		opts.Target = compiler.TargetWin32
+		if target == "win64" {
+			opts.Target = compiler.TargetWin64
+		} else {
+			opts.Target = compiler.TargetWin32
+		}
 	default:
-		fmt.Fprintf(stderr, "pascal: unbekanntes Ziel %q (wasip1, wasi oder win32)\n", target)
+		fmt.Fprintf(stderr, "pascal: unbekanntes Ziel %q (wasip1, wasi, win32 oder win64)\n", target)
 		return 2
 	}
 	root, fsMain, fsIncludes, err := hostFS(mainFile, includes)
@@ -152,7 +156,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 
 	if cmd == "build" {
 		data, ext := res.Wasm, ".wasm"
-		if opts.Target == compiler.TargetWin32 {
+		if opts.Target == compiler.TargetWin32 || opts.Target == compiler.TargetWin64 {
 			data, ext = res.Exe, ".exe"
 		}
 		if out == "" {

@@ -116,17 +116,17 @@ Parser-Golden-Tests: `compiler/internal/parser/testdata/*.pas` → `*.ast`, neu 
 Symbol-Golden-Tests der Typprüfung: `compiler/internal/check/testdata/*.pas` → `*.sym`, neu schreiben mit
 `go test ./compiler/internal/check -update`.
 
-## Pipeline (Stand Etappe 35)
+## Pipeline (Stand Etappe 36)
 
 `source` → `lexer` → `parser` (AST) → `check` (Typprüfung, `check.Info`) → `ir.Lower` (CFG; Rümpfe lazy über Arbeitsliste, nur erreichbare) → `analysis.Prune` (erreichbare Funktionen, Etappe 18) →
 `ir.PlacePos` (Stellennummern, mit `analysis.KeepsPos`; nicht bei `NoLines`; unter win32 mit `PosOptions.HardwarePC`: `Line.ID`/`Block.PosID` für die Tabelle der Code-Adressen, Etappe 34) → `ir.Simplify` (Kontrollfluss; nicht bei `NoOptimize`, Etappe 33) →
 `codegen.Generate` (Ablage, Frames, Static Links; strukturierter Kontrollfluss oder Dispatch-Schleife für
 `goto`, siehe `codegen/dispatch.go`; einen Scheduler gibt es seit Etappe 21 nicht mehr) → `wasm` (Encoder). Die System-Unit
 `rtl/system.pas` (eingebettet über `rtl.FS`) wird immer mitgeprüft und mitübersetzt; sie enthält die gesamte
-Laufzeit in Pascal; `crt.pas`, `dos.pas`, `strings.pas`, `widestrutils.pas` und (nur `win32`) `win32/windows.pas` liegen daneben und werden per `uses` gefunden (nach Programmverzeichnis und `-I`). Routinen mit `_` am Anfang ruft der Compiler direkt auf; WASI erreicht die Laufzeit über
+Laufzeit in Pascal; `crt.pas`, `dos.pas`, `strings.pas`, `widestrutils.pas` und (Windows-Ziele) `windows/windows.pas` liegen daneben und werden per `uses` gefunden (nach Programmverzeichnis und `-I`). Routinen mit `_` am Anfang ruft der Compiler direkt auf; WASI erreicht die Laufzeit über
 eigene `external`-Deklarationen am Anfang des Implementation-Teils (Etappe 17). Echte Intrinsics
 bleiben nur `_MemGrow`, `_MemSize`, `_HeapBase` und `_RunError`. Neue Laufzeitroutinen ohne Verschieben der Zeilen von
-`system.pas` per `{$I}` auf einer vorhandenen Zeile (`rtl/qword.inc`, `rtl/win32/pcpos.inc`).
+`system.pas` per `{$I}` auf einer vorhandenen Zeile (`rtl/qword.inc`, `rtl/windows/pcpos.inc`).
 `external`: Aufrufe als `ir.HostCall`, Importe in Reihenfolge der ersten Verwendung; in der Funktionstabelle steht
 der Import selbst, mit Single/Comp an der Grenze eine Hüllfunktion. Host-Funktionen in Go: `runner.Options.Imports`
 (Adapter per Reflection, Speicher über `runner.Memory`). Laufzeitroutinen (`Func.RTL`) pflegen die Fehlerstelle nicht.
@@ -153,6 +153,7 @@ UTF-16 an der Grenze, GUI ohne Input/Output); Testprogramme nur für win32 unter
 `pe/res.go` zerlegt `.res`/`.ico`, `pe/rsrc.go` schreibt `.rsrc` als letzten Abschnitt; Tests mit `.err` unter
 `testdata/win32/` prüft `TestErrorsWin32`. Tests: `TestCompileWin32`, `TestProgramsWin32` (direkt unter Windows/WSL, sonst Wine; Ausnahmen in
 `win32Skip`).
+Ziel `win64` (Etappe 36): `compiler.TargetWin64` (`types.Layout64`, Symbole `MSWINDOWS`/`WIN64`/`CPU64`/`CPUX64`/`CPUX86_64`), `ir.Module` → `amd64.Generate` (Encoder `asm.go`, Teilmengen-Codegenerator `gen.go`, Unwind-Daten `.pdata`/`.xdata` `unwind.go`, gemeinsamer Puffer/Blockreihenfolge/Temp-Zähler in `compiler/internal/native` mit `x86`) → `obj.File` (`Abs64`/`RVA32`) → `pe.Write` (`Options.PE64`, PE32+ ab `pe.ImageBase64 = 0x140000000`, `FirstSectionVA64`, `.pdata`, 8-Byte-IAT/ILT); Tests in `win64_test.go`, `compiler/etappe36_test.go`, `testdata/win64/`.
 Die unterste Schicht von `rtl/system.pas` (Konsole, Eingabe, Uhr, Argumente, Warten: `SysWrite`, `SysRead`,
 `_Clock`, `SysArgs`, `_Sleep`) sowie Dateien und Verzeichnisse laufen über WASI-Aufrufe (unter win32 über die
 Windows-API, gleiche `Sys…`-Routinen); Eingabe und `Delay`

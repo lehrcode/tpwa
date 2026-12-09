@@ -71,3 +71,18 @@ func ExampleCompile_win32() {
 	fmt.Println(string(res.Exe[:2]), len(res.Wasm))
 	// Output: MZ 0
 }
+
+// Mit TargetWin64 entsteht ein 64-Bit-Windows-Programm (PE32+-.exe).
+func ExampleCompile_win64() {
+	src := fstest.MapFS{"hallo.pas": {Data: []byte("program Hallo; begin WriteLn('Hallo!') end.")}}
+	res, err := compiler.Compile(context.Background(), "hallo.pas", compiler.Options{
+		Target: compiler.TargetWin64,
+		FS:     src,
+	})
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	fmt.Println(string(res.Exe[:2]), len(res.Wasm))
+	// Output: MZ 0
+}

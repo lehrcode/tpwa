@@ -81,6 +81,7 @@ type harness struct {
 	compile compileFunc
 	update  bool
 	win32   bool // auch die Programme unter win32/ (nur für das Ziel win32)
+	win64   bool // auch die Programme unter win64/ (nur für das Ziel win64)
 }
 
 // cases liefert alle *.pas, zu denen es eine *.out oder *.err gibt.
@@ -93,6 +94,9 @@ func (h harness) cases() ([]string, error) {
 		}
 		if strings.HasPrefix(p, "win32/") && !h.win32 {
 			return nil // nur unter win32 lauffähig
+		}
+		if strings.HasPrefix(p, "win64/") && !h.win64 {
+			return nil // nur unter win64 lauffähig
 		}
 		base := strings.TrimSuffix(p, ".pas")
 		if exists(h.fsys, base+".out") || exists(h.fsys, base+".err") {

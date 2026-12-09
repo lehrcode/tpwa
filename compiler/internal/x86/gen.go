@@ -10,6 +10,7 @@ import (
 
 	"github.com/lehrcode/tpwa/compiler/internal/analysis"
 	"github.com/lehrcode/tpwa/compiler/internal/ir"
+	"github.com/lehrcode/tpwa/compiler/internal/native"
 	"github.com/lehrcode/tpwa/compiler/internal/obj"
 	"github.com/lehrcode/tpwa/compiler/internal/source"
 	"github.com/lehrcode/tpwa/compiler/internal/types"
@@ -57,7 +58,7 @@ type Options struct {
 // .rdata (Konstanten). Was der Codegenerator nicht kann, ergibt Error 902
 // an der betroffenen Routine.
 func Generate(m *ir.Module, opts Options) (f *obj.File, err error) {
-	g := &gen{a: Asm{Relax: !opts.NoOptimize}, m: m, opts: opts, file: &obj.File{}, funcs: map[*ir.Func]Label{}, layouts: map[*ir.Func]*frame{},
+	g := &gen{a: Asm{Buf: native.Buf{Relax: !opts.NoOptimize}}, m: m, opts: opts, file: &obj.File{}, funcs: map[*ir.Func]Label{}, layouts: map[*ir.Func]*frame{},
 		thunks: map[*ir.Host]Label{}, helpers: map[string]Label{}, poolIdx: map[string]int32{},
 		funcID: map[*ir.Func]int32{}}
 	if m.RtPos == nil {
@@ -231,7 +232,7 @@ func (g *gen) layout(fn *ir.Func) *frame {
 		fr.off[v] = int32(-size)
 	}
 	if !g.opts.NoOptimize && fn.Host == nil {
-		fr.forward = forwardTemps(fn)
+		fr.forward = native.ForwardTemps(fn, false)
 		fr.reg = g.regVars(fn, fr.forward)
 	}
 	vars := fn.Vars
@@ -401,7 +402,7 @@ func (g *gen) function(fn *ir.Func) {
 	if !g.opts.NoOptimize {
 		g.depth = analysis.LoopDepth(fn)
 	}
-	for _, b := range blockOrder(fn, !g.opts.NoOptimize) {
+	for _, b := range native.BlockOrder(fn, !g.opts.NoOptimize) {
 		if l, ok := g.sharedTrap(b); ok {
 			labels[b] = l
 			continue
@@ -519,15 +520,7 @@ func (g *gen) function(fn *ir.Func) {
 // fillReserve schreibt in den reservierten Bereich r die lange Form (ohne
 // Optimierung, wie bis Etappe 32) oder die kurze, von der Finish den Rest
 // entfernt.
-func (g *gen) fillReserve(r int, long, short []byte) {
-	at := g.a.ReserveAt(r)
-	if g.a.Relax {
-		copy(g.a.B[at:], short)
-		g.a.Keep(r, len(short))
-		return
-	}
-	copy(g.a.B[at:], long)
-}
+func (g *gen) fillReserve(r int, long, short []byte) { g.a.FillReserve(r, long, short) }
 
 // checkFree prüft, dass nach einer Anweisung kein Wert mehr ein Register
 // belegt.
@@ -541,22 +534,6 @@ func (g *gen) checkFree(what any) {
 // für Exit-Prozeduren und die Meldung (bei kleinen Stacks ein Viertel).
 func stackMargin(size int64) int32 {
 	return int32(min(size/4, 64<<10))
-}
-
-func reachable(fn *ir.Func) map[*ir.Block]bool {
-	seen := map[*ir.Block]bool{}
-	var visit func(b *ir.Block)
-	visit = func(b *ir.Block) {
-		if b == nil || seen[b] {
-			return
-		}
-		seen[b] = true
-		for _, s := range b.Succs() {
-			visit(s)
-		}
-	}
-	visit(fn.Entry)
-	return seen
 }
 
 // trap liefert die Marke einer Stelle, die mit dem Laufzeitfehler code
@@ -590,7 +567,7 @@ func (g *gen) trapAt(k trapKey) Label {
 // mit Optimierung, Etappe 33).
 func (g *gen) sharedTrap(b *ir.Block) (Label, bool) {
 	t, ok := b.Term.(ir.Trap)
-	if g.opts.NoOptimize || !ok || t.CodeVar != nil || !onlyMarks(b) {
+	if g.opts.NoOptimize || !ok || t.CodeVar != nil || !native.OnlyMarks(b) {
 		return 0, false
 	}
 	k := trapKey{code: t.Code}
@@ -598,133 +575,6 @@ func (g *gen) sharedTrap(b *ir.Block) (Label, bool) {
 		k.pos = t.PosID
 	}
 	return g.trapAt(k), true
-}
-
-// rotateLoops dreht Schleifen in der Reihenfolge order so, dass ein
-// Durchlauf nur einen Sprung kostet (Etappe 34): Liegt eine Schleife ab
-// ihrem Kopf zusammenhängend und endet sie mit dem Sprung zurück zum Kopf,
-// kommt der Block mit der Abbruchbedingung (bei while der Kopf, bei for der
-// Endvergleich) ans Ende; sein bedingter Sprung führt zurück an den Anfang,
-// der Sprung zum Kopf fällt weg. Hinein geht es einmal mit einem Sprung.
-// Innere Schleifen zuerst.
-func rotateLoops(order []*ir.Block, loops map[*ir.Block]map[*ir.Block]bool, cold func(*ir.Block) bool) {
-	heads := make([]*ir.Block, 0, len(loops))
-	for h := range loops {
-		heads = append(heads, h)
-	}
-	slices.SortFunc(heads, func(x, y *ir.Block) int { // innere (kleinere) zuerst
-		return cmp.Or(cmp.Compare(len(loops[x]), len(loops[y])), cmp.Compare(x.ID, y.ID))
-	})
-	for _, h := range heads {
-		body := loops[h]
-		i := slices.Index(order, h)
-		if i < 0 {
-			continue
-		}
-		j := i
-		for j+1 < len(order) && body[order[j+1]] {
-			j++
-		}
-		if t, ok := order[j].Term.(ir.Jump); !ok || t.To != h || j == i {
-			continue
-		}
-		// Block mit Ausgang aus der Schleife, dessen anderer Nachfolger
-		// direkt folgt: der Kopf, sonst der letzte
-		k := -1
-		for x := i; x < j; x++ {
-			br, ok := order[x].Term.(ir.Branch)
-			if !ok {
-				continue
-			}
-			next := order[x+1]
-			exitsTo := func(out, in *ir.Block) bool { return in == next && !body[out] && !cold(out) }
-			if exitsTo(br.Then, br.Else) || exitsTo(br.Else, br.Then) {
-				k = x
-				if x == i {
-					break
-				}
-			}
-		}
-		if k < 0 {
-			continue
-		}
-		seg := slices.Concat(order[k+1:j+1], order[i:k+1])
-		copy(order[i:], seg)
-	}
-}
-
-// onlyMarks meldet, ob b außer Markierungen (Line) keine Befehle hat.
-func onlyMarks(b *ir.Block) bool {
-	for _, in := range b.Instrs {
-		if _, ok := in.(ir.Line); !ok {
-			return false
-		}
-	}
-	return true
-}
-
-// blockOrder legt die Reihenfolge der erreichbaren Blöcke fest. Ohne
-// Optimierung ist es die der IR; mit Optimierung folgt auf jeden Block
-// möglichst ein noch nicht platzierter Nachfolger, damit der Sprung dorthin
-// entfällt (Etappe 33). Bei Branch zuerst einer, der in der Schleife bleibt
-// (größere Schleifentiefe: das Weiterzählen von for vor dem Ausgang), dann
-// einer, der nicht abbricht, dann Then. Blöcke, die nur abbrechen, kommen
-// ans Ende.
-func blockOrder(fn *ir.Func, optimize bool) []*ir.Block {
-	reach := reachable(fn)
-	var order []*ir.Block
-	if !optimize {
-		for _, b := range fn.Blocks {
-			if reach[b] {
-				order = append(order, b)
-			}
-		}
-		return order
-	}
-	cold := func(b *ir.Block) bool {
-		switch b.Term.(type) {
-		case ir.Trap, ir.Unreachable:
-			return onlyMarks(b)
-		}
-		return false
-	}
-	depth := analysis.LoopDepth(fn)
-	placed := map[*ir.Block]bool{}
-	free := func(b *ir.Block) bool { return reach[b] && !placed[b] }
-	next := 0 // nächster Kandidat in IR-Reihenfolge
-	for b := fn.Entry; b != nil; {
-		placed[b] = true
-		order = append(order, b)
-		var succ *ir.Block
-		switch t := b.Term.(type) {
-		case ir.Jump:
-			if free(t.To) {
-				succ = t.To
-			}
-		case ir.Branch:
-			for _, c := range []*ir.Block{t.Then, t.Else} {
-				if free(c) && !cold(c) && (succ == nil || depth[c] > depth[succ]) {
-					succ = c
-				}
-			}
-		}
-		if succ == nil {
-			for ; next < len(fn.Blocks); next++ {
-				if c := fn.Blocks[next]; free(c) && !cold(c) {
-					succ = c
-					break
-				}
-			}
-		}
-		b = succ
-	}
-	for _, b := range fn.Blocks {
-		if free(b) {
-			order = append(order, b)
-		}
-	}
-	rotateLoops(order, analysis.NaturalLoops(fn), cold)
-	return order
 }
 
 // exitWith meldet den Laufzeitfehler code an der vorgemerkten Stelle über

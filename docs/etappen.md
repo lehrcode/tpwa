@@ -4534,3 +4534,68 @@ einträgt, auch wenn ihr Code nicht erreicht wird.
 `I in [..]` mit `Integer` unter `Layout64`, heute Error 26),
 weitere Breitenfragen beim Übersetzen aller `testdata` für `win64`
 (`TestLowerWin64`).
+
+### Etappe 36: `win64` – Gerüst, Laufzeit für 64 Bit, Encoder, PE32+, erstes `.exe` ✅
+
+**Erledigt (Dec 9, 2026).**
+
+- **Ziel und Symbole:** `compiler.TargetWin64 = 2` (`types.Layout64`),
+  Symbole `MSWINDOWS`, `WIN64`, `CPU64`, `CPUX64`, `CPUX86_64` (ohne
+  `WIN32`/`CPUX86`). CLI `pascal build`/`check -target win64` (`-o a.exe`
+  ohne `-target` bleibt `win32`; `pascal run` lehnt `win64` ab),
+  `pascal serve`/`compilereq` nimmt `"target": "win64"`. `library` unter
+  `win64` ist Error 902.
+- **Laufzeit für 64 Bit:** `rtl/win32/` → `rtl/windows/` (`windows.pas`,
+  `pcpos.inc`), in `rtl/rtl.go` und `loadUnits` für beide Windows-Ziele.
+  In `rtl/system.pas`: `_TFileRec`/`_TTextRec` mit `Handle: Integer`
+  (und `Access: Integer`, damit `Handle`/`Mode`/`Name` auf 32 und 64 Bit
+  an denselben Offsets liegen; `Layout64.FileRecSize = 288`,
+  `TextRecSize = 560`; 32-Bit-Layout unverändert), Windows-API-Handles als
+  `Integer`, `SetFilePointer.DistanceHigh` als `Cardinal`, `WriteFile`/
+  `ReadFile`-Länge als `LongWord` (passend zu `DWORD` in `windows.pas`),
+  `_MemGrow` liefert `Integer`, `HeapReserve = $100000000` (4 GB) und
+  `MaxHeapAddr = $7FFFFFFF0000` unter `CPU64`, `_RtNames`-Kopf (56 Byte
+  mit 8-Byte-Zeigern) und `pcpos.inc` (`PLongWord` für 32-Bit-Offsets,
+  64-Bit-`CONTEXT`-Offsets `$F8`/`$A0`/`$98`) mit `{$IFDEF CPU64}`.
+- **64-Bit-Lücken aus Etappe 35 geschlossen:** `check.boundaryKind` nutzt
+  `'I'` für Zeiger/Adressen unter `Layout64`; Mengen mit 64-Bit-Ganzzahlen
+  (`I in S`, `[lo..hi]`, `Include`/`Exclude`, `for i in s` und `for w in str`
+  mit `UTF8Next`) in `check/expr.go`, `ir/lower.go`, `ir/lower_expr.go`,
+  `ir/lower_builtin.go` behoben. `ir.Options.Win32` → `Options.Windows`.
+- **`compiler/internal/native`:** gemeinsamer Code-Puffer `Buf` (Marken,
+  Fixups, Relaxation, `Reserve`/`Keep`/`FillReserve`), `BlockOrder`/
+  `RotateLoops`/`Reachable`/`OnlyMarks` und `TempCounts`/`ForwardTemps`.
+  `x86` stützt sich komplett darauf; alle 378 `win32`-`.exe`-Dateien aus
+  `testdata` (mit und ohne `-noopt`) sind byte-gleich zum Stand vor der
+  Etappe.
+- **`obj` und `pe`:** `obj.Abs64`, `obj.RVA32`, `obj.Import.Ordinal`;
+  `pe.Write` mit `Options.PE64` (PE32+, Magic `0x20B`, Machine `0x8664`,
+  `ImageBase64 = 0x140000000`, `FirstSectionVA64 = 0x140001000`, OS/Subsys
+  6.1, 64-Bit-Stack/Heap, 8-Byte-IAT/ILT mit Ordinal-Bit 63, `.pdata` im
+  Verzeichnis `IMAGE_DIRECTORY_ENTRY_EXCEPTION` samt Sortierprüfung,
+  `.rsrc`).
+- **`compiler/internal/amd64`:** vollständiger Encoder (`asm.go`,
+  `RAX`–`R15`, `XMM0`–`XMM15`, REX, ModRM/SIB, `[rip+disp32]` mit
+  `immBytes`-Korrektur, 8/16/32/64 Bit, `movzx`/`movsx`/`movsxd`, ALU,
+  `imul`/`mul`/`div`/`idiv`, `cdq`/`cqo`, Shifts, `setcc`/`cmovcc`,
+  `jmp`/`jcc`/`call`, SSE2 inkl. 64-Bit-Konvertierungen) mit über 120
+  tabellengetriebenen Tests (`asm_test.go`, plus optionaler `objdump`-Gegenprobe).
+  Teilmengen-Codegenerator (`gen.go`, `unwind.go`): `i32`/`i64`-Arithmetik
+  und Vergleiche, CFG, Microsoft-x64-Aufrufe (fester Ausgabebereich ab
+  `[rsp+0]`, 32-Byte-Schattenbereich, 16-Byte-Ausrichtung, volle Register
+  beim Aufruf, Erweiterung beim Empfang), `rbp`-Frame mit kanonischem
+  Prolog/Epilog und lückenlosem `.pdata`/`.xdata` (inkl. Hilfsroutinen
+  `$memmove`/`$memset` mit gesicherten `rsi`/`rdi` und Import-Thunks),
+  Static Links, Stackprüfung und 4-KB-Proben, `Trap` vorläufig über
+  `ExitProcess`; alles andere meldet Error 902 („ab Etappe 37“).
+- **Tests:** `TestLowerWin64` (alle `testdata` für `win64` bis IR +
+  `irTypeErrors`, ohne die 3 ausdrücklichen 32-Bit-Tests `integer_longint`,
+  `longword`, `adressen`), `TestLayout64CheckAndIR` und `TestFileRecSizes`
+  auch mit `WIN64`, `TestTargetDefines`, `TestWritePE64`/`TestCheckPDataErrors`,
+  `TestEncode`/`TestLabelsAndRipRel`/`TestEncodeObjdump`,
+  `compiler/etappe36_test.go`, `ExampleCompile_win64`, CLI- und
+  `compilereq`-Tests, `TestCompileWin64` und `TestProgramsWin64` mit
+  `testdata/win64/erstes.pas` (Schleife, `if`, `WriteLn`, `Halt(3)`) und
+  `testdata/win64/teilmenge.pas` (6 Argumente, Static Links, indirekter
+  Aufruf, 32-KB-Frame mit Stack-Proben, `Copy`/`Fill`, `Int64`/`QWord`) –
+  nativ auf Windows amd64 mit und ohne `-noopt` bestanden.

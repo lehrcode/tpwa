@@ -116,7 +116,9 @@ func TestFileRecSizes(t *testing.T) {
 		layout  *types.Layout
 	}{
 		{"Layout32", []string{"WASIP1", "CPU32"}, types.Layout32},
+		{"Layout32Win", targetDefines(TargetWin32), types.Layout32},
 		{"Layout64", []string{"WASIP1", "CPU64"}, types.Layout64},
+		{"Layout64Win", targetDefines(TargetWin64), types.Layout64},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

@@ -1,4 +1,4 @@
-package x86
+package native
 
 import (
 	"encoding/binary"
@@ -35,12 +35,12 @@ func (it relaxItem) newLen() int {
 	return it.res.keep
 }
 
-func (a *Asm) relax() error {
+func (a *Buf) relax() error {
 	items := make([]relaxItem, 0, len(a.jumps)+len(a.reserves))
 	for i := range a.jumps {
 		j := &a.jumps[i]
 		if a.labels[j.label] < 0 {
-			return fmt.Errorf("x86: Marke %d nicht gesetzt", j.label)
+			return fmt.Errorf("native: Marke %d nicht gesetzt", j.label)
 		}
 		items = append(items, relaxItem{at: j.at, jump: j})
 	}
@@ -97,11 +97,11 @@ func (a *Asm) relax() error {
 			d := newPos(a.labels[j.label]) - (start + j.newLen())
 			switch {
 			case !j.long && j.isJcc:
-				out = append(out, 0x70+byte(j.cond), byte(int8(d)))
+				out = append(out, 0x70+j.cond, byte(int8(d)))
 			case !j.long:
 				out = append(out, 0xEB, byte(int8(d)))
 			case j.isJcc:
-				out = append(out, 0x0F, 0x80+byte(j.cond))
+				out = append(out, 0x0F, 0x80+j.cond)
 				out = binary.LittleEndian.AppendUint32(out, uint32(int32(d)))
 			default:
 				out = append(out, 0xE9)

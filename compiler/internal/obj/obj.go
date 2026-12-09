@@ -23,8 +23,10 @@ type RelocKind uint8
 
 // Arten von Relocations.
 const (
-	Abs32 RelocKind = iota // absolute Adresse des Ziels plus der Wert an der Stelle
-	Rel32                  // Ziel - (Adresse der Stelle + 4)
+	Abs32 RelocKind = iota // absolute 32-Bit-Adresse des Ziels plus der Wert an der Stelle
+	Rel32                  // Ziel - (Adresse der Stelle + 4) plus der Wert an der Stelle
+	Abs64                  // absolute 64-Bit-Adresse des Ziels plus der Wert an der Stelle (win64)
+	RVA32                  // 32-Bit-RVA (Ziel - ImageBase) plus der Wert an der Stelle (z. B. .pdata)
 )
 
 // Ref ist ein Ziel: eine Stelle in einem Abschnitt oder der Eintrag eines
@@ -42,9 +44,11 @@ type Reloc struct {
 	Target Ref
 }
 
-// Import ist eine Funktion aus einer dynamischen Bibliothek.
+// Import ist eine Funktion aus einer dynamischen Bibliothek (Name oder,
+// wenn Ordinal > 0, Import über Ordinalnummer).
 type Import struct {
 	DLL, Name string
+	Ordinal   uint16
 }
 
 // File ist das ganze Programm. Die Reihenfolge der Abschnitte ist die im

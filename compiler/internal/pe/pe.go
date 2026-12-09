@@ -1,10 +1,11 @@
-// Package pe schreibt aus einem obj.File eine PE32-Datei für Windows
-// (Ziel win32, Etappe 23): feste Basisadresse 0x400000 ohne .reloc, die
-// Abschnitte in der Reihenfolge des obj.File ab ImageBase + 0x1000, dahinter
-// ein Abschnitt .idata mit den Importen und, falls es Ressourcen gibt
-// (Etappe 30), zuletzt .rsrc. IMAGE_FILE_LARGE_ADDRESS_AWARE ist gesetzt,
-// damit 32-Bit-Programme unter 64-Bit-Windows bis zu 4 GB Adressraum nutzen
-// können (Adressen sind vorzeichenlose 32-Bit-Werte).
+// Package pe schreibt aus einem obj.File eine PE32- oder PE32+-Datei für
+// Windows (Ziele win32/win64, Etappen 23, 30, 36): feste Basisadresse
+// 0x400000 (PE32) bzw. 0x140000000 (PE32+) ohne .reloc, die Abschnitte in
+// der Reihenfolge des obj.File ab ImageBase + 0x1000, dahinter .idata mit
+// den Importen und, falls es Ressourcen gibt (Etappe 30), zuletzt .rsrc.
+// Ein Abschnitt .pdata im obj.File wird im Verzeichnis EXCEPTION eingetragen
+// (PE32+ Unwind-Daten, Etappe 36). IMAGE_FILE_LARGE_ADDRESS_AWARE ist
+// gesetzt, DYNAMICBASE aus.
 package pe
 
 import (
@@ -17,11 +18,14 @@ import (
 // Feste Werte des Layouts.
 const (
 	ImageBase    = 0x400000
+	ImageBase64  = 0x140000000
 	SectionAlign = 0x1000
 	FileAlign    = 0x200
-	// FirstSectionVA ist die Adresse des ersten Abschnitts; dort liegt das
-	// Datensegment der IR (ir.Options.DataBase).
+	// FirstSectionVA ist die Adresse des ersten Abschnitts (PE32); dort
+	// liegt das Datensegment der IR (ir.Options.DataBase).
 	FirstSectionVA = ImageBase + SectionAlign
+	// FirstSectionVA64 ist die Adresse des ersten Abschnitts bei PE32+ (win64).
+	FirstSectionVA64 = ImageBase64 + SectionAlign
 )
 
 // Subsysteme (Feld Subsystem des Optional Header).
@@ -32,10 +36,12 @@ const (
 
 // Options steuert die Ausgabe.
 type Options struct {
+	// PE64 erzeugt eine PE32+-Datei für AMD64 (win64) statt PE32 (win32).
+	PE64      bool
 	Subsystem uint16 // 0 = SubsystemConsole
 	// StackReserve ist die Größe des Stacks in Byte (SizeOfStackReserve);
 	// 0 = 1 MB.
-	StackReserve uint32
+	StackReserve uint64
 	// Resources sind die Ressourcen der .exe, geordnet nach SortResources
 	// und ohne doppelte Einträge; ohne Ressourcen gibt es keinen
 	// Abschnitt .rsrc.
@@ -52,13 +58,19 @@ type layout struct {
 	rawOff, size int64 // size: Bytes in der Datei (vor dem Auffüllen)
 }
 
-// Write erzeugt die PE32-Datei.
+// Write erzeugt die PE32- oder PE32+-Datei (mit opts.PE64).
 func Write(f *obj.File, opts Options) ([]byte, error) {
 	if opts.Subsystem == 0 {
 		opts.Subsystem = SubsystemConsole
 	}
 	if opts.StackReserve == 0 {
 		opts.StackReserve = 1 << 20
+	}
+	base := int64(ImageBase)
+	optSize := int64(224)
+	if opts.PE64 {
+		base = ImageBase64
+		optSize = 240
 	}
 	secs := append([]*obj.Section{}, f.Sections...)
 	idata := &obj.Section{Name: ".idata", Write: true}
@@ -70,7 +82,7 @@ func Write(f *obj.File, opts Options) ([]byte, error) {
 		secs = append(secs, rsrc)
 	}
 	nsec := int64(len(secs))
-	headers := align(0x40+4+20+224+40*nsec, FileAlign)
+	headers := align(0x40+4+20+optSize+40*nsec, FileAlign)
 	if headers > SectionAlign {
 		return nil, fmt.Errorf("pe: zu viele Abschnitte")
 	}
@@ -84,7 +96,7 @@ func Write(f *obj.File, opts Options) ([]byte, error) {
 		size := s.Size()
 		switch s {
 		case idata:
-			size = importSize(f.Imports)
+			size = importSize(f.Imports, opts.PE64)
 		case rsrc:
 			size = int64(len(buildRsrc(opts.Resources, 0)))
 		}
@@ -92,14 +104,16 @@ func Write(f *obj.File, opts Options) ([]byte, error) {
 	}
 	iat := map[*obj.Import]int64{}
 	var dirImport, dirIAT [2]uint32
-	var dirRsrc [2]uint32
+	var dirRsrc, dirExcept [2]uint32
 	for _, l := range lay {
-		switch l.sec {
-		case idata:
-			idata.Data, iat, dirImport, dirIAT = buildImports(f.Imports, l.rva)
-		case rsrc:
+		switch {
+		case l.sec == idata:
+			idata.Data, iat, dirImport, dirIAT = buildImports(f.Imports, l.rva, opts.PE64)
+		case l.sec == rsrc:
 			rsrc.Data = buildRsrc(opts.Resources, uint32(l.rva))
 			dirRsrc = [2]uint32{uint32(l.rva), uint32(len(rsrc.Data))}
+		case l.sec.Name == ".pdata":
+			dirExcept = [2]uint32{uint32(l.rva), uint32(len(l.sec.Data))}
 		}
 	}
 	imageSize := rva
@@ -110,11 +124,11 @@ func Write(f *obj.File, opts Options) ([]byte, error) {
 			if !ok {
 				return 0, fmt.Errorf("pe: Import %s!%s fehlt", r.Import.DLL, r.Import.Name)
 			}
-			return ImageBase + a, nil
+			return base + a, nil
 		}
 		for _, l := range lay {
 			if l.sec == r.Sec {
-				return ImageBase + l.rva + r.Off, nil
+				return base + l.rva + r.Off, nil
 			}
 		}
 		return 0, fmt.Errorf("pe: Abschnitt eines Ziels fehlt")
@@ -129,13 +143,25 @@ func Write(f *obj.File, opts Options) ([]byte, error) {
 				return nil, err
 			}
 			at := r.Off
-			old := int64(int32(binary.LittleEndian.Uint32(data[at:])))
 			switch r.Kind {
 			case obj.Abs32:
+				old := int64(int32(binary.LittleEndian.Uint32(data[at:])))
 				binary.LittleEndian.PutUint32(data[at:], uint32(target+old))
 			case obj.Rel32:
-				here := ImageBase + lay[i].rva + at + 4
+				old := int64(int32(binary.LittleEndian.Uint32(data[at:])))
+				here := base + lay[i].rva + at + 4
 				binary.LittleEndian.PutUint32(data[at:], uint32(target+old-here))
+			case obj.Abs64:
+				old := int64(binary.LittleEndian.Uint64(data[at:]))
+				binary.LittleEndian.PutUint64(data[at:], uint64(target+old))
+			case obj.RVA32:
+				old := int64(int32(binary.LittleEndian.Uint32(data[at:])))
+				binary.LittleEndian.PutUint32(data[at:], uint32(target-base+old))
+			}
+		}
+		if s.Name == ".pdata" {
+			if err := checkPData(data); err != nil {
+				return nil, err
 			}
 		}
 		lay[i].data = data
@@ -160,16 +186,22 @@ func Write(f *obj.File, opts Options) ([]byte, error) {
 	copy(out[p:], "PE\x00\x00")
 	p += 4
 	// COFF-Kopf
-	le.PutUint16(out[p:], 0x14C) // i386
+	if opts.PE64 {
+		le.PutUint16(out[p:], 0x8664) // AMD64
+	} else {
+		le.PutUint16(out[p:], 0x14C) // i386
+	}
 	le.PutUint16(out[p+2:], uint16(nsec))
-	le.PutUint16(out[p+16:], 224)
-	// EXECUTABLE_IMAGE | RELOCS_STRIPPED | LARGE_ADDRESS_AWARE | 32BIT_MACHINE
-	le.PutUint16(out[p+18:], 0x0002|0x0001|0x0020|0x0100)
+	le.PutUint16(out[p+16:], uint16(optSize))
+	// EXECUTABLE_IMAGE | RELOCS_STRIPPED | LARGE_ADDRESS_AWARE (+ 32BIT_MACHINE für PE32)
+	chars := uint16(0x0002 | 0x0001 | 0x0020)
+	if !opts.PE64 {
+		chars |= 0x0100
+	}
+	le.PutUint16(out[p+18:], chars)
 	p += 20
-	// Optional Header (PE32)
+	// Optional Header (PE32 bzw. PE32+)
 	o := out[p:]
-	le.PutUint16(o[0:], 0x10B)
-	o[2] = 1 // Linker-Version 1.0
 	var codeSize, dataSize, baseCode, baseData int64
 	for _, l := range lay {
 		raw := align(l.size, FileAlign)
@@ -189,33 +221,53 @@ func Write(f *obj.File, opts Options) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	o[2] = 1 // Linker-Version 1.0
 	le.PutUint32(o[4:], uint32(codeSize))
 	le.PutUint32(o[8:], uint32(dataSize))
-	le.PutUint32(o[16:], uint32(entry-ImageBase))
+	le.PutUint32(o[16:], uint32(entry-base))
 	le.PutUint32(o[20:], uint32(baseCode))
-	le.PutUint32(o[24:], uint32(baseData))
-	le.PutUint32(o[28:], ImageBase)
 	le.PutUint32(o[32:], SectionAlign)
 	le.PutUint32(o[36:], FileAlign)
-	le.PutUint16(o[40:], 5) // Betriebssystem 5.0 (Windows 2000)
-	le.PutUint16(o[48:], 5) // Subsystem-Version 5.0
 	le.PutUint32(o[56:], uint32(imageSize))
 	le.PutUint32(o[60:], uint32(headers))
 	le.PutUint16(o[68:], opts.Subsystem)
-	le.PutUint16(o[70:], 0x8000|0x0100) // TERMINAL_SERVER_AWARE | NX_COMPAT
-	le.PutUint32(o[72:], opts.StackReserve)
-	le.PutUint32(o[76:], 0x1000)
-	le.PutUint32(o[80:], 0x100000)
-	le.PutUint32(o[84:], 0x1000)
-	le.PutUint32(o[92:], 16)
-	dir := o[96:]
+	le.PutUint16(o[70:], 0x8000|0x0100) // TERMINAL_SERVER_AWARE | NX_COMPAT (kein DYNAMICBASE)
+	var dir []byte
+	if opts.PE64 {
+		le.PutUint16(o[0:], 0x20B) // PE32+
+		le.PutUint64(o[24:], uint64(base))
+		le.PutUint16(o[40:], 6) // Betriebssystem 6.1 (Windows 7)
+		le.PutUint16(o[42:], 1)
+		le.PutUint16(o[48:], 6) // Subsystem-Version 6.1
+		le.PutUint16(o[50:], 1)
+		le.PutUint64(o[72:], opts.StackReserve)
+		le.PutUint64(o[80:], 0x1000)
+		le.PutUint64(o[88:], 0x100000)
+		le.PutUint64(o[96:], 0x1000)
+		le.PutUint32(o[108:], 16)
+		dir = o[112:]
+	} else {
+		le.PutUint16(o[0:], 0x10B) // PE32
+		le.PutUint32(o[24:], uint32(baseData))
+		le.PutUint32(o[28:], uint32(base))
+		le.PutUint16(o[40:], 5) // Betriebssystem 5.0 (Windows 2000)
+		le.PutUint16(o[48:], 5) // Subsystem-Version 5.0
+		le.PutUint32(o[72:], uint32(opts.StackReserve))
+		le.PutUint32(o[76:], 0x1000)
+		le.PutUint32(o[80:], 0x100000)
+		le.PutUint32(o[84:], 0x1000)
+		le.PutUint32(o[92:], 16)
+		dir = o[96:]
+	}
 	le.PutUint32(dir[1*8:], dirImport[0])
 	le.PutUint32(dir[1*8+4:], dirImport[1])
 	le.PutUint32(dir[2*8:], dirRsrc[0])
 	le.PutUint32(dir[2*8+4:], dirRsrc[1])
+	le.PutUint32(dir[3*8:], dirExcept[0])
+	le.PutUint32(dir[3*8+4:], dirExcept[1])
 	le.PutUint32(dir[12*8:], dirIAT[0])
 	le.PutUint32(dir[12*8+4:], dirIAT[1])
-	p += 224
+	p += optSize
 	// Abschnittsköpfe
 	for _, l := range lay {
 		h := out[p:]
@@ -254,9 +306,30 @@ func dlls(imports []*obj.Import) ([]string, map[string][]*obj.Import) {
 	return order, by
 }
 
+// checkPData prüft, dass .pdata aus gültigen, streng aufsteigend sortierten
+// RUNTIME_FUNCTION-Einträgen zu je 12 Byte besteht (BeginRVA < EndRVA).
+func checkPData(data []byte) error {
+	if len(data)%12 != 0 {
+		return fmt.Errorf("pe: .pdata-Größe %d kein Vielfaches von 12", len(data))
+	}
+	var prevEnd uint32
+	for off := 0; off < len(data); off += 12 {
+		begin := binary.LittleEndian.Uint32(data[off:])
+		end := binary.LittleEndian.Uint32(data[off+4:])
+		if begin >= end {
+			return fmt.Errorf("pe: .pdata-Eintrag %d ungültig (%x >= %x)", off/12, begin, end)
+		}
+		if off > 0 && begin < prevEnd {
+			return fmt.Errorf("pe: .pdata nicht sortiert (%x < %x)", begin, prevEnd)
+		}
+		prevEnd = end
+	}
+	return nil
+}
+
 // importSize ist die Größe von .idata (siehe buildImports).
-func importSize(imports []*obj.Import) int64 {
-	data, _, _, _ := buildImports(imports, 0)
+func importSize(imports []*obj.Import, pe64 bool) int64 {
+	data, _, _, _ := buildImports(imports, 0, pe64)
 	return int64(len(data))
 }
 
@@ -264,12 +337,17 @@ func importSize(imports []*obj.Import) int64 {
 // zuerst alle Importadressentabellen (IAT) hintereinander, dann die
 // Import-Deskriptoren, die Import-Lookup-Tabellen und die Namen. Es liefert
 // die RVA jedes IAT-Eintrags und die Datenverzeichnisse Import und IAT.
-func buildImports(imports []*obj.Import, base int64) ([]byte, map[*obj.Import]int64, [2]uint32, [2]uint32) {
+// Bei PE32+ sind IAT- und ILT-Einträge 8 Byte breit (Ordinal-Bit 63).
+func buildImports(imports []*obj.Import, base int64, pe64 bool) ([]byte, map[*obj.Import]int64, [2]uint32, [2]uint32) {
 	order, by := dlls(imports)
 	le := binary.LittleEndian
+	entrySize := int64(4)
+	if pe64 {
+		entrySize = 8
+	}
 	var iatSize int64
 	for _, d := range order {
-		iatSize += 4 * int64(len(by[d])+1)
+		iatSize += entrySize * int64(len(by[d])+1)
 	}
 	descOff := iatSize
 	descSize := 20 * int64(len(order)+1)
@@ -282,6 +360,9 @@ func buildImports(imports []*obj.Import, base int64) ([]byte, map[*obj.Import]in
 	dllName := map[string]int64{}
 	for _, d := range order {
 		for _, im := range by[d] {
+			if im.Ordinal != 0 {
+				continue
+			}
 			if len(names)%2 != 0 {
 				names = append(names, 0)
 			}
@@ -305,11 +386,28 @@ func buildImports(imports []*obj.Import, base int64) ([]byte, map[*obj.Import]in
 		iatStart := at
 		for _, im := range by[d] {
 			slot[im] = base + at
-			le.PutUint32(data[at:], uint32(base+hint[im]))        // IAT
-			le.PutUint32(data[iltOff+at:], uint32(base+hint[im])) // ILT
-			at += 4
+			if pe64 {
+				var v uint64
+				if im.Ordinal != 0 {
+					v = 1<<63 | uint64(im.Ordinal)
+				} else {
+					v = uint64(base + hint[im])
+				}
+				le.PutUint64(data[at:], v)        // IAT
+				le.PutUint64(data[iltOff+at:], v) // ILT
+			} else {
+				var v uint32
+				if im.Ordinal != 0 {
+					v = 1<<31 | uint32(im.Ordinal)
+				} else {
+					v = uint32(base + hint[im])
+				}
+				le.PutUint32(data[at:], v)        // IAT
+				le.PutUint32(data[iltOff+at:], v) // ILT
+			}
+			at += entrySize
 		}
-		at += 4 // Nullwort am Ende je Bibliothek
+		at += entrySize // Nullwort am Ende je Bibliothek
 		desc := data[descOff+20*int64(i):]
 		le.PutUint32(desc[0:], uint32(base+iltOff+iatStart)) // OriginalFirstThunk
 		le.PutUint32(desc[12:], uint32(base+dllName[d]))     // Name

@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/lehrcode/tpwa/compiler/internal/ir"
+	"github.com/lehrcode/tpwa/compiler/internal/types"
 )
 
 // irTypeErrors sucht in m Aufrufe und Zuweisungen, deren Werttypen nicht
@@ -12,9 +13,19 @@ import (
 // der Laufzeit (Etappe 35).
 func irTypeErrors(m *ir.Module) []string {
 	var errs []string
-	paramVT := func(p *ir.Var) ir.ValType {
+	paramVT := func(fn *ir.Func, p *ir.Var) ir.ValType {
 		if p.Storage == ir.Indirect {
 			return m.AddrVT
+		}
+		// Unter Windows (m.ErrorTrap != nil) übergeben Aufrufe von stdcall/cdecl
+		// Single als f32 und Comp als i64 (ir.toBoundary).
+		if m.ErrorTrap != nil && fn.Conv != types.ConvDefault {
+			switch p.Mem {
+			case ir.MemF32:
+				return ir.F32
+			case ir.MemComp:
+				return ir.I64
+			}
 		}
 		return p.VT
 	}
@@ -28,8 +39,8 @@ func irTypeErrors(m *ir.Module) []string {
 						continue
 					}
 					for i, a := range in.Args {
-						if a.VT() != paramVT(in.Fn.Params[i]) {
-							errs = append(errs, fmt.Sprintf("%s: Aufruf %s, Argument %d (%s) ist %v statt %v", f.Name, in.Fn.Name, i, in.Fn.Params[i].Name, a.VT(), paramVT(in.Fn.Params[i])))
+						if a.VT() != paramVT(in.Fn, in.Fn.Params[i]) {
+							errs = append(errs, fmt.Sprintf("%s: Aufruf %s, Argument %d (%s) ist %v statt %v", f.Name, in.Fn.Name, i, in.Fn.Params[i].Name, a.VT(), paramVT(in.Fn, in.Fn.Params[i])))
 						}
 					}
 					if in.Dst != nil && in.Fn.Result != nil && in.Dst.Scalar && in.Fn.Result.Scalar && in.Dst.VT != in.Fn.Result.VT {

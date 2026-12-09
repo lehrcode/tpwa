@@ -6,8 +6,7 @@
 package x86
 
 import (
-	"encoding/binary"
-	"fmt"
+	"github.com/lehrcode/tpwa/compiler/internal/native"
 )
 
 // Reg ist ein 32-Bit-Register (bei Byte-Befehlen AL, CL, DL, BL).
@@ -113,149 +112,36 @@ const (
 )
 
 // RelocKind unterscheidet Relocations.
-type RelocKind uint8
+type RelocKind = native.RelocKind
 
 // Arten von Relocations.
 const (
-	Abs32 RelocKind = iota // absolute Adresse des Ziels
-	Rel32                  // Ziel - (Stelle + 4)
+	Abs32 = native.Abs32 // absolute Adresse des Ziels
+	Rel32 = native.Rel32 // Ziel - (Stelle + 4)
 )
 
 // Reloc ist ein Verweis aus dem Code auf ein Symbol außerhalb (Import,
 // Daten), den erst das Dateiformat auflöst.
-type Reloc struct {
-	Off  int // Stelle der 4 Bytes im Code
-	Kind RelocKind
-	Sym  string
-}
+type Reloc = native.Reloc
 
 // Label ist eine Sprungmarke im Code.
-type Label int
-
-type fixup struct {
-	at    int // Stelle der 4 Bytes
-	label Label
-	abs   bool // Stelle der Marke im Code statt Abstand (mit Relocation TextSym)
-}
+type Label = native.Label
 
 // TextSym ist das Symbol der Relocations auf den Code selbst (Adressen von
 // Marken, z. B. Routinen als prozedurale Werte); der Wert an der Stelle ist
 // der Abstand ab dem Anfang des Codes.
-const TextSym = "$text"
+const TextSym = native.TextSym
 
-// Asm sammelt Maschinencode.
-//
-// Mit Relax (Etappe 33) bekommen Jmp und Jcc einen 8-Bit-Abstand, wo er
-// reicht, und Finish entfernt den nicht gebrauchten Teil reservierter
-// Bereiche (Reserve/Keep); dabei verschiebt sich der Code. Alles, was auf
-// eine Stelle im Code zeigt, muss deshalb über Marken, Fixups oder
-// Relocations laufen; Byte-Positionen aus len(B) gelten nur bis Finish.
+// Asm sammelt 32-Bit-x86-Maschinencode über den gemeinsamen Puffer native.Buf.
 type Asm struct {
-	B      []byte
-	Relocs []Reloc
-	labels []int // Offset je Marke, -1 solange offen
-	fixups []fixup
-	// Relax: kurze Sprünge und Kürzen reservierter Bereiche in Finish
-	Relax    bool
-	jumps    []jumpSite
-	reserves []reserved
+	native.Buf
 }
 
-// jumpSite ist ein Sprung, dessen Länge erst Finish festlegt.
-type jumpSite struct {
-	at    int  // Anfang des Befehls (lange Form im Puffer)
-	cond  Cond // Bedingung bei Jcc
-	isJcc bool
-	label Label
-	long  bool
-}
+func (a *Asm) byte1(b ...byte) { a.Emit(b...) }
 
-func (j *jumpSite) oldLen() int {
-	if j.isJcc {
-		return 6
-	}
-	return 5
-}
+func (a *Asm) imm32(v int32) { a.Imm32(v) }
 
-func (j *jumpSite) newLen() int {
-	if j.long {
-		return j.oldLen()
-	}
-	return 2
-}
-
-// reserved ist ein Bereich, von dem Finish nur die ersten keep Bytes
-// behält.
-type reserved struct {
-	at, n, keep int
-}
-
-// NewLabel legt eine noch offene Marke an.
-func (a *Asm) NewLabel() Label {
-	a.labels = append(a.labels, -1)
-	return Label(len(a.labels) - 1)
-}
-
-// Bind setzt die Marke auf die aktuelle Stelle.
-func (a *Asm) Bind(l Label) {
-	if a.labels[l] >= 0 {
-		panic("x86: Marke doppelt gesetzt")
-	}
-	a.labels[l] = len(a.B)
-}
-
-// Offset liefert die Stelle einer gesetzten Marke.
-func (a *Asm) Offset(l Label) int { return a.labels[l] }
-
-// Reserve hält n Bytes frei (mit nop gefüllt) und liefert ihre Nummer für
-// Keep und ReserveAt. Ohne Relax bleiben alle n Bytes stehen.
-func (a *Asm) Reserve(n int) int {
-	a.reserves = append(a.reserves, reserved{at: len(a.B), n: n, keep: n})
-	for i := 0; i < n; i++ {
-		a.B = append(a.B, 0x90)
-	}
-	return len(a.reserves) - 1
-}
-
-// ReserveAt liefert die Stelle des reservierten Bereichs r (bis Finish).
-func (a *Asm) ReserveAt(r int) int { return a.reserves[r].at }
-
-// Keep legt fest, dass von Bereich r nur die ersten k Bytes bleiben (mit
-// Relax; sonst bleibt der Rest als nop stehen).
-func (a *Asm) Keep(r, k int) {
-	if a.Relax {
-		a.reserves[r].keep = k
-	}
-}
-
-// Finish setzt die Abstände aller Sprünge auf Marken ein; mit Relax wählt
-// es zuvor die kürzesten Sprünge und kürzt reservierte Bereiche.
-func (a *Asm) Finish() error {
-	if a.Relax {
-		if err := a.relax(); err != nil {
-			return err
-		}
-	}
-	for _, f := range a.fixups {
-		to := a.labels[f.label]
-		if to < 0 {
-			return fmt.Errorf("x86: Marke %d nicht gesetzt", f.label)
-		}
-		if f.abs {
-			binary.LittleEndian.PutUint32(a.B[f.at:], uint32(to))
-			continue
-		}
-		binary.LittleEndian.PutUint32(a.B[f.at:], uint32(int32(to-(f.at+4))))
-	}
-	a.fixups = nil
-	return nil
-}
-
-func (a *Asm) byte1(b ...byte) { a.B = append(a.B, b...) }
-
-func (a *Asm) imm32(v int32) { a.B = binary.LittleEndian.AppendUint32(a.B, uint32(v)) }
-
-func (a *Asm) imm16(v uint16) { a.B = binary.LittleEndian.AppendUint16(a.B, v) }
+func (a *Asm) imm16(v uint16) { a.Imm16(v) }
 
 func fitsInt8(v int32) bool { return v >= -128 && v <= 127 }
 
@@ -618,35 +504,11 @@ func (a *Asm) Setcc(c Cond, r Reg) { a.byte1(0x0F, 0x90+byte(c)); a.modrmReg(0, 
 // ---------------------------------------------------------------------------
 // Sprünge und Aufrufe
 
-func (a *Asm) rel32(l Label) {
-	a.fixups = append(a.fixups, fixup{at: len(a.B), label: l})
-	a.imm32(0)
-}
-
-// Jmp ist jmp zur Marke (rel32, mit Relax wenn möglich rel8).
-func (a *Asm) Jmp(l Label) {
-	if a.Relax {
-		a.jumps = append(a.jumps, jumpSite{at: len(a.B), label: l})
-		a.byte1(0xE9, 0, 0, 0, 0)
-		return
-	}
-	a.byte1(0xE9)
-	a.rel32(l)
-}
-
 // Jcc ist jcc zur Marke (rel32, mit Relax wenn möglich rel8).
-func (a *Asm) Jcc(c Cond, l Label) {
-	if a.Relax {
-		a.jumps = append(a.jumps, jumpSite{at: len(a.B), cond: c, isJcc: true, label: l})
-		a.byte1(0x0F, 0x80+byte(c), 0, 0, 0, 0)
-		return
-	}
-	a.byte1(0x0F, 0x80+byte(c))
-	a.rel32(l)
-}
+func (a *Asm) Jcc(c Cond, l Label) { a.JccByte(byte(c), l) }
 
 // Call ist call rel32 zur Marke.
-func (a *Asm) Call(l Label) { a.byte1(0xE8); a.rel32(l) }
+func (a *Asm) Call(l Label) { a.byte1(0xE8); a.Rel32(l) }
 
 // CallR ist call r.
 func (a *Asm) CallR(r Reg) { a.byte1(0xFF); a.modrmReg(2, byte(r)) }
@@ -663,26 +525,11 @@ func (a *Asm) CallM(m Mem) { a.byte1(0xFF); a.modrm(2, m) }
 // JmpR ist jmp r.
 func (a *Asm) JmpR(r Reg) { a.byte1(0xFF); a.modrmReg(4, byte(r)) }
 
-// PatchJmp schreibt an die Stelle at (5 freigehaltene Bytes) jmp rel32 zur
-// Marke.
-func (a *Asm) PatchJmp(at int, l Label) {
-	a.B[at] = 0xE9
-	a.fixups = append(a.fixups, fixup{at: at + 1, label: l})
-}
-
-// labelAbs schreibt die Adresse der Marke als imm32 (Relocation TextSym).
-func (a *Asm) labelAbs(l Label) {
-	at := len(a.B)
-	a.fixups = append(a.fixups, fixup{at: at, label: l, abs: true})
-	a.Relocs = append(a.Relocs, Reloc{Off: at, Kind: Abs32, Sym: TextSym})
-	a.imm32(0)
-}
-
 // MovRLabel ist mov r, Adresse der Marke.
-func (a *Asm) MovRLabel(r Reg, l Label) { a.byte1(0xB8 + byte(r)); a.labelAbs(l) }
+func (a *Asm) MovRLabel(r Reg, l Label) { a.byte1(0xB8 + byte(r)); a.LabelAbs32(l) }
 
 // PushLabel ist push Adresse der Marke.
-func (a *Asm) PushLabel(l Label) { a.byte1(0x68); a.labelAbs(l) }
+func (a *Asm) PushLabel(l Label) { a.byte1(0x68); a.LabelAbs32(l) }
 
 // Ret ist ret bzw. ret n (Aufgerufener räumt n Byte Argumente ab).
 func (a *Asm) Ret(n uint16) {

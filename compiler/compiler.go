@@ -44,6 +44,7 @@ import (
 	"math"
 	"path"
 
+	"github.com/lehrcode/tpwa/compiler/internal/amd64"
 	"github.com/lehrcode/tpwa/compiler/internal/analysis"
 	"github.com/lehrcode/tpwa/compiler/internal/ast"
 	"github.com/lehrcode/tpwa/compiler/internal/check"
@@ -71,6 +72,10 @@ const (
 	// TargetWin32 erzeugt ein Windows-Programm (PE32-.exe für x86, ab
 	// Windows 2000, SSE2).
 	TargetWin32 Target = 1
+
+	// TargetWin64 erzeugt ein 64-Bit-Windows-Programm (PE32+-.exe für AMD64,
+	// ab Windows 7).
+	TargetWin64 Target = 2
 )
 
 // Options steuert die Übersetzung.
@@ -203,7 +208,7 @@ func compile(ctx context.Context, mainFile string, opts Options, emit bool) (res
 	if opts.FS == nil {
 		return nil, errors.New("compiler: Options.FS ist nil")
 	}
-	if opts.Target != TargetWASIP1 && opts.Target != TargetWin32 {
+	if opts.Target != TargetWASIP1 && opts.Target != TargetWin32 && opts.Target != TargetWin64 {
 		return nil, fmt.Errorf("compiler: unbekanntes Ziel %d", opts.Target)
 	}
 	if opts.StackSize < 0 {
@@ -218,7 +223,8 @@ func compile(ctx context.Context, mainFile string, opts Options, emit bool) (res
 			return nil, fmt.Errorf("compiler: Stackgröße %d über der Grenze %d", opts.StackSize, max)
 		}
 	}
-	// Ziel- und Architektursymbole: WASIP1/CPU32 bzw. WIN32/CPU32/CPUX86
+	// Ziel- und Architektursymbole: WASIP1/CPU32, MSWINDOWS/WIN32/CPU32/CPUX86
+	// bzw. MSWINDOWS/WIN64/CPU64/CPUX64/CPUX86_64
 	opts.Defines = append(append([]string{}, opts.Defines...), targetDefines(opts.Target)...)
 	loader := source.NewLoader(opts.FS, opts.IncludePaths)
 	loader.MaxIncludes, loader.MaxSourceBytes = lim.MaxIncludes, lim.MaxSourceBytes
@@ -235,8 +241,12 @@ func compile(ctx context.Context, mainFile string, opts Options, emit bool) (res
 	if err := checkHeapSize(lx, targetLayout(opts.Target)); err != nil {
 		return nil, diagnostic(err)
 	}
-	if prog, ok := file.(*ast.Program); ok && prog.Library && opts.Target == TargetWin32 {
-		return nil, diagnostic(source.Errorf(prog.Pos(), source.ErrNotSupported, "library under win32"))
+	if prog, ok := file.(*ast.Program); ok && prog.Library && isWindows(opts.Target) {
+		name := "win32"
+		if opts.Target == TargetWin64 {
+			name = "win64"
+		}
+		return nil, diagnostic(source.Errorf(prog.Pos(), source.ErrNotSupported, "library under %s", name))
 	}
 	system, err := parseSystem(opts.Defines)
 	if err != nil {
@@ -250,14 +260,14 @@ func compile(ctx context.Context, mainFile string, opts Options, emit bool) (res
 	}
 	resRefs = addResources(resRefs, lx, loader)
 	info, err := check.Check(file, check.Config{System: system, Units: units, Embedded: embedded,
-		MaxStaticData: lim.MaxStaticData, Ctx: ctx})
+		MaxStaticData: lim.MaxStaticData, Layout: targetLayout(opts.Target), Ctx: ctx})
 	if err != nil {
 		return nil, diagnostic(err)
 	}
-	// Ressourcen nur unter win32; unter wasip1 werden die Dateien nicht
+	// Ressourcen nur unter Windows; unter wasip1 werden die Dateien nicht
 	// gelesen (Etappe 30).
 	var resources []pe.Resource
-	if opts.Target == TargetWin32 {
+	if isWindows(opts.Target) {
 		if resources, err = loadResources(resRefs, lim.MaxResourceBytes); err != nil {
 			return nil, diagnostic(err)
 		}
@@ -276,13 +286,17 @@ func compile(ctx context.Context, mainFile string, opts Options, emit bool) (res
 	if stack == 0 {
 		stack = 1 << 20
 	}
-	irOpts := ir.Options{StackSize: stack, NoLines: opts.NoLines, NoOptimize: opts.NoOptimize}
+	irOpts := ir.Options{StackSize: stack, NoLines: opts.NoLines, NoOptimize: opts.NoOptimize, Layout: targetLayout(opts.Target)}
 	if h, ok := lx.HeapMax(); ok {
 		irOpts.HeapMin, irOpts.HeapMax, irOpts.HasHeapMax = lx.HeapMin(), h, true
 	}
-	if opts.Target == TargetWin32 {
+	switch opts.Target {
+	case TargetWin32:
 		irOpts.DataBase = pe.FirstSectionVA // .data ist der erste Abschnitt der .exe
-		irOpts.Win32 = true
+		irOpts.Windows = true
+	case TargetWin64:
+		irOpts.DataBase = pe.FirstSectionVA64 // .data ist der erste Abschnitt der .exe
+		irOpts.Windows = true
 	}
 	m, err := ir.Lower(prog, system, info, irOpts)
 	if err != nil {
@@ -292,7 +306,7 @@ func compile(ctx context.Context, mainFile string, opts Options, emit bool) (res
 	analysis.Prune(m)
 	// Quelltextstellen für Laufzeitfehler (Etappe 33)
 	if !opts.NoLines {
-		ir.PlacePos(m, analysis.KeepsPos(m), ir.PosOptions{Optimize: !opts.NoOptimize, HardwarePC: opts.Target == TargetWin32})
+		ir.PlacePos(m, analysis.KeepsPos(m), ir.PosOptions{Optimize: !opts.NoOptimize, HardwarePC: isWindows(opts.Target)})
 	}
 	// Kontrollfluss aufräumen (Etappe 33), nach PlacePos: Line ist dann nur
 	// noch eine Markierung
@@ -306,6 +320,9 @@ func compile(ctx context.Context, mainFile string, opts Options, emit bool) (res
 	}
 	if opts.Target == TargetWin32 {
 		return compileWin32(m, lx.AppType(), opts, resources)
+	}
+	if opts.Target == TargetWin64 {
+		return compileWin64(m, lx.AppType(), opts, resources)
 	}
 	wasm := codegen.Generate(m, codegen.Options{ForceFrame: opts.forceFrame, NoLines: opts.NoLines})
 	if opts.inspect != nil {
@@ -323,9 +340,9 @@ func loadUnits(ctx context.Context, file ast.File, loader *source.Loader, dir st
 	units := map[string]*ast.Unit{}
 	embedded := map[*ast.Unit]bool{}
 	rtlLoader := source.NewLoader(rtl.FS, nil)
-	if opts.Target == TargetWin32 {
-		// Units nur für win32 (Etappe 28: Windows) liegen in rtl/win32/
-		rtlLoader.IncludePaths = []string{"win32"}
+	if isWindows(opts.Target) {
+		// Units nur für Windows (Etappe 28/36: Windows) liegen in rtl/windows/
+		rtlLoader.IncludePaths = []string{"windows"}
 	}
 	var queue []*ast.Ident
 	addUses := func(f ast.File) {
@@ -387,13 +404,21 @@ func loadUnits(ctx context.Context, file ast.File, loader *source.Loader, dir st
 	return units, embedded, nil
 }
 
-// targetDefines liefert die vordefinierten bedingten Symbole des Ziels
-// (WASIP1/CPU32 bzw. MSWINDOWS/WIN32/CPU32/CPUX86; MSWINDOWS seit Etappe 35).
+// isWindows meldet, ob t ein Windows-Ziel (win32 oder win64) ist.
+func isWindows(t Target) bool { return t == TargetWin32 || t == TargetWin64 }
+
+// targetDefines liefert die vordefinierten bedingten Symbole des Ziels:
+// WASIP1/CPU32, MSWINDOWS/WIN32/CPU32/CPUX86 oder
+// MSWINDOWS/WIN64/CPU64/CPUX64/CPUX86_64 (Etappen 35, 36).
 func targetDefines(t Target) []string {
-	if t == TargetWin32 {
+	switch t {
+	case TargetWin32:
 		return []string{"MSWINDOWS", "WIN32", "CPU32", "CPUX86"}
+	case TargetWin64:
+		return []string{"MSWINDOWS", "WIN64", "CPU64", "CPUX64", "CPUX86_64"}
+	default:
+		return []string{"WASIP1", "CPU32"}
 	}
-	return []string{"WASIP1", "CPU32"}
 }
 
 // compileWin32 erzeugt aus der IR eine .exe (Etappe 23): x86-Code als
@@ -408,7 +433,25 @@ func compileWin32(m *ir.Module, appType string, opts Options, resources []pe.Res
 	if appType == "GUI" {
 		sub = pe.SubsystemGUI
 	}
-	exe, err := pe.Write(f, pe.Options{Subsystem: sub, StackReserve: uint32(m.StackSize), Resources: resources})
+	exe, err := pe.Write(f, pe.Options{Subsystem: sub, StackReserve: uint64(m.StackSize), Resources: resources})
+	if err != nil {
+		return nil, err
+	}
+	return &Result{Exe: exe}, nil
+}
+
+// compileWin64 erzeugt aus der IR eine 64-Bit-.exe (Etappe 36): AMD64-Code
+// als obj.File, daraus PE32+ samt .pdata.
+func compileWin64(m *ir.Module, appType string, opts Options, resources []pe.Resource) (*Result, error) {
+	f, err := amd64.Generate(m, amd64.Options{NoLines: opts.NoLines, NoOptimize: opts.NoOptimize})
+	if err != nil {
+		return nil, diagnostic(err)
+	}
+	sub := uint16(pe.SubsystemConsole)
+	if appType == "GUI" {
+		sub = pe.SubsystemGUI
+	}
+	exe, err := pe.Write(f, pe.Options{PE64: true, Subsystem: sub, StackReserve: uint64(m.StackSize), Resources: resources})
 	if err != nil {
 		return nil, err
 	}
@@ -430,8 +473,13 @@ func parseSystem(defines []string) (*ast.Unit, error) {
 }
 
 // diagnostic wandelt interne Compilerfehler in *Diagnostic um.
-// targetLayout liefert das Ziel-Layout; beide Ziele sind 32 Bit.
-func targetLayout(Target) *types.Layout { return types.Layout32 }
+// targetLayout liefert das Ziel-Layout (Layout64 für win64, sonst Layout32).
+func targetLayout(t Target) *types.Layout {
+	if t == TargetWin64 {
+		return types.Layout64
+	}
+	return types.Layout32
+}
 
 // checkHeapSize prüft heapmin und heapmax aus {$M} gegen die Breite von
 // Cardinal des Ziels (Etappe 32): Eine feste Obergrenze gibt es nicht, wie viel

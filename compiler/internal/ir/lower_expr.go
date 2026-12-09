@@ -563,6 +563,7 @@ func (s *fnState) bitTest(set, x Expr) Expr {
 // inSet übersetzt x in Menge.
 func (s *fnState) inSet(e *ast.BinaryExpr) Expr {
 	x := s.keep(s.expr(e.X))
+	wide := x.VT() == I64
 	if tv := s.l.info.Types[e.Y]; tv.Mode == check.Constant {
 		// konstante Menge: Vergleich mit ihren Bereichen
 		var test Expr = IntConst{V: 0}
@@ -574,11 +575,21 @@ func (s *fnState) inSet(e *ast.BinaryExpr) Expr {
 			for hi+1 < 256 && tv.Val.SetHas(hi+1) {
 				hi++
 			}
-			var t Expr = Bin{Op: EqI, X: x, Y: IntConst{V: int32(v)}}
-			if hi > v {
-				t = Bin{Op: AndI,
-					X: Bin{Op: GeI, X: x, Y: IntConst{V: int32(v)}},
-					Y: Bin{Op: LeI, X: x, Y: IntConst{V: int32(hi)}}}
+			var t Expr
+			if wide {
+				t = Bin{Op: EqL, X: x, Y: Int64Const{V: v}}
+				if hi > v {
+					t = Bin{Op: AndI,
+						X: Bin{Op: GeUL, X: x, Y: Int64Const{V: v}},
+						Y: Bin{Op: LeUL, X: x, Y: Int64Const{V: hi}}}
+				}
+			} else {
+				t = Bin{Op: EqI, X: x, Y: IntConst{V: int32(v)}}
+				if hi > v {
+					t = Bin{Op: AndI,
+						X: Bin{Op: GeI, X: x, Y: IntConst{V: int32(v)}},
+						Y: Bin{Op: LeI, X: x, Y: IntConst{V: int32(hi)}}}
+				}
 			}
 			test = Bin{Op: OrI, X: test, Y: t}
 			v = hi
@@ -586,6 +597,10 @@ func (s *fnState) inSet(e *ast.BinaryExpr) Expr {
 		return test
 	}
 	set := s.keep(s.setAddr(e.Y))
+	if wide {
+		inRange := Un{Op: EqzL, X: Bin{Op: AndL, X: x, Y: Int64Const{V: ^255}}}
+		return Bin{Op: AndI, X: inRange, Y: s.bitTest(set, Bin{Op: AndI, X: Un{Op: WrapL, X: x}, Y: IntConst{V: 255}})}
+	}
 	inRange := Un{Op: EqzI, X: Bin{Op: AndI, X: x, Y: IntConst{V: ^255}}}
 	return Bin{Op: AndI, X: inRange, Y: s.bitTest(set, Bin{Op: AndI, X: x, Y: IntConst{V: 255}})}
 }
@@ -813,9 +828,9 @@ func (s *fnState) setAddr(e ast.Expr) Expr {
 		dst := s.l.addrOf(t)
 		s.emit(Fill{Dst: dst, Val: IntConst{V: 0}, N: s.l.addrConst(32)})
 		for _, el := range e.Elems {
-			lo := s.expr(el.Lo)
+			lo := s.i32(el.Lo)
 			if el.Hi != nil {
-				s.callRtl("_SetRange", nil, dst, lo, s.expr(el.Hi))
+				s.callRtl("_SetRange", nil, dst, lo, s.i32(el.Hi))
 				continue
 			}
 			x := s.keep(Bin{Op: AndI, X: lo, Y: IntConst{V: 255}})
@@ -889,7 +904,7 @@ func (s *fnState) emitIndirect(call *check.Call, args []ast.Expr, dst *Var) {
 	}
 	for i, prm := range call.Sig.Params {
 		a := s.arg(args[i], prm.Mode, prm.Type)
-		if s.l.opts.Win32 && call.Sig.Conv != types.ConvDefault {
+		if s.l.opts.Windows && call.Sig.Conv != types.ConvDefault {
 			a = toBoundary(a, s.l.boundaryVT(prm.Type, prm.Mode))
 		}
 		in = append(in, a)
@@ -921,7 +936,7 @@ func (s *fnState) emitCall(p *types.Proc, args []ast.Expr, dst *Var) {
 	}
 	for i, prm := range p.Sig.Params {
 		a := s.arg(args[i], prm.Mode, prm.Type)
-		if s.l.opts.Win32 && p.Sig.Conv != types.ConvDefault {
+		if s.l.opts.Windows && p.Sig.Conv != types.ConvDefault {
 			a = toBoundary(a, s.l.boundaryVT(prm.Type, prm.Mode))
 		}
 		in = append(in, a)

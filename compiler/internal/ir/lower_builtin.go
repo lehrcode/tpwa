@@ -314,10 +314,17 @@ func (s *fnState) builtin(at ast.Node, b *types.Builtin, args []ast.Expr) Expr {
 		// ein Bit der Menge setzen bzw. löschen; außerhalb 0..255 nichts
 		// (wie S := S + [X], Etappe 29)
 		set := s.keep(s.target(args[0]))
-		x := s.keep(s.i32(args[1]))
+		ex := s.keep(s.expr(args[1]))
 		then, join := s.fn.NewBlock(), s.fn.NewBlock()
-		s.branch(Un{Op: EqzI, X: Bin{Op: AndI, X: x, Y: IntConst{V: ^255}}}, then, join)
+		var x Expr = ex
+		if ex.VT() == I64 {
+			s.branch(Un{Op: EqzL, X: Bin{Op: AndL, X: ex, Y: Int64Const{V: ^255}}}, then, join)
+			x = Un{Op: WrapL, X: ex}
+		} else {
+			s.branch(Un{Op: EqzI, X: Bin{Op: AndI, X: ex, Y: IntConst{V: ^255}}}, then, join)
+		}
 		s.cur = then
+		x = s.keep(x)
 		off := s.l.addrOffset(Bin{Op: ShrI, X: x, Y: IntConst{V: 3}})
 		byteAddr := s.keep(s.l.addrAdd(set, off))
 		bit := Bin{Op: ShlI, X: IntConst{V: 1}, Y: Bin{Op: AndI, X: x, Y: IntConst{V: 7}}}

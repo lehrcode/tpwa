@@ -3,6 +3,8 @@ package x86
 import (
 	"encoding/hex"
 	"testing"
+
+	"github.com/lehrcode/tpwa/compiler/internal/native"
 )
 
 // TestEncode prüft jeden benutzten Befehl gegen seine Kodierung aus dem
@@ -226,7 +228,7 @@ func TestLabels(t *testing.T) {
 	if got := hex.EncodeToString(c.B); got != want {
 		t.Errorf("%s, want %s", got, want)
 	}
-	if len(c.Relocs) != 2 || c.Relocs[0] != (Reloc{1, Abs32, TextSym}) || c.Relocs[1] != (Reloc{6, Abs32, TextSym}) {
+	if len(c.Relocs) != 2 || c.Relocs[0] != (Reloc{Off: 1, Kind: Abs32, Sym: TextSym}) || c.Relocs[1] != (Reloc{Off: 6, Kind: Abs32, Sym: TextSym}) {
 		t.Errorf("Relocs %v", c.Relocs)
 	}
 	var b Asm
@@ -249,8 +251,13 @@ func TestRelocs(t *testing.T) {
 	if got := hex.EncodeToString(a.B); got != want {
 		t.Errorf("%s, want %s", got, want)
 	}
-	wantRel := []Reloc{{2, Abs32, "kernel32.dll!ExitProcess"}, {8, Abs32, "kernel32.dll!WriteFile"},
-		{16, Abs32, "$rdata"}, {22, Abs32, "$rdata"}, {30, Abs32, "s"}}
+	wantRel := []Reloc{
+		{Off: 2, Kind: Abs32, Sym: "kernel32.dll!ExitProcess"},
+		{Off: 8, Kind: Abs32, Sym: "kernel32.dll!WriteFile"},
+		{Off: 16, Kind: Abs32, Sym: "$rdata"},
+		{Off: 22, Kind: Abs32, Sym: "$rdata"},
+		{Off: 30, Kind: Abs32, Sym: "s"},
+	}
 	if len(a.Relocs) != len(wantRel) {
 		t.Fatalf("Relocs %v", a.Relocs)
 	}
@@ -263,7 +270,7 @@ func TestRelocs(t *testing.T) {
 
 // Mit Relax werden Sprünge kurz, wo der Abstand in 8 Bit passt (Etappe 33).
 func TestRelax(t *testing.T) {
-	a := Asm{Relax: true}
+	a := Asm{Buf: native.Buf{Relax: true}}
 	start, end := a.NewLabel(), a.NewLabel()
 	a.Bind(start)
 	a.Jcc(CondE, end) // 74 rel8
@@ -297,7 +304,7 @@ func TestRelaxBounds(t *testing.T) {
 		{126, true, "eb80"},
 		{127, true, "e97cffffff"},
 	} {
-		a := Asm{Relax: true}
+		a := Asm{Buf: native.Buf{Relax: true}}
 		l := a.NewLabel()
 		if tt.backward {
 			a.Bind(l)
@@ -325,7 +332,7 @@ func TestRelaxBounds(t *testing.T) {
 
 // Ein langer Sprung verschiebt das Ziel eines anderen aus der Reichweite.
 func TestRelaxChain(t *testing.T) {
-	a := Asm{Relax: true}
+	a := Asm{Buf: native.Buf{Relax: true}}
 	la, lb := a.NewLabel(), a.NewLabel()
 	a.Jmp(la)
 	nops(&a, 123)
@@ -352,7 +359,7 @@ func TestRelaxChain(t *testing.T) {
 // Relocations; ohne Relax bleibt alles stehen.
 func TestReserve(t *testing.T) {
 	for _, relax := range []bool{true, false} {
-		a := Asm{Relax: relax}
+		a := Asm{Buf: native.Buf{Relax: relax}}
 		l, back := a.NewLabel(), a.NewLabel()
 		a.Bind(back)
 		a.MovRLabel(ECX, l) // B9 imm32, Relocation bei 1
@@ -369,10 +376,10 @@ func TestReserve(t *testing.T) {
 			t.Fatal(err)
 		}
 		want := "b908000000" + "83ec10" + "6808000000" + "ff1500000000" + "ebeb"
-		wantRel := []Reloc{{1, Abs32, TextSym}, {9, Abs32, TextSym}, {15, Abs32, "x"}}
+		wantRel := []Reloc{{Off: 1, Kind: Abs32, Sym: TextSym}, {Off: 9, Kind: Abs32, Sym: TextSym}, {Off: 15, Kind: Abs32, Sym: "x"}}
 		if !relax {
 			want = "b910000000" + "83ec10909090" + "9090909090" + "6810000000" + "ff1500000000" + "e9e0ffffff"
-			wantRel = []Reloc{{1, Abs32, TextSym}, {17, Abs32, TextSym}, {23, Abs32, "x"}}
+			wantRel = []Reloc{{Off: 1, Kind: Abs32, Sym: TextSym}, {Off: 17, Kind: Abs32, Sym: TextSym}, {Off: 23, Kind: Abs32, Sym: "x"}}
 		}
 		if got := hex.EncodeToString(a.B); got != want {
 			t.Errorf("Relax %v: %s, want %s", relax, got, want)

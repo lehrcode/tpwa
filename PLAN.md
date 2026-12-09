@@ -341,7 +341,7 @@ festgelegt wurde, gilt weiter, soweit die Abschnitte oben oder
 | 33 | Erste Optimierungen: Fehlerstellen, Sprünge, Befehlsauswahl `win32` | 0.11.0 |
 | 34 | Optimierungen II: Stellen über Code-Adressen, Registervariablen, Schleifen `win32` | 0.11.0 |
 | 35 | `QWord`, `Integer`/`Cardinal` plattformabhängig statt `USize`, `MSWINDOWS` | 0.11.0 |
-| 36 | Ziel `win64`: Gerüst, Laufzeit für 64 Bit, Encoder, PE32+ – erstes `.exe` | geplant |
+| 36 | Ziel `win64`: Gerüst, Laufzeit für 64 Bit, Encoder, PE32+ – erstes `.exe` | 0.12.0 |
 | 37 | Ziel `win64`: vollständiger Codegenerator mit Optimierungen | geplant |
 | 38 | Ziel `win64`: Windows-Schicht der Laufzeit, DLLs, Rückrufe, Unit `Windows` | geplant |
 | 39 | Ziel `win64`: Laufzeitfehler, Exit-Prozeduren, Werkzeuge | geplant |
@@ -472,7 +472,7 @@ docs/etappen.md).
 Ein drittes Ziel `win64`: 64-Bit-Maschinencode für x86-64, direkt als
 `.exe` im Format PE32+, ab Windows 7. Vorbereitet ist schon viel:
 `types.Layout64` (Zeiger 8 Byte, `Integer` = `Int64`, `Cardinal` = `QWord` seit Etappe 35,
-`TFileRec`/`TTextRec` mit 280/552 Byte), `ir.Module.AddrVT`/`AddrMem`,
+`TFileRec`/`TTextRec` mit 288/560 Byte), `ir.Module.AddrVT`/`AddrMem`,
 `Addr{Wide}`/`FuncRef{Wide}`, die vorzeichenlosen 64-Bit-Operatoren
 (`LtUL` … `GeUL`, `DivUL`, `RemUL`), `CPU64` in `rtl/system.pas` und
 `TestLayout64CheckAndIR`. Die Etappen 33 und 34 (Optimierungen `win32`)
@@ -493,7 +493,7 @@ ir.Module ──┼─► x86   (32 Bit) ──► obj.File ──► pe (PE32) 
 | Etappe | Inhalt |
 | --- | --- |
 | 35 | `QWord`, `Integer`/`Cardinal` plattformabhängig statt `USize`, Symbol `MSWINDOWS` – auf den bestehenden Zielen `wasip1` und `win32` (erledigt, [docs/etappen.md](docs/etappen.md)) |
-| 36 | `win64`: Gerüst – Ziel, Symbole, Laufzeit für 64 Bit, Encoder, PE32+ mit `.pdata`, erstes `.exe` |
+| 36 | `win64`: Gerüst – Ziel, Symbole, Laufzeit für 64 Bit, Encoder, PE32+ mit `.pdata`, erstes `.exe` (erledigt, [docs/etappen.md](docs/etappen.md)) |
 | 37 | `win64`: vollständiger Codegenerator mit den Optimierungen aus den Etappen 33 und 34 |
 | 38 | `win64`: Windows-Schicht der Laufzeit, DLLs, Rückrufe, Unit `Windows`, Ressourcen, Demos |
 | 39 | `win64`: Laufzeitfehler (Vectored Exception Handler, Unwind-Daten), Exit-Prozeduren, Werkzeuge |
@@ -561,79 +561,6 @@ ir.Module ──┼─► x86   (32 Bit) ──► obj.File ──► pe (PE32) 
 - **Bibliotheken** (`library`) bleiben nur `wasip1` (Error 902 unter
   `win64` wie unter `win32`). Ziel `linux-amd64` (ELF) wäre später mit
   demselben `amd64`-Codegenerator möglich, ist aber nicht geplant.
-
-#### Etappe 36: `win64` – Gerüst, Laufzeit für 64 Bit, Encoder, PE32+, erstes `.exe`
-
-**Ziel:** wie Etappe 23 für `win32`: Ziel und Werkzeugkette stehen, ein
-einfaches Programm läuft als 64-Bit-`.exe`.
-
-- **Ziel und Symbole:** `compiler.TargetWin64` (Wert 2), Layout
-  `types.Layout64`; Symbole `WIN64`, `MSWINDOWS`, `CPU64`, `CPUX64`
-  (Delphi) und `CPUX86_64` (Free Pascal); **nicht** `WIN32` und `CPUX86`
-  (wie Delphi; Programme mit `{$IFDEF WIN32}` für „Windows“ stellen auf
-  `MSWINDOWS` um, in docs/abweichungen.md nennen). CLI
-  `pascal build -target win64`; `-o name.exe` ohne `-target` bleibt
-  `win32`. `pascal run` lehnt `win64` ab wie `win32`; `pascal serve` und
-  `compilereq` nehmen `"target": "win64"`.
-- **Laufzeit 64-Bit-fest machen:** `rtl/system.pas` unter `Layout64` mit
-  `MSWINDOWS` übersetzen: `{$IFDEF WIN32}`-Teile in Windows-allgemein
-  (`MSWINDOWS`) und 32-Bit-spezifisch trennen; alle Zeiger, Handles und
-  Größen als `Cardinal`/`Pointer` (aus Etappe 35), keine
-  `LongInt`-Annahmen über Adressen (die `Hex32`-Konstanten,
-  `_RtNames`-Tabelle mit 8-Byte-Zeigern, Zugriffe über Zeiger auf
-  `Cardinal`). `rtl/win32/windows.pas` zieht nach `rtl/windows/`
-  (gilt für beide Windows-Ziele). Prüfstein: Alle `testdata`-Programme
-  übersetzen für `win64` bis zur IR (`TestLowerWin64`, ohne
-  Codegenerator), und `TestLayout64CheckAndIR`/`frame_test` decken
-  `WIN64` ab.
-- **`external` unter `win64`:** Typen an der Grenze wie unter `win32`
-  plus 64-Bit-Ganzzahlen; Boolesche Parameter normalisiert wie in Etappe
-  29. Ganzzahlen unter 64 Bit: Die oberen Bits eines Argumentregisters
-  sind nach der Windows-Konvention undefiniert; beim Empfang (Rückrufe)
-  wird daher immer auf 64 Bit erweitert, beim Aufruf schreibt der Code
-  volle Register. `Integer`/`Cardinal` sind hier 64 Bit; ein Ergebnis
-  einer C-Funktion mit `int` muss `LongInt` sein (Etappe 35).
-- **`compiler/internal/native`:** Code-Puffer mit Marken, Fixups,
-  Relaxation und Reserve aus Etappe 33 (`x86.Asm` stützt sich darauf;
-  `win32`-Ausgabe byte-gleich, Vergleich über alle `testdata`).
-- **`compiler/internal/amd64`, Encoder:** Register `rax`–`r15`,
-  `xmm0`–`xmm15`, REX (W/R/X/B), ModRM/SIB, `[rip+disp32]`, Operanden
-  8/16/32/64 Bit, `movzx`/`movsx`/`movsxd`, Ganzzahlbefehle, `imul`,
-  `div`/`idiv`, `cqo`/`cdq`, Schiebebefehle, `setcc`, `cmovcc`, `jmp`/
-  `jcc` kurz und lang, `call` direkt/indirekt/über IAT (`call [rip+x]`),
-  `push`/`pop`, SSE2 (`movsd`, `movss`, `movq`, `movdqu`, `addsd` …,
-  `cvtsi2sd`/`cvttsd2si`/`cvtsd2si` mit 32 und 64 Bit, `ucomisd`,
-  `pand`/`por`/`pxor`/`pandn` für Mengen). Tabellengetriebene Tests
-  (Befehl → Bytes nach Intel-Handbuch); zusätzlich, wenn `objdump`
-  vorhanden ist, ein Gegenlesen aller Testbefehle.
-- **`obj` und `pe`:** Relocations `Abs64` und `Rel32` (RIP-relativ, auch
-  auf Daten); PE32+ (Magic `0x20B`, Maschine `0x8664`, 64-Bit-Basis und
-  Stack-/Heap-Felder, IAT/ILT mit 8-Byte-Einträgen, Ordinal-Bit 63),
-  Abschnitte `.text`, `.rdata`, `.data`, `.idata`, `.pdata` (Verzeichnis
-  `IMAGE_DIRECTORY_ENTRY_EXCEPTION`) und Unwind-Daten in `.rdata`, `.rsrc`
-  unverändert aus Etappe 30. `{$APPTYPE}`, `{$M}` (Stack-Reserve) wie
-  unter `win32`. Tests: Kopf-Felder, Importe, `.pdata` sortiert und
-  lückenlos.
-- **Codegenerator (Teilmenge):** `i32`/`i64`-Arithmetik und Vergleiche,
-  Kontrollfluss aus dem CFG, Frames über `rbp` mit Unwind-Daten (Prolog
-  `push rbp` / gesicherte Register / `sub rsp,N` / `lea rbp,[rsp+X]`,
-  Epilog in der Form, die der Unwinder von Windows erkennt: `lea rsp`/
-  `add rsp`, `pop`s, `ret`), Static Links, Stackprüfung und Proben ab 4 KB,
-  direkte, indirekte und Import-Aufrufe mit Schattenbereich und
-  ausgerichtetem `rsp` (fester Ausgabebereich im Frame, kein `push` für
-  Argumente), `Copy`/`Fill`, `Halt` über `ExitProcess`, Ausgabe über
-  `WriteFile`. Alles andere: Error 902 „win64: … ab Etappe 37“.
-- **Vorläufig bis Etappe 39:** `ir.Trap` endet mit
-  `ExitProcess(Fehlernummer)`; Ausnahmen enden mit dem Code von Windows.
-
-**Tests:** Encoder- und PE-Tests; `TestLowerWin64`; `TestCompileWin64`
-(übersetzt, was die Teilmenge kann); `testdata/win64/erstes.pas`
-(Schleife, `if`, `Halt(3)`) unter Windows/Wine64.
-
-**Fertig, wenn:** das Programm mit Schleife, `if` und `Halt(3)` als
-64-Bit-`.exe` unter Windows (bzw. Wine64) Exit-Code 3 liefert, die
-`win32`-Ausgabe nach dem Umzug nach `native` byte-gleich ist und alle
-`testdata` für `win64` bis zur IR übersetzen.
 
 #### Etappe 37: `win64` – vollständiger Codegenerator mit Optimierungen
 

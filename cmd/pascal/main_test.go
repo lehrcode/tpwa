@@ -32,7 +32,9 @@ func TestCLI(t *testing.T) {
 		{[]string{"build", "-target", "gojs", prog}, 2, "unbekanntes Ziel"},
 		{[]string{"run", "-target", "gojs", prog}, 2, "unbekanntes Ziel"},
 		{[]string{"run", "-target", "win32", prog}, 2, "pascal build -target win32"},
+		{[]string{"run", "-target", "win64", prog}, 2, "pascal build -target win64"},
 		{[]string{"check", "-target", "win32", prog}, 0, ""},
+		{[]string{"check", "-target", "win64", prog}, 0, ""},
 		{[]string{"check", missing}, 1, missing + ": Error 15: File not found"},
 		{[]string{"build", missing}, 1, "Error 15"},
 		{[]string{"run", missing, "a", "b"}, 1, "Error 15"},
@@ -134,24 +136,28 @@ func TestProgramEnv(t *testing.T) {
 	}
 }
 
-// build -target win32 schreibt eine .exe (Etappe 23).
+// build -target win32 / win64 schreibt eine .exe (Etappen 23, 36).
 func TestBuildWin32(t *testing.T) {
-	dir := t.TempDir()
-	prog := filepath.Join(dir, "p.pas")
-	if err := os.WriteFile(prog, []byte("program P; begin Halt(3) end.\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	var stdout, stderr bytes.Buffer
-	t.Chdir(dir)
-	if code := run(context.Background(), []string{"build", "-target", "win32", prog}, strings.NewReader(""), &stdout, &stderr); code != 0 {
-		t.Fatalf("build = %d, %s", code, stderr.String())
-	}
-	exe, err := os.ReadFile(filepath.Join(dir, "p.exe"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.HasPrefix(exe, []byte("MZ")) {
-		t.Errorf("p.exe beginnt mit %q", exe[:min(len(exe), 2)])
+	for _, target := range []string{"win32", "win64"} {
+		t.Run(target, func(t *testing.T) {
+			dir := t.TempDir()
+			prog := filepath.Join(dir, "p.pas")
+			if err := os.WriteFile(prog, []byte("program P; begin Halt(3) end.\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			var stdout, stderr bytes.Buffer
+			t.Chdir(dir)
+			if code := run(context.Background(), []string{"build", "-target", target, prog}, strings.NewReader(""), &stdout, &stderr); code != 0 {
+				t.Fatalf("build = %d, %s", code, stderr.String())
+			}
+			exe, err := os.ReadFile(filepath.Join(dir, "p.exe"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.HasPrefix(exe, []byte("MZ")) {
+				t.Errorf("p.exe beginnt mit %q", exe[:min(len(exe), 2)])
+			}
+		})
 	}
 }
 
@@ -212,8 +218,10 @@ func TestCLILibrary(t *testing.T) {
 
 	for _, args := range [][]string{
 		{"build", "-target", "win32", lib},
+		{"build", "-target", "win64", lib},
 		{"build", "-o", filepath.Join(dir, "mathe.exe"), lib},
 		{"check", "-target", "win32", lib},
+		{"check", "-target", "win64", lib},
 	} {
 		stderr.Reset()
 		if code := run(context.Background(), args, strings.NewReader(""), &stdout, &stderr); code != 1 ||

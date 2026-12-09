@@ -31,8 +31,8 @@ type Request struct {
 	BinaryFiles map[string][]byte `json:"binaryFiles,omitempty"`
 	// Main ist das Hauptprogramm; ohne Angabe die einzige Datei.
 	Main string `json:"main,omitempty"`
-	// Target ist "wasip1" (Standard), "wasi" (Alias) oder "win32" (Antwort
-	// in Exe statt Wasm, Etappe 23).
+	// Target ist "wasip1" (Standard), "wasi" (Alias), "win32" oder "win64"
+	// (Antwort in Exe statt Wasm, Etappen 23, 36).
 	Target string `json:"target,omitempty"`
 	// Defines sind Symbole wie bei -D.
 	Defines []string `json:"defines,omitempty"`
@@ -134,9 +134,9 @@ func validate(req *Request) error {
 		return fmt.Errorf("main %q steht nicht in files %q", req.Main, names)
 	}
 	switch req.Target {
-	case "", "wasip1", "wasi", "win32":
+	case "", "wasip1", "wasi", "win32", "win64":
 	default:
-		return fmt.Errorf("unbekanntes target %q (wasip1, wasi oder win32)", req.Target)
+		return fmt.Errorf("unbekanntes target %q (wasip1, wasi, win32 oder win64)", req.Target)
 	}
 	return nil
 }
@@ -176,8 +176,11 @@ func handle(ctx context.Context, req Request, compile compileFunc) (resp Respons
 		StackSize: req.Stack,
 		Limits:    compiler.Limits(req.Limits),
 	}
-	if req.Target == "win32" {
+	switch req.Target {
+	case "win32":
 		opts.Target = compiler.TargetWin32
+	case "win64":
+		opts.Target = compiler.TargetWin64
 	}
 	res, err := compile(ctx, req.Main, opts)
 	if err == nil {

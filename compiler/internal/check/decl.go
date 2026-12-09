@@ -544,7 +544,7 @@ func (c *checker) signature(d *ast.ProcDecl) *types.Signature {
 func (c *checker) boundary(sig *types.Signature, param func(int) source.Pos, result func() source.Pos) string {
 	var b []byte
 	for i, prm := range sig.Params {
-		k, ok := boundaryKind(prm.Type, prm.Mode)
+		k, ok := c.boundaryKind(prm.Type, prm.Mode)
 		if !ok {
 			c.fail(param(i), source.ErrExternalType, "")
 		}
@@ -552,7 +552,7 @@ func (c *checker) boundary(sig *types.Signature, param func(int) source.Pos, res
 	}
 	b = append(b, ':')
 	if sig.Result != nil {
-		k, ok := boundaryKind(sig.Result, types.ByValue)
+		k, ok := c.boundaryKind(sig.Result, types.ByValue)
 		if !ok {
 			c.fail(result(), source.ErrExternalType, "")
 		}
@@ -708,23 +708,27 @@ func (c *checker) external(d *ast.ProcDecl, p *types.Proc) {
 	p.Defined = true
 }
 
-// boundaryKind liefert die WASM-Darstellung eines Parameters bzw.
-// Ergebnisses an der Grenze zum Host: i (i32), I (i64), f (f32), F (f64).
-// var-Parameter, untypisierte Parameter und const-Parameter mit
-// strukturiertem Typ kommen als Adresse (i). Strukturierte Werte und
-// prozedurale Typen sind nicht erlaubt.
-func boundaryKind(t types.Type, mode types.ParamMode) (byte, bool) {
+// boundaryKind liefert die Darstellung eines Parameters bzw. Ergebnisses an
+// der Grenze zum Host: i (i32), I (i64), f (f32), F (f64). var-Parameter,
+// untypisierte Parameter, Zeiger und const-Parameter mit strukturiertem Typ
+// kommen als Adresse (i auf 32 Bit, I auf 64 Bit). Strukturierte Werte und
+// prozedurale Typen ohne stdcall/cdecl sind nicht erlaubt.
+func (c *checker) boundaryKind(t types.Type, mode types.ParamMode) (byte, bool) {
+	addr := byte('i')
+	if c.layout.PtrSize == 8 {
+		addr = 'I'
+	}
 	if mode == types.ByVar || t == nil {
-		return 'i', true
+		return addr, true
 	}
 	switch t.(type) {
 	case *types.Pointer:
-		return 'i', true
+		return addr, true
 	case *types.String, *types.Record, *types.Array, *types.Set:
-		return 'i', mode == types.ByConst
+		return addr, mode == types.ByConst
 	case *types.ProcType:
 		// Rückruf: nur mit stdcall oder cdecl (Etappe 25)
-		return 'i', t.(*types.ProcType).Sig.Conv != types.ConvDefault
+		return addr, t.(*types.ProcType).Sig.Conv != types.ConvDefault
 	case *types.File, *types.Object:
 		return 0, false
 	}
@@ -776,11 +780,11 @@ func (c *checker) exportDecl(d *ast.ExportDecl) {
 		c.fail(d.Name.Pos(), source.ErrInvalidProcRef, "")
 	}
 	for _, prm := range p.Sig.Params {
-		if !exportBoundaryKind(prm.Type, prm.Mode) {
+		if !c.exportBoundaryKind(prm.Type, prm.Mode) {
 			c.fail(d.Name.Pos(), source.ErrExternalType, "")
 		}
 	}
-	if p.Sig.Result != nil && !exportBoundaryKind(p.Sig.Result, types.ByValue) {
+	if p.Sig.Result != nil && !c.exportBoundaryKind(p.Sig.Result, types.ByValue) {
 		c.fail(d.Name.Pos(), source.ErrExternalType, "")
 	}
 	name, namePos := p.Text(), d.Name.Pos()
@@ -801,7 +805,7 @@ func (c *checker) exportDecl(d *ast.ExportDecl) {
 // eines exports-Eintrags (Etappe 31): wie boundaryKind, aber ohne
 // prozedurale Typen (Funktionstabelle ist privat) und ohne Dateien/Objekte
 // (auch nicht als var-Parameter).
-func exportBoundaryKind(t types.Type, mode types.ParamMode) bool {
+func (c *checker) exportBoundaryKind(t types.Type, mode types.ParamMode) bool {
 	if t == nil {
 		return true
 	}
@@ -809,7 +813,7 @@ func exportBoundaryKind(t types.Type, mode types.ParamMode) bool {
 	case *types.File, *types.Object, *types.ProcType:
 		return false
 	}
-	_, ok := boundaryKind(t, mode)
+	_, ok := c.boundaryKind(t, mode)
 	return ok
 }
 

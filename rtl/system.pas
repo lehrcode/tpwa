@@ -37,14 +37,14 @@ type
   _TTextBuf = array[0..255] of Char;
   _PTextBuf = ^_TTextBuf;
   _TFileRec = record
-    Handle: LongInt;   { WASI-Dateideskriptor }
+    Handle: Integer;   { Dateideskriptor bzw. Windows-Handle }
     Mode: LongInt;     { _fmClosed, _fmInput, _fmOutput, _fmInOut }
-    Access: LongInt;   { 0 nur lesen, 1 nur schreiben, 2 beides (FileMode) }
+    Access: Integer;   { 0 nur lesen, 1 nur schreiben, 2 beides (FileMode) }
     RecSize: Cardinal;  { Satzgroesse typisierter und untypisierter Dateien }
     Name: string
   end;
   _TTextRec = record
-    Handle: LongInt;
+    Handle: Integer;
     Mode: LongInt;
     BufPos: Cardinal;   { naechstes Zeichen im Puffer }
     BufEnd: Cardinal;   { Ende der gelesenen Zeichen }
@@ -144,26 +144,26 @@ var
 {$IFDEF MSWINDOWS}
 { Ziel win32 (Etappen 23 und 25): Windows-API aus kernel32.dll (ab Windows
   2000), Strings an der Grenze als UTF-16. }
-function GetStdHandle(Kind: LongInt): LongInt; external 'kernel32.dll' name 'GetStdHandle';
-function WriteFile(Handle: LongInt; Buf, Len, Done, Overlapped: Cardinal): LongInt; external 'kernel32.dll' name 'WriteFile';
-function ReadFile(Handle: LongInt; Buf, Len, Done, Overlapped: Cardinal): LongInt; external 'kernel32.dll' name 'ReadFile';
+function GetStdHandle(Kind: LongInt): Integer; external 'kernel32.dll' name 'GetStdHandle';
+function WriteFile(Handle: Integer; Buf: Cardinal; Len: LongWord; Done, Overlapped: Cardinal): LongInt; external 'kernel32.dll' name 'WriteFile';
+function ReadFile(Handle: Integer; Buf: Cardinal; Len: LongWord; Done, Overlapped: Cardinal): LongInt; external 'kernel32.dll' name 'ReadFile';
 function VirtualAlloc(Addr, Size: Cardinal; AllocType, Protect: LongInt): Cardinal; external 'kernel32.dll' name 'VirtualAlloc';
 procedure WinSleep(MS: LongInt); external 'kernel32.dll' name 'Sleep';
 function GetLastError: LongInt; external 'kernel32.dll' name 'GetLastError';
 procedure _ProcExit(Code: LongInt); external 'kernel32.dll' name 'ExitProcess';
-function CreateFileW(Name: Cardinal; Access, Share: LongInt; Security: Cardinal; Disposition, Flags: LongInt; Template: Cardinal): LongInt;
+function CreateFileW(Name: Cardinal; Access, Share: LongInt; Security: Cardinal; Disposition, Flags: LongInt; Template: Cardinal): Integer;
   external 'kernel32.dll' name 'CreateFileW';
-function CloseHandle(Handle: LongInt): LongInt; external 'kernel32.dll' name 'CloseHandle';
-function SetFilePointer(Handle, Distance, DistanceHigh, Method: LongInt): LongInt;
+function CloseHandle(Handle: Integer): LongInt; external 'kernel32.dll' name 'CloseHandle';
+function SetFilePointer(Handle: Integer; Distance: LongInt; DistanceHigh: Cardinal; Method: LongInt): LongInt;
   external 'kernel32.dll' name 'SetFilePointer';
-function SetEndOfFile(Handle: LongInt): LongInt; external 'kernel32.dll' name 'SetEndOfFile';
-function GetFileSize(Handle: LongInt; SizeHigh: Cardinal): LongInt; external 'kernel32.dll' name 'GetFileSize';
-function GetFileInformationByHandle(Handle: LongInt; Info: Cardinal): LongInt;
+function SetEndOfFile(Handle: Integer): LongInt; external 'kernel32.dll' name 'SetEndOfFile';
+function GetFileSize(Handle: Integer; SizeHigh: Cardinal): LongInt; external 'kernel32.dll' name 'GetFileSize';
+function GetFileInformationByHandle(Handle: Integer; Info: Cardinal): LongInt;
   external 'kernel32.dll' name 'GetFileInformationByHandle';
 function GetFileAttributesExW(Name: Cardinal; Level: LongInt; Info: Cardinal): LongInt; external 'kernel32.dll' name 'GetFileAttributesExW';
-function FindFirstFileW(Name, Data: Cardinal): LongInt; external 'kernel32.dll' name 'FindFirstFileW';
-function FindNextFileW(Handle: LongInt; Data: Cardinal): LongInt; external 'kernel32.dll' name 'FindNextFileW';
-function FindClose(Handle: LongInt): LongInt; external 'kernel32.dll' name 'FindClose';
+function FindFirstFileW(Name, Data: Cardinal): Integer; external 'kernel32.dll' name 'FindFirstFileW';
+function FindNextFileW(Handle: Integer; Data: Cardinal): LongInt; external 'kernel32.dll' name 'FindNextFileW';
+function FindClose(Handle: Integer): LongInt; external 'kernel32.dll' name 'FindClose';
 function DeleteFileW(Name: Cardinal): LongInt; external 'kernel32.dll' name 'DeleteFileW';
 function MoveFileExW(Old, New: Cardinal; Flags: LongInt): LongInt; external 'kernel32.dll' name 'MoveFileExW';
 function CreateDirectoryW(Name, Security: Cardinal): LongInt; external 'kernel32.dll' name 'CreateDirectoryW';
@@ -185,11 +185,17 @@ function GetModuleHandleW(Name: Cardinal): Cardinal; external 'kernel32.dll' nam
 function GetModuleFileNameW(Module, Buf: Cardinal; Len: LongInt): LongInt; external 'kernel32.dll' name 'GetModuleFileNameW';
 function SetConsoleOutputCP(CodePage: LongInt): LongInt; external 'kernel32.dll' name 'SetConsoleOutputCP';
 function SetConsoleCP(CodePage: LongInt): LongInt; external 'kernel32.dll' name 'SetConsoleCP';
-function GetConsoleMode(Handle: LongInt; Mode: Cardinal): LongInt; external 'kernel32.dll' name 'GetConsoleMode';
-function SetConsoleMode(Handle, Mode: LongInt): LongInt; external 'kernel32.dll' name 'SetConsoleMode';
+function GetConsoleMode(Handle: Integer; Mode: Cardinal): LongInt; external 'kernel32.dll' name 'GetConsoleMode';
+function SetConsoleMode(Handle: Integer; Mode: LongInt): LongInt; external 'kernel32.dll' name 'SetConsoleMode';
 
 const
+{$IFDEF CPU64}
+  HeapReserve = $100000000;  { 4 GB Adressraum fuer den Heap ohne heapmax }
+  MaxHeapAddr = $7FFFFFFF0000;
+{$ELSE}
   HeapReserve = $10000000;   { 256 MB Adressraum fuer den Heap ohne heapmax }
+  MaxHeapAddr = $FFFF0000;
+{$ENDIF}
   MEM_COMMIT = $1000;
   MEM_RESERVE = $2000;
   PAGE_NOACCESS = 1;
@@ -206,11 +212,11 @@ begin
   _HeapBase := HeapRes
 end;
 
-{ Groesse auf 64 KB aufgerundet, hoechstens bis HeapTop (ohne Ueberlauf) }
+{ Groesse auf 64 KB aufgerundet, hoechstens bis MaxHeapAddr (ohne Ueberlauf) }
 function RoundPages(Size: Cardinal): Cardinal;
 begin
-  if Size > $FFFF0000 then
-    Size := $FFFF0000;
+  if Size > MaxHeapAddr then
+    Size := MaxHeapAddr;
   RoundPages := (Size + 65535) and not Cardinal(65535)
 end;
 
@@ -254,7 +260,7 @@ begin
   _MemSize := (_HeapBase + HeapCommit) div 65536
 end;
 
-function _MemGrow(N: Cardinal): LongInt;
+function _MemGrow(N: Cardinal): Integer;
 begin
   _MemGrow := -1;
   if N > (HeapResSize - HeapCommit) div 65536 then
@@ -1156,7 +1162,7 @@ end;
 {$IFDEF MSWINDOWS}
 { Handle 0 bis 2 sind die Standard-Handles der Konsole (Etappe 23), alle
   anderen Handles von Windows (Etappe 25). }
-function OsHandle(Fd: LongInt): LongInt;
+function OsHandle(Fd: Integer): Integer;
 begin
   if (Fd >= 0) and (Fd <= 2) then
     OsHandle := GetStdHandle(-10 - Fd)
@@ -1167,7 +1173,7 @@ end;
 var
   LastOut: Char;   { letztes Byte auf stdout/stderr (#10 am Anfang), fuer die Fehlermeldung }
 
-function SysWrite(Fd: LongInt; Buf, Len: Cardinal; var Done: Cardinal): LongInt;
+function SysWrite(Fd: Integer; Buf, Len: Cardinal; var Done: Cardinal): LongInt;
 var
   N: LongWord;
 begin
@@ -1183,7 +1189,7 @@ begin
   end
 end;
 
-function SysRead(Fd: LongInt; Buf, Len: Cardinal; var Done: Cardinal): LongInt;
+function SysRead(Fd: Integer; Buf, Len: Cardinal; var Done: Cardinal): LongInt;
 var
   N: LongWord;
 begin
@@ -1257,7 +1263,7 @@ begin
 end;
 
 { Konsole (Handle 0 bis 2) bleibt offen. }
-function SysClose(Fd: LongInt): LongInt;
+function SysClose(Fd: Integer): LongInt;
 begin
   SysClose := 0;
   if Fd > 2 then
@@ -1265,7 +1271,7 @@ begin
       SysClose := SysErr
 end;
 
-function SysSeek(Fd, Offset, Whence: LongInt; var NewOffset: LongInt): LongInt;
+function SysSeek(Fd: Integer; Offset, Whence: LongInt; var NewOffset: LongInt): LongInt;
 begin
   SysSeek := 0;
   NewOffset := SetFilePointer(OsHandle(Fd), Offset, 0, Whence);
@@ -1273,7 +1279,7 @@ begin
     SysSeek := SysErr
 end;
 
-function SysSize(Fd: LongInt; var Size: LongInt): LongInt;
+function SysSize(Fd: Integer; var Size: LongInt): LongInt;
 begin
   SysSize := 0;
   Size := GetFileSize(OsHandle(Fd), 0);
@@ -1302,7 +1308,7 @@ begin
   MTime := FileTimeNs(TimeLo, TimeHi)
 end;
 
-function SysStatFd(Fd: LongInt; var Kind, Size: LongInt; var MTime: Real): LongInt;
+function SysStatFd(Fd: Integer; var Kind, Size: LongInt; var MTime: Real): LongInt;
 var
   I: array[0..12] of LongInt;   { BY_HANDLE_FILE_INFORMATION }
 begin
@@ -1326,9 +1332,10 @@ begin
 end;
 
 { Laenge setzen, ohne die Position zu aendern }
-function SysSetSize(Fd, Size: LongInt): LongInt;
+function SysSetSize(Fd: Integer; Size: LongInt): LongInt;
 var
-  H, Cur: LongInt;
+  H: Integer;
+  Cur: LongInt;
 begin
   H := OsHandle(Fd);
   Cur := SetFilePointer(H, 0, 0, 1);
@@ -1341,10 +1348,11 @@ end;
 { OFlags und Rechte wie bei WASI (path_open): O_CREAT 1, O_EXCL 4, O_TRUNC 8;
   fd_read 2, fd_write $40; FdFlags 1 = ans Ende. Geteilt zum Lesen,
   Schreiben und Loeschen wie unter POSIX. }
-function SysOpen(var P: string; OFlags, Rights, FdFlags: LongInt; var Fd: LongInt): LongInt;
+function SysOpen(var P: string; OFlags, Rights, FdFlags: LongInt; var Fd: Integer): LongInt;
 var
   W: TWBuf;
-  Access, Disp, H: LongInt;
+  Access, Disp: LongInt;
+  H: Integer;
 begin
   Access := 0;
   if Rights and 2 <> 0 then
@@ -1429,7 +1437,7 @@ begin
 end;
 
 { Konsole (Handle 0 bis 2) bleibt offen. }
-function SysClose(Fd: LongInt): LongInt;
+function SysClose(Fd: Integer): LongInt;
 begin
   if Fd <= 2 then
     SysClose := 0
@@ -1437,7 +1445,7 @@ begin
     SysClose := _FdClose(Fd)
 end;
 
-function SysSeek(Fd, Offset, Whence: LongInt; var NewOffset: LongInt): LongInt;
+function SysSeek(Fd: Integer; Offset, Whence: LongInt; var NewOffset: LongInt): LongInt;
 var
   R: array[0..1] of LongInt;
 begin
@@ -1445,7 +1453,7 @@ begin
   NewOffset := R[0]
 end;
 
-function SysSize(Fd: LongInt; var Size: LongInt): LongInt;
+function SysSize(Fd: Integer; var Size: LongInt): LongInt;
 var
   Stat: array[0..15] of LongInt;
 begin
@@ -1479,7 +1487,7 @@ begin
   MTime := U64(St[12], St[13])
 end;
 
-function SysStatFd(Fd: LongInt; var Kind, Size: LongInt; var MTime: Real): LongInt;
+function SysStatFd(Fd: Integer; var Kind, Size: LongInt; var MTime: Real): LongInt;
 var
   St: TStat;
 begin
@@ -1525,12 +1533,12 @@ begin
   Kind := KindOf(Buf[5])
 end;
 
-function SysSetSize(Fd, Size: LongInt): LongInt;
+function SysSetSize(Fd: Integer; Size: LongInt): LongInt;
 begin
   SysSetSize := _FdFilestatSetSize(Fd, Size)
 end;
 
-function SysOpen(var P: string; OFlags, Rights, FdFlags: LongInt; var Fd: LongInt): LongInt;
+function SysOpen(var P: string; OFlags, Rights, FdFlags: LongInt; var Fd: Integer): LongInt;
 var
   R: LongInt;
 begin
@@ -1559,12 +1567,12 @@ begin
 end;
 
 
-function SysWrite(Fd: LongInt; Buf, Len: Cardinal; var Done: Cardinal): LongInt;
+function SysWrite(Fd: Integer; Buf, Len: Cardinal; var Done: Cardinal): LongInt;
 begin
   SysWrite := WasiWrite(Fd, Buf, Len, Done)
 end;
 
-function SysRead(Fd: LongInt; Buf, Len: Cardinal; var Done: Cardinal): LongInt;
+function SysRead(Fd: Integer; Buf, Len: Cardinal; var Done: Cardinal): LongInt;
 begin
   SysRead := WasiRead(Fd, Buf, Len, Done)
 end;
@@ -1957,10 +1965,11 @@ end;
 
 {$ENDIF}
 
-function OpenPath(const Name: string; OFlags, Rights, FdFlags: LongInt; var Handle: LongInt): Integer;
+function OpenPath(const Name: string; OFlags, Rights, FdFlags: LongInt; var Handle: Integer): Integer;
 var
   P: string;
-  Fd, Err: LongInt;
+  Fd: Integer;
+  Err: LongInt;
 begin
   if not HostPath(Name, P) then
   begin
@@ -1977,7 +1986,7 @@ begin
     OpenPath := IoError(Err, 5)
 end;
 
-function WriteBytes(Handle: LongInt; Buf, Len: Cardinal): Boolean;
+function WriteBytes(Handle: Integer; Buf, Len: Cardinal): Boolean;
 var
   Done: Cardinal;
 begin
@@ -1994,7 +2003,7 @@ begin
   end
 end;
 
-function ReadBytes(Handle: LongInt; Buf, Len: Cardinal; var Got: Cardinal): Boolean;
+function ReadBytes(Handle: Integer; Buf, Len: Cardinal; var Got: Cardinal): Boolean;
 var
   Done: Cardinal;
 begin
@@ -2578,7 +2587,7 @@ begin
     InOutRes := 101
 end;
 
-function SeekTo(Handle, Offset, Whence: LongInt): LongInt;
+function SeekTo(Handle: Integer; Offset, Whence: LongInt): LongInt;
 var
   NewOffset: LongInt;
 begin
@@ -2681,7 +2690,7 @@ end;
 procedure _ChDir(const Dir: string);
 var
   P, Q: string;
-  Fd: LongInt;
+  Fd: Integer;
 begin
   if InOutRes <> 0 then
     Exit;
@@ -3467,7 +3476,7 @@ var
   P: string;
   W: TWBuf;
   Data: array[0..147] of LongInt;   { WIN32_FIND_DATAW, 592 Byte }
-  H: LongInt;
+  H: Integer;
   First, Last, E: PDirEntry;
 begin
   P := Dir;
@@ -3538,7 +3547,7 @@ end;
 function _DirOpen(const Dir: string; var Handle: Cardinal): Integer;
 var
   P: string;
-  Fd: LongInt;
+  Fd: Integer;
 begin
   _DirOpen := 3;
   if not HostPath(Dir, P) then
@@ -3637,7 +3646,11 @@ begin
     Exit;
   N := PLongInt(Ptr(0, _RtNames))^ + PLongInt(Ptr(0, _RtNames + 4))^;
   if (I >= 0) and (I < N) then
+{$IFDEF CPU64}
+    RtName := PShortStr(Ptr(0, PCardinal(Ptr(0, _RtNames + 56 + SizeOf(Pointer) * Cardinal(I)))^))^
+{$ELSE}
     RtName := PShortStr(Ptr(0, PCardinal(Ptr(0, _RtNames + 32 + SizeOf(Pointer) * Cardinal(I)))^))^
+{$ENDIF}
 end;
 
 { Fehlerstelle festhalten (Exit-Prozeduren setzen _RtPos weiter) }
@@ -3651,14 +3664,18 @@ begin
   ErrProc := '';
   if (_RtNames = 0) or (_RtPos <= 0) or (_RtPos > PLongInt(Ptr(0, _RtNames + 8))^) then
     Exit;
+{$IFDEF CPU64}
+  E := PCardinal(Ptr(0, _RtNames + 16))^ + 12 * Cardinal(_RtPos - 1);
+{$ELSE}
   E := PCardinal(Ptr(0, _RtNames + 12))^ + 12 * Cardinal(_RtPos - 1);
+{$ENDIF}
   ErrFile := RtName(PLongInt(Ptr(0, E))^);
   F := PLongInt(Ptr(0, E + 4))^;
   if F > 0 then
     ErrProc := RtName(PLongInt(Ptr(0, _RtNames))^ + F - 1);
   ErrLine := PLongInt(Ptr(0, E + 8))^
 end;
-{$I win32/pcpos.inc}
+{$I windows/pcpos.inc}
 function NoMessageBox: Boolean;
 var
   I: Integer;
@@ -3830,7 +3847,7 @@ begin
 end;
 {$ENDIF}
 
-procedure InitText(var F: TTextRec; Handle, Mode: LongInt);
+procedure InitText(var F: TTextRec; Handle: Integer; Mode: LongInt);
 begin
   F.Handle := Handle;
   F.Mode := Mode;

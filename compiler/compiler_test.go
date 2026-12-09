@@ -165,9 +165,9 @@ end.
 	}
 }
 
-// Etappe 20: TargetWASIP1 ist das einzige Ziel; TargetWASI ist ein veraltetes
-// Alias und liefert byte-gleiche Module, jeder andere Wert ist ein Fehler
-// „unbekanntes Ziel“.
+// TargetWASI ist ein Alias für TargetWASIP1 und liefert byte-gleiche Module;
+// TargetWin32 (1) und TargetWin64 (2) erzeugen PE-Dateien, jeder andere Wert
+// ist ein Fehler „unbekanntes Ziel“.
 func TestTarget(t *testing.T) {
 	fsys := fstest.MapFS{"p.pas": {Data: []byte("program P; begin end.\n")}}
 	want, err := Compile(context.Background(), "p.pas", Options{FS: fsys, Target: TargetWASIP1})
@@ -181,8 +181,8 @@ func TestTarget(t *testing.T) {
 	if !bytes.Equal(got.Wasm, want.Wasm) {
 		t.Error("TargetWASI liefert ein anderes Modul als TargetWASIP1")
 	}
-	if _, err := Compile(context.Background(), "p.pas", Options{FS: fsys, Target: Target(2)}); err == nil ||
+	if _, err := Compile(context.Background(), "p.pas", Options{FS: fsys, Target: Target(3)}); err == nil ||
 		!strings.Contains(err.Error(), "unbekanntes Ziel") {
-		t.Errorf("Target(2): err = %v, want Fehler „unbekanntes Ziel“", err)
+		t.Errorf("Target(3): err = %v, want Fehler „unbekanntes Ziel“", err)
 	}
 }

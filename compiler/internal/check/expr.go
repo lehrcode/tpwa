@@ -1085,7 +1085,8 @@ func (c *checker) binary(e *ast.BinaryExpr) TypeAndValue {
 			}
 		}
 	case lexer.In:
-		if !types.IsOrdinal(x.Type) || ys == nil || (ys.Elem != nil && host(x.Type) != host(ys.Elem) && !charPair(x.Type, ys.Elem)) {
+		if !types.IsOrdinal(x.Type) || ys == nil || (ys.Elem != nil && host(x.Type) != host(ys.Elem) &&
+			!(types.IsInteger(x.Type) && types.IsInteger(ys.Elem)) && !charPair(x.Type, ys.Elem)) {
 			bad()
 		}
 		res.Type = types.Boolean
@@ -1255,9 +1256,13 @@ func (c *checker) setLit(e *ast.SetLit) TypeAndValue {
 		if !types.IsOrdinal(x.Type) {
 			c.fail(ex.Pos(), source.ErrOrdinalExprExpected, "")
 		}
+		h := host(x.Type)
+		if types.IsInteger(x.Type) {
+			h = types.LongInt // Mengen enthalten nur 0..255, auch bei Int64/QWord (Etappe 36)
+		}
 		if elem == nil {
-			elem = host(x.Type)
-		} else if host(x.Type) != elem {
+			elem = h
+		} else if h != elem {
 			c.fail(ex.Pos(), source.ErrTypeMismatch, "")
 		}
 		if x.Mode == Constant && (x.Val.Int < 0 || x.Val.Int > 255) {

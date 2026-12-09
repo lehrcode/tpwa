@@ -27,11 +27,11 @@ type Options struct {
 	NoLines bool
 	// NoOptimize: keine Optimierungen im Lowering (Etappe 33, -noopt).
 	NoOptimize bool
-	// Win32: Ziel win32 (Etappe 25). Importe kommen aus DLLs (ohne Endung
-	// wird .dll angehängt, wasi_snapshot_preview1 ist Error 902), und
-	// Aufrufe von Routinen mit stdcall/cdecl übergeben Single und Comp im
-	// Format der Grenze (4 Byte Single, Comp als Int64).
-	Win32 bool
+	// Windows: Ziel win32 oder win64 (Etappen 25, 36). Importe kommen aus
+	// DLLs (ohne Endung wird .dll angehängt, wasi_snapshot_preview1 ist
+	// Error 902), und Aufrufe von Routinen mit stdcall/cdecl übergeben
+	// Single und Comp im Format der Grenze (4 Byte Single, Comp als Int64).
+	Windows bool
 	// Layout ist das Ziel-Layout (Zeigergröße, Integer, Cardinal …); nil übernimmt
 	// info.Layout (oder types.Layout32).
 	Layout *types.Layout
@@ -177,8 +177,8 @@ func Lower(prog *ast.Program, system *ast.Unit, info *check.Info, opts Options) 
 		if l.m.Library {
 			l.m.Done = l.rtl("_Done")
 		}
-		if l.opts.Win32 {
-			// Laufzeitfehler unter win32 (Etappe 26)
+		if l.opts.Windows {
+			// Laufzeitfehler unter Windows (Etappe 26, 36)
 			l.m.ErrorTrap = l.rtl("_ErrorTrap")
 			l.m.RtPos = l.rtlVar("_RtPos")
 			l.m.RtNames = l.rtlVar("_RtNames")
@@ -644,7 +644,7 @@ func (l *lowerer) tableIndex(p *types.Proc) int32 {
 // Regeln wie newFunc für Routinen der obersten Ebene.
 func (l *lowerer) funcSig(sig *types.Signature) *FuncSig {
 	var params, results []ValType
-	if l.opts.Win32 && sig.Conv != types.ConvDefault {
+	if l.opts.Windows && sig.Conv != types.ConvDefault {
 		// Grenze zu fremdem Code (Etappe 25): wie bei external
 		for _, p := range sig.Params {
 			params = append(params, l.boundaryVT(p.Type, p.Mode))
@@ -1366,6 +1366,16 @@ func (s *fnState) forIn(st *ast.ForInStmt) {
 	var elemAddr func() Expr
 	var skip func() Expr // nicht 0: Element überspringen (Mengen)
 	decode := false      // String zeichenweise (WideChar-Laufvariable, UTF8Next)
+	if _, ok := coll.(*types.Array); !ok {
+		if _, ok := coll.(*types.Set); !ok && types.Is(v.Type, types.WideChar) {
+			decode = true
+		}
+	}
+	wideIdx := decode && s.l.wide()
+	if wideIdx {
+		idx = s.temp(s.l.m.Layout.Integer)
+		end = s.temp(s.l.m.Layout.Integer)
+	}
 	switch t := coll.(type) {
 	case *types.Array:
 		s.emit(Set{Var: base, Val: s.designator(st.In)})
@@ -1394,8 +1404,13 @@ func (s *fnState) forIn(st *ast.ForInStmt) {
 		skip = func() Expr { return Un{Op: EqzI, X: s.bitTest(Get{Var: base}, Get{Var: idx})} }
 	default: // String oder Char
 		s.emit(Set{Var: base, Val: s.strAddr(st.In)})
-		s.emit(Set{Var: idx, Val: IntConst{V: 1}})
-		s.emit(Set{Var: end, Val: Load{Addr: Get{Var: base}, Mem: MemU8}})
+		if wideIdx {
+			s.emit(Set{Var: idx, Val: Int64Const{V: 1}})
+			s.emit(Set{Var: end, Val: Un{Op: ExtU64, X: Load{Addr: Get{Var: base}, Mem: MemU8}}})
+		} else {
+			s.emit(Set{Var: idx, Val: IntConst{V: 1}})
+			s.emit(Set{Var: end, Val: Load{Addr: Get{Var: base}, Mem: MemU8}})
+		}
 		elemT = types.Char
 		elemAddr = func() Expr {
 			off := Expr(Get{Var: idx})
@@ -1404,20 +1419,27 @@ func (s *fnState) forIn(st *ast.ForInStmt) {
 			}
 			return s.l.addrAdd(Get{Var: base}, off)
 		}
-		decode = types.Is(v.Type, types.WideChar)
 	}
 	head, body, next, exit := s.fn.NewBlock(), s.fn.NewBlock(), s.fn.NewBlock(), s.fn.NewBlock()
 	s.jump(head)
 	s.cur = head
 	s.at = at
 	s.mark() // das Element wird vor dem Rumpf geladen (Etappe 33)
-	s.branch(Bin{Op: LeI, X: Get{Var: idx}, Y: Get{Var: end}}, body, exit)
+	if wideIdx {
+		s.branch(Bin{Op: LeL, X: Get{Var: idx}, Y: Get{Var: end}}, body, exit)
+	} else {
+		s.branch(Bin{Op: LeI, X: Get{Var: idx}, Y: Get{Var: end}}, body, exit)
+	}
 	s.cur = body
 	if skip != nil {
 		take := s.fn.NewBlock()
 		s.branch(skip(), next, take)
 		s.cur = take
-		s.emit(Set{Var: v, Val: Get{Var: idx}})
+		var val Expr = Get{Var: idx}
+		if v.VT == I64 {
+			val = Un{Op: ExtS64, X: val}
+		}
+		s.emit(Set{Var: v, Val: val})
 	} else if decode {
 		w := s.rtlValue("UTF8Next", types.WideChar, Get{Var: base}, s.l.addrOf(s.addressed(idx)))
 		s.emit(Set{Var: v, Val: s.coerce(w, types.WideChar, v.Type)})
@@ -1595,9 +1617,13 @@ func (l *lowerer) externHost(p *types.Proc) *Host {
 		return h
 	}
 	mod := p.External.Module
-	if l.opts.Win32 {
+	if l.opts.Windows {
 		if mod == "wasi_snapshot_preview1" {
-			unsupported(p.Pos(), "WASI import under win32")
+			target := "win32"
+			if l.m.PtrSize == 8 {
+				target = "win64"
+			}
+			unsupported(p.Pos(), "WASI import under "+target)
 		}
 		if !strings.Contains(mod, ".") {
 			mod += ".dll"
