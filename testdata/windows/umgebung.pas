@@ -1,5 +1,5 @@
 program Umgebung;
-{ Nur win32 (Etappe 25): Strings an eine ...W-Funktion der Windows-API mit
+{ Nur Windows (Etappe 25): Strings an eine ...W-Funktion der Windows-API mit
   StringToWideChar und zurueck mit WideCharToString; GetEnv sieht die
   Variable. }
 uses Dos;

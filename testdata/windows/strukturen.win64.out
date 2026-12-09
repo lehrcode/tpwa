@@ -1,0 +1,23 @@
+TPoint: 8
+TRect: 16
+TMsg: 48
+  wParam: 16
+  lParam: 24
+  time: 32
+  pt: 36
+TWndClassW: 72
+  hInstance: 24
+  lpszClassName: 64
+TWndClassExW: 80
+  lpfnWndProc: 8
+  hInstance: 24
+  hIconSm: 72
+TCreateStructW: 80
+  cy: 32
+  style: 48
+  dwExStyle: 72
+TPaintStruct: 72
+  fErase: 8
+  rgbReserved: 36
+TLogFontW: 92
+INVALID_HANDLE_VALUE: TRUE TRUE

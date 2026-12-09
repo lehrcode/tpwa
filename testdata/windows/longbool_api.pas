@@ -1,5 +1,5 @@
 program LongBoolApi;
-{ Nur win32 (Etappe 29): BOOL = LongBool in der Unit Windows, ein Rückruf
+{ Nur Windows (Etappe 29): BOOL = LongBool in der Unit Windows, ein Rückruf
   mit LongBool-Ergebnis (EnumWindows) und ein Boolean-Ergebnis einer
   C-Funktion, von dem nur das unterste Byte zählt (abs aus msvcrt). }
 uses Windows;

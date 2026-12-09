@@ -1,5 +1,5 @@
 program Dpi;
-{ Nur win32: SetProcessDPIAware dynamisch über LoadLibraryW und
+{ Nur Windows: SetProcessDPIAware dynamisch über LoadLibraryW und
   GetProcAddress (erst ab Windows Vista vorhanden), DPI über GetDeviceCaps,
   Umrechnen mit MulDiv – wie in demos/notepad.pas. }
 uses Windows;

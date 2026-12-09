@@ -1,6 +1,6 @@
 { Etappe 30: Das Programm liest seine eigenen Ressourcen aus .res, ICON und
   MANIFEST. Unter wasip1 sind die Direktiven ohne Wirkung (Test in
-  win32_test.go). }
+  win32_test.go: TestResourcesWASI). }
 program Ressourcen;
 
 {$R ..\etappe30\test.res}
@@ -8,7 +8,7 @@ program Ressourcen;
 {$ICON ../etappe30/test.ico}
 {$MANIFEST ../etappe30/test}
 
-{$IFDEF WIN32}
+{$IFDEF MSWINDOWS}
 uses Windows, Strings;
 
 function LadeString(Id: UINT): string;

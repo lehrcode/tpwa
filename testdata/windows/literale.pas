@@ -1,5 +1,5 @@
 program Literale;
-{ Nur win32 (Etappe 27): PWideChar-Literale direkt an ...W-Funktionen,
+{ Nur Windows (Etappe 27): PWideChar-Literale direkt an ...W-Funktionen,
   LongWord-Flags ab $80000000 ohne Umweg. }
 uses Dos, WideStrUtils;
 

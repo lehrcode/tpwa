@@ -116,7 +116,7 @@ Parser-Golden-Tests: `compiler/internal/parser/testdata/*.pas` → `*.ast`, neu 
 Symbol-Golden-Tests der Typprüfung: `compiler/internal/check/testdata/*.pas` → `*.sym`, neu schreiben mit
 `go test ./compiler/internal/check -update`.
 
-## Pipeline (Stand Etappe 37)
+## Pipeline (Stand Etappe 38)
 
 `source` → `lexer` → `parser` (AST) → `check` (Typprüfung, `check.Info`) → `ir.Lower` (CFG; Rümpfe lazy über Arbeitsliste, nur erreichbare) → `analysis.Prune` (erreichbare Funktionen, Etappe 18) →
 `ir.PlacePos` (Stellennummern, mit `analysis.KeepsPos`; nicht bei `NoLines`; unter win32 mit `PosOptions.HardwarePC`: `Line.ID`/`Block.PosID` für die Tabelle der Code-Adressen, Etappe 34) → `ir.Simplify` (Kontrollfluss; nicht bei `NoOptimize`, Etappe 33) →
@@ -147,13 +147,13 @@ rotierte Schleifen `rotateLoops`, Werte im Block `cache.go`, `div`/`mod` durch K
 wie `stdcall`, Gleitkomma SSE2, Ergebnis in `eax`/`edx:eax`/`ST0`) → `obj.File` → `pe.Write` (PE32, `.data` als erster
 Abschnitt an `pe.FirstSectionVA`, daher `ir.Options.DataBase`; `ir.Options.Win32`: Importe aus DLLs, Single/Comp an der
 Grenze, `Func.Conv`/`FuncSig.Cdecl`/`Host.Cdecl`). Laufzeit unter `{$IFDEF WIN32}` über `kernel32.dll` (native Pfade,
-UTF-16 an der Grenze, GUI ohne Input/Output); Testprogramme nur für win32 unter `testdata/win32/`;
+UTF-16 an der Grenze, GUI ohne Input/Output); Testprogramme für beide Windows-Ziele unter `testdata/windows/` (Etappe 38; nur ein Ziel: Name auf `_win32`/`_win64`);
 `compiler.Result.Exe`. Ressourcen (Etappe 30): der Lexer merkt sich `{$R}`/`{$ICON}`/`{$MANIFEST}`
 (`lexer.Resource`), `compiler/resources.go` liest sie nur für win32 (Units, dann Programm; Fehler 914/915),
 `pe/res.go` zerlegt `.res`/`.ico`, `pe/rsrc.go` schreibt `.rsrc` als letzten Abschnitt; Tests mit `.err` unter
-`testdata/win32/` prüft `TestErrorsWin32`. Tests: `TestCompileWin32`, `TestProgramsWin32` (direkt unter Windows/WSL, sonst Wine; Ausnahmen in
+`testdata/windows/` prüfen `TestErrorsWin32`/`TestErrorsWin64`. Tests: `TestCompileWin32`, `TestProgramsWin32` (direkt unter Windows/WSL, sonst Wine; Ausnahmen in
 `win32Skip`).
-Ziel `win64` (Etappen 36–37): `compiler.TargetWin64` (`types.Layout64`, Symbole `MSWINDOWS`/`WIN64`/`CPU64`/`CPUX64`/`CPUX86_64`), `ir.Module` → `amd64.Generate` (Encoder `asm.go`; Codegenerator `gen.go`, `expr.go`, `instr.go` mit Wertestapel auf `rax`/`rcx`/`rdx`/`r8`–`r11` und `xmm0`–`xmm5` in `vstack.go`, Werte im Block `cache.go`, `div`/`mod` durch Konstanten auch mit 64 Bit `divconst.go`, Blatt-Hilfsroutinen `$memmove`/`$memset` `runtime.go`; Microsoft-x64-Aufrufe auch intern, Argumente direkt in `rcx`/`rdx`/`r8`/`r9`/`xmm0`–`xmm3`, `Copy`/`Fill` bis 64 Byte inline; Traps über `_ErrorTrap`, Stellen über `_RtPos` und die Tabelle der Code-Adressen wie `win32`; Unwind-Daten `.pdata`/`.xdata` `unwind.go`, gemeinsamer Puffer/Blockreihenfolge/Temp-Zähler in `compiler/internal/native` mit `x86`; ohne Registervariablen bis Etappe 40) → `obj.File` (`Abs64`/`RVA32`) → `pe.Write` (`Options.PE64`, PE32+ ab `pe.ImageBase64 = 0x140000000`, `FirstSectionVA64`, `.pdata`, 8-Byte-IAT/ILT); Tests in `win64_test.go` (`TestProgramsWin64` über alle `testdata` mit `win64Skip`, `name.win64.out` vor `name.out`), `compiler/etappe36_test.go`, `testdata/win64/` (mit `size.golden`).
+Ziel `win64` (Etappen 36–38; Windows-Schicht der Laufzeit, Rückrufe, Unit `Windows`, Ressourcen und Demos wie `win32` seit Etappe 38, Konsolenausgabe beider Windows-Ziele über `WriteConsoleW` in `rtl/windows/console.inc`): `compiler.TargetWin64` (`types.Layout64`, Symbole `MSWINDOWS`/`WIN64`/`CPU64`/`CPUX64`/`CPUX86_64`), `ir.Module` → `amd64.Generate` (Encoder `asm.go`; Codegenerator `gen.go`, `expr.go`, `instr.go` mit Wertestapel auf `rax`/`rcx`/`rdx`/`r8`–`r11` und `xmm0`–`xmm5` in `vstack.go`, Werte im Block `cache.go`, `div`/`mod` durch Konstanten auch mit 64 Bit `divconst.go`, Blatt-Hilfsroutinen `$memmove`/`$memset` `runtime.go`; Microsoft-x64-Aufrufe auch intern, Argumente direkt in `rcx`/`rdx`/`r8`/`r9`/`xmm0`–`xmm3`, `Copy`/`Fill` bis 64 Byte inline; Traps über `_ErrorTrap`, Stellen über `_RtPos` und die Tabelle der Code-Adressen wie `win32`; Unwind-Daten `.pdata`/`.xdata` `unwind.go`, gemeinsamer Puffer/Blockreihenfolge/Temp-Zähler in `compiler/internal/native` mit `x86`; ohne Registervariablen bis Etappe 40) → `obj.File` (`Abs64`/`RVA32`) → `pe.Write` (`Options.PE64`, PE32+ ab `pe.ImageBase64 = 0x140000000`, `FirstSectionVA64`, `.pdata`, 8-Byte-IAT/ILT); Tests in `win64_test.go` (`TestProgramsWin64` über alle `testdata` mit `win64Skip`, `name.win64.out` vor `name.out`), `compiler/etappe36_test.go`, `testdata/win64/` (mit `size.golden`).
 Die unterste Schicht von `rtl/system.pas` (Konsole, Eingabe, Uhr, Argumente, Warten: `SysWrite`, `SysRead`,
 `_Clock`, `SysArgs`, `_Sleep`) sowie Dateien und Verzeichnisse laufen über WASI-Aufrufe (unter win32 über die
 Windows-API, gleiche `Sys…`-Routinen); Eingabe und `Delay`

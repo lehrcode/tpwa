@@ -110,8 +110,9 @@ func (c *checker) varArg(a ast.Expr) TypeAndValue {
 }
 
 // typecast prüft T(x): Wertumwandlung zwischen Ordinaltypen, zwischen Zeigern
-// sowie zwischen Zeigern und 4-Byte-Ganzzahlen; sonst Variablenumwandlung bei
-// gleicher Größe.
+// sowie zwischen Zeigern und Ganzzahlen mit der Größe eines Zeigers (unter
+// win64 auch ganzzahlige Konstanten mit 4 Byte); sonst Variablenumwandlung
+// bei gleicher Größe.
 func (c *checker) typecast(e *ast.CallExpr, t types.Type) TypeAndValue {
 	c.argCount(e.Args, e.Rparen, 1, 1)
 	a := e.Args[0]
@@ -140,6 +141,10 @@ func (c *checker) typecast(e *ast.CallExpr, t types.Type) TypeAndValue {
 		return TypeAndValue{Mode: Value, Type: t}
 	case tPtr && xPtr,
 		tPtr && types.IsInteger(x.Type) && x.Type.Size() == c.layout.PtrSize,
+		// Konstanten mit 4 Byte auch bei 8-Byte-Zeigern wie Delphi
+		// (Etappe 38: Pointer($12345678) unter win64); erweitert wie die
+		// Umwandlung nach Int64
+		tPtr && types.IsInteger(x.Type) && x.Mode == Constant && x.Type.Size() == 4 && c.layout.PtrSize == 8,
 		xPtr && types.IsInteger(t) && (t.Size() == c.layout.PtrSize || types.Is64BitInt(t)):
 		return TypeAndValue{Mode: Value, Type: t}
 	case x.Mode == Variable && x.Type.Size() == t.Size():

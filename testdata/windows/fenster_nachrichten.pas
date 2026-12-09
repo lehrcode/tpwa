@@ -1,5 +1,5 @@
 program FensterNachrichten;
-{ Nur win32 (Etappe 28): Unit Windows ohne Bedienung – ein unsichtbares
+{ Nur Windows (Etappe 28): Unit Windows ohne Bedienung – ein unsichtbares
   Fenster, Nachrichten über SendMessageW, PostMessageW und einen Timer,
   abgeholt mit PeekMessageW und GetMessageW. Leere Klammern wie in Delphi. }
 uses Windows;

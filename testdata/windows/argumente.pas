@@ -1,5 +1,5 @@
 program Argumente;
-{ Nur win32 (Etappe 25): Argumente aus GetCommandLineW; ParamStr(0) ist
+{ Nur Windows (Etappe 25): Argumente aus GetCommandLineW; ParamStr(0) ist
   der volle Pfad der .exe. }
 var
   I: Integer;

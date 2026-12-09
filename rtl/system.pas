@@ -1169,7 +1169,7 @@ begin
   else
     OsHandle := Fd
 end;
-
+{$I windows/console.inc}
 var
   LastOut: Char;   { letztes Byte auf stdout/stderr (#10 am Anfang), fuer die Fehlermeldung }
 
@@ -1179,7 +1179,7 @@ var
 begin
   SysWrite := 0;
   N := 0;
-  if WriteFile(OsHandle(Fd), Buf, Len, Cardinal(@N), 0) = 0 then
+  if not ConWrite(Fd, Buf, Len, N) and (WriteFile(OsHandle(Fd), Buf, Len, Cardinal(@N), 0) = 0) then
     SysWrite := 29   { EIO }
   else
   begin

@@ -198,7 +198,7 @@ compiler/           Öffentliche API: Compile, Check, Options, Result, Diagnosti
     obj/            Neutrales Objektmodell (Abschnitte, Symbole, Relocations, Importe)
     pe/             PE32-Writer samt Ressourcen (.res/.ico/Manifest → .rsrc)
 internal/           Hilfspakete für CLI/Server (`compilereq`) und Tests (`wasmtest`)
-rtl/                Laufzeit in Pascal: system.pas, crt.pas, dos.pas, strings.pas, widestrutils.pas, win32/windows.pas; rtl.go exportiert rtl.FS (go:embed)
+rtl/                Laufzeit in Pascal: system.pas, crt.pas, dos.pas, strings.pas, widestrutils.pas, windows/windows.pas; rtl.go exportiert rtl.FS (go:embed)
 runner/             Öffentliche API: Run, Load, Library, Options; wazero-Host, Dateisystem
 demos/              Beispielprogramme für win32 (fenster.pas, notepad.pas, tpwa.ico, tpwa.manifest)
 docs/               Referenz und Archiv (units.md, objekte.md, bibliotheken.md, abweichungen.md, etappen.md)
@@ -343,7 +343,7 @@ festgelegt wurde, gilt weiter, soweit die Abschnitte oben oder
 | 35 | `QWord`, `Integer`/`Cardinal` plattformabhängig statt `USize`, `MSWINDOWS` | 0.11.0 |
 | 36 | Ziel `win64`: Gerüst, Laufzeit für 64 Bit, Encoder, PE32+ – erstes `.exe` | 0.12.0 |
 | 37 | Ziel `win64`: vollständiger Codegenerator mit Optimierungen | 0.12.0 |
-| 38 | Ziel `win64`: Windows-Schicht der Laufzeit, DLLs, Rückrufe, Unit `Windows` | geplant |
+| 38 | Ziel `win64`: Windows-Schicht der Laufzeit, DLLs, Rückrufe, Unit `Windows` | 0.12.0 |
 | 39 | Ziel `win64`: Laufzeitfehler, Exit-Prozeduren, Werkzeuge | geplant |
 | 40 | Ziel `win64`: Registervariablen und weitere Geschwindigkeitsoptimierungen | geplant |
 
@@ -495,7 +495,7 @@ ir.Module ──┼─► x86   (32 Bit) ──► obj.File ──► pe (PE32) 
 | 35 | `QWord`, `Integer`/`Cardinal` plattformabhängig statt `USize`, Symbol `MSWINDOWS` – auf den bestehenden Zielen `wasip1` und `win32` (erledigt, [docs/etappen.md](docs/etappen.md)) |
 | 36 | `win64`: Gerüst – Ziel, Symbole, Laufzeit für 64 Bit, Encoder, PE32+ mit `.pdata`, erstes `.exe` (erledigt, [docs/etappen.md](docs/etappen.md)) |
 | 37 | `win64`: vollständiger Codegenerator mit den Optimierungen aus den Etappen 33 und 34 (erledigt, [docs/etappen.md](docs/etappen.md)) |
-| 38 | `win64`: Windows-Schicht der Laufzeit, DLLs, Rückrufe, Unit `Windows`, Ressourcen, Demos |
+| 38 | `win64`: Windows-Schicht der Laufzeit, DLLs, Rückrufe, Unit `Windows`, Ressourcen, Demos (erledigt, [docs/etappen.md](docs/etappen.md)) |
 | 39 | `win64`: Laufzeitfehler (Vectored Exception Handler, Unwind-Daten), Exit-Prozeduren, Werkzeuge |
 | 40 | `win64`: Registervariablen und weitere Geschwindigkeitsoptimierungen |
 
@@ -561,40 +561,6 @@ ir.Module ──┼─► x86   (32 Bit) ──► obj.File ──► pe (PE32) 
 - **Bibliotheken** (`library`) bleiben nur `wasip1` (Error 902 unter
   `win64` wie unter `win32`). Ziel `linux-amd64` (ELF) wäre später mit
   demselben `amd64`-Codegenerator möglich, ist aber nicht geplant.
-
-#### Etappe 38: `win64` – Windows-Schicht der Laufzeit, DLLs, Rückrufe, Unit `Windows`
-
-**Ziel:** alles, was Etappe 25 für `win32` gebracht hat, unter `win64`.
-
-- Dateien, Verzeichnisse, Uhr, Argumente, Umgebung, Konsole (VT und UTF-8
-  wie `win32`; unter Windows 7 gibt es kein VT, die Sequenzen erscheinen
-  roh wie bei `win32` auf alten Systemen). **Prüfen:** Die Konsole von
-  Windows 7 meldet bei Codepage 65001 nach `WriteFile` die Zahl der
-  Zeichen statt der Bytes; die Ausgabe darf daraus keine Wiederholung
-  machen (Ausgabe in Konsolen besser über `WriteConsoleW` nach
-  UTF-16-Umwandlung, falls `GetConsoleMode` gelingt; Entscheidung in der
-  Etappe, gilt dann auch für `win32`).
-- Heap über `VirtualAlloc` mit der Vorgabe aus den Entscheidungen.
-- `external` aus beliebigen DLLs, Rückrufe (Fensterprozedur,
-  `EnumWindows`, `SetTimer`), `{$APPTYPE GUI}` mit `MessageBoxW`,
-  Ressourcen (`{$R}`, `{$ICON}`, `{$MANIFEST}`) in PE32+, `HInstance`.
-- Unit `Windows` für beide Ziele aus Etappe 35; was es nur unter 64 Bit
-  gibt oder anders heißt, über `{$IFDEF WIN64}`. Strukturen mit Zeigern
-  und Handles (`TMsg`, `TWndClassExW` …) richten sich über die Typen
-  selbst richtig aus; Test der Größen gegen die SDK-Werte (`TMsg` 48 Byte,
-  `TWndClassExW` 80 Byte unter `win64`).
-- Demos (`notepad`, `fenster`) laufen unter beiden Windows-Zielen aus
-  demselben Quelltext; nötige Anpassungen (z. B. `GetWindowLongPtrW`)
-  gehen auch unter `win32`.
-
-**Tests:** `testdata/win32` läuft auch als `win64` (Verzeichnis in
-`testdata/windows` umbenennen; Programme, die nur ein Ziel betreffen,
-mit Zielsymbol im Namen oder einer Liste); Rückrufe mit fünf und mehr
-Argumenten; GUI-Fehlermeldung; Ressourcen im PE32+.
-
-**Fertig, wenn:** alle Windows-Tests unter `win64` dieselbe Ausgabe wie
-unter `win32` liefern und beide Demos als 64-Bit-Programme unter Windows
-10/11 und (von Hand) Windows 7 laufen.
 
 #### Etappe 39: `win64` – Laufzeitfehler, Exit-Prozeduren, Werkzeuge
 

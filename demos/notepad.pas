@@ -3,9 +3,11 @@ program Notepad;
 {$ICON tpwa}
 {$MANIFEST tpwa}
 { TPWA-Notepad: ein Text-Editor nach dem Vorbild des alten notepad.exe,
-  nur fuer das Ziel win32 (Etappen 25-28):
+  fuer die Ziele win32 und win64 aus demselben Quelltext (Etappen 25-28,
+  38):
 
     pascal build -o notepad.exe demos/notepad.pas
+    pascal build -target win64 -o notepad64.exe demos/notepad.pas
     notepad.exe [datei]
 
   Aufbau wie das alte Notepad: ein Fenster mit Menue und einem
@@ -187,7 +189,7 @@ begin
   MultiByteToWideChar(CP_UTF8, 0, PChar(Buf), Size, PWideChar(WBuf), Need);
   PWideChar(WBuf)[Need] := WideChar(0);
   FreeMem(Buf, Size + 1);
-  SendMessageW(EditWnd, WM_SETTEXT, 0, LongInt(WBuf));
+  SendMessageW(EditWnd, WM_SETTEXT, 0, LPARAM(WBuf));
   FreeMem(WBuf, (Need + 1) * 2);
   SendMessageW(EditWnd, EM_SETMODIFY, 0, 0);
   Modified := False;
@@ -206,7 +208,7 @@ begin
   WriteEditToFile := False;
   Len := SendMessageW(EditWnd, WM_GETTEXTLENGTH, 0, 0);
   GetMem(WBuf, (Len + 1) * 2);
-  SendMessageW(EditWnd, WM_GETTEXT, Len + 1, LongInt(WBuf));
+  SendMessageW(EditWnd, WM_GETTEXT, Len + 1, LPARAM(WBuf));
   PWideChar(WBuf)[Len] := WideChar(0);
   BNeed := LongWord(WideCharToMultiByte(CP_UTF8, 0, PWideChar(WBuf), Len, nil, 0, nil, nil));
   GetMem(Buf, BNeed + 1);

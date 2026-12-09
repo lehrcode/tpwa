@@ -1,5 +1,5 @@
 program RueckrufStelle;
-{ Nur win32 (Etappe 33): Nach SendMessageW (Rückruf in die
+{ Nur Windows (Etappe 33): Nach SendMessageW (Rückruf in die
   Fensterprozedur, die eigene Stellen vormerkt) gilt wieder die Stelle des
   Aufrufers: Ein Fehler in einer Laufzeitroutine derselben Anweisung
   meldet die Zeile im Hauptprogramm. }

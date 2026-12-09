@@ -1,5 +1,5 @@
 program RueckrufRegister;
-{ Nur win32 (Etappe 34): Rückruf über EnumWindows in einer Schleife mit
+{ Nur Windows (Etappe 34): Rückruf über EnumWindows in einer Schleife mit
   Registervariablen. Der Rückruf benutzt selbst Registervariablen (ebx,
   esi, edi) und muss sie für Windows erhalten; die Zähler des
   Hauptprogramms überstehen den Rückruf. }

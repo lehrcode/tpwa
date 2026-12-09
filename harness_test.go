@@ -80,23 +80,38 @@ type harness struct {
 	dir     string // dieselbe Wurzel als Hostpfad, für -update
 	compile compileFunc
 	update  bool
-	win32   bool // auch die Programme unter win32/ (nur für das Ziel win32)
-	win64   bool // auch die Programme unter win64/ (nur für das Ziel win64)
+	target  compiler.Target // Ziel, für das die Programme ausgewählt werden
 }
 
-// cases liefert alle *.pas, zu denen es eine *.out oder *.err gibt.
-// Units und Include-Dateien haben keine und werden so übersprungen.
+// forTarget meldet, ob das Testprogramm p (Pfad unter testdata/) für das
+// Ziel t gedacht ist: windows/ für beide Windows-Ziele (Etappe 38), win64/
+// nur für win64, Namen auf _win32 bzw. _win64 nur für dieses Ziel.
+func forTarget(p string, t compiler.Target) bool {
+	win := t == compiler.TargetWin32 || t == compiler.TargetWin64
+	base := strings.TrimSuffix(p, ".pas")
+	switch {
+	case strings.HasPrefix(p, "windows/") && !win:
+		return false
+	case strings.HasPrefix(p, "win64/") && t != compiler.TargetWin64:
+		return false
+	case strings.HasSuffix(base, "_win32") && t != compiler.TargetWin32:
+		return false
+	case strings.HasSuffix(base, "_win64") && t != compiler.TargetWin64:
+		return false
+	}
+	return true
+}
+
+// cases liefert alle *.pas für h.target, zu denen es eine *.out oder *.err
+// gibt. Units und Include-Dateien haben keine und werden so übersprungen.
 func (h harness) cases() ([]string, error) {
 	var cases []string
 	err := fs.WalkDir(h.fsys, ".", func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || path.Ext(p) != ".pas" {
 			return err
 		}
-		if strings.HasPrefix(p, "win32/") && !h.win32 {
-			return nil // nur unter win32 lauffähig
-		}
-		if strings.HasPrefix(p, "win64/") && !h.win64 {
-			return nil // nur unter win64 lauffähig
+		if !forTarget(p, h.target) {
+			return nil
 		}
 		base := strings.TrimSuffix(p, ".pas")
 		if exists(h.fsys, base+".out") || exists(h.fsys, base+".err") {

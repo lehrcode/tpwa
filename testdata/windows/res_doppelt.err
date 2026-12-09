@@ -1,0 +1,1 @@
+windows/res_doppelt.pas(4,1): Error 915: Duplicate resource (RT_RCDATA 300 from ../etappe30/doppelt.res, already from ../etappe30/test.res at windows/res_doppelt.pas(3,1))

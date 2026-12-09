@@ -43,9 +43,12 @@ und erwartet dieselbe `*.out` (mit `name.in` auf stdin); ohne beides wird er
 übersprungen. Ausgenommen sind Programme mit `.args`/`.env` oder einem
 Laufzeitfehler in der `*.out` und die Liste `win32Skip` (mit Grund).
 `TestCompileWin32` übersetzt dieselben Programme nur, auch ohne Windows.
-Programme unter `win32/` laufen nur unter `win32` (DLL-Aufrufe, Pfade,
-GUI) und fehlen in `TestPrograms`; ihre `*.out` stammt von einem Lauf unter
-Windows und ist von Hand geprüft.
+Programme unter `windows/` laufen unter `win32` und `win64` (DLL-Aufrufe,
+Pfade, GUI, Rückrufe, Konsole, Ressourcen; bis Etappe 37 `win32/`) und
+fehlen in `TestPrograms`; ihre `*.out` stammt von einem Lauf unter Windows
+und ist von Hand geprüft. Programme, deren Name auf `_win32` bzw. `_win64`
+endet, laufen nur unter diesem Ziel (überall in `testdata/`), die unter
+`win64/` nur unter `win64` (Auswahl in `forTarget`, `harness_test.go`).
 `TestProgramsWin64` und `TestProgramsWin64NoOpt` (`win64_test.go`, Etappe 37)
 übersetzen alle Programme mit `*.out` für `win64` (dazu die unter `win64/`)
 und starten sie direkt (Windows, WSL) oder mit Wine64, sonst werden sie
@@ -59,10 +62,11 @@ auch ohne Windows.
 Mit dem Registry-Wert `AllocationPreference` = `0x100000` (Speicher von
 oben, unter `HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management`)
 lassen sich Adressen über 2 GB erzwingen, etwa für `etappe32/gross` und
-`win32/heapreserve`, unter `win64` auch Heap-Adressen über 4 GB
+`windows/heapreserve_win32`, unter `win64` auch Heap-Adressen über 4 GB
 (`win64/adressen`; Code und Daten liegen dort immer darüber). `name.args` geht dort als Kommandozeile
-an die `.exe`. Eine `*.err` unter `win32/` prüft `TestErrorsWin32` mit dem
-Ziel `win32` (Fehler in Ressourcen, Etappe 30; `-update` schreibt sie neu).
+an die `.exe`. Eine `*.err` unter `windows/` prüfen `TestErrorsWin32` und
+`TestErrorsWin64` mit dem jeweiligen Ziel (Fehler in Ressourcen, Etappe 30;
+`-update` schreibt sie neu), `TestErrorsWin64` auch die unter `win64/`.
 
 Fuzzing: `FuzzCompile` (in `compiler/fuzz_test.go`) nimmt alle Programme
 unter `testdata/` als Startkorpus und übersetzt veränderte Quelltexte mit den

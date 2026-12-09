@@ -1,7 +1,7 @@
 { Unit Windows von TPWA (PLAN.md, Etappe 28): die wichtigsten Deklarationen
   der Windows-API fuer Fenster und Nachrichten (user32.dll), dazu Schriften
   (gdi32.dll), Dateien und die Umwandlung UTF-8 <-> UTF-16 (kernel32.dll).
-  Nur beim Ziel win32 vorhanden. Feldnamen wie in Delphi; nur die
+  Nur bei den Zielen win32 und win64 (Etappe 38) vorhanden. Feldnamen wie in Delphi; nur die
   ...W-Funktionen (Strings als PWideChar, UTF-16). BOOL ist LongBool
   (Etappe 29; jeder Wert ungleich 0 ist True), GetMessageW liefert aber
   LongInt (-1 = Fehler). Typen an der Grenze (Etappe 35) mit den Namen des
@@ -433,7 +433,7 @@ const
   OPEN_ALWAYS = 4;
   TRUNCATE_EXISTING = 5;
   FILE_ATTRIBUTE_NORMAL = $00000080;
-  INVALID_HANDLE_VALUE = $FFFFFFFF;
+  INVALID_HANDLE_VALUE = THandle(-1);   { zeigergross: $FFFFFFFF bzw. $FFFFFFFFFFFFFFFF }
 
   { GetDeviceCaps }
   HORZRES = 8;

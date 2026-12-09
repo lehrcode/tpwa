@@ -1,6 +1,6 @@
 program GuiFehler;
 {$APPTYPE GUI}
-{ Nur win32 (Etappe 26): Laufzeitfehler im GUI-Programm. Die Meldung kaeme
+{ Nur Windows (Etappe 26): Laufzeitfehler im GUI-Programm. Die Meldung kaeme
   in einer MessageBoxW; die Harness unterdrueckt sie mit TPWA_NOMSGBOX=1,
   geprueft wird der Exit-Code. }
 var

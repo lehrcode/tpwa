@@ -9,7 +9,7 @@ import (
 )
 
 // etappe30: Ressourcen in der .exe (PLAN.md, Etappe 30). Die Programme unter
-// testdata/win32/ prüfen das Lesen der Ressourcen und die Fehler.
+// testdata/windows/ prüfen das Lesen der Ressourcen und die Fehler.
 
 // Die Demos bringen Symbol und Manifest mit.
 func TestDemoResources(t *testing.T) {

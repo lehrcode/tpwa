@@ -1,0 +1,1 @@
+windows/manifest_kaputt.pas(3,1): Error 914: Invalid resource file (../etappe30/kaputt.manifest: manifest is not well-formed XML: XML syntax error on line 4: element <trustInfo> closed by </assembly>)

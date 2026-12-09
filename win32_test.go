@@ -37,7 +37,7 @@ var win32Skip = map[string]string{
 	"etappe20/zielsymbol":    "Zielsymbol WASIP1",
 }
 
-const pfade = "Pfade unter win32 nativ statt im virtuellen Wurzelverzeichnis (Tests in win32/)"
+const pfade = "Pfade unter win32 nativ statt im virtuellen Wurzelverzeichnis (Tests in windows/)"
 
 // TestProgramsWin32 übersetzt die Testprogramme unter testdata/ (alle mit
 // einer *.out) für das Ziel win32, startet die .exe und vergleicht Ausgabe
@@ -53,7 +53,7 @@ func TestProgramsWin32NoOpt(t *testing.T) { testProgramsWin32(t, true) }
 func testProgramsWin32(t *testing.T, noOpt bool) {
 	run := exeRunner(t)
 	fsys := os.DirFS("testdata")
-	cases, err := harness{fsys: fsys, win32: true}.cases()
+	cases, err := harness{fsys: fsys, target: compiler.TargetWin32}.cases()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +100,7 @@ func testProgramsWin32(t *testing.T, noOpt bool) {
 // ohne Windows oder Wine: Der Codegenerator kann jedes davon.
 func TestCompileWin32(t *testing.T) {
 	fsys := os.DirFS("testdata")
-	cases, err := harness{fsys: fsys, win32: true}.cases()
+	cases, err := harness{fsys: fsys, target: compiler.TargetWin32}.cases()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,15 +115,21 @@ func TestCompileWin32(t *testing.T) {
 	}
 }
 
-// TestErrorsWin32 prüft die Compilerfehler der Programme unter win32/ mit
+// TestErrorsWin32 prüft die Compilerfehler der Programme unter windows/ mit
 // einer *.err für das Ziel win32 (Etappe 30: Ressourcen); -update schreibt
 // sie neu.
-func TestErrorsWin32(t *testing.T) {
-	win32 := func(ctx context.Context, f string, o compiler.Options) (*compiler.Result, error) {
-		o.Target = compiler.TargetWin32
+func TestErrorsWin32(t *testing.T) { testErrorsWindows(t, compiler.TargetWin32) }
+
+// TestErrorsWin64 ist TestErrorsWin32 für das Ziel win64, dazu die
+// Programme unter win64/ mit einer *.err (Etappe 38).
+func TestErrorsWin64(t *testing.T) { testErrorsWindows(t, compiler.TargetWin64) }
+
+func testErrorsWindows(t *testing.T, target compiler.Target) {
+	compile := func(ctx context.Context, f string, o compiler.Options) (*compiler.Result, error) {
+		o.Target = target
 		return compiler.Compile(ctx, f, o)
 	}
-	h := harness{fsys: os.DirFS("testdata"), dir: "testdata", compile: win32, update: *update, win32: true}
+	h := harness{fsys: os.DirFS("testdata"), dir: "testdata", compile: compile, update: *update, target: target}
 	cases, err := h.cases()
 	if err != nil {
 		t.Fatal(err)
@@ -131,7 +137,7 @@ func TestErrorsWin32(t *testing.T) {
 	n := 0
 	for _, c := range cases {
 		base := strings.TrimSuffix(c, ".pas")
-		if !strings.HasPrefix(c, "win32/") || !exists(h.fsys, base+".err") {
+		if !(strings.HasPrefix(c, "windows/") || strings.HasPrefix(c, "win64/")) || !exists(h.fsys, base+".err") {
 			continue
 		}
 		n++
@@ -142,7 +148,7 @@ func TestErrorsWin32(t *testing.T) {
 		})
 	}
 	if n == 0 {
-		t.Fatal("keine Fehlertests unter win32/")
+		t.Fatal("keine Fehlertests unter windows/")
 	}
 }
 
@@ -150,7 +156,7 @@ func TestErrorsWin32(t *testing.T) {
 // Direktiven sind dort ohne Wirkung (Etappe 30).
 func TestResourcesWASI(t *testing.T) {
 	h := harness{fsys: os.DirFS("testdata"), compile: compiler.Compile}
-	got, kind, err := h.result(t.Context(), "win32/ressourcen.pas", "")
+	got, kind, err := h.result(t.Context(), "windows/ressourcen.pas", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -282,7 +288,7 @@ func TestWin32ExeFromWasmCompiler(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, p := range []string{"etappe24/register", "etappe22/figuren", "etappe5/stapel202", "win32/dllaufruf", "etappe15/findfirst", "win32/ressourcen"} {
+	for _, p := range []string{"etappe24/register", "etappe22/figuren", "etappe5/stapel202", "windows/dllaufruf", "etappe15/findfirst", "windows/ressourcen"} {
 		var stderr bytes.Buffer
 		cfg := wazero.NewModuleConfig().WithStderr(&stderr).
 			WithArgs("pascal", "build", "-target", "win32", "-o", "/out/p.exe", "/src/"+p+".pas").

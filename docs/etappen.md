@@ -4717,7 +4717,72 @@ Laufzeitfehler mit Stelle stimmen schon.
   Division durch Konstanten nach (64 Bit gegen `bits.Mul64`).
   `TestWin64SubsetErrors` (Error 902 „ab Etappe 37“) entfällt.
 
-**Offen für Etappe 38/39:** Ausnahmen der CPU (Vectored Exception
+**Offen für Etappe 38/39 (Stand Etappe 37):** Ausnahmen der CPU (Vectored Exception
 Handler, `SetThreadStackGuarantee`) und die Prüfung der Fehlerstellen
 (`TestPCTable` für `win64`); `demos/notepad.pas` übersetzt unter `win64`
 noch nicht (Error 61 bei einer Typumwandlung, Unit `Windows`).
+
+### Etappe 38: `win64` – Windows-Schicht der Laufzeit, DLLs, Rückrufe, Unit `Windows` ✅
+
+**Erledigt (Dec 9, 2026).** Alle Windows-Tests laufen unter `win32` und
+`win64` mit derselben Ausgabe (bis auf die Breite zeigergroßer Typen in
+`name.win64.out`); beide Demos laufen als 32- und 64-Bit-Programme aus
+demselben Quelltext. Die Windows-Schicht der Laufzeit (Dateien,
+Verzeichnisse, Uhr, Argumente, Umgebung, Heap über `VirtualAlloc`), DLLs,
+Rückrufe, GUI-Programme und Ressourcen in PE32+ brauchten unter `win64`
+keine Änderung mehr: Das hatten die Etappen 35–37 schon geleistet.
+
+- **Konsolenausgabe über `WriteConsoleW`** (Entscheidung dieser Etappe,
+  gilt für `win32` und `win64`): `SysWrite` prüft für Handle 1 und 2 mit
+  `GetConsoleMode`, ob es eine Konsole ist (je Aufruf, damit ein
+  `SetStdHandle` wirkt), wandelt dann UTF-8 in Stücken bis 1020 Byte mit
+  `MultiByteToWideChar` nach UTF-16 und schreibt mit `WriteConsoleW`;
+  Dateien und Pipes gehen weiter über `WriteFile`. Eine am Ende
+  unvollständige UTF-8-Folge wartet je Handle in `ConPend` auf den
+  nächsten Aufruf und zählt schon als geschrieben. Damit hängt die
+  Ausgabe nicht mehr von der Codepage ab, und die Konsole von Windows 7
+  (die nach `WriteFile` bei Codepage 65001 Zeichen statt Bytes meldet)
+  kann keine Wiederholung mehr auslösen. Code in `rtl/windows/console.inc`,
+  per `{$I}` auf einer vorher leeren Zeile von `system.pas` (Zeilen
+  unverändert). Jedes Programm mit Konsolenausgabe wird dadurch rund 1 KB
+  größer (`size.golden` beider Ziele neu geschrieben).
+- **Unit `Windows`:** `INVALID_HANDLE_VALUE` ist `THandle(-1)` statt
+  `$FFFFFFFF` (als `LongInt` −1; der Vergleich mit einem 64-Bit-Handle
+  war unter `win64` immer falsch). Die Strukturen stimmen mit dem SDK
+  überein (Größen und Versätze getestet); `{$IFDEF WIN64}` war über
+  `GetWindowLongPtrW`/`SetWindowLongPtrW` aus Etappe 35 hinaus nicht
+  nötig.
+- **Typprüfung:** Unter `win64` lässt sich eine ganzzahlige Konstante mit
+  4 Byte in einen Zeiger umwandeln (`Pointer($12345678)`, wie Delphi;
+  erweitert wie nach `Int64`), Variablen nicht (Error 61 bleibt).
+- **Demos:** `notepad` mit `LPARAM(WBuf)` statt `LongInt(WBuf)` (der
+  Fehler 61 aus Etappe 37), Kopfkommentare beider Demos mit dem Aufruf für
+  `win64`. Geprüft per Fensterabfrage (`FindWindowW`, `WM_GETTEXT` über
+  Prozessgrenzen, `WM_COMMAND` „Speichern“): Fenster, Titel, Laden einer
+  UTF-8-Datei, Speichern mit CRLF, `WM_CLOSE` unter `win32` und `win64`
+  (Windows 11 über WSL). Windows 7 nur von Hand.
+- **Tests:** `testdata/win32` heißt jetzt `testdata/windows` und läuft
+  unter beiden Windows-Zielen; die Harness wählt Programme über
+  `forTarget` (`windows/` für beide Windows-Ziele, `win64/` nur `win64`,
+  Namen auf `_win32`/`_win64` nur für dieses Ziel; Feld `harness.target`
+  statt `win32`/`win64`). Umbenannt: `heapreserve` → `heapreserve_win32`,
+  `fehler_library` → `fehler_library_win32` (dazu `_win64` mit „library
+  under win64“); `ressourcen` fragt `MSWINDOWS` statt `WIN32` ab; Pfade in
+  den `.err` auf `windows/`. `qword_win.win64.out` (Größen 8, `High` von
+  `Cardinal`/`Low(Integer)`). Neu: `windows/konsole` (eigener
+  Bildschirmpuffer per `CreateConsoleScreenBuffer` und `SetStdHandle`,
+  Codepage 850, eine UTF-8-Folge über zwei `Write` verteilt, über 1020
+  Byte am Stück, Rücklesen mit `ReadConsoleOutputCharacterW`; mit der
+  alten Laufzeit kommen die Umlaute falsch an), `windows/strukturen`
+  (Größen und Versätze gegen die SDK-Werte, `INVALID_HANDLE_VALUE`),
+  `windows/rueckruf_neun` (`CopyFileExW` ruft eine Routine mit neun
+  Argumenten, vier davon `Int64`, unter `win64` ab dem fünften über den
+  Stapel), `windows/heapreserve_win64` (Reserve von 16 GB),
+  `win64/zeiger_longint.err` (Error 61). `TestErrorsWin64` (auch für
+  `win64/`), `TestCodeSizeWin64` jetzt mit `demos/notepad.pas`.
+
+**Offen für Etappe 39:** Ausnahmen der CPU (Vectored Exception Handler,
+`SetThreadStackGuarantee`) und die Prüfung der Fehlerstellen
+(`TestPCTable` für `win64`). `win64Skip` enthält dieselben Gründe wie
+`win32Skip`, die nicht am Codegenerator hängen (Pfade, `ParamStr(0)`,
+Umgebung, Test-Importe des Hosts, Zielsymbol); sie bleiben.

@@ -1,0 +1,1 @@
+windows/icon_doppelt.pas(4,1): Error 915: Duplicate resource (RT_GROUP_ICON MAINICON from ../etappe30/test.ico, already from ../etappe30/test.ico at windows/iconunit.pas(3,1))

@@ -2,7 +2,9 @@
 
 Diese Referenz listet alles, was ein Programm aus den mitgelieferten Units
 benutzen kann: Typen, Konstanten, Variablen, Prozeduren und Funktionen. Es
-gibt sechs Units, davon eine nur beim Ziel `win32`:
+gibt sechs Units, davon eine nur bei den Windows-Zielen `win32` und `win64`.
+Was hier „unter `win32`“ steht, gilt seit Etappe 38 ebenso für `win64`,
+wenn nicht ausdrücklich anders vermerkt:
 
 | Unit | Einbinden | Inhalt |
 | --- | --- | --- |
@@ -11,7 +13,7 @@ gibt sechs Units, davon eine nur beim Ziel `win32`:
 | [Dos](#dos) | `uses Dos;` | Datum und Uhrzeit, Dateiattribute, Suche, Pfade, Umgebung |
 | [Strings](#strings) | `uses Strings;` | Routinen für nullterminierte Strings (`PChar`) wie in TP 7 |
 | [WideStrUtils](#widestrutils) | `uses WideStrUtils;` | dasselbe für `PWideChar` (UTF-16), Namen mit `W` wie in Delphi |
-| [Windows](#windows) | `uses Windows;` (nur `win32`) | Windows-API für Fenster und Nachrichten, Menüs, Schriften, Dateien |
+| [Windows](#windows) | `uses Windows;` (nur `win32`/`win64`) | Windows-API für Fenster und Nachrichten, Menüs, Schriften, Dateien |
 
 Eigene Units sucht der Compiler im Verzeichnis des Programms und in den
 `-I`-Pfaden; eine eigene `crt.pas` dort verdeckt die eingebaute Unit.
@@ -284,7 +286,7 @@ end.
 | `ExitCode` | `Integer` | Exit-Code des Programms; setzt `Halt(n)` bzw. ein Laufzeitfehler (die Fehlernummer). Eine Exit-Prozedur darf ihn ändern; im Hauptprogramm gesetzt zählt er nicht, weil das Programmende wie `Halt(0)` wirkt |
 | `ExitProc` | `Pointer` | Kette der Exit-Prozeduren (siehe Programmablauf), anfangs `nil` |
 | `ErrorAddr` | `Pointer` | In einer Exit-Prozedur: nach einem Laufzeitfehler nicht `nil` (**Abweichung:** die Zeilennummer statt einer Adresse), sonst `nil`. Auf `nil` gesetzt, unterbleibt die Meldung „Runtime error …“ |
-| `HInstance` | `Cardinal` | Nur `win32` (wie Delphi, Etappe 30): Handle des Programms (`GetModuleHandleW(nil)`), etwa für `LoadIconW(HInstance, 'MAINICON')` und die anderen Ressourcen-Routinen der Unit `Windows` |
+| `HInstance` | `Cardinal` | Nur `win32`/`win64` (wie Delphi, Etappe 30): Handle des Programms (`GetModuleHandleW(nil)`), etwa für `LoadIconW(HInstance, 'MAINICON')` und die anderen Ressourcen-Routinen der Unit `Windows` |
 
 ### Ein- und Ausgabe mit Text
 
@@ -695,13 +697,13 @@ begin
 end;
 ```
 
-**GUI-Programme** (`{$APPTYPE GUI}`, nur `win32`) haben wie in Delphi kein
+**GUI-Programme** (`{$APPTYPE GUI}`, nur `win32`/`win64`) haben wie in Delphi kein
 `Input` und `Output`: `Read` ergibt E/A-Fehler 104, `Write` 105; Dateien
 gehen normal.
 
 ### Ressourcen
 
-Programme für `win32` können Ressourcen in die `.exe` mitnehmen (Etappe 30).
+Programme für `win32` und `win64` können Ressourcen in die `.exe` mitnehmen (Etappe 30, 38).
 Unter `wasip1` werden die Direktiven angenommen und übergangen (die Dateien
 werden nicht einmal gesucht), damit derselbe Quelltext für beide Ziele
 übersetzt.
@@ -978,7 +980,7 @@ nur für ASCII.
 
 ## Windows
 
-`uses Windows;` – nur beim Ziel `win32` (Etappe 28); unter `wasip1` gibt es
+`uses Windows;` – nur bei den Zielen `win32` und `win64` (Etappen 28, 38); unter `wasip1` gibt es
 die Unit nicht (`Error 15: File not found (Windows.pas)`). Eine eigene
 `windows.pas` im Programmverzeichnis oder in einem `-I`-Pfad verdeckt sie.
 Die Unit deklariert die wichtigsten Teile der Windows-API mit `stdcall`;
@@ -992,7 +994,7 @@ Namen ohne Suffix, keine `…A`), `BOOL = LongBool` (seit Etappe 29, also
 
 | Bereich | Inhalt |
 | --- | --- |
-| Typen | `DWORD`, `UINT` = `LongWord`; zeigergroß (Etappe 35, Namen des Windows-SDK): `UINT_PTR`, `ULONG_PTR`, `SIZE_T` = `Cardinal`, `INT_PTR`, `LONG_PTR` = `Integer`; `WPARAM`, `THandle`, `HWND`, `HINST`, `HMODULE`, `HICON`, `HCURSOR`, `HBRUSH`, `HMENU`, `HDC`, `HFONT`, `HGDIOBJ`, `HRSRC`, `HGLOBAL` = `UINT_PTR`; `LPARAM`, `LRESULT` = `LONG_PTR`; `BOOL` = `LongBool`; `ATOM` = `Word`; `TPoint`, `TRect`, `TMsg`, `TWndClassW`, `TWndClassExW`, `TCreateStructW`, `TPaintStruct`, `TLogFontW` (mit `P…`-Zeigertypen); `TWndProc`, `TTimerProc` (`stdcall`) |
+| Typen | `DWORD`, `UINT` = `LongWord`; zeigergroß (Etappe 35, Namen des Windows-SDK): `UINT_PTR`, `ULONG_PTR`, `SIZE_T` = `Cardinal`, `INT_PTR`, `LONG_PTR` = `Integer`; `WPARAM`, `THandle`, `HWND`, `HINST`, `HMODULE`, `HICON`, `HCURSOR`, `HBRUSH`, `HMENU`, `HDC`, `HFONT`, `HGDIOBJ`, `HRSRC`, `HGLOBAL` = `UINT_PTR`; `LPARAM`, `LRESULT` = `LONG_PTR`; `BOOL` = `LongBool`; `ATOM` = `Word`; `TPoint`, `TRect`, `TMsg`, `TWndClassW`, `TWndClassExW`, `TCreateStructW`, `TPaintStruct`, `TLogFontW` (mit `P…`-Zeigertypen; Größen und Ausrichtung wie im SDK, unter `win64` z. B. `TMsg` 48 und `TWndClassExW` 80 Byte); `TWndProc`, `TTimerProc` (`stdcall`) |
 | Fenster | `RegisterClassW`, `RegisterClassExW`, `UnregisterClassW`, `CreateWindowExW`, `DestroyWindow`, `IsWindow`, `IsWindowVisible`, `EnumWindows` (Rückruf `TEnumWindowsProc`), `ShowWindow`, `UpdateWindow`, `MoveWindow`, `SetWindowPos`, `GetClientRect`, `GetWindowRect`, `InvalidateRect`, `SetWindowTextW`, `GetWindowTextW`, `GetWindowTextLengthW`, `EnableWindow`, `SetFocus`, `GetDlgItem`, `GetWindowLongW`, `SetWindowLongW`, `GetWindowLongPtrW`, `SetWindowLongPtrW` (zeigergroß; unter `win32` dieselben Einsprungpunkte wie ohne `Ptr`) |
 | Nachrichten | `GetMessageW`, `PeekMessageW`, `TranslateMessage`, `DispatchMessageW`, `PostMessageW`, `SendMessageW`, `PostQuitMessage`, `DefWindowProcW`, `SetTimer`, `KillTimer` |
 | Zeichnen bei `WM_PAINT` | `BeginPaint`, `EndPaint`, `DrawTextW`, `FillRect`, `GetSysColorBrush`; Gerätekontext `GetDC`, `ReleaseDC` |
@@ -1001,7 +1003,7 @@ Namen ohne Suffix, keine `…A`), `BOOL = LongBool` (seit Etappe 29, also
 | Schriften (`gdi32`) | `CreateFontW`, `CreateFontIndirectW`, `DeleteObject`, `GetObjectW`, `GetDeviceCaps` (z. B. `LOGPIXELSY` für die DPI) |
 | `kernel32` | `GetModuleHandleW`, `GetVersion`, `LoadLibraryW`, `FreeLibrary`, `GetProcAddress` (Funktionen dynamisch laden, die es nicht in jeder Windows-Version gibt), `MulDiv`, `CreateFileW`, `ReadFile`, `WriteFile`, `GetFileSize`, `CloseHandle`, `MultiByteToWideChar`, `WideCharToMultiByte` |
 | Hilfsroutinen | `LoWord`, `HiWord`, `MakeLong`, `MakeIntResourceW` |
-| Konstanten | `WM_*`, `WS_*`, `WS_EX_*`, `CS_*`, `CW_USEDEFAULT`, `SW_*`, `SWP_*`, `MB_*`, `ID*`, `IDC_*`, `IDI_*`, `COLOR_*`, `DT_*`, `PM_*`, `GWL_*`, `SM_*`, `VK_*`, `ES_*`, `EM_*`, `EN_*`, `MF_*`, `CF_TEXT`, `CF_UNICODETEXT`, `FW_*`, Zeichensätze und Schriftqualität, `GENERIC_*`, `FILE_SHARE_*`, `CREATE_*`, `OPEN_*`, `FILE_ATTRIBUTE_NORMAL`, `INVALID_HANDLE_VALUE`, `CP_ACP`, `CP_UTF8`, `HORZRES`, `VERTRES`, `LOGPIXELSX`, `LOGPIXELSY` |
+| Konstanten | `WM_*`, `WS_*`, `WS_EX_*`, `CS_*`, `CW_USEDEFAULT`, `SW_*`, `SWP_*`, `MB_*`, `ID*`, `IDC_*`, `IDI_*`, `COLOR_*`, `DT_*`, `PM_*`, `GWL_*`, `SM_*`, `VK_*`, `ES_*`, `EM_*`, `EN_*`, `MF_*`, `CF_TEXT`, `CF_UNICODETEXT`, `FW_*`, Zeichensätze und Schriftqualität, `GENERIC_*`, `FILE_SHARE_*`, `CREATE_*`, `OPEN_*`, `FILE_ATTRIBUTE_NORMAL`, `INVALID_HANDLE_VALUE` (= `THandle(-1)`), `CP_ACP`, `CP_UTF8`, `HORZRES`, `VERTRES`, `LOGPIXELSX`, `LOGPIXELSY` |
 
 Beispiele: [demos/fenster.pas](../demos/fenster.pas) (Fenster mit
 Fensterprozedur) und [demos/notepad.pas](../demos/notepad.pas) (Editor;

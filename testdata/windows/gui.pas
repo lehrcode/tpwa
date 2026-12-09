@@ -1,6 +1,6 @@
 program Gui;
 {$APPTYPE GUI}
-{ Nur win32 (Etappe 25): Ein GUI-Programm hat kein Input/Output (WriteLn
+{ Nur Windows (Etappe 25): Ein GUI-Programm hat kein Input/Output (WriteLn
   ergibt E/A-Fehler 105, ReadLn 104), Dateien gehen. Ergebnis als
   Exit-Code: 105 + 104, wenn alles stimmt. }
 var

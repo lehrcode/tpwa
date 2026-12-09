@@ -1,5 +1,5 @@
 program RueckrufFehler;
-{ Nur win32 (Etappe 33): Laufzeitfehler in einer Fensterprozedur während
+{ Nur Windows (Etappe 33): Laufzeitfehler in einer Fensterprozedur während
   SendMessageW meldet die Stelle in der Fensterprozedur. }
 uses Windows;
 

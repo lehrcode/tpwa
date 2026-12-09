@@ -2,8 +2,10 @@ program Fenster;
 {$APPTYPE GUI}
 {$ICON tpwa}
 {$MANIFEST tpwa}
-{ Ein Fenster mit Fensterprozedur unter win32 (TPWA, Etappen 26-28):
+{ Ein Fenster mit Fensterprozedur unter win32 und win64 (TPWA, Etappen
+  26-28, 38):
     pascal build -o fenster.exe demos/fenster.pas
+    pascal build -target win64 -o fenster64.exe demos/fenster.pas
   Die Windows-API kommt aus der Unit Windows, Texte gehen als
   PWideChar-Literale an die ...W-Funktionen, die Fensterprozedur ist ein
   stdcall-Rueckruf. Symbol und Manifest (DPI, Steuerelemente) kommen als

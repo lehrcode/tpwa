@@ -1,1 +1,0 @@
-win32/manifest_doppelt.pas(4,1): Error 915: Duplicate resource (RT_MANIFEST 1 from ../etappe30/test.manifest, already from ../etappe30/test.manifest at win32/manifest_doppelt.pas(3,1))

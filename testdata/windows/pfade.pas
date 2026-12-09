@@ -1,5 +1,5 @@
 program Pfade;
-{ Nur win32 (Etappe 25): native Pfade. Relativ zum aktuellen Verzeichnis,
+{ Nur Windows (Etappe 25): native Pfade. Relativ zum aktuellen Verzeichnis,
   "/" und "\" gelten beide, "/" am Anfang ist die Wurzel des Laufwerks. }
 uses Dos;
 var

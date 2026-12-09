@@ -37,7 +37,7 @@ var win64Skip = map[string]string{
 // Ausgabe: name.win64.out hat Vorrang vor name.out (Etappe 37: Ausgaben,
 // die von der Breite von Integer abhängen).
 func win64Cases(t *testing.T, fsys fs.FS) (cases []string, want map[string][]byte) {
-	all, err := harness{fsys: fsys, win64: true}.cases()
+	all, err := harness{fsys: fsys, target: compiler.TargetWin64}.cases()
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,5 +1,5 @@
 program DllAufruf;
-{ Nur win32 (Etappe 25): Funktionen aus kernel32.dll (stdcall) und
+{ Nur Windows (Etappe 25): Funktionen aus kernel32.dll (stdcall) und
   msvcrt.dll (cdecl) direkt, Rueckruf an qsort mit cdecl. }
 type
   PLong = ^LongInt;

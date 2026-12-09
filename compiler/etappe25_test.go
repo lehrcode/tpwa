@@ -10,7 +10,7 @@ import (
 
 // etappe25: Windows-Schicht der Laufzeit, stdcall/cdecl, PWideChar
 // (docs/etappen.md, Etappe 25). Die Programme selbst prüft
-// TestProgramsWin32 (testdata/win32/).
+// TestProgramsWin32 (testdata/windows/).
 
 func compileErr(t *testing.T, target Target, src string) *Diagnostic {
 	t.Helper()

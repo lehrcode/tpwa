@@ -27,8 +27,7 @@ var codeSizePrograms = []string{
 
 const codeSizeGolden = "testdata/etappe33/size.golden"
 
-// codeSizeGolden64 ist die Datei für win64 (Etappe 37); demos/notepad.pas
-// fehlt dort bis Etappe 38 (Unit Windows unter win64).
+// codeSizeGolden64 ist die Datei für win64 (Etappe 37).
 const codeSizeGolden64 = "testdata/win64/size.golden"
 
 // TestCodeSize übersetzt einige Programme für win32 und vergleicht die
@@ -40,15 +39,10 @@ func TestCodeSize(t *testing.T) {
 }
 
 // TestCodeSizeWin64 ist TestCodeSize für win64 mit
-// testdata/win64/size.golden (Etappe 37).
+// testdata/win64/size.golden (Etappe 37; mit demos/notepad.pas seit
+// Etappe 38).
 func TestCodeSizeWin64(t *testing.T) {
-	var progs []string
-	for _, p := range codeSizePrograms {
-		if p != "demos/notepad.pas" {
-			progs = append(progs, p)
-		}
-	}
-	testCodeSize(t, compiler.TargetWin64, codeSizeGolden64, progs)
+	testCodeSize(t, compiler.TargetWin64, codeSizeGolden64, codeSizePrograms)
 }
 
 func testCodeSize(t *testing.T, target compiler.Target, golden string, programs []string) {
