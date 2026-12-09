@@ -29,9 +29,13 @@ func (g *gen) emitHelpers() {
 		case "$mul64":
 			g.emitMul64()
 		case "$div64":
-			g.emitDivMod64(false)
+			g.emitDivMod64(false, true)
 		case "$rem64":
-			g.emitDivMod64(true)
+			g.emitDivMod64(true, true)
+		case "$divu64":
+			g.emitDivMod64(false, false)
+		case "$remu64":
+			g.emitDivMod64(true, false)
 		case "$ftrunc":
 			g.emitFTrunc()
 		default:
@@ -86,12 +90,12 @@ func (g *gen) neg64(lo, hi Reg) {
 	g.a.Neg(hi)
 }
 
-// emitDivMod64: x div y bzw. x mod y mit Vorzeichen für Argumente wie bei
-// $mul64 (y <> 0 prüft die IR), Ergebnis edx:eax. Die Beträge werden
-// bitweise dividiert (Schieben und Abziehen); der Rest hat das Vorzeichen
-// von x. MinInt64 div -1 ist Laufzeitfehler 207 wie unter wasip1.
-// Verändert eax, ecx, edx.
-func (g *gen) emitDivMod64(rem bool) {
+// emitDivMod64: x div y bzw. x mod y mit Vorzeichen (signed) oder ohne
+// (QWord, Etappe 35) für Argumente wie bei $mul64 (y <> 0 prüft die IR),
+// Ergebnis edx:eax. Die Beträge werden bitweise dividiert (Schieben und
+// Abziehen); der Rest hat das Vorzeichen von x. MinInt64 div -1 ist
+// Laufzeitfehler 207 wie unter wasip1. Verändert eax, ecx, edx.
+func (g *gen) emitDivMod64(rem, signed bool) {
 	a := &g.a
 	a.PushR(EBP)
 	a.PushR(EBX)
@@ -102,20 +106,22 @@ func (g *gen) emitDivMod64(rem bool) {
 	a.Load(EDX, At(ESP, args+4))  //
 	a.Load(EBX, At(ESP, args+8))  // d = y (ecx:ebx)
 	a.Load(ECX, At(ESP, args+12)) //
-	// Vorzeichen des Ergebnisses in ebp
-	a.MovRR(EBP, EDX)
-	if !rem {
-		a.AluRR(XOR, EBP, ECX)
+	if signed {
+		// Vorzeichen des Ergebnisses in ebp
+		a.MovRR(EBP, EDX)
+		if !rem {
+			a.AluRR(XOR, EBP, ECX)
+		}
+		posN, posD := a.NewLabel(), a.NewLabel()
+		a.Test(EDX, EDX)
+		a.Jcc(CondNS, posN)
+		g.neg64(EAX, EDX)
+		a.Bind(posN)
+		a.Test(ECX, ECX)
+		a.Jcc(CondNS, posD)
+		g.neg64(EBX, ECX)
+		a.Bind(posD)
 	}
-	posN, posD := a.NewLabel(), a.NewLabel()
-	a.Test(EDX, EDX)
-	a.Jcc(CondNS, posN)
-	g.neg64(EAX, EDX)
-	a.Bind(posN)
-	a.Test(ECX, ECX)
-	a.Jcc(CondNS, posD)
-	g.neg64(EBX, ECX)
-	a.Bind(posD)
 	// ohne Vorzeichen: Quotient in edx:eax, Rest in edi:esi
 	a.AluRR(XOR, ESI, ESI)
 	a.AluRR(XOR, EDI, EDI)
@@ -143,6 +149,14 @@ func (g *gen) emitDivMod64(rem bool) {
 	if rem {
 		a.MovRR(EAX, ESI)
 		a.MovRR(EDX, EDI)
+	}
+	if !signed {
+		a.PopR(EDI)
+		a.PopR(ESI)
+		a.PopR(EBX)
+		a.PopR(EBP)
+		a.Ret(16)
+		return
 	}
 	neg, done := a.NewLabel(), a.NewLabel()
 	a.Test(EBP, EBP)

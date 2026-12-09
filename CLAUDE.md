@@ -39,10 +39,11 @@ Standardroutinen oder `rtl/*.pas` mitpflegen. `docs/objekte.md` beschreibt die O
 | --- | --- | --- |
 | Byte, ShortInt, Char, Boolean | `i32` | 1 Byte; jede Zuweisung kürzt auf 8 Bit |
 | LongBool | `i32` | 4 Byte; ungleich 0 = `True`, beim Lesen auf 0/1 normalisiert (`fnState.expr`, Etappe 29) |
-| Integer, LongInt | `i32` | 4 Byte, −2³¹..2³¹−1 (`MaxInt` = 2147483647); seit Etappe 27 derselbe Typ (`types.LongInt == types.Integer`) |
-| LongWord, Cardinal | `i32` | 4 Byte, 0..2³²−1, Vergleiche/`div`/`mod` ohne Vorzeichen; Mischregeln in `check.IntDomain` (Etappe 27) |
-| USize | `i32` (`i64` in `Layout64`) | plattformabhängiger, vorzeichenloser Größentyp (`LongWord` auf 32-Bit-Zielen, 8 Byte vorzeichenlos in `Layout64`); für `SizeOf`, `Ofs`, `MemAvail`, `MaxAvail` und Längen in der RTL |
+| LongInt | `i32` | 4 Byte, −2³¹..2³¹−1 (`types.LongInt`) |
+| LongWord | `i32` | 4 Byte, 0..2³²−1, Vergleiche/`div`/`mod` ohne Vorzeichen; Mischregeln in `check.IntDomain` (Etappe 27) |
+| Integer, Cardinal | wie `LongInt`/`LongWord` (`Int64`/`QWord` in `Layout64`) | zweite Namen je Ziel (`types.Layout.Integer`/`.Cardinal`, Etappe 35); `MaxInt` = `High(Integer)`; `SizeOf`, `Ofs`, `MemAvail`, `MaxAvail` und Größen sind `Cardinal`, `P - Q`, `Length`, `Pos`, `Trunc`, `Round` `Integer`; `USize` gibt es nicht mehr |
 | Int64 | `i64` | 8 Byte, −2⁶³..2⁶³−1; rechnet in 64 Bit, sobald ein Operand Int64 ist |
+| QWord | `i64` | 8 Byte, 0..2⁶⁴−1 (Etappe 35, `types.QWord`, `Hi` = −1 als Bitmuster, Prüfungen über `types.InRange`); Konstanten mit `Value.U64` bzw. `Hex64`, `check.U64Value`; mit Typ mit Vorzeichen → `Int64`, Vergleiche mathematisch (`mixedCompare`) |
 | SmallInt, Word, WideChar | `i32` | 2 Byte; jede Zuweisung kürzt auf 16 Bit (`SmallInt` mit Vorzeichen) |
 | Aufzählungen, Teilbereiche | `i32` | 1 Byte, wenn alle Werte in 0..255 bzw. −128..127 passen, 2 Byte in 0..65535 bzw. −32768..32767, sonst 4 Byte |
 | Real, Double, Extended | `f64` | 8 Byte |
@@ -60,7 +61,7 @@ Standardroutinen oder `rtl/*.pas` mitpflegen. `docs/objekte.md` beschreibt die O
   (`DataBase` bis `RoEnd`, schreibgeschützt) → Datensegment (typisierte Konstanten, initialisierte globale Variablen, im Modul) → BSS (globale Variablen, nicht im Modul) →
   Schatten-Stack (wächst nach unten, Standard 1 MB, `-stack`/`{$M}`, Überlauf = Runtime error 202) →
   Heap (Free-List, `memory.grow`, erschöpft = Runtime error 203; `{$M stack[,heapmin],heapmax}` über `_HeapMax`/`_HeapMin`,
-  ohne feste Grenze bis `High(USize)`; unter win32 Reserve beim Start, sonst 256 MB, bei Fehlschlag halbiert bis `heapmin`;
+  ohne feste Grenze bis `High(Cardinal)`; unter win32 Reserve beim Start, sonst 256 MB, bei Fehlschlag halbiert bis `heapmin`;
   `heapmin` nicht zu bekommen = Runtime error 203 vor der ersten Anweisung, Etappe 32).
 - Einzelne Struktur höchstens 2 GB; die 64-KB-Grenze von TP entfällt.
 - **Prozeduren:** Skalare ohne Adressbedarf sind WASM-Locals; `var`-Parameter als Adresse; Wertparameter vom Typ
@@ -75,7 +76,8 @@ Standardroutinen oder `rtl/*.pas` mitpflegen. `docs/objekte.md` beschreibt die O
   Klammern `()` und Unit `Windows` (nur win32, `rtl/win32/windows.pas`, Etappe 28), `LongBool`, `Exit(Wert)`,
   `Assigned`, `Include`/`Exclude`, Aufzählungen mit festen Werten (Etappe 29), Ressourcen `{$R}`, `{$ICON}`,
   `{$MANIFEST}` (nur win32), `{$INCLUDE}` und `HInstance` (Etappe 30), Bibliotheken mit `library` und `exports`
-  (nur wasip1, WASI-Reactor mit `_initialize`, `runner.Load`/`Library`, Etappe 31). `{$V-}` (lockere String-`var`-Parameter) und `SetTextBuf` wirken seit Etappe 22a;
+  (nur wasip1, WASI-Reactor mit `_initialize`, `runner.Load`/`Library`, Etappe 31), `QWord`, `case` mit `Int64`/`QWord`,
+  `MSWINDOWS` und zeigergroße Typen der Unit `Windows` (Etappe 35). `{$V-}` (lockere String-`var`-Parameter) und `SetTextBuf` wirken seit Etappe 22a;
   `TextRec`/`FileRec` der Unit Dos sind die Laufzeit-Records `_TTextRec`/`_TFileRec` aus dem Interface von `rtl/system.pas`.
 - **Objekte (Etappe 22, TP 5.5):** `types.Object`/`types.Method`, Methoden stehen in keinem Scope (`Proc.Method`,
   `Proc.Self`). `check/object.go`: Auflösung ohne Präfix with → lokale Bezeichner → Felder/Methoden über Self →
@@ -88,8 +90,8 @@ Standardroutinen oder `rtl/*.pas` mitpflegen. `docs/objekte.md` beschreibt die O
 - **Prozedurale Typen (TP 5.0):** nur Routinen der obersten Ebene zuweisbar (sonst 143); der Tabellenindex steht
   schon in `ir` fest (`lowerer.tableIndex`, Ausdruck `ir.FuncRef`), in typisierten Konstanten und VMTs mit der Stelle in
   `Module.CodeRefs`; unter win32 werden daraus Code-Adressen. Routinen der Tabelle sind Wurzeln der Erreichbarkeit (`analysis`).
-- **Adressfunktionen:** `@x`/`Addr` = lineare Adresse (bei Routinen und Prozedurvariablen der Tabellenindex), `Ofs` als `USize` (vorzeichenlos), `Seg` = 0, `Ptr(seg,ofs)` ignoriert `seg`,
-  `CSeg`/`DSeg`/`SSeg`/`SPtr`/`PrefixSeg`/`FreePtr`/`FreeMin` sind Compilerfehler. Vordefinierte Zielsymbole: `WASIP1`/`CPU32` bzw. `WIN32`/`CPU32`/`CPUX86`; PE32 setzt `IMAGE_FILE_LARGE_ADDRESS_AWARE`.
+- **Adressfunktionen:** `@x`/`Addr` = lineare Adresse (bei Routinen und Prozedurvariablen der Tabellenindex), `Ofs` als `Cardinal` (vorzeichenlos), `Seg` = 0, `Ptr(seg,ofs)` ignoriert `seg`,
+  `CSeg`/`DSeg`/`SSeg`/`SPtr`/`PrefixSeg`/`FreePtr`/`FreeMin` sind Compilerfehler. Vordefinierte Zielsymbole: `WASIP1`/`CPU32` bzw. `MSWINDOWS`/`WIN32`/`CPU32`/`CPUX86` (die Laufzeit fragt `MSWINDOWS` ab); PE32 setzt `IMAGE_FILE_LARGE_ADDRESS_AWARE`.
 - **Laufzeitfehler:** `Runtime error NNN at datei.pas(zeile) in Prozedur` (nur Dateiname, ohne Verzeichnis); Traps über Name Section und Custom Section
   `tpwa.lines` (Version 2 mit Stellentabelle, Etappe 33); `-nolines` lässt beides weg. Der Code merkt eine Stellennummer vor
   (`ir.SetPos`, WASM-Global `__rt_pos`, win32 `_RtPos`), nur vor Befehlen, die abbrechen können (`ir.PlacePos`); unter win32
@@ -114,7 +116,7 @@ Parser-Golden-Tests: `compiler/internal/parser/testdata/*.pas` → `*.ast`, neu 
 Symbol-Golden-Tests der Typprüfung: `compiler/internal/check/testdata/*.pas` → `*.sym`, neu schreiben mit
 `go test ./compiler/internal/check -update`.
 
-## Pipeline (Stand Etappe 34)
+## Pipeline (Stand Etappe 35)
 
 `source` → `lexer` → `parser` (AST) → `check` (Typprüfung, `check.Info`) → `ir.Lower` (CFG; Rümpfe lazy über Arbeitsliste, nur erreichbare) → `analysis.Prune` (erreichbare Funktionen, Etappe 18) →
 `ir.PlacePos` (Stellennummern, mit `analysis.KeepsPos`; nicht bei `NoLines`; unter win32 mit `PosOptions.HardwarePC`: `Line.ID`/`Block.PosID` für die Tabelle der Code-Adressen, Etappe 34) → `ir.Simplify` (Kontrollfluss; nicht bei `NoOptimize`, Etappe 33) →
@@ -123,7 +125,8 @@ Symbol-Golden-Tests der Typprüfung: `compiler/internal/check/testdata/*.pas` �
 `rtl/system.pas` (eingebettet über `rtl.FS`) wird immer mitgeprüft und mitübersetzt; sie enthält die gesamte
 Laufzeit in Pascal; `crt.pas`, `dos.pas`, `strings.pas`, `widestrutils.pas` und (nur `win32`) `win32/windows.pas` liegen daneben und werden per `uses` gefunden (nach Programmverzeichnis und `-I`). Routinen mit `_` am Anfang ruft der Compiler direkt auf; WASI erreicht die Laufzeit über
 eigene `external`-Deklarationen am Anfang des Implementation-Teils (Etappe 17). Echte Intrinsics
-bleiben nur `_MemGrow`, `_MemSize`, `_HeapBase` und `_RunError`.
+bleiben nur `_MemGrow`, `_MemSize`, `_HeapBase` und `_RunError`. Neue Laufzeitroutinen ohne Verschieben der Zeilen von
+`system.pas` per `{$I}` auf einer vorhandenen Zeile (`rtl/qword.inc`, `rtl/win32/pcpos.inc`).
 `external`: Aufrufe als `ir.HostCall`, Importe in Reihenfolge der ersten Verwendung; in der Funktionstabelle steht
 der Import selbst, mit Single/Comp an der Grenze eine Hüllfunktion. Host-Funktionen in Go: `runner.Options.Imports`
 (Adapter per Reflection, Speicher über `runner.Memory`). Laufzeitroutinen (`Func.RTL`) pflegen die Fehlerstelle nicht.

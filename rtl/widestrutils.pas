@@ -8,19 +8,19 @@ unit WideStrUtils;
 
 interface
 
-function WStrLen(Str: PWideChar): USize;
+function WStrLen(Str: PWideChar): Cardinal;
 function WStrEnd(Str: PWideChar): PWideChar;
-function WStrMove(Dest, Source: PWideChar; Count: USize): PWideChar;
+function WStrMove(Dest, Source: PWideChar; Count: Cardinal): PWideChar;
 function WStrCopy(Dest, Source: PWideChar): PWideChar;
 function WStrECopy(Dest, Source: PWideChar): PWideChar;
-function WStrLCopy(Dest, Source: PWideChar; MaxLen: USize): PWideChar;
+function WStrLCopy(Dest, Source: PWideChar; MaxLen: Cardinal): PWideChar;
 function WStrPCopy(Dest: PWideChar; Source: string): PWideChar;
 function WStrCat(Dest, Source: PWideChar): PWideChar;
-function WStrLCat(Dest, Source: PWideChar; MaxLen: USize): PWideChar;
+function WStrLCat(Dest, Source: PWideChar; MaxLen: Cardinal): PWideChar;
 function WStrComp(Str1, Str2: PWideChar): Integer;
 function WStrIComp(Str1, Str2: PWideChar): Integer;
-function WStrLComp(Str1, Str2: PWideChar; MaxLen: USize): Integer;
-function WStrLIComp(Str1, Str2: PWideChar; MaxLen: USize): Integer;
+function WStrLComp(Str1, Str2: PWideChar; MaxLen: Cardinal): Integer;
+function WStrLIComp(Str1, Str2: PWideChar; MaxLen: Cardinal): Integer;
 function WStrScan(Str: PWideChar; Chr: WideChar): PWideChar;
 function WStrRScan(Str: PWideChar; Chr: WideChar): PWideChar;
 function WStrPos(Str1, Str2: PWideChar): PWideChar;
@@ -51,9 +51,9 @@ end;
 
 { Vergleicht mit Limited hoechstens MaxLen Elemente, sonst unbegrenzt; mit
   Fold ohne Ruecksicht auf Gross-/Kleinschreibung. }
-function Compare(Str1, Str2: PWideChar; MaxLen: USize; Limited, Fold: Boolean): Integer;
+function Compare(Str1, Str2: PWideChar; MaxLen: Cardinal; Limited, Fold: Boolean): Integer;
 var
-  I: USize;
+  I: Cardinal;
   A, B: WideChar;
 begin
   I := 0;
@@ -78,9 +78,9 @@ begin
   Compare := 0
 end;
 
-function WStrLen(Str: PWideChar): USize;
+function WStrLen(Str: PWideChar): Cardinal;
 var
-  N: USize;
+  N: Cardinal;
 begin
   N := 0;
   while Ord(Str[N]) <> 0 do
@@ -93,7 +93,7 @@ begin
   WStrEnd := Str + WStrLen(Str)
 end;
 
-function WStrMove(Dest, Source: PWideChar; Count: USize): PWideChar;
+function WStrMove(Dest, Source: PWideChar; Count: Cardinal): PWideChar;
 begin
   if Count > 0 then
     Move(Source^, Dest^, 2 * Count);
@@ -107,16 +107,16 @@ end;
 
 function WStrECopy(Dest, Source: PWideChar): PWideChar;
 var
-  N: USize;
+  N: Cardinal;
 begin
   N := WStrLen(Source);
   WStrMove(Dest, Source, N + 1);
   WStrECopy := Dest + N
 end;
 
-function WStrLCopy(Dest, Source: PWideChar; MaxLen: USize): PWideChar;
+function WStrLCopy(Dest, Source: PWideChar; MaxLen: Cardinal): PWideChar;
 var
-  N: USize;
+  N: Cardinal;
 begin
   N := 0;
   while (N < MaxLen) and (Ord(Source[N]) <> 0) do
@@ -138,9 +138,9 @@ begin
   WStrCat := Dest
 end;
 
-function WStrLCat(Dest, Source: PWideChar; MaxLen: USize): PWideChar;
+function WStrLCat(Dest, Source: PWideChar; MaxLen: Cardinal): PWideChar;
 var
-  N: USize;
+  N: Cardinal;
 begin
   N := WStrLen(Dest);
   if N < MaxLen then
@@ -158,12 +158,12 @@ begin
   WStrIComp := Compare(Str1, Str2, 0, False, True)
 end;
 
-function WStrLComp(Str1, Str2: PWideChar; MaxLen: USize): Integer;
+function WStrLComp(Str1, Str2: PWideChar; MaxLen: Cardinal): Integer;
 begin
   WStrLComp := Compare(Str1, Str2, MaxLen, True, False)
 end;
 
-function WStrLIComp(Str1, Str2: PWideChar; MaxLen: USize): Integer;
+function WStrLIComp(Str1, Str2: PWideChar; MaxLen: Cardinal): Integer;
 begin
   WStrLIComp := Compare(Str1, Str2, MaxLen, True, True)
 end;
@@ -197,7 +197,7 @@ end;
 { Wie StrPos: ein leeres Str2 wird nicht gefunden (nil). }
 function WStrPos(Str1, Str2: PWideChar): PWideChar;
 var
-  N: USize;
+  N: Cardinal;
 begin
   WStrPos := nil;
   N := WStrLen(Str2);
@@ -216,7 +216,7 @@ end;
 
 function WStrUpper(Str: PWideChar): PWideChar;
 var
-  I: USize;
+  I: Cardinal;
 begin
   I := 0;
   while Ord(Str[I]) <> 0 do
@@ -229,7 +229,7 @@ end;
 
 function WStrLower(Str: PWideChar): PWideChar;
 var
-  I: USize;
+  I: Cardinal;
 begin
   I := 0;
   while Ord(Str[I]) <> 0 do
@@ -250,7 +250,7 @@ end;
 { Wie StrNew ergeben nil und '' nil. }
 function WStrNew(Str: PWideChar): PWideChar;
 var
-  N: USize;
+  N: Cardinal;
   P: PWideChar;
 begin
   WStrNew := nil;

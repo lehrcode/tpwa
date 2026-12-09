@@ -46,7 +46,7 @@ func (g *gen) eval(e ir.Expr) *val {
 			return g.binI(e.Op, g.eval(e.X), g.eval(e.Y))
 		case e.Op >= ir.AddF && e.Op <= ir.GeF:
 			return g.binF(e.Op, g.eval(e.X), g.eval(e.Y))
-		case (e.Op >= ir.AddL && e.Op <= ir.GeL) || (e.Op >= ir.LtUL && e.Op <= ir.GeUL):
+		case (e.Op >= ir.AddL && e.Op <= ir.GeL) || (e.Op >= ir.LtUL && e.Op <= ir.RemUL):
 			return g.binL(e.Op, g.eval(e.X), g.eval(e.Y))
 		}
 	case ir.Un:
@@ -625,6 +625,27 @@ func (g *gen) unary(op ir.Op, x *val) *val {
 		a.SseRM(MOVSD, uint8(xr), At(ESP, 0))
 		a.AluRI(ADD, ESP, 8)
 		return res
+	case ir.ULToF:
+		// QWord (Etappe 35): fild lädt mit Vorzeichen; ist das oberste Bit
+		// gesetzt, 2^64 dazu. Gerundet wird nur einmal (fadd bei 53 Bit
+		// Genauigkeit oder fstp bei 64 Bit), also exakt wie f64.convert_i64_u.
+		xr := g.allocX()
+		res := g.newX(xr, ir.F64)
+		pin(res)
+		g.pushVal(x)
+		unpin(res)
+		a.X87M(FILD64, At(ESP, 0))
+		pos := a.NewLabel()
+		a.AluMI(CMP, At(ESP, 4), 0, 4)
+		a.Jcc(CondGE, pos)
+		a.PushI(0x5F800000) // 2^64 als Single
+		a.X87M(FADD32, At(ESP, 0))
+		a.AluRI(ADD, ESP, 4)
+		a.Bind(pos)
+		a.X87M(FSTP64, At(ESP, 0))
+		a.SseRM(MOVSD, uint8(xr), At(ESP, 0))
+		a.AluRI(ADD, ESP, 8)
+		return res
 	case ir.FToL:
 		// wie Comp beim Speichern: fistp rundet zur geraden und liefert
 		// außerhalb des Bereichs und für NaN $8000000000000000
@@ -799,8 +820,9 @@ func (g *gen) binL(op ir.Op, x, y *val) *val {
 		return x
 	}
 	switch op {
-	case ir.MulL, ir.DivL, ir.RemL:
-		name := map[ir.Op]string{ir.MulL: "$mul64", ir.DivL: "$div64", ir.RemL: "$rem64"}[op]
+	case ir.MulL, ir.DivL, ir.RemL, ir.DivUL, ir.RemUL:
+		name := map[ir.Op]string{ir.MulL: "$mul64", ir.DivL: "$div64", ir.RemL: "$rem64",
+			ir.DivUL: "$divu64", ir.RemUL: "$remu64"}[op]
 		g.pushVal(y)
 		g.pushVal(x)
 		g.clobber(bit(EAX)|bit(ECX)|bit(EDX), false)

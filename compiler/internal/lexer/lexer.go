@@ -112,7 +112,7 @@ func (l *Lexer) HeapMin() uint64 { return l.heapMin }
 // HeapMax liefert heapmax der letzten {$M}-Direktive (zweiter Wert von
 // {$M stack,heapmax} bzw. dritter von {$M stack,heapmin,heapmax}); ok ist
 // false, wenn sie keinen nennt. Die Werte prüft der Lexer nur auf 64 Bit;
-// gegen die Breite von USize des Ziels prüft der Compiler (Etappe 32).
+// gegen die Breite von Cardinal des Ziels prüft der Compiler (Etappe 32).
 func (l *Lexer) HeapMax() (max uint64, ok bool) { return l.heapMax, l.hasHeap }
 
 // HeapPos liefert die Stelle der letzten {$M}-Direktive mit heapmax (für

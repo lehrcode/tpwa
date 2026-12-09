@@ -238,7 +238,12 @@ func (c *checker) builtin(id *ast.Ident, b *types.Builtin, args []ast.Expr, rpar
 			if types.IsLongWord(x.Type) {
 				res = val(types.LongWord) // Etappe 27
 			}
-			if b.ID == BAbs && x.Mode == Constant {
+			if types.IsQWord(x.Type) {
+				res = val(types.QWord) // Abs ohne Wirkung (Etappe 35)
+			}
+			if b.ID == BAbs && x.Mode == Constant && types.IsQWord(x.Type) {
+				res.Mode, res.Val = Constant, x.Val
+			} else if b.ID == BAbs && x.Mode == Constant {
 				v := x.Val.Int
 				if v < 0 {
 					res.Mode, res.Val = Constant, c.foldInt(args[0], res.Type, lexer.Minus, 0, v)
@@ -273,14 +278,20 @@ func (c *checker) builtin(id *ast.Ident, b *types.Builtin, args []ast.Expr, rpar
 					v += 0.5
 				}
 			}
+			if c.layout.Integer == types.Int64 {
+				if v < -(1<<63) || v >= 1<<63 {
+					c.fail(args[0].Pos(), source.ErrConstOutOfRange, "")
+				}
+				return TypeAndValue{Mode: Constant, Type: types.Int64, Val: types.IntVal(int64(v))}
+			}
 			return TypeAndValue{Mode: Constant, Type: types.LongInt, Val: c.checkInt(args[0], int64(v))}
 		}
-		return val(types.LongInt)
+		return val(c.layout.Integer) // Integer des Ziels (Etappe 35)
 	case BRandom:
 		count(0, 1)
 		if len(args) == 1 {
 			c.intExpr(args[0])
-			return val(types.Integer)
+			return val(c.layout.Integer)
 		}
 		return val(types.Real)
 	case BPi:
@@ -308,6 +319,9 @@ func (c *checker) builtin(id *ast.Ident, b *types.Builtin, args []ast.Expr, rpar
 		if types.IsLongWord(x.Type) {
 			t = types.LongWord // Etappe 27
 		}
+		if types.IsQWord(x.Type) {
+			t = types.QWord // Etappe 35
+		}
 		if x.Mode == Constant {
 			return TypeAndValue{Mode: Constant, Type: t, Val: x.Val}
 		}
@@ -327,7 +341,11 @@ func (c *checker) builtin(id *ast.Ident, b *types.Builtin, args []ast.Expr, rpar
 			if b.ID == BPred {
 				v = x.Val.Int - 1
 			}
-			if lo, hi := types.Bounds(x.Type); v < lo || v > hi {
+			if types.IsQWord(x.Type) { // Bitmuster: High(QWord) = -1 (Etappe 35)
+				if (b.ID == BSucc && x.Val.Int == -1) || (b.ID == BPred && x.Val.Int == 0) {
+					c.fail(args[0].Pos(), source.ErrConstOutOfRange, "")
+				}
+			} else if !types.InRange(x.Type, v) {
 				c.fail(args[0].Pos(), source.ErrConstOutOfRange, "")
 			}
 			return TypeAndValue{Mode: Constant, Type: x.Type, Val: types.IntVal(v)}
@@ -365,9 +383,9 @@ func (c *checker) builtin(id *ast.Ident, b *types.Builtin, args []ast.Expr, rpar
 			c.fail(args[0].Pos(), source.ErrVarIdentExpected, "")
 		}
 		if o, ok := x.Type.(*types.Object); ok && o.HasVMT() && x.Mode != TypeExpr {
-			return val(c.layout.USize) // tatsächliche Größe aus der VMT (Etappe 22)
+			return val(c.layout.Cardinal) // tatsächliche Größe aus der VMT (Etappe 22)
 		}
-		return TypeAndValue{Mode: Constant, Type: c.layout.USize, Val: types.IntVal(x.Type.Size())}
+		return TypeAndValue{Mode: Constant, Type: c.layout.Cardinal, Val: types.IntVal(x.Type.Size())}
 	case BTypeOf:
 		count(1, 1)
 		x := c.exprOrType(args[0])
@@ -404,9 +422,9 @@ func (c *checker) builtin(id *ast.Ident, b *types.Builtin, args []ast.Expr, rpar
 		count(1, 1)
 		x := c.stringExpr(args[0])
 		if x.Mode == Constant {
-			return TypeAndValue{Mode: Constant, Type: types.Integer, Val: types.IntVal(int64(len(strValue(x))))}
+			return TypeAndValue{Mode: Constant, Type: c.layout.Integer, Val: types.IntVal(int64(len(strValue(x))))}
 		}
-		return val(types.Integer)
+		return val(c.layout.Integer) // Integer des Ziels (Etappe 35)
 	case BCopy:
 		count(3, 3)
 		c.stringExpr(args[0])
@@ -435,7 +453,7 @@ func (c *checker) builtin(id *ast.Ident, b *types.Builtin, args []ast.Expr, rpar
 		count(2, 2)
 		c.stringExpr(args[0])
 		c.stringExpr(args[1])
-		return val(types.Integer)
+		return val(c.layout.Integer)
 	case BParamStr:
 		count(1, 1)
 		c.intExpr(args[0])
@@ -460,19 +478,19 @@ func (c *checker) builtin(id *ast.Ident, b *types.Builtin, args []ast.Expr, rpar
 		return val(types.LongInt)
 	case BIOResult, BParamCount:
 		count(0, 0)
-		return val(types.Integer)
+		return val(c.layout.Integer)
 	case BMemAvail, BMaxAvail:
 		count(0, 0)
-		return val(c.layout.USize)
+		return val(c.layout.Cardinal)
 
 	// ---------------------------------------------------------------- Intrinsics
 	case BMemGrow:
 		count(1, 1)
 		c.intExpr(args[0])
-		return val(c.layout.PtrDiff)
+		return val(c.layout.Integer)
 	case BMemSize, BHeapBase:
 		count(0, 0)
-		return val(c.layout.USize)
+		return val(c.layout.Cardinal)
 	case BRunError:
 		count(1, 1)
 		c.intExpr(args[0])
@@ -512,7 +530,7 @@ func (c *checker) builtin(id *ast.Ident, b *types.Builtin, args []ast.Expr, rpar
 			}
 			return val(c.layout.PointerType)
 		case BOfs:
-			return val(c.layout.USize)
+			return val(c.layout.Cardinal)
 		}
 		// Seg ist immer 0 (PLAN.md, Adressfunktionen).
 		return TypeAndValue{Mode: Constant, Type: types.Word, Val: types.IntVal(0)}
@@ -730,7 +748,7 @@ func (c *checker) lowHigh(e ast.Expr, high bool) TypeAndValue {
 	case *types.Array:
 		return TypeAndValue{Mode: Constant, Type: t.Index, Val: types.IntVal(pick(t.Lo, t.Hi))}
 	case *types.String:
-		return TypeAndValue{Mode: Constant, Type: types.Integer, Val: types.IntVal(pick(0, t.Max))}
+		return TypeAndValue{Mode: Constant, Type: types.LongInt, Val: types.IntVal(pick(0, t.Max))}
 	}
 	if !types.IsOrdinal(x.Type) || x.Mode == NoValue {
 		c.fail(e.Pos(), source.ErrOrdinalTypeExpected, "")

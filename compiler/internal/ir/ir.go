@@ -230,6 +230,7 @@ const (
 	GeUL
 	DivUL
 	RemUL
+	ULToF // i64 ohne Vorzeichen → f64 (QWord, Etappe 35)
 )
 
 // Long liefert zur 32-Bit-Ganzzahloperation op die 64-Bit-Variante.
@@ -342,7 +343,7 @@ func (u Un) VT() ValType {
 		return F64
 	case ExtS64, ExtU64, FToL:
 		return I64
-	case LToF:
+	case LToF, ULToF:
 		return F64
 	case ToF32:
 		return F32
@@ -670,7 +671,7 @@ type Export struct {
 
 // Module ist das übersetzte Programm (oder die Bibliothek bei Library = true).
 type Module struct {
-	Layout  *types.Layout // Ziel-Layout (Zeigergröße, USize …)
+	Layout  *types.Layout // Ziel-Layout (Zeigergröße, Integer, Cardinal …)
 	PtrSize int64         // Zeigergröße in Byte (4 oder 8)
 	AddrVT  ValType       // Werttyp für Adressen (I32 oder I64)
 	AddrMem MemType       // Speichertyp für Adressen (MemI32 oder MemI64)

@@ -156,24 +156,21 @@ func newUniverse(layout *types.Layout) *types.Scope {
 	}
 	u := types.NewScope(types.UniverseScope, nil, nil)
 	for _, t := range []*types.Basic{
-		types.Boolean, types.LongBool, types.Char, types.WideChar, types.ShortInt, types.Byte, types.SmallInt, types.Integer, types.Word,
-		types.Int64, types.Real, types.Single, types.Double, types.Extended, types.Comp,
+		types.Boolean, types.LongBool, types.Char, types.WideChar, types.ShortInt, types.Byte, types.SmallInt, types.LongInt, types.Word,
+		types.LongWord, types.Int64, types.QWord, types.Real, types.Single, types.Double, types.Extended, types.Comp,
 	} {
 		u.Insert(types.NewTypeName(lower(t.String()), t.String(), noPos, t))
 	}
-	// LongInt ist derselbe Typ wie Integer, Cardinal derselbe wie LongWord
-	// (Etappe 27, wie Delphi); USize ist der vorzeichenlose Größentyp des
-	// Ziels (32 Bit: LongWord, 64 Bit: UInt64).
-	u.Insert(types.NewTypeName("longint", "LongInt", noPos, types.Integer))
-	u.Insert(types.NewTypeName("longword", "LongWord", noPos, types.LongWord))
-	u.Insert(types.NewTypeName("cardinal", "Cardinal", noPos, types.LongWord))
-	u.Insert(types.NewTypeName("usize", "USize", noPos, layout.USize))
+	// Integer und Cardinal sind zweite Namen je nach Ziel: LongInt und
+	// LongWord auf 32 Bit, Int64 und QWord unter Layout64 (Etappe 35).
+	u.Insert(types.NewTypeName("integer", "Integer", noPos, layout.Integer))
+	u.Insert(types.NewTypeName("cardinal", "Cardinal", noPos, layout.Cardinal))
 	u.Insert(types.NewTypeName("text", "Text", noPos, layout.Text))
 	u.Insert(types.NewTypeName("pointer", "Pointer", noPos, layout.PointerType))
 
 	u.Insert(types.NewConst("false", "False", noPos, types.Boolean, types.IntVal(0)))
 	u.Insert(types.NewConst("true", "True", noPos, types.Boolean, types.IntVal(1)))
-	u.Insert(types.NewConst("maxint", "MaxInt", noPos, types.Integer, types.IntVal(types.MaxLongInt)))
+	u.Insert(types.NewConst("maxint", "MaxInt", noPos, layout.Integer, types.IntVal(layout.Integer.Hi)))
 	u.Insert(types.NewConst("maxlongint", "MaxLongInt", noPos, types.LongInt, types.IntVal(types.MaxLongInt)))
 
 	// Input, Output, RandSeed, FileMode und ExitCode deklariert die

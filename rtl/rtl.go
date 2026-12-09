@@ -9,5 +9,5 @@ import "embed"
 // unter win32/ die Units, die es nur beim Ziel win32 gibt (Etappe 28:
 // windows.pas).
 //
-//go:embed *.pas win32/*.pas win32/*.inc
+//go:embed *.pas *.inc win32/*.pas win32/*.inc
 var FS embed.FS

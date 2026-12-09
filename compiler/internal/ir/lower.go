@@ -32,7 +32,7 @@ type Options struct {
 	// Aufrufe von Routinen mit stdcall/cdecl übergeben Single und Comp im
 	// Format der Grenze (4 Byte Single, Comp als Int64).
 	Win32 bool
-	// Layout ist das Ziel-Layout (Zeigergröße, USize …); nil übernimmt
+	// Layout ist das Ziel-Layout (Zeigergröße, Integer, Cardinal …); nil übernimmt
 	// info.Layout (oder types.Layout32).
 	Layout *types.Layout
 }
@@ -226,9 +226,9 @@ func Lower(prog *ast.Program, system *ast.Unit, info *check.Info, opts Options) 
 	// heapmin und heapmax aus {$M} in die initialisierten Variablen
 	// _HeapMin und _HeapMax der Laufzeit
 	if system != nil && l.opts.HasHeapMax {
-		l.putUSize(l.rtlVar("_HeapMax"), l.opts.HeapMax)
+		l.putCardinal(l.rtlVar("_HeapMax"), l.opts.HeapMax)
 		if l.opts.HeapMin > 0 {
-			l.putUSize(l.rtlVar("_HeapMin"), l.opts.HeapMin)
+			l.putCardinal(l.rtlVar("_HeapMin"), l.opts.HeapMin)
 		}
 		if hv := l.rtlVarOpt("_HasHeapMax"); hv != nil {
 			l.m.Data[hv.Offset-l.m.DataBase] = 1
@@ -498,10 +498,9 @@ func (l *lowerer) rtlVarOpt(name string) *Var {
 	return nil
 }
 
-// rtlVar liefert eine globale Variable der System-Unit (Etappe 26).
-// putUSize schreibt v in die initialisierte Variable vom Typ USize (4 oder
+// putCardinal schreibt v in die initialisierte Variable vom Typ Cardinal (4 oder
 // 8 Byte) im Datensegment.
-func (l *lowerer) putUSize(v *Var, x uint64) {
+func (l *lowerer) putCardinal(v *Var, x uint64) {
 	b := l.m.Data[v.Offset-l.m.DataBase:]
 	if v.Size() == 8 {
 		binary.LittleEndian.PutUint64(b, x)
@@ -510,6 +509,7 @@ func (l *lowerer) putUSize(v *Var, x uint64) {
 	}
 }
 
+// rtlVar liefert eine globale Variable der System-Unit (Etappe 26).
 func (l *lowerer) rtlVar(name string) *Var {
 	if v := l.rtlVarOpt(name); v != nil {
 		return v
@@ -578,7 +578,7 @@ func (l *lowerer) newVar(name string, t types.Type) *Var {
 
 // addrVar ist ein Hilfswert, der eine Adresse hält.
 func (l *lowerer) addrVar(name string) *Var {
-	return &Var{Name: name, Type: l.m.Layout.USize, Scalar: true, VT: l.m.AddrVT, Mem: l.m.AddrMem, Param: -1}
+	return &Var{Name: name, Type: l.m.Layout.Cardinal, Scalar: true, VT: l.m.AddrVT, Mem: l.m.AddrMem, Param: -1}
 }
 
 // allocBSS reserviert Platz für eine nicht initialisierte globale Variable
@@ -1321,7 +1321,7 @@ func (s *fnState) forStmt(st *ast.ForStmt) {
 	}
 	var one Expr = IntConst{V: 1}
 	if v.VT == I64 {
-		if types.IsUInt64(v.Type) {
+		if types.IsQWord(v.Type) {
 			cmp = unsignedLongOps[cmp]
 		} else {
 			cmp = Long(cmp)
@@ -1448,7 +1448,7 @@ func (s *fnState) caseStmt(st *ast.CaseStmt) {
 	s.emit(Set{Var: sel, Val: s.expr(st.X)})
 	eq, ge, le := EqI, GeI, LeI
 	switch {
-	case types.IsUInt64(xt):
+	case types.IsQWord(xt):
 		eq, ge, le = EqL, GeUL, LeUL
 	case is64:
 		eq, ge, le = EqL, GeL, LeL
@@ -1461,14 +1461,21 @@ func (s *fnState) caseStmt(st *ast.CaseStmt) {
 		}
 		return IntConst{V: int32(v)}
 	}
+	label := func(e ast.Expr) int64 {
+		if types.IsQWord(xt) { // $FFFFFFFF ist hier 4294967295 (Etappe 35)
+			v, _ := check.U64Value(s.l.info.Types[e])
+			return v
+		}
+		return s.l.info.Types[e].Val.Int
+	}
 	join := s.fn.NewBlock()
 	for _, arm := range st.Arms {
 		var test Expr
 		for _, lb := range arm.Labels {
-			lo := s.l.info.Types[lb.Lo].Val.Int
+			lo := label(lb.Lo)
 			var t Expr = Bin{Op: eq, X: Get{Var: sel}, Y: caseConst(lo)}
 			if lb.Hi != nil {
-				hi := s.l.info.Types[lb.Hi].Val.Int
+				hi := label(lb.Hi)
 				t = Bin{Op: AndI,
 					X: Bin{Op: ge, X: Get{Var: sel}, Y: caseConst(lo)},
 					Y: Bin{Op: le, X: Get{Var: sel}, Y: caseConst(hi)}}

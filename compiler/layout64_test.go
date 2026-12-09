@@ -92,7 +92,7 @@ end.
 		wantGeU  bool
 	}{
 		{"wasip1", []string{"WASIP1", "CPU32"}, ir.DefaultDataBase, false, false},
-		{"win32", []string{"WIN32", "CPU32", "CPUX86"}, pe.FirstSectionVA, true, true},
+		{"win32", []string{"MSWINDOWS", "WIN32", "CPU32", "CPUX86"}, pe.FirstSectionVA, true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fsys := fstest.MapFS{"t.pas": {Data: []byte(src)}}
@@ -162,7 +162,12 @@ type
 
 const
   PtrSize = SizeOf(Pointer);
-  USizeSize = SizeOf(USize);
+  CardSize = SizeOf(Cardinal);
+  IntSize = SizeOf(Integer);
+  LongSize = SizeOf(LongInt);
+  Groesse = SizeOf(TRec);
+  Hoch = High(Cardinal);
+  Hex = $FFFFFFFF;
   RecSize = SizeOf(TRec);
   ObjSize = SizeOf(TObj);
 
@@ -177,7 +182,14 @@ end;
 
 var
   P: PObj;
-  S: USize;
+  S: Cardinal;
+  I: Integer;
+  L: LongInt;
+  Code: Integer;
+  R: Real;
+  Txt: string;
+  Dat: file;
+  Puffer: array[1..16] of Byte;
   A, B: PChar;
 begin
   New(P, Init);
@@ -185,8 +197,41 @@ begin
   Dispose(P);
   A := 'abc';
   B := A + 1;
-  if USize(A) < USize(B) then
+  if Cardinal(A) < Cardinal(B) then
     S := Ofs(P);
+  S := MemAvail;
+  I := B - A;
+  I := Trunc(2.5);
+  S := Hex;
+  Txt := 'abc';
+  Txt := Copy(Txt, 2, 1) + Txt;
+  I := Pos('b', Txt) + Length(Txt) + ParamCount + IOResult;
+  Delete(Txt, 1, 1);
+  Insert('x', Txt, 2);
+  Str(I:5, Txt);
+  Str(S, Txt);
+  Val(Txt, I, Code);
+  Val(Txt, S, Code);
+  Val(Txt, L, Code);
+  Val(Txt, R, Code);
+  WriteLn(I, S, L, R:0:2, Txt, Txt[1], ParamStr(1), UpCase('a'));
+  Read(I, S, L, R);
+  ReadLn(Txt);
+  Assign(Dat, 'x');
+  Reset(Dat);
+  Seek(Dat, I);
+  I := FilePos(Dat) + FileSize(Dat);
+  BlockRead(Dat, Puffer, 1, I);
+  Close(Dat);
+  GetMem(A, I);
+  FreeMem(A, I);
+  FillChar(Puffer, I, 0);
+  Move(Puffer, Puffer, I);
+  ChDir('x');
+  GetDir(0, Txt);
+  I := Random(I) + Trunc(R) + Round(R);
+  R := Random + Sqrt(R) + Int(R) + Frac(R) + Sin(R) + Ln(R) + Exp(R);
+  Halt(I);
   A^ := 'x';
   for S := 0 to 3 do
     case S of
@@ -223,8 +268,40 @@ end.
 	if got := constVal("ptrsize"); got != 8 {
 		t.Errorf("SizeOf(Pointer) = %d, want 8", got)
 	}
-	if got := constVal("usizesize"); got != 8 {
-		t.Errorf("SizeOf(USize) = %d, want 8", got)
+	for name, want := range map[string]int64{"cardsize": 8, "intsize": 8, "longsize": 4, "hex": -1} {
+		if got := constVal(name); got != want {
+			t.Errorf("%s = %d, want %d", name, got, want)
+		}
+	}
+	// Integer = Int64, Cardinal = QWord, SizeOf liefert Cardinal, P - Q
+	// Integer, High(Cardinal) = High(QWord) (Etappe 35)
+	for name, want := range map[string]types.Type{"groesse": types.QWord, "hoch": types.QWord, "maxint": types.Int64} {
+		var c *types.Const
+		if name == "maxint" {
+			c = info.Universe.Syms[name].(*types.Const)
+		} else {
+			c = info.Root.Syms[name].(*types.Const)
+		}
+		if c.Type != want {
+			t.Errorf("Typ von %s = %s, want %s", name, c.Type, want)
+		}
+	}
+	var diff types.Type
+	for e, tv := range info.Types {
+		if b, ok := e.(*ast.BinaryExpr); ok && types.IsPChar(info.Types[b.X].Type) && types.IsPChar(info.Types[b.Y].Type) {
+			diff = tv.Type
+		}
+	}
+	if diff != types.Int64 {
+		t.Errorf("Typ von B - A = %v, want Int64", diff)
+	}
+	if c := info.Root.Syms["hoch"].(*types.Const); c.Val.Int != -1 || !c.Val.U64 {
+		t.Errorf("High(Cardinal) = %d (U64 %v), want Bitmuster -1 mit U64", c.Val.Int, c.Val.U64)
+	}
+	for name, want := range map[string]types.Type{"s": types.QWord, "i": types.Int64} {
+		if v := info.Root.Syms[name].(*types.Var); v.Type != want {
+			t.Errorf("Typ von %s = %s, want %s", name, v.Type, want)
+		}
 	}
 	if got := constVal("recsize"); got != 16 {
 		t.Errorf("SizeOf(TRec) = %d, want 16 (1 Byte + 7 Padding + 8 Pointer)", got)
@@ -240,6 +317,9 @@ end.
 	m, err := ir.Lower(file.(*ast.Program), sys, info, ir.Options{StackSize: 1 << 20, Layout: types.Layout64})
 	if err != nil {
 		t.Fatal(err)
+	}
+	for _, e := range irTypeErrors(m) {
+		t.Error(e)
 	}
 	if m.PtrSize != 8 || m.AddrVT != ir.I64 || m.AddrMem != ir.MemI64 {
 		t.Fatalf("Module-Layout falsch: PtrSize=%d AddrVT=%v AddrMem=%v", m.PtrSize, m.AddrVT, m.AddrMem)
@@ -272,7 +352,7 @@ end.
 }
 
 // TestTargetDefines prüft, dass CPU32 unter beiden 32-Bit-Zielen gesetzt ist
-// und CPUX86 ausschließlich beim Ziel win32.
+// und CPUX86 und MSWINDOWS (Etappe 35) ausschließlich beim Ziel win32.
 func TestTargetDefines(t *testing.T) {
 	src := `program DefTest;
 begin
@@ -283,7 +363,13 @@ begin
   {$IFNDEF CPUX86}
   FEHLER_CPUX86_FEHLT;
   {$ENDIF}
+  {$IFNDEF MSWINDOWS}
+  FEHLER_MSWINDOWS_FEHLT;
+  {$ENDIF}
 {$ELSE}
+  {$IFDEF MSWINDOWS}
+  FEHLER_MSWINDOWS_UNERWARTET;
+  {$ENDIF}
   {$IFDEF CPUX86}
   FEHLER_CPUX86_UNERWARTET;
   {$ENDIF}

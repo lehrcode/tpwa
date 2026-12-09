@@ -54,12 +54,13 @@ end.
   WASI-Reactor ([docs/bibliotheken.md](docs/bibliotheken.md), nur `wasip1`),
   `Result`, `Break`/`Continue`, `Low`/`High`,
   `const`-Parameter, `for … in`, Funktionen mit Record- oder
-  Array-Ergebnis, `SmallInt`, `WideChar`, `LongWord`/`Cardinal` (32 Bit
-  ohne Vorzeichen), `USize` (plattformabhängiger, vorzeichenloser Größentyp)
-  und `PWideChar` mit Literalen und Unit `WideStrUtils`;
+  Array-Ergebnis, `SmallInt`, `WideChar`, `LongWord` (32 Bit ohne
+  Vorzeichen), `QWord` (64 Bit ohne Vorzeichen) und `PWideChar` mit
+  Literalen und Unit `WideStrUtils`;
   leere Klammern `P()` wie in Delphi; `LongBool`, `Exit(Wert)`,
   `Assigned`, `Include`/`Exclude` und Aufzählungen mit festen Werten;
-  `Integer` und `LongInt` sind wie in Delphi derselbe Typ.
+  `Integer` und `Cardinal` sind plattformabhängig (auf 32-Bit-Zielen
+  `LongInt` und `LongWord`, wie in Delphi).
 - **Unicode:** Texte sind UTF-8, `string` bleibt der ShortString mit 255
   Bytes. Ein `WideChar` hält ein Zeichen bis U+FFFF (`W := 'ä'`,
   `W := #$20AC`) und wird als String zu UTF-8; `UTF8Length`, `UTF8Next`,

@@ -32,6 +32,7 @@ var win32Skip = map[string]string{
 	"etappe6/parameter":      "ParamStr(0) ist unter win32 der volle Pfad der .exe",
 	"etappe15/umgebung":      "Windows bringt eigene Umgebungsvariablen mit",
 	"etappe17/extern":        "Test-Importe des Hosts (nur wasip1)",
+	"etappe35/extern_qword":  "Test-Importe des Hosts (nur wasip1)",
 	"etappe20/gojsimport":    "Test-Importe des Hosts (nur wasip1)",
 	"etappe20/zielsymbol":    "Zielsymbol WASIP1",
 }

@@ -35,6 +35,11 @@ func (s *fnState) value(e ast.Expr, want types.Type) Expr {
 			return s.addr(e) // null-basiertes Char-Array als PChar (Etappe 19, PWideChar 25)
 		}
 	}
+	if tv := s.l.info.Types[e]; types.IsQWord(want) && tv.Mode == check.Constant && types.IsInteger(tv.Type) {
+		if v, ok := check.U64Value(tv); ok {
+			return Int64Const{V: v} // $FFFFFFFF ist neben QWord 4294967295 (Etappe 35)
+		}
+	}
 	if types.Is64BitInt(want) && types.Is(s.typeOf(e), types.Comp) && s.l.info.Types[e].Mode == check.Variable {
 		// Comp-Variable → Int64 ohne Umweg über f64 (exakt, Etappe 17)
 		return Load{Addr: s.designator(e), Mem: MemI64}
@@ -70,6 +75,11 @@ func (s *fnState) coerce(x Expr, from, to types.Type) Expr {
 		switch {
 		case types.IsReal(from):
 			return x
+		case wide && types.IsQWord(from): // Etappe 35
+			if c, ok := x.(Int64Const); ok {
+				return FloatConst{V: float64(uint64(c.V))}
+			}
+			return Un{Op: ULToF, X: x}
 		case wide:
 			if c, ok := x.(Int64Const); ok {
 				return FloatConst{V: float64(c.V)}
@@ -379,7 +389,7 @@ func (s *fnState) binary(e *ast.BinaryExpr) Expr {
 			return SetCmp{Op: SetSub, A: b, B: a}
 		}
 	case types.IsString(xt) || types.IsString(yt):
-		r := s.temp(types.Integer)
+		r := s.temp(types.LongInt)
 		s.callRtl("_StrCmp", r, s.strAddr(e.X), s.strAddr(e.Y))
 		return Bin{Op: intOps[e.Op], X: Get{Var: r}, Y: IntConst{V: 0}}
 	case types.IsInteger(xt) && types.IsInteger(yt) && e.Op != lexer.Slash && s.intDomain(e) != nil:
@@ -467,7 +477,7 @@ func (s *fnState) charPtrBinary(op lexer.Kind, x, y Expr, xt, yt types.Type, ele
 func (s *fnState) intDomain(e *ast.BinaryExpr) types.Type {
 	tx, ty := s.l.info.Types[e.X], s.l.info.Types[e.Y]
 	if !types.IsLongWord(tx.Type) && !types.IsLongWord(ty.Type) &&
-		!types.IsUInt64(tx.Type) && !types.IsUInt64(ty.Type) {
+		!types.IsQWord(tx.Type) && !types.IsQWord(ty.Type) {
 		return nil
 	}
 	if e.Op == lexer.Shl || e.Op == lexer.Shr {
@@ -480,6 +490,11 @@ func (s *fnState) intDomain(e *ast.BinaryExpr) types.Type {
 // 64 Bit (mit oder ohne Vorzeichen) oder in 32 Bit ohne Vorzeichen.
 func (s *fnState) intBinary(e *ast.BinaryExpr, dom types.Type) Expr {
 	op := intOps[e.Op]
+	if dom == types.Int64 && isCompare(op) {
+		if qx, qy := types.IsQWord(s.typeOf(e.X)), types.IsQWord(s.typeOf(e.Y)); qx != qy {
+			return s.mixedCompare(op, e, qx)
+		}
+	}
 	if types.Is64BitInt(dom) {
 		x, y := s.value(e.X, dom), s.value(e.Y, dom)
 		if e.Op == lexer.Div || e.Op == lexer.Mod {
@@ -488,7 +503,7 @@ func (s *fnState) intBinary(e *ast.BinaryExpr, dom types.Type) Expr {
 				s.check(Un{Op: EqzL, X: y}, ErrDivByZero)
 			}
 		}
-		if types.IsUInt64(dom) {
+		if types.IsQWord(dom) {
 			if u, ok := unsignedLongOps[op]; ok {
 				return Bin{Op: u, X: x, Y: y}
 			}
@@ -508,13 +523,34 @@ func (s *fnState) intBinary(e *ast.BinaryExpr, dom types.Type) Expr {
 	return Bin{Op: op, X: x, Y: y}
 }
 
+func isCompare(op Op) bool { return op >= EqI && op <= GeI }
+
+// mixedCompare vergleicht QWord mit einem Typ mit Vorzeichen mathematisch
+// richtig (Etappe 35): Ist der QWord-Wert q >= 2^63 (als Int64 negativ), ist
+// er größer als jeder andere Wert; sonst gilt der Vergleich als Int64.
+func (s *fnState) mixedCompare(op Op, e *ast.BinaryExpr, qLeft bool) Expr {
+	x := s.keep(s.value(e.X, types.Int64))
+	y := s.keep(s.value(e.Y, types.Int64))
+	q := y
+	if qLeft {
+		q = x
+	}
+	cmp := Bin{Op: Long(op), X: x, Y: y}
+	// Ergebnis für großes q: q links ist größer, q rechts kleiner
+	big := op == NeI || (qLeft && (op == GtI || op == GeI)) || (!qLeft && (op == LtI || op == LeI))
+	if big {
+		return Bin{Op: OrI, X: Bin{Op: LtL, X: q, Y: Int64Const{V: 0}}, Y: cmp}
+	}
+	return Bin{Op: AndI, X: Bin{Op: GeL, X: q, Y: Int64Const{V: 0}}, Y: cmp}
+}
+
 // pcharOperand liefert einen Operanden neben einem PChar: ein null-basiertes
 // Char-Array als Adresse, sonst den Wert in Adressbreite.
 func (s *fnState) pcharOperand(e ast.Expr) Expr {
 	if el, ptr := types.CharPtrElem(s.typeOf(e)); el != nil && !ptr {
 		return s.addr(e)
 	}
-	return s.value(e, s.l.m.Layout.PtrDiff)
+	return s.value(e, s.l.m.Layout.Integer)
 }
 
 // bitTest prüft das Element x (0..255) in der Menge an Adresse set.
@@ -663,7 +699,7 @@ func (s *fnState) placeW(e ast.Expr, write bool) Expr {
 			if !write {
 				s.checkPtr(p, false)
 			}
-			i := s.value(e.Indices[0], s.l.m.Layout.PtrDiff)
+			i := s.value(e.Indices[0], s.l.m.Layout.Integer)
 			if types.IsPWideChar(t) {
 				i = s.l.addrMulConst(i, 2)
 			}
@@ -676,7 +712,7 @@ func (s *fnState) placeW(e ast.Expr, write bool) Expr {
 		base := s.addrW(e.X, write)
 		for _, ie := range e.Indices {
 			if _, ok := t.(*types.String); ok {
-				base = s.l.addrAdd(base, s.value(ie, s.l.m.Layout.PtrDiff))
+				base = s.l.addrAdd(base, s.value(ie, s.l.m.Layout.Integer))
 				t = types.Char
 				continue
 			}
@@ -685,7 +721,7 @@ func (s *fnState) placeW(e ast.Expr, write bool) Expr {
 			if tv := s.l.info.Types[ie]; tv.Mode == check.Constant {
 				base = s.l.addrAddConst(base, (tv.Val.Int-arr.Lo)*size)
 			} else {
-				i := s.l.addrSub(s.value(ie, s.l.m.Layout.PtrDiff), s.l.addrConst(arr.Lo))
+				i := s.l.addrSub(s.value(ie, s.l.m.Layout.Integer), s.l.addrConst(arr.Lo))
 				base = s.l.addrAdd(base, s.l.addrMulConst(i, size))
 			}
 			t = arr.Elem
@@ -748,7 +784,7 @@ func (s *fnState) strAddr(e ast.Expr) Expr {
 			switch call.Builtin.ID {
 			case check.BCopy:
 				t := s.temp(types.StringType)
-				s.callRtl("_StrCopy", nil, s.l.addrOf(t), s.strAddr(e.Args[0]), s.expr(e.Args[1]), s.expr(e.Args[2]))
+				s.callRtl("_StrCopy", nil, s.l.addrOf(t), s.strAddr(e.Args[0]), s.i32(e.Args[1]), s.i32(e.Args[2]))
 				return s.l.addrOf(t)
 			case check.BConcat:
 				acc := s.strAddr(e.Args[0])

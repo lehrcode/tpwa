@@ -39,11 +39,13 @@ begründet.
 | `ShortInt` | −128..127 | 1 Byte |
 | `Byte` | 0..255 | 1 Byte |
 | `SmallInt` | −32768..32767 (aus Delphi) | 2 Byte |
-| `Integer`, `LongInt` | −2147483648..2147483647; derselbe Typ (wie Delphi, **Abweichung:** TP: `Integer` 16 Bit) | 4 Byte |
+| `LongInt` | −2147483648..2147483647 | 4 Byte |
+| `Integer` | plattformabhängig: auf 32-Bit-Zielen derselbe Typ wie `LongInt` (wie Delphi, **Abweichung:** TP: `Integer` 16 Bit), unter `win64` derselbe wie `Int64` (Delphi: immer 32 Bit) | 4 Byte (`SizeOf(Pointer)`) |
 | `Int64` | −9223372036854775808..9223372036854775807 (aus Delphi 4) | 8 Byte |
 | `Word` | 0..65535 | 2 Byte |
-| `LongWord`, `Cardinal` | 0..4294967295 (aus Delphi; derselbe Typ unter zwei Namen, siehe unten) | 4 Byte |
-| `USize` | Plattformabhängiger, vorzeichenloser Größentyp: auf 32-Bit-Zielen (`CPU32`) identisch zu `LongWord` (0..4294967295) | 4 Byte (`SizeOf(Pointer)`) |
+| `LongWord` | 0..4294967295 (aus Delphi, siehe unten) | 4 Byte |
+| `Cardinal` | plattformabhängig: auf 32-Bit-Zielen derselbe Typ wie `LongWord`, unter `win64` derselbe wie `QWord`; Typ von `SizeOf`, `Ofs`, `MemAvail` und Größen | 4 Byte (`SizeOf(Pointer)`) |
+| `QWord` | 0..18446744073709551615 (aus Free Pascal, siehe unten) | 8 Byte |
 | `Real`, `Double`, `Extended` | Gleitkomma doppelter Genauigkeit (**Abweichung:** alle gleich) | 8 Byte |
 | `Comp` | Real-Typ, gespeichert als 64-Bit-Ganzzahl wie in TP (siehe unten) | 8 Byte |
 | `Single` | Gleitkomma einfacher Genauigkeit | 4 Byte |
@@ -105,18 +107,58 @@ Ausdrücke folgen Delphi:
   `3000000000..4000000000`) hat den Basistyp `LongWord`. `set of LongWord`
   und `array[LongWord]` gehen nicht (zu groß).
 - `Ord`, `Succ`, `Pred`, `Abs`, `Sqr`, `Low`, `High` liefern `LongWord`;
-  `Trunc` und `Round` liefern weiter `LongInt`. `Write`, `Read`, `Str` und
+  `Trunc` und `Round` liefern `Integer`. `Write`, `Read`, `Str` und
   `Val` arbeiten ohne Vorzeichen.
+
+**`QWord`** (Etappe 35) rechnet ohne Vorzeichen in 64 Bit (Überlauf modulo
+2⁶⁴; Vergleiche, `div`, `mod` und `shr` ohne Vorzeichen). Einen zweiten
+Namen `UInt64` gibt es nicht. Gemischte Ausdrücke:
+
+- `QWord` mit `QWord`, `LongWord`, `Word`, `Byte`, einem Teilbereich ab 0
+  oder einer nicht-negativen Konstante ergibt `QWord`.
+- `QWord` mit einem Typ mit Vorzeichen (`ShortInt` … `Int64`) oder einer
+  negativen Konstante ergibt `Int64` (dieselben Bits bei `+`, `-`, `*`;
+  `div`/`mod` mit Vorzeichen). Wer ohne Vorzeichen rechnen will, wandelt
+  mit `QWord(…)` um. Vergleiche sind trotzdem mathematisch richtig:
+  `High(QWord) > -1` ist `True`. `-Q` ist `Int64`.
+- Mit `Real`, `Double` oder `Single` wird exakt gerundet nach `Double`
+  umgewandelt (`High(QWord)` ergibt 1.8446744074E+19).
+- Konstanten: Dezimalzahlen von 9223372036854775808 bis
+  18446744073709551615 sind `QWord`-Konstanten, größere Error 76.
+  `$8000000000000000`..`$FFFFFFFFFFFFFFFF` sind `Int64` (negativ), gelten
+  aber im `QWord`-Zusammenhang ohne Vorzeichen: `Q := $FFFFFFFFFFFFFFFF`
+  ist `High(QWord)`. Konstantenausdrücke rechnen ohne Vorzeichen, Überlauf
+  ist Error 76 (`High(QWord) + 1`, `Q := -1`).
+- `Ord`, `Succ`, `Pred`, `Inc`, `Dec`, `Odd`, `Abs` (ohne Wirkung), `Low`,
+  `High`, `for` (auch bis `High(QWord)`) und `case` gehen; als Index von
+  Arrays, Basis von Mengen und in Teilbereichen nicht (wie `Int64`).
+  `Write`, `Read`, `Str` und `Val` arbeiten ohne Vorzeichen (`Val` meldet
+  negative Werte als Fehler).
+- An der Grenze zu `external`-Routinen wie `Int64`.
+
+**`Integer` und `Cardinal`** (Etappe 35) sind je nach Ziel zweite Namen:
+auf `wasip1` und `win32` für `LongInt` und `LongWord`, unter `win64` für
+`Int64` und `QWord`. Meldungen nennen den festen Typ (`LongInt`). Wo die
+Breite fest sein muss (Dateiformate, typisierte Dateien, Strukturen des
+Betriebssystems), `LongInt`/`LongWord` nehmen. Bei `external`-Routinen
+entspricht C-`int` `LongInt`, `unsigned`/`DWORD` `LongWord`,
+`INT_PTR`/`SSIZE_T` `Integer` und `UINT_PTR`/`SIZE_T` `Cardinal`; ein als
+`Integer` deklariertes Ergebnis einer C-Funktion mit `int` ist unter
+`win64` falsch. `Length`, `Pos`, `IOResult`, `ParamCount`, `Random(n)`,
+`Trunc`, `Round` und `P - Q` liefern `Integer`, `SizeOf`, `Ofs`,
+`MemAvail` und `MaxAvail` `Cardinal`. `MaxInt` ist `High(Integer)`.
+`$FFFFFFFF` ist neben `Cardinal` 4294967295, sonst −1.
 
 **`Int64`** rechnet in 64 Bit, sobald ein Operand `Int64` ist; sonst
 bleibt es bei 32 Bit (`MaxLongInt + 1` als `LongInt`-Ausdruck läuft also
 über, `Int64(MaxLongInt) + 1` nicht). Zuweisungen an kleinere Ganzzahltypen
 schneiden ab. `Int64` geht in `Write`, `Read`, `Str`, `Val`, `Inc`, `Dec`,
 `Abs`, `Sqr`, `Odd`, `Succ`, `Pred`, `Ord`, `Low`, `High` und als
-`for`-Laufvariable, aber nicht als Array-Index, Mengen- oder
-Teilbereichs-Basistyp und nicht als `case`-Selektor. Dezimalkonstanten über
-`MaxLongInt` und Hexkonstanten mit 9 bis 16 Ziffern sind `Int64`. `Trunc`
-und `Round` liefern weiter `LongInt`.
+`for`-Laufvariable und seit Etappe 35 als `case`-Selektor, aber nicht als
+Array-Index, Mengen- oder Teilbereichs-Basistyp. Dezimalkonstanten über
+`MaxLongInt` (bis `High(Int64)`) und Hexkonstanten mit 9 bis 16 Ziffern
+sind `Int64`. `Trunc` und `Round` liefern `Integer` (auf 32-Bit-Zielen
+`LongInt`).
 
 **`Comp`** ist ein Real-Typ: Ausdrücke rechnen in Gleitkomma, `Write` gibt
 Exponentialschreibweise aus. Gespeichert wird aber wie in TP eine
@@ -242,7 +284,7 @@ end.
 | `ExitCode` | `Integer` | Exit-Code des Programms; setzt `Halt(n)` bzw. ein Laufzeitfehler (die Fehlernummer). Eine Exit-Prozedur darf ihn ändern; im Hauptprogramm gesetzt zählt er nicht, weil das Programmende wie `Halt(0)` wirkt |
 | `ExitProc` | `Pointer` | Kette der Exit-Prozeduren (siehe Programmablauf), anfangs `nil` |
 | `ErrorAddr` | `Pointer` | In einer Exit-Prozedur: nach einem Laufzeitfehler nicht `nil` (**Abweichung:** die Zeilennummer statt einer Adresse), sonst `nil`. Auf `nil` gesetzt, unterbleibt die Meldung „Runtime error …“ |
-| `HInstance` | `LongWord` | Nur `win32` (wie Delphi, Etappe 30): Handle des Programms (`GetModuleHandleW(nil)`), etwa für `LoadIconW(HInstance, 'MAINICON')` und die anderen Ressourcen-Routinen der Unit `Windows` |
+| `HInstance` | `Cardinal` | Nur `win32` (wie Delphi, Etappe 30): Handle des Programms (`GetModuleHandleW(nil)`), etwa für `LoadIconW(HInstance, 'MAINICON')` und die anderen Ressourcen-Routinen der Unit `Windows` |
 
 ### Ein- und Ausgabe mit Text
 
@@ -287,7 +329,7 @@ Schreibweise.
 | `Append(var F: Text)` | Öffnet eine Textdatei zum Anhängen. |
 | `Close(var F)` | Schreibt den Puffer und schließt die Datei. Nicht geschlossene Dateien verlieren ihren Puffer. |
 | `Flush(var F: Text)` | Schreibt den Puffer einer Textdatei. |
-| `SetTextBuf(var F: Text; var Buf [; Size: USize])` | `Buf` wird der Puffer von `F` (`Size` Byte, sonst `SizeOf(Buf)`; eingebaut sind 256 Byte). Am besten nach `Assign` und vor `Reset`/`Rewrite` aufrufen; noch nicht geschriebene Ausgabe wird vorher geleert, gelesene Eingabe verfällt. |
+| `SetTextBuf(var F: Text; var Buf [; Size: Cardinal])` | `Buf` wird der Puffer von `F` (`Size` Byte, sonst `SizeOf(Buf)`; eingebaut sind 256 Byte). Am besten nach `Assign` und vor `Reset`/`Rewrite` aufrufen; noch nicht geschriebene Ausgabe wird vorher geleert, gelesene Eingabe verfällt. |
 | `Erase(var F)` | Löscht die Datei. |
 | `Rename(var F; NeuerName: string)` | Benennt die Datei um. |
 | `Seek(var F; N: LongInt)` | Setzt die Position auf Datensatz `N` (ab 0); nicht für Textdateien. |
@@ -413,19 +455,19 @@ Mit einer `Char`-Laufvariable läuft `for c in s` weiter über die Bytes.
 | `New(PTyp, Konstruktor(…)): PTyp` | Dasselbe als Funktion; `PTyp` ist ein Zeigertyp auf einen Objekttyp. |
 | `Dispose(var P)` | Gibt die Variable wieder frei; `Dispose` mit `nil` ergibt Laufzeitfehler 204. |
 | `Dispose(var P, Destruktor)` | Für Objekte: ruft den Destruktor und gibt so viel Speicher frei, wie die VMT des tatsächlichen Typs angibt. |
-| `GetMem(var P: Pointer; Size: USize)` | Reserviert `Size` Bytes. |
-| `FreeMem(var P: Pointer; Size: USize)` | Gibt `Size` Bytes frei. Eine Adresse außerhalb des Heaps (globale oder lokale Variable, Literal) ergibt Laufzeitfehler 204, wie bei `Dispose`. |
+| `GetMem(var P: Pointer; Size: Cardinal)` | Reserviert `Size` Bytes. |
+| `FreeMem(var P: Pointer; Size: Cardinal)` | Gibt `Size` Bytes frei. Eine Adresse außerhalb des Heaps (globale oder lokale Variable, Literal) ergibt Laufzeitfehler 204, wie bei `Dispose`. |
 | `Mark(var P: Pointer)` | Merkt sich den aktuellen Stand des Heaps. |
 | `Release(var P: Pointer)` | Gibt alles frei, was nach dem zugehörigen `Mark` angelegt wurde. |
-| `MemAvail: USize` | Freier Heap-Speicher insgesamt in Byte bis zur Obergrenze: `heapmax` aus `{$M stack,heapmax}` bzw. `{$M stack,heapmin,heapmax}`, höchstens der verfügbare Bereich (unter `wasip1` knapp 4 GB, unter `win32` die beim Start gelungene Reserve, ohne `heapmax` 256 MB). Unter `win32` kostet die Reserve Adressraum: `heapmax` über etwa 1 GB lässt DLLs und Windows wenig Platz, eine zu große Reserve wird halbiert (Etappe 32). |
-| `MaxAvail: USize` | Größter zusammenhängender freier Block in Byte (mit derselben Obergrenze wie `MemAvail`). |
-| `SizeOf(X): USize` | Größe eines Typs oder einer Variablen in Byte (siehe Tabelle der Typen; `string` = 256). Bei Objekten mit VMT ist `SizeOf(X)` die Größe des tatsächlichen Typs. |
+| `MemAvail: Cardinal` | Freier Heap-Speicher insgesamt in Byte bis zur Obergrenze: `heapmax` aus `{$M stack,heapmax}` bzw. `{$M stack,heapmin,heapmax}`, höchstens der verfügbare Bereich (unter `wasip1` knapp 4 GB, unter `win32` die beim Start gelungene Reserve, ohne `heapmax` 256 MB). Unter `win32` kostet die Reserve Adressraum: `heapmax` über etwa 1 GB lässt DLLs und Windows wenig Platz, eine zu große Reserve wird halbiert (Etappe 32). |
+| `MaxAvail: Cardinal` | Größter zusammenhängender freier Block in Byte (mit derselben Obergrenze wie `MemAvail`). |
+| `SizeOf(X): Cardinal` | Größe eines Typs oder einer Variablen in Byte (siehe Tabelle der Typen; `string` = 256). Bei Objekten mit VMT ist `SizeOf(X)` die Größe des tatsächlichen Typs. |
 | `TypeOf(X): Pointer` | Adresse der VMT eines Objekttyps bzw. VMT-Feld einer Objektvariable (TP 5.5). |
 | `Fail` | Nur in Konstruktoren: beendet ihn mit `False` (TP 6.0, [objekte.md](objekte.md)). |
-| `FillChar(var X; Count: USize; Wert)` | Füllt `Count` Bytes ab `X` mit `Wert` (Byte oder `Char`). |
-| `Move(var Quelle, Ziel; Count: USize)` | Kopiert `Count` Bytes, auch bei überlappenden Bereichen. |
+| `FillChar(var X; Count: Cardinal; Wert)` | Füllt `Count` Bytes ab `X` mit `Wert` (Byte oder `Char`). |
+| `Move(var Quelle, Ziel; Count: Cardinal)` | Kopiert `Count` Bytes, auch bei überlappenden Bereichen. |
 | `Addr(X): Pointer` | Adresse von `X`, wie `@X`. |
-| `Ofs(X): USize` | Adresse von `X` als vorzeichenlose Zahl. |
+| `Ofs(X): Cardinal` | Adresse von `X` als vorzeichenlose Zahl. |
 | `Seg(X): Word` | Immer 0 (es gibt keine Segmente). |
 | `Ptr(Seg, Ofs): Pointer` | Zeiger auf die Adresse `Ofs`; `Seg` wird ignoriert. |
 | `Assigned(P): Boolean` | `True`, wenn der Zeiger oder die Prozedurvariable `P` nicht `nil` ist (BP 7, Delphi; Etappe 29); eine Prozedurvariable wird dabei nicht aufgerufen. |
@@ -498,7 +540,7 @@ Seit Etappe 27 wie bei `PChar`:
 
 | Signatur | Beschreibung |
 | --- | --- |
-| `StringToWideChar(const Source: string; Dest: PWideChar; DestSize: USize): PWideChar` | `Source` (UTF-8) als UTF-16 nach `Dest`, mit `#0`, höchstens `DestSize` Elemente samt `#0`; Zeichen ab U+10000 als Surrogatpaar (nie halb). Liefert `Dest`. |
+| `StringToWideChar(const Source: string; Dest: PWideChar; DestSize: Cardinal): PWideChar` | `Source` (UTF-8) als UTF-16 nach `Dest`, mit `#0`, höchstens `DestSize` Elemente samt `#0`; Zeichen ab U+10000 als Surrogatpaar (nie halb). Liefert `Dest`. |
 | `WideCharToString(Source: PWideChar): string` | UTF-16 bis `#0` als UTF-8; Surrogatpaare werden zusammengesetzt, einzelne Surrogate zu U+FFFD; nach 255 Bytes abgeschnitten (nur ganze Zeichen). `nil` ergibt `''`. |
 
 ```pascal
@@ -875,24 +917,24 @@ Alle anderen Routinen der Unit Dos (z. B. `Exec`, `SetDate`, `SetFAttr`,
 ## Strings
 
 `uses Strings;` – Routinen für nullterminierte Strings wie in TP 7.
-**Abweichung:** Längen und Größen sind `USize` (plattformabhängig, vorzeichenlos) statt `Word`.
+**Abweichung:** Längen und Größen sind `Cardinal` (plattformabhängig, vorzeichenlos) statt `Word`.
 Alle Routinen arbeiten mit Bytes; sie kennen keine UTF-8-Zeichen.
 
 | Signatur | Beschreibung |
 | --- | --- |
-| `StrLen(Str: PChar): USize` | Anzahl Bytes bis `#0` |
+| `StrLen(Str: PChar): Cardinal` | Anzahl Bytes bis `#0` |
 | `StrEnd(Str: PChar): PChar` | Zeiger auf das abschließende `#0` |
-| `StrMove(Dest, Source: PChar; Count: USize): PChar` | `Count` Bytes kopieren, Überlappung erlaubt; liefert `Dest` |
+| `StrMove(Dest, Source: PChar; Count: Cardinal): PChar` | `Count` Bytes kopieren, Überlappung erlaubt; liefert `Dest` |
 | `StrCopy(Dest, Source: PChar): PChar` | kopieren samt `#0`; liefert `Dest` |
 | `StrECopy(Dest, Source: PChar): PChar` | wie `StrCopy`, liefert das neue Ende von `Dest` |
-| `StrLCopy(Dest, Source: PChar; MaxLen: USize): PChar` | höchstens `MaxLen` Bytes, immer mit `#0` |
+| `StrLCopy(Dest, Source: PChar; MaxLen: Cardinal): PChar` | höchstens `MaxLen` Bytes, immer mit `#0` |
 | `StrPCopy(Dest: PChar; Source: string): PChar` | `string` → `PChar` |
 | `StrCat(Dest, Source: PChar): PChar` | `Source` an `Dest` anhängen |
-| `StrLCat(Dest, Source: PChar; MaxLen: USize): PChar` | anhängen, `Dest` danach höchstens `MaxLen` Bytes |
+| `StrLCat(Dest, Source: PChar; MaxLen: Cardinal): PChar` | anhängen, `Dest` danach höchstens `MaxLen` Bytes |
 | `StrComp(Str1, Str2: PChar): Integer` | byteweiser Vergleich: < 0, 0, > 0 |
 | `StrIComp(Str1, Str2: PChar): Integer` | ohne Groß-/Kleinschreibung (ASCII) |
-| `StrLComp(Str1, Str2: PChar; MaxLen: USize): Integer` | höchstens `MaxLen` Bytes |
-| `StrLIComp(Str1, Str2: PChar; MaxLen: USize): Integer` | beides |
+| `StrLComp(Str1, Str2: PChar; MaxLen: Cardinal): Integer` | höchstens `MaxLen` Bytes |
+| `StrLIComp(Str1, Str2: PChar; MaxLen: Cardinal): Integer` | beides |
 | `StrScan(Str: PChar; Chr: Char): PChar` | erstes Vorkommen von `Chr` (auch `#0`) oder `nil` |
 | `StrRScan(Str: PChar; Chr: Char): PChar` | letztes Vorkommen oder `nil` |
 | `StrPos(Str1, Str2: PChar): PChar` | erstes Vorkommen von `Str2` oder `nil`; ein leeres `Str2` ergibt `nil` |
@@ -907,24 +949,24 @@ Alle Routinen arbeiten mit Bytes; sie kennen keine UTF-8-Zeichen.
 `uses WideStrUtils;` – die Routinen der Unit [Strings](#strings) für
 `PWideChar` (Etappe 27), mit `W` vor dem Namen wie in Delphis
 `WideStrUtils`. Längen, Größen und Positionen zählen **Elemente** zu 2 Byte
-(ein Zeichen ab U+10000 belegt zwei), als `USize`. Groß-/Kleinschreibung
+(ein Zeichen ab U+10000 belegt zwei), als `Cardinal`. Groß-/Kleinschreibung
 nur für ASCII.
 
 | Signatur | Beschreibung |
 | --- | --- |
-| `WStrLen(Str: PWideChar): USize` | Anzahl Elemente bis `#0` |
+| `WStrLen(Str: PWideChar): Cardinal` | Anzahl Elemente bis `#0` |
 | `WStrEnd(Str: PWideChar): PWideChar` | Zeiger auf das abschließende `#0` |
-| `WStrMove(Dest, Source: PWideChar; Count: USize): PWideChar` | `Count` Elemente kopieren, Überlappung erlaubt; liefert `Dest` |
+| `WStrMove(Dest, Source: PWideChar; Count: Cardinal): PWideChar` | `Count` Elemente kopieren, Überlappung erlaubt; liefert `Dest` |
 | `WStrCopy(Dest, Source: PWideChar): PWideChar` | kopieren samt `#0`; liefert `Dest` |
 | `WStrECopy(Dest, Source: PWideChar): PWideChar` | wie `WStrCopy`, liefert das neue Ende von `Dest` |
-| `WStrLCopy(Dest, Source: PWideChar; MaxLen: USize): PWideChar` | höchstens `MaxLen` Elemente, immer mit `#0` |
+| `WStrLCopy(Dest, Source: PWideChar; MaxLen: Cardinal): PWideChar` | höchstens `MaxLen` Elemente, immer mit `#0` |
 | `WStrPCopy(Dest: PWideChar; Source: string): PWideChar` | `string` (UTF-8) → UTF-16 wie `StringToWideChar` |
 | `WStrCat(Dest, Source: PWideChar): PWideChar` | `Source` an `Dest` anhängen |
-| `WStrLCat(Dest, Source: PWideChar; MaxLen: USize): PWideChar` | anhängen, `Dest` danach höchstens `MaxLen` Elemente |
+| `WStrLCat(Dest, Source: PWideChar; MaxLen: Cardinal): PWideChar` | anhängen, `Dest` danach höchstens `MaxLen` Elemente |
 | `WStrComp(Str1, Str2: PWideChar): Integer` | vergleichen nach Elementwert: < 0, 0, > 0 |
 | `WStrIComp(Str1, Str2: PWideChar): Integer` | wie `WStrComp`, ohne Rücksicht auf ASCII-Groß-/Kleinschreibung |
-| `WStrLComp(Str1, Str2: PWideChar; MaxLen: USize): Integer` | höchstens `MaxLen` Elemente vergleichen |
-| `WStrLIComp(Str1, Str2: PWideChar; MaxLen: USize): Integer` | dasselbe ohne Groß-/Kleinschreibung |
+| `WStrLComp(Str1, Str2: PWideChar; MaxLen: Cardinal): Integer` | höchstens `MaxLen` Elemente vergleichen |
+| `WStrLIComp(Str1, Str2: PWideChar; MaxLen: Cardinal): Integer` | dasselbe ohne Groß-/Kleinschreibung |
 | `WStrScan(Str: PWideChar; Chr: WideChar): PWideChar` | erstes Vorkommen von `Chr` (auch `#0`) oder `nil` |
 | `WStrRScan(Str: PWideChar; Chr: WideChar): PWideChar` | letztes Vorkommen oder `nil` |
 | `WStrPos(Str1, Str2: PWideChar): PWideChar` | erstes Vorkommen von `Str2` in `Str1` oder `nil` (auch bei leerem `Str2`) |
@@ -950,8 +992,8 @@ Namen ohne Suffix, keine `…A`), `BOOL = LongBool` (seit Etappe 29, also
 
 | Bereich | Inhalt |
 | --- | --- |
-| Typen | `DWORD`, `UINT`, `WPARAM`, `THandle`, `HWND`, `HINST`, `HMODULE`, `HICON`, `HCURSOR`, `HBRUSH`, `HMENU`, `HDC`, `HFONT`, `HGDIOBJ`, `HRSRC`, `HGLOBAL` = `LongWord`; `SIZE_T` = `USize`; `BOOL` = `LongBool`; `LPARAM`, `LRESULT` = `LongInt`; `ATOM` = `Word`; `TPoint`, `TRect`, `TMsg`, `TWndClassW`, `TWndClassExW`, `TCreateStructW`, `TPaintStruct`, `TLogFontW` (mit `P…`-Zeigertypen); `TWndProc`, `TTimerProc` (`stdcall`) |
-| Fenster | `RegisterClassW`, `RegisterClassExW`, `UnregisterClassW`, `CreateWindowExW`, `DestroyWindow`, `IsWindow`, `IsWindowVisible`, `EnumWindows` (Rückruf `TEnumWindowsProc`), `ShowWindow`, `UpdateWindow`, `MoveWindow`, `SetWindowPos`, `GetClientRect`, `GetWindowRect`, `InvalidateRect`, `SetWindowTextW`, `GetWindowTextW`, `GetWindowTextLengthW`, `EnableWindow`, `SetFocus`, `GetDlgItem`, `GetWindowLongW`, `SetWindowLongW` |
+| Typen | `DWORD`, `UINT` = `LongWord`; zeigergroß (Etappe 35, Namen des Windows-SDK): `UINT_PTR`, `ULONG_PTR`, `SIZE_T` = `Cardinal`, `INT_PTR`, `LONG_PTR` = `Integer`; `WPARAM`, `THandle`, `HWND`, `HINST`, `HMODULE`, `HICON`, `HCURSOR`, `HBRUSH`, `HMENU`, `HDC`, `HFONT`, `HGDIOBJ`, `HRSRC`, `HGLOBAL` = `UINT_PTR`; `LPARAM`, `LRESULT` = `LONG_PTR`; `BOOL` = `LongBool`; `ATOM` = `Word`; `TPoint`, `TRect`, `TMsg`, `TWndClassW`, `TWndClassExW`, `TCreateStructW`, `TPaintStruct`, `TLogFontW` (mit `P…`-Zeigertypen); `TWndProc`, `TTimerProc` (`stdcall`) |
+| Fenster | `RegisterClassW`, `RegisterClassExW`, `UnregisterClassW`, `CreateWindowExW`, `DestroyWindow`, `IsWindow`, `IsWindowVisible`, `EnumWindows` (Rückruf `TEnumWindowsProc`), `ShowWindow`, `UpdateWindow`, `MoveWindow`, `SetWindowPos`, `GetClientRect`, `GetWindowRect`, `InvalidateRect`, `SetWindowTextW`, `GetWindowTextW`, `GetWindowTextLengthW`, `EnableWindow`, `SetFocus`, `GetDlgItem`, `GetWindowLongW`, `SetWindowLongW`, `GetWindowLongPtrW`, `SetWindowLongPtrW` (zeigergroß; unter `win32` dieselben Einsprungpunkte wie ohne `Ptr`) |
 | Nachrichten | `GetMessageW`, `PeekMessageW`, `TranslateMessage`, `DispatchMessageW`, `PostMessageW`, `SendMessageW`, `PostQuitMessage`, `DefWindowProcW`, `SetTimer`, `KillTimer` |
 | Zeichnen bei `WM_PAINT` | `BeginPaint`, `EndPaint`, `DrawTextW`, `FillRect`, `GetSysColorBrush`; Gerätekontext `GetDC`, `ReleaseDC` |
 | Ressourcen | `LoadIconW`, `LoadImageW` (`IMAGE_*`, `LR_*`), `DestroyIcon`, `LoadStringW`, `FindResourceW`, `LoadResource`, `LockResource`, `SizeofResource`, `RT_*` (siehe [Ressourcen](#ressourcen)) |

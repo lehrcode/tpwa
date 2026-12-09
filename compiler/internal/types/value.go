@@ -34,6 +34,13 @@ type Value struct {
 	// Hex32: Hex-Literal $80000000..$FFFFFFFF; Int ist negativ wie in TP,
 	// im LongWord-Zusammenhang gilt Int + 2^32 (Etappe 27).
 	Hex32 bool
+	// Hex64: Hex-Literal $8000000000000000..$FFFFFFFFFFFFFFFF; Int ist
+	// negativ (Int64), im QWord-Zusammenhang gilt das Bitmuster ohne
+	// Vorzeichen (Etappe 35).
+	Hex64 bool
+	// U64: Int ist das Bitmuster eines QWord-Werts (ohne Vorzeichen); die
+	// Typprüfung setzt es bei jeder Konstante vom Typ QWord (Etappe 35).
+	U64 bool
 }
 
 // IntVal erzeugt einen Ordinalwert.
@@ -64,6 +71,9 @@ func (v *Value) SetAdd(e int64) { v.Set[e/64] |= 1 << (e % 64) }
 // AsReal liefert einen numerischen Wert als float64.
 func (v *Value) AsReal() float64 {
 	if v.Kind == VInt {
+		if v.U64 {
+			return float64(uint64(v.Int))
+		}
 		return float64(v.Int)
 	}
 	return v.Real

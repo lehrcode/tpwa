@@ -4,8 +4,10 @@
   Nur beim Ziel win32 vorhanden. Feldnamen wie in Delphi; nur die
   ...W-Funktionen (Strings als PWideChar, UTF-16). BOOL ist LongBool
   (Etappe 29; jeder Wert ungleich 0 ist True), GetMessageW liefert aber
-  LongInt (-1 = Fehler). Typen an der Grenze: LongWord fuer Handles,
-  DWORD, UINT und WPARAM; LongInt fuer LPARAM und LRESULT. }
+  LongInt (-1 = Fehler). Typen an der Grenze (Etappe 35) mit den Namen des
+  Windows-SDK: zeigergross UINT_PTR, ULONG_PTR, SIZE_T (Cardinal) und
+  INT_PTR, LONG_PTR (Integer); Handles und WPARAM sind UINT_PTR, LPARAM und
+  LRESULT LONG_PTR; DWORD und UINT bleiben LongWord, C-int ist LongInt. }
 unit Windows;
 
 interface
@@ -13,25 +15,29 @@ interface
 type
   DWORD = LongWord;
   UINT = LongWord;
-  SIZE_T = USize;
+  UINT_PTR = Cardinal;
+  ULONG_PTR = Cardinal;
+  SIZE_T = Cardinal;
+  INT_PTR = Integer;
+  LONG_PTR = Integer;
   BOOL = LongBool;
-  WPARAM = LongWord;
-  LPARAM = LongInt;
-  LRESULT = LongInt;
+  WPARAM = UINT_PTR;
+  LPARAM = LONG_PTR;
+  LRESULT = LONG_PTR;
   ATOM = Word;
-  THandle = LongWord;
-  HWND = LongWord;
-  HINST = LongWord;
-  HMODULE = LongWord;
-  HICON = LongWord;
-  HCURSOR = LongWord;
-  HBRUSH = LongWord;
-  HMENU = LongWord;
-  HDC = LongWord;
-  HFONT = LongWord;
-  HGDIOBJ = LongWord;
-  HRSRC = LongWord;
-  HGLOBAL = LongWord;
+  THandle = UINT_PTR;
+  HWND = UINT_PTR;
+  HINST = UINT_PTR;
+  HMODULE = UINT_PTR;
+  HICON = UINT_PTR;
+  HCURSOR = UINT_PTR;
+  HBRUSH = UINT_PTR;
+  HMENU = UINT_PTR;
+  HDC = UINT_PTR;
+  HFONT = UINT_PTR;
+  HGDIOBJ = UINT_PTR;
+  HRSRC = UINT_PTR;
+  HGLOBAL = UINT_PTR;
 
   PPoint = ^TPoint;
   TPoint = record
@@ -476,6 +482,17 @@ function GetDlgItem(Dlg: HWND; IDDlgItem: LongInt): HWND; stdcall; external 'use
 function GetWindowLongW(Wnd: HWND; Index: LongInt): LongInt; stdcall; external 'user32.dll' name 'GetWindowLongW';
 function SetWindowLongW(Wnd: HWND; Index: LongInt; NewLong: LongInt): LongInt; stdcall;
   external 'user32.dll' name 'SetWindowLongW';
+{ zeigergrosse Werte (Etappe 35); die ...Ptr...-Namen gibt es in der
+  32-Bit-user32.dll nicht, dort sind es GetWindowLongW/SetWindowLongW }
+{$IFDEF CPU32}
+function GetWindowLongPtrW(Wnd: HWND; Index: LongInt): LONG_PTR; stdcall; external 'user32.dll' name 'GetWindowLongW';
+function SetWindowLongPtrW(Wnd: HWND; Index: LongInt; NewLong: LONG_PTR): LONG_PTR; stdcall;
+  external 'user32.dll' name 'SetWindowLongW';
+{$ELSE}
+function GetWindowLongPtrW(Wnd: HWND; Index: LongInt): LONG_PTR; stdcall; external 'user32.dll' name 'GetWindowLongPtrW';
+function SetWindowLongPtrW(Wnd: HWND; Index: LongInt; NewLong: LONG_PTR): LONG_PTR; stdcall;
+  external 'user32.dll' name 'SetWindowLongPtrW';
+{$ENDIF}
 
 { Nachrichten }
 { GetMessageW liefert LongInt statt BOOL: -1 bedeutet Fehler }

@@ -1,11 +1,11 @@
 type PRec = ^TRec (size 4, align 4)
 type TRec = record (size 8, align 4)
-  a: Integer @0
-  b: Integer @4
-var i: Integer (size 4)
-var code: Integer (size 4)
+  a: LongInt @0
+  b: LongInt @4
+var i: LongInt (size 4)
+var code: LongInt (size 4)
 var w: Word (size 2)
-var l: Integer (size 4)
+var l: LongInt (size 4)
 var r: Real (size 8)
 var c: Char (size 1)
 var b: Boolean (size 1)

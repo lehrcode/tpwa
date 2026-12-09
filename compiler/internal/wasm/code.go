@@ -118,6 +118,7 @@ const (
 	OpI32TruncF64S   byte = 0xAA
 	OpI64TruncF64S   byte = 0xB0
 	OpF64ConvertI64S byte = 0xB9
+	OpF64ConvertI64U byte = 0xBA
 	OpI64ExtendI32S  byte = 0xAC
 	OpI64ExtendI32U  byte = 0xAD
 	OpF32DemoteF64   byte = 0xB6

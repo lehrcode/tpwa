@@ -1,10 +1,10 @@
 type TPunkt = object (size 8, align 4)
-  X: Integer @0
-  Y: Integer @4
-  procedure Setze(AX: Integer; AY: Integer)
+  X: LongInt @0
+  Y: LongInt @4
+  procedure Setze(AX: LongInt; AY: LongInt)
 type TFigur = object(TPunkt) (size 16, align 4)
-  X: Integer @0
-  Y: Integer @4
+  X: LongInt @0
+  Y: LongInt @4
   Farbe: Byte @8
   Merker: Boolean @9 [private]
   vmt @12 (2 slots)
@@ -12,8 +12,8 @@ type TFigur = object(TPunkt) (size 16, align 4)
   procedure Zeige [virtual 0]
   function Flaeche: Real [virtual 1]
 type TKreis = object(TFigur) (size 24, align 8)
-  X: Integer @0
-  Y: Integer @4
+  X: LongInt @0
+  Y: LongInt @4
   Farbe: Byte @8
   Merker: Boolean @9 [private]
   R: Real @16

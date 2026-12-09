@@ -13,7 +13,7 @@ import (
 
 // etappe32: {$M} mit einer bis drei Zahlen, heapmax ohne feste Grenze
 // (PLAN.md, Etappe 32). Der Lexer liest die Werte als uint64, der Compiler
-// prüft sie gegen die Breite von USize des Ziels.
+// prüft sie gegen die Breite von Cardinal des Ziels.
 func TestHeapSizeLimit(t *testing.T) {
 	for _, target := range []Target{TargetWASIP1, TargetWin32} {
 		for src, want := range map[string]string{

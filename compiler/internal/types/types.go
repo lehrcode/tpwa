@@ -10,6 +10,7 @@ package types
 import (
 	"fmt"
 	"math"
+	"strconv"
 	"strings"
 )
 
@@ -59,11 +60,11 @@ const (
 	KShortInt
 	KByte
 	KSmallInt
-	KInteger // auch LongInt (Etappe 27)
+	KLongInt // 32 Bit; Integer auf 32-Bit-Zielen (Etappe 35)
 	KWord
-	KLongWord // auch Cardinal (Etappe 27)
+	KLongWord // 32 Bit; Cardinal auf 32-Bit-Zielen (Etappe 35)
 	KInt64
-	KUInt64 // vorbereitet für 64-Bit-USize (Layout64)
+	KQWord // 64 Bit ohne Vorzeichen (Etappe 35); Cardinal unter Layout64
 	KReal
 	KSingle
 	KDouble
@@ -84,14 +85,15 @@ func (b *Basic) Size() int64    { return b.size }
 func (b *Basic) Align() int64   { return b.size }
 
 // IsInteger meldet Ganzzahltypen.
-func (b *Basic) IsInteger() bool { return b.Kind >= KShortInt && b.Kind <= KUInt64 }
+func (b *Basic) IsInteger() bool { return b.Kind >= KShortInt && b.Kind <= KQWord }
 
 // IsReal meldet Gleitkommatypen.
 func (b *Basic) IsReal() bool { return b.Kind >= KReal }
 
-// Vordefinierte Typen. Integer hat den Bereich von LongInt (PLAN.md,
-// Festlegungen zu Wertebereichen) und ist seit Etappe 27 derselbe Typ wie
-// LongInt (wie in Delphi); SmallInt und Word belegen wie in TP 2 Byte.
+// Vordefinierte Typen. Grundtypen sind nur die festen Typen; Integer und
+// Cardinal sind zweite Namen, je nach Layout für LongInt und LongWord (32
+// Bit) bzw. Int64 und QWord (Layout64, Etappe 35). SmallInt und Word
+// belegen wie in TP 2 Byte.
 var (
 	Boolean  = &Basic{Kind: KBoolean, name: "Boolean", size: 1, Lo: 0, Hi: 1}
 	LongBool = &Basic{Kind: KLongBool, name: "LongBool", size: 4, Lo: 0, Hi: 1}
@@ -100,13 +102,13 @@ var (
 	ShortInt = &Basic{Kind: KShortInt, name: "ShortInt", size: 1, Lo: -128, Hi: 127}
 	Byte     = &Basic{Kind: KByte, name: "Byte", size: 1, Lo: 0, Hi: 255}
 	SmallInt = &Basic{Kind: KSmallInt, name: "SmallInt", size: 2, Lo: -32768, Hi: 32767}
-	Integer  = &Basic{Kind: KInteger, name: "Integer", size: 4, Lo: MinLongInt, Hi: MaxLongInt}
+	LongInt  = &Basic{Kind: KLongInt, name: "LongInt", size: 4, Lo: MinLongInt, Hi: MaxLongInt}
 	Word     = &Basic{Kind: KWord, name: "Word", size: 2, Lo: 0, Hi: 65535}
 	LongWord = &Basic{Kind: KLongWord, name: "LongWord", size: 4, Lo: 0, Hi: MaxLongWord}
-	LongInt  = Integer // derselbe Typ unter zweitem Namen (Etappe 27)
 	Int64    = &Basic{Kind: KInt64, name: "Int64", size: 8, Lo: math.MinInt64, Hi: math.MaxInt64}
-	// UInt64 ist der 64-Bit-Typ für USize in Layout64 (vorzeichenlos).
-	UInt64   = &Basic{Kind: KUInt64, name: "USize", size: 8, Lo: 0, Hi: math.MaxInt64}
+	// QWord ist 64 Bit ohne Vorzeichen (Etappe 35). Hi ist der größte Wert
+	// als Bitmuster (-1); Bereichsprüfungen über InRange.
+	QWord    = &Basic{Kind: KQWord, name: "QWord", size: 8, Lo: 0, Hi: -1}
 	Real     = &Basic{Kind: KReal, name: "Real", size: 8}
 	Single   = &Basic{Kind: KSingle, name: "Single", size: 4}
 	Double   = &Basic{Kind: KDouble, name: "Double", size: 8}
@@ -132,8 +134,8 @@ const MaxStructSize = 1<<31 - 1
 type Layout struct {
 	PtrSize       int64    // Zeigergröße in Byte (4 oder 8)
 	PtrAlign      int64    // Zeigerausrichtung in Byte (4 oder 8)
-	USize         *Basic   // vorzeichenloser Größentyp (32 Bit: LongWord; 64 Bit: UInt64)
-	PtrDiff       *Basic   // vorzeichenbehafteter Zeigerabstand (32 Bit: LongInt; 64 Bit: Int64)
+	Integer       *Basic   // Integer: 32 Bit LongInt, 64 Bit Int64 (Etappe 35)
+	Cardinal      *Basic   // Cardinal: 32 Bit LongWord, 64 Bit QWord (Etappe 35)
 	MaxStructSize int64    // größte erlaubte Struktur in Byte
 	FileRecSize   int64    // Größe von _TFileRec in rtl/system.pas
 	TextRecSize   int64    // Größe von _TTextRec in rtl/system.pas
@@ -146,8 +148,8 @@ type Layout struct {
 var Layout32 = &Layout{
 	PtrSize:       4,
 	PtrAlign:      4,
-	USize:         LongWord,
-	PtrDiff:       LongInt,
+	Integer:       LongInt,
+	Cardinal:      LongWord,
 	MaxStructSize: MaxStructSize,
 	FileRecSize:   FileRecSize,
 	TextRecSize:   TextRecSize,
@@ -165,8 +167,8 @@ var (
 var Layout64 = &Layout{
 	PtrSize:       8,
 	PtrAlign:      8,
-	USize:         UInt64,
-	PtrDiff:       Int64,
+	Integer:       Int64,
+	Cardinal:      QWord,
 	MaxStructSize: MaxStructSize,
 	FileRecSize:   280,
 	TextRecSize:   552,
@@ -275,6 +277,8 @@ func FormatOrd(t Type, v int64) string {
 				return fmt.Sprintf("'%c'", rune(v))
 			}
 			return fmt.Sprintf("#$%04X", v)
+		case KQWord:
+			return strconv.FormatUint(uint64(v), 10)
 		case KBoolean, KLongBool:
 			if v == 0 {
 				return "False"
@@ -785,13 +789,13 @@ func IsZeroCharArray(t Type) bool {
 // IsInt64 meldet Int64 (und Teilbereiche davon, die es nicht gibt).
 func IsInt64(t Type) bool { return Underlying(t) == Int64 }
 
-// IsUInt64 meldet den vorzeichenlosen 64-Bit-Typ (USize in Layout64).
-func IsUInt64(t Type) bool { return Underlying(t) == UInt64 }
+// IsQWord meldet QWord (64 Bit ohne Vorzeichen, Etappe 35).
+func IsQWord(t Type) bool { return Underlying(t) == QWord }
 
-// Is64BitInt meldet 64-Bit-Ganzzahltypen (Int64 und UInt64).
+// Is64BitInt meldet 64-Bit-Ganzzahltypen (Int64 und QWord).
 func Is64BitInt(t Type) bool {
 	u := Underlying(t)
-	return u == Int64 || u == UInt64
+	return u == Int64 || u == QWord
 }
 
 // IsBool meldet Boolean und LongBool (Etappe 29).
@@ -817,6 +821,17 @@ func Is(t Type, b *Basic) bool { return Underlying(t) == b }
 func IsString(t Type) bool { _, ok := t.(*String); return ok }
 
 // Bounds liefert den Wertebereich eines Ordinaltyps.
+// InRange meldet, ob der Ordinalwert v im Wertebereich von t liegt. Bei
+// QWord ist v das Bitmuster (Hi = -1 passt nicht in int64), jedes liegt im
+// Bereich (Etappe 35).
+func InRange(t Type, v int64) bool {
+	if IsQWord(t) {
+		return true
+	}
+	lo, hi := Bounds(t)
+	return v >= lo && v <= hi
+}
+
 func Bounds(t Type) (lo, hi int64) {
 	switch t := t.(type) {
 	case *Subrange:

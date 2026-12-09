@@ -66,7 +66,9 @@ Wir bauen in Go **Turbo Pascal WebAssembly** (kurz **TPWA**), einen Compiler, de
 | `{$R datei}`, `{$INCLUDE datei}`, `HInstance` | Delphi | 32-Bit-`.res`-Dateien in die `.exe` (nur `win32`, `{$R *.res}`); lange Form von `{$I}`; Handle des Programms (nur `win32`) (Etappe 30). |
 | `{$ICON datei}`, `{$MANIFEST datei}` | eigene Erweiterung | Programmsymbol (`MAINICON`) aus einer `.ico`-Datei und Anwendungsmanifest, nur `win32` (Etappe 30). |
 | `library`, `exports` | BP 7, Delphi | Bibliotheken als WASI-Reactor (`_initialize`, nur `wasip1`), `[UnitName.]Routine [name 'x']`, einfache Typen an der Grenze ([docs/bibliotheken.md](docs/bibliotheken.md), Etappe 31). |
-| `USize` | TPWA | Plattformabhängiger, vorzeichenloser Größentyp (`LongWord` auf 32-Bit-Zielen, 64-Bit vorzeichenlos im vorbereiteten `Layout64`); einheitlich in der RTL für Speichergrößen, Längen und Adressen (`SizeOf`, `Ofs`, `MemAvail`, `MaxAvail`, `Strings`, `WideStrUtils`). |
+| `QWord` | Free Pascal, Delphi | 64 Bit ohne Vorzeichen; Hexkonstanten ab `$8000000000000000` gelten daneben ohne Vorzeichen; `case` auch mit `Int64` (Etappe 35). |
+| `Integer`, `Cardinal` plattformabhängig | TPWA | Auf 32-Bit-Zielen `LongInt`/`LongWord`, unter `win64` `Int64`/`QWord` (anders als Delphi); `Cardinal` für Größen und Längen (`SizeOf`, `Ofs`, `MemAvail`, `MaxAvail`, `Strings`, `WideStrUtils`), ersetzt `USize` (Etappe 35). |
+| `MSWINDOWS`, zeigergroße Typen der Unit `Windows` | Delphi, Free Pascal | `UINT_PTR`, `ULONG_PTR`, `SIZE_T`, `INT_PTR`, `LONG_PTR`, `GetWindowLongPtrW`/`SetWindowLongPtrW` (Etappe 35). |
 | `PChar`, erweiterte Syntax, Unit `Strings` | TP 7 | Nullterminierte Strings: Literale und null-basierte `Char`-Arrays an `PChar`, `P[I]`, `P ± N`, `P - Q`, `Write`; Literale sind schreibgeschützt (Etappe 19). |
 | Initialisierte globale Variablen | Delphi | `var A: Integer = 5;` im Datensegment, beschreibbar (Etappe 19). |
 | Initialisierte lokale Variablen | eigene Erweiterung | wie global, aber bei jedem Aufruf neu gesetzt (Etappe 19). |
@@ -217,9 +219,10 @@ Alle skalaren Typen werden auf WASM-Werttypen abgebildet. Aggregate liegen im li
 | Byte, ShortInt, Char, Boolean | `i32` | 1 Byte; jede Zuweisung kürzt auf 8 Bit |
 | LongBool | `i32` | 4 Byte; ungleich 0 = `True`, beim Lesen auf 0/1 normalisiert (seit Etappe 29) |
 | SmallInt, Word, WideChar | `i32` | 2 Byte; jede Zuweisung kürzt auf 16 Bit (seit Etappe 14; `Word` vorher 4 Byte ohne Kürzung) |
-| Integer, LongInt | `i32` | 4 Byte, −2³¹..2³¹−1 (`MaxInt` = 2147483647); seit Etappe 27 derselbe Typ |
-| LongWord, Cardinal | `i32` | 4 Byte, 0..2³²−1, vorzeichenlos (seit Etappe 27) |
-| USize | `i32` (`i64` in `Layout64`) | plattformabhängiger, vorzeichenloser Größentyp (`LongWord` auf 32 Bit) |
+| LongInt | `i32` | 4 Byte, −2³¹..2³¹−1 |
+| LongWord | `i32` | 4 Byte, 0..2³²−1, vorzeichenlos (seit Etappe 27) |
+| Integer, Cardinal | wie `LongInt`/`LongWord` (`win64`: wie `Int64`/`QWord`) | plattformabhängig seit Etappe 35 (`MaxInt` = `High(Integer)`); `Cardinal` für Größen, `Integer` für `P - Q`, `Length`, `Pos`, `Trunc`, `Round` |
+| QWord | `i64` | 8 Byte, 0..2⁶⁴−1, vorzeichenlos (seit Etappe 35) |
 | Aufzählungen, Teilbereiche | `i32` | 1 Byte, wenn alle Werte in 0..255 bzw. −128..127 passen, 2 Byte in 0..65535 bzw. −32768..32767, sonst 4 Byte (wie TP) |
 | Real, Double, Extended | `f64` | 8 Byte |
 | Int64 | `i64` | 8 Byte (seit Etappe 17) |
@@ -244,21 +247,21 @@ Alle skalaren Typen werden auf WASM-Werttypen abgebildet. Aggregate liegen im li
 1. Ab Adresse 0 eine freie Seite, die nie belegt wird. WASM kennt keinen Speicherschutz; deshalb prüft jede Dereferenzierung `p^` den Zeiger und bricht bei `nil` mit `Runtime error 216` ab.
 2. Typisierte Konstanten, Konstanten des Compilers (Strings, Mengen) und initialisierte globale Variablen im Datensegment, das im Modul steht; an seinem Anfang (`DataBase` bis `RoEnd`) die `PChar`-Literale und VMTs, schreibgeschützt: Jeder Schreibzugriff über einen Zeiger prüft vorzeichenlos `Adresse < RoEnd` statt `= 0` (Runtime error 216, seit Etappe 19); dahinter, auf 16 Byte ausgerichtet, die nicht initialisierten globalen Variablen (BSS). Das BSS steht nicht im Modul, weil frischer WASM-Speicher ohnehin 0 ist (seit Etappe 12).
 3. Schatten-Stack, wächst nach unten. Er nimmt Records, Arrays, Strings und Mengen als lokale Variablen auf, außerdem alle Locals, deren Adresse gebraucht wird (`var`-Argumente, `@x`) oder auf die innere Prozeduren zugreifen.
-4. Heap für `New`/`Dispose`/`GetMem`/`FreeMem`/`Mark`/`Release`: ein einfacher Free-List-Allocator, wächst bei Bedarf mit `memory.grow`. `MemAvail`/`MaxAvail` liefern `USize`-Werte.
+4. Heap für `New`/`Dispose`/`GetMem`/`FreeMem`/`Mark`/`Release`: ein einfacher Free-List-Allocator, wächst bei Bedarf mit `memory.grow`. `MemAvail`/`MaxAvail` liefern `Cardinal`-Werte.
 
 **Größengrenzen:** Die 64-KB-Grenze von TP 4.0 entfällt. Was dort mit „Structure too large“ abgelehnt wurde, ist hier erlaubt.
 
 - Eine einzelne Struktur (Array, Record) darf höchstens 2 GB groß sein, damit Größen und Offsets als vorzeichenbehaftete `i32` sicher bleiben. Größer → Compilerfehler.
 - Globale Variablen sind nur durch den linearen Speicher begrenzt (wasm32: höchstens 4 GB; Browser und Laufzeitumgebungen setzen oft niedrigere Grenzen).
 - Der Schatten-Stack hat standardmäßig 1 MB. Einstellbar über die Option `-stack` oder den ersten Wert von `{$M}` im Hauptprogramm. Ein Überlauf bricht mit `Runtime error 202` ab, wie in TP.
-- Der Heap wächst bei Bedarf mit `memory.grow`; eine einzelne Anforderung per `New`/`GetMem` darf ebenfalls größer als 64 KB sein. Ist kein Speicher mehr zu bekommen: `Runtime error 203`. `MemAvail` und `MaxAvail` liefern vorzeichenlose `USize`-Werte (auf 32 Bit bis knapp 4 GB bei `HeapTop = $FFFF0000`, unter `win32` bis zur Reserve von 256 MB). `{$M}` gibt es mit einer, zwei oder drei Zahlen (seit Etappe 32): `{$M stack}` setzt nur die Stackgröße, `{$M stack,heapmax}` zusätzlich die Obergrenze des Heaps (wie Free Pascal; in Delphi wären es kleinste und größte Stackgröße), `{$M stack,heapmin,heapmax}` wie TP. `heapmax` begrenzt den Heap unter beiden Zielen wörtlich (in Byte; `{$M 16384,0,655360}` ergibt also 640 KB Heap wie unter DOS, `heapmax` 0 keinen Heap). Eine feste Obergrenze gibt es nicht, nur `High(USize)` des Ziels (auf 32 Bit 4294967295, größer: Error 17); `heapmax` ist eine Obergrenze, keine Zusage: Ist weniger Speicher da, endet der Heap früher. `heapmin` ist wie in TP der Heap, den das Programm beim Start mindestens braucht; ist er nicht zu bekommen, endet das Programm vor der ersten Anweisung mit `Runtime error 203` (ohne Stelle, Exit-Code 203). Der Compiler trägt die Werte in `_HeapMax`, `_HeapMin` (und `_HasHeapMax`) der Laufzeit ein. Unter `win32` legt die Laufzeit beim Start eine Reserve (`VirtualAlloc`, `MEM_RESERVE`) von `heapmax` (auf 64 KB aufgerundet, sonst 256 MB) an; scheitert sie, halbiert sie die Größe bis höchstens auf `heapmin` und stellt `heapmin` gleich bereit (`MEM_COMMIT`).
+- Der Heap wächst bei Bedarf mit `memory.grow`; eine einzelne Anforderung per `New`/`GetMem` darf ebenfalls größer als 64 KB sein. Ist kein Speicher mehr zu bekommen: `Runtime error 203`. `MemAvail` und `MaxAvail` liefern vorzeichenlose `Cardinal`-Werte (auf 32 Bit bis knapp 4 GB bei `HeapTop = $FFFF0000`, unter `win32` bis zur Reserve von 256 MB). `{$M}` gibt es mit einer, zwei oder drei Zahlen (seit Etappe 32): `{$M stack}` setzt nur die Stackgröße, `{$M stack,heapmax}` zusätzlich die Obergrenze des Heaps (wie Free Pascal; in Delphi wären es kleinste und größte Stackgröße), `{$M stack,heapmin,heapmax}` wie TP. `heapmax` begrenzt den Heap unter beiden Zielen wörtlich (in Byte; `{$M 16384,0,655360}` ergibt also 640 KB Heap wie unter DOS, `heapmax` 0 keinen Heap). Eine feste Obergrenze gibt es nicht, nur `High(Cardinal)` des Ziels (auf 32 Bit 4294967295, größer: Error 17); `heapmax` ist eine Obergrenze, keine Zusage: Ist weniger Speicher da, endet der Heap früher. `heapmin` ist wie in TP der Heap, den das Programm beim Start mindestens braucht; ist er nicht zu bekommen, endet das Programm vor der ersten Anweisung mit `Runtime error 203` (ohne Stelle, Exit-Code 203). Der Compiler trägt die Werte in `_HeapMax`, `_HeapMin` (und `_HasHeapMax`) der Laufzeit ein. Unter `win32` legt die Laufzeit beim Start eine Reserve (`VirtualAlloc`, `MEM_RESERVE`) von `heapmax` (auf 64 KB aufgerundet, sonst 256 MB) an; scheitert sie, halbiert sie die Größe bis höchstens auf `heapmin` und stellt `heapmin` gleich bereit (`MEM_COMMIT`).
 
 **Adressfunktionen:** Das Segment-Modell von DOS gibt es nicht; die zugehörigen Funktionen werden so abgebildet:
 
 | Funktion | Verhalten |
 | --- | --- |
 | `Addr(x)`, `@x` | lineare Adresse als Zeiger, wie gewohnt |
-| `Ofs(x)` | lineare Adresse als `USize` (vorzeichenlos, nicht `Word`) |
+| `Ofs(x)` | lineare Adresse als `Cardinal` (vorzeichenlos, nicht `Word`) |
 | `Seg(x)` | immer 0 |
 | `Ptr(seg, ofs)` | Zeiger auf `ofs`; `seg` wird ignoriert |
 | `CSeg`, `DSeg`, `SSeg`, `SPtr`, `PrefixSeg`, `FreePtr`, `FreeMin` | Compilerfehler „nicht unterstützt“ |
@@ -337,7 +340,7 @@ festgelegt wurde, gilt weiter, soweit die Abschnitte oben oder
 | 32 | `{$M}` mit einer bis drei Zahlen, `heapmax` ohne feste Grenze | Unreleased |
 | 33 | Erste Optimierungen: Fehlerstellen, Sprünge, Befehlsauswahl `win32` | Unreleased |
 | 34 | Optimierungen II: Stellen über Code-Adressen, Registervariablen, Schleifen `win32` | Unreleased |
-| 35 | `QWord`/`UInt64`, `Integer`/`Cardinal` plattformabhängig statt `USize`, `MSWINDOWS` | geplant |
+| 35 | `QWord`, `Integer`/`Cardinal` plattformabhängig statt `USize`, `MSWINDOWS` | Unreleased |
 | 36 | Ziel `win64`: Gerüst, Laufzeit für 64 Bit, Encoder, PE32+ – erstes `.exe` | geplant |
 | 37 | Ziel `win64`: vollständiger Codegenerator mit Optimierungen | geplant |
 | 38 | Ziel `win64`: Windows-Schicht der Laufzeit, DLLs, Rückrufe, Unit `Windows` | geplant |
@@ -468,7 +471,7 @@ docs/etappen.md).
 
 Ein drittes Ziel `win64`: 64-Bit-Maschinencode für x86-64, direkt als
 `.exe` im Format PE32+, ab Windows 7. Vorbereitet ist schon viel:
-`types.Layout64` (Zeiger 8 Byte, bisher `USize` 64 Bit, `PtrDiff` = `Int64`,
+`types.Layout64` (Zeiger 8 Byte, `Integer` = `Int64`, `Cardinal` = `QWord` seit Etappe 35,
 `TFileRec`/`TTextRec` mit 280/552 Byte), `ir.Module.AddrVT`/`AddrMem`,
 `Addr{Wide}`/`FuncRef{Wide}`, die vorzeichenlosen 64-Bit-Operatoren
 (`LtUL` … `GeUL`, `DivUL`, `RemUL`), `CPU64` in `rtl/system.pas` und
@@ -489,7 +492,7 @@ ir.Module ──┼─► x86   (32 Bit) ──► obj.File ──► pe (PE32) 
 
 | Etappe | Inhalt |
 | --- | --- |
-| 35 | `QWord`/`UInt64`, `Integer`/`Cardinal` plattformabhängig statt `USize`, Symbol `MSWINDOWS` – auf den bestehenden Zielen `wasip1` und `win32` |
+| 35 | `QWord`, `Integer`/`Cardinal` plattformabhängig statt `USize`, Symbol `MSWINDOWS` – auf den bestehenden Zielen `wasip1` und `win32` (erledigt, [docs/etappen.md](docs/etappen.md)) |
 | 36 | `win64`: Gerüst – Ziel, Symbole, Laufzeit für 64 Bit, Encoder, PE32+ mit `.pdata`, erstes `.exe` |
 | 37 | `win64`: vollständiger Codegenerator mit den Optimierungen aus den Etappen 33 und 34 |
 | 38 | `win64`: Windows-Schicht der Laufzeit, DLLs, Rückrufe, Unit `Windows`, Ressourcen, Demos |
@@ -558,186 +561,6 @@ ir.Module ──┼─► x86   (32 Bit) ──► obj.File ──► pe (PE32) 
 - **Bibliotheken** (`library`) bleiben nur `wasip1` (Error 902 unter
   `win64` wie unter `win32`). Ziel `linux-amd64` (ELF) wäre später mit
   demselben `amd64`-Codegenerator möglich, ist aber nicht geplant.
-
-#### Etappe 35: `QWord`, `Integer`/`Cardinal` plattformabhängig, `MSWINDOWS` (alle bestehenden Ziele)
-
-**Ziel:** Ein vorzeichenloser 64-Bit-Typ `QWord`, bevor es `win64` gibt,
-und eine Unit `Windows` mit zeigergroßen Typen, damit Programme, Laufzeit
-und Unit schon unter `wasip1` und `win32` 64-Bit-tauglich geschrieben
-werden können. Dazu werden `Integer` und `Cardinal` plattformabhängig
-und ersetzen `USize` (Entscheidung Dec 9, 2026). `NativeInt`/`NativeUInt`
-gibt es nicht (Entscheidung Dec 8, 2026). Unter `wasip1` und `win32`
-ändert sich am erzeugten Code nichts.
-
-**Typen:**
-
-| Name | `wasip1`/`win32` | `win64` | Bemerkung |
-| --- | --- | --- | --- |
-| `QWord` | 64 Bit, 0..18446744073709551615 | gleich | neuer Grundtyp (`types.UInt64`, bisher nur intern als `USize` unter `Layout64`, wird umbenannt) |
-| `UInt64` | = `QWord` | gleich | zweiter Name wie in Delphi |
-| `Integer` | = `LongInt` (32 Bit) | = `Int64` | plattformabhängig, ersetzt `Layout.PtrDiff` |
-| `Cardinal` | = `LongWord` (32 Bit) | = `QWord` | plattformabhängig, ersetzt `USize` (`Layout.USize`) |
-| `LongInt`, `LongWord` | 32 Bit | 32 Bit | fest; bisher waren `Integer` = `LongInt` und `Cardinal` = `LongWord` überall |
-| `USize` | – | – | **entfällt** (inkompatibel zu 0.10.0) |
-
-**`Integer` und `Cardinal` plattformabhängig:**
-
-- **Typidentität:** `Integer` ist auf 32-Bit-Zielen derselbe Typ wie
-  `LongInt` (wie heute, auch für `var`-Parameter), unter `Layout64`
-  derselbe wie `Int64`; `Cardinal` entsprechend `LongWord` bzw. `QWord`.
-  `types.Layout` bekommt `Integer` und `Cardinal` statt `USize` und
-  `PtrDiff`; `universe.go` trägt die Namen je Layout ein. Grundtypen sind
-  nur noch die festen Typen: `types.Integer` (heute 32 Bit mit dem Namen
-  „Integer“) wird `types.LongInt` mit dem Namen „LongInt“, und `Integer`
-  ist wie `Cardinal` nur ein zweiter Name (auf 32 Bit für `LongInt` bzw.
-  `LongWord`, unter `Layout64` für `Int64` bzw. `QWord`). Meldungen nennen
-  deshalb den festen Typ: „LongInt“ statt „Integer“ (z. B. bei Error 26
-  „Type mismatch“), unter `win64` „Int64“. Betroffene erwartete Ausgaben
-  und Check-Tests (`check_test.go`: `x + 1` ergibt `LongInt`) werden
-  angepasst und im Bericht genannt.
-- **Was mitwandert** (alles, was heute `USize` bzw. `PtrDiff` ist, und was
-  `Integer` liefert): `SizeOf`, `Ofs`, `MemAvail`, `MaxAvail`, Größen bei
-  `GetMem`/`FreeMem`/`Move`/`FillChar`, Längen in `Strings`/`WideStrUtils`
-  → `Cardinal`; `P - Q` → `Integer`; `MaxInt` = `High(Integer)`. Was heute
-  `Integer` liefert (`Length`, `Pos`, `Ord` von Ganzzahlen, `Random`,
-  Indizes …), wird unter `win64` 64 Bit breit. `Trunc`/`Round` liefern
-  `Integer` statt `LongInt` (auf 32 Bit dasselbe).
-- **Konstanten und gemischte Operanden:** Die Regeln aus Etappe 27 und
-  dieser Etappe gelten für die tatsächlichen Typen; dadurch bleibt
-  `Integer` mit `Cardinal` auf beiden Breiten `Int64`. Die Regel `Hex32`
-  gilt im Zusammenhang mit `Cardinal` (bisher `USize`): `$FFFFFFFF` ist
-  dort auf beiden Breiten 4294967295, sonst −1, auch in einem `Integer`
-  unter `win64`.
-- **Laufzeit:** `rtl/system.pas`, `crt.pas`, `dos.pas`, `strings.pas`,
-  `widestrutils.pas`, `rtl/win32/windows.pas` und die Demos ersetzen
-  `USize` durch `Cardinal`. Wo die Breite fest sein muss, steht
-  `LongInt`/`LongWord`: Felder von Betriebssystem-Strukturen (WASI,
-  Windows), Parameter und Ergebnisse von `external`-Routinen, die in C
-  `int`/`unsigned`/`DWORD` sind, Dateiformate. Die Durchsicht der 68
-  Stellen mit `Integer` in `rtl/system.pas` geschieht hier, auch wenn sie
-  sich erst unter `win64` auswirkt. `TFileRec`/`TTextRec` und ihre
-  Größen in `types` prüfen (Felder, die `Integer` sind, wachsen unter
-  `Layout64`).
-- **`external`:** Bei C-Funktionen entspricht `int` → `LongInt`,
-  `unsigned`/`DWORD` → `LongWord`, `INT_PTR`/`SSIZE_T` → `Integer`,
-  `UINT_PTR`/`SIZE_T` → `Cardinal`. Unter `win64` ist ein als `Integer`
-  deklariertes Ergebnis einer C-Funktion, die `int` liefert, falsch (die
-  obere Hälfte von `rax` ist undefiniert). In docs/abweichungen.md und
-  docs/units.md deutlich nennen.
-- **Folgen unter `win64`** (in docs/abweichungen.md): `Integer` rechnet
-  modulo 2⁶⁴ statt 2³², `SizeOf(Integer)` = 8, Arrays aus `Integer`
-  brauchen doppelt so viel Speicher, typisierte Dateien und `BlockRead`/
-  `BlockWrite` mit `Integer` sind zwischen den Zielen nicht austauschbar
-  (dafür `LongInt`), `div`/`mod` mit 64 Bit ist auf älteren CPUs
-  langsamer.
-- `testdata`, Demos, VS-Code-Erweiterung (`USize` raus, Test der
-  Grammatik), README, CLAUDE.md und docs ohne `USize`; `testdata/usize`
-  wird `testdata/cardinal`.
-- Wertebereich von `QWord` passt nicht in `Basic.Lo`/`Hi` (`int64`):
-  Prüfungen über eine Hilfe `types.InRange(t, v)` mit Sonderfall
-  `KUInt64` statt direkter Vergleiche mit `Hi`.
-
-**Konstanten:**
-
-- Dezimale Literale von 9223372036854775808 bis 18446744073709551615 sind
-  Konstanten vom Typ `QWord`; `types.Value` bekommt dafür eine Kennung
-  `U64` (der Wert steht als Bitmuster in `Int`). Größer: Error 76
-  („Constant out of range“) wie bisher bei zu großen Zahlen.
-- Hex-Literale `$8000000000000000`..`$FFFFFFFFFFFFFFFF` bleiben `Int64`
-  (negativ, wie Free Pascal), gelten aber im Zusammenhang mit `QWord`
-  ohne Vorzeichen, genau wie die bestehende Regel `Hex32` für
-  `$80000000`..`$FFFFFFFF` und `LongWord` (Kennung `Hex64`). So geht
-  `Q := $FFFFFFFFFFFFFFFF` ohne Typumwandlung, anders als in Free Pascal.
-- Konstantenausdrücke mit `QWord` rechnen ohne Vorzeichen
-  (`div`, `mod`, `shr`, Vergleiche); Überlauf ergibt wie bei `Int64`
-  Error 76.
-- `High(QWord)` = 18446744073709551615, `Low(QWord)` = 0.
-
-**Ausdrücke** (in die Tabelle der gemischten Operanden aus Etappe 27
-einordnen):
-
-| Operanden | Ergebnis |
-| --- | --- |
-| `QWord` mit `QWord`, `LongWord`, `Word`, `Byte` oder einer Konstante ≥ 0 | `QWord`, modulo 2⁶⁴; `div`/`mod`/`shr` ohne Vorzeichen |
-| `QWord` mit einem Typ mit Vorzeichen (`ShortInt` … `Int64`) | `Int64` (dieselben Bits bei `+ - *`, `div`/`mod` mit Vorzeichen); es gibt keinen breiteren Typ. Wer ohne Vorzeichen rechnen will, wandelt mit `QWord(…)` um. |
-| Vergleich `QWord` mit Typ mit Vorzeichen | mathematisch richtig (negativer Wert ist kleiner), nicht über die Bits |
-| `QWord` mit `Real`/`Double`/`Single` | Gleitkomma; Umwandlung `QWord` → `f64` exakt gerundet |
-| `QWord` → `Int64`/kleinere Typen und umgekehrt | Zuweisung wie zwischen den anderen Ganzzahltypen (Bits abschneiden bzw. erweitern, keine Prüfung, `{$R}` gibt es nicht) |
-
-- `Ord`, `Succ`, `Pred`, `Inc`, `Dec`, `Odd`, `Abs` (ohne Wirkung), `for`
-  mit `QWord`-Laufvariable (auch bis `High(QWord)` ohne Endlosschleife),
-  `case` mit `QWord`-Selektor. Als Indextyp von Arrays und Basistyp von
-  Mengen wie `Int64` nicht erlaubt. Teilbereiche mit Grenzen über
-  `High(Int64)`: Error 76 (später möglich).
-- `Write`/`WriteLn`, `Str`, `Val`, `Read`/`ReadLn` mit `QWord` (neue
-  Laufzeitroutinen `_WriteQWord`, `_StrQWord`, `_ValQWord` in reinem
-  Pascal über `DivUL`/`RemUL`).
-- `external` und `stdcall`/`cdecl`-Rückrufe: `QWord` an der Grenze wie
-  `Int64` (Error 909 bleibt für alles andere).
-
-**Backends:**
-
-- `wasip1`: `i64.div_u`, `rem_u`, `shr_u`, `lt_u` … (schon im IR),
-  `f64.convert_i64_u`; `f64` → `QWord` gibt es nur über `Trunc`/`Round`
-  (Ergebnis `Int64`), keine neue Umwandlung.
-- `win32`: Hilfsroutinen für `DivUL`/`RemUL` (wie die vorhandenen für
-  `Int64`, ohne Vorzeichen), Vergleiche ohne Vorzeichen über `edx:eax`
-  (obere Hälfte ohne Vorzeichen), `QWord` → `f64` über `fild` und
-  Korrektur um 2⁶⁴, wenn das oberste Bit gesetzt ist.
-
-**Symbole und Unit `Windows`:**
-
-- `MSWINDOWS` unter `win32` (und später `win64`), wie in Delphi und Free
-  Pascal. Die Laufzeit unterscheidet danach `{$IFDEF MSWINDOWS}`
-  (Windows allgemein) von `{$IFDEF WIN32}`/`{$IFDEF CPU32}` (nur 32 Bit).
-- Unit `Windows`: zeigergroße Typen mit den Namen des Windows-SDK:
-  `UINT_PTR`, `ULONG_PTR`, `SIZE_T` = `Cardinal`; `INT_PTR`, `LONG_PTR`
-  = `Integer` (ohne `{$IFDEF}`). Darauf aufbauend
-  `THandle`, `HWND`, `HINST`, `HMODULE`, `HICON`, `HCURSOR`, `HBRUSH`,
-  `HMENU`, `HDC`, `HFONT`, `HGDIOBJ`, `HRSRC`, `HGLOBAL`, `WPARAM` =
-  `UINT_PTR`; `LPARAM`, `LRESULT` = `LONG_PTR`; `UINT`, `DWORD` bleiben
-  `LongWord`. Unter `win32` dieselben Typen wie bisher,
-  die Demos laufen unverändert; neu `GetWindowLongPtrW`/
-  `SetWindowLongPtrW` (unter `win32` die Einsprungpunkte
-  `GetWindowLongW`/`SetWindowLongW`, die `…Ptr…`-Namen gibt es in der
-  32-Bit-`user32.dll` nicht). `HInstance` in der System-Unit wird
-  `Cardinal`. Alle C-`int`-Parameter und -Ergebnisse der Unit sind
-  `LongInt` (heute schon: die Unit benutzt `Integer` nirgends).
-- VS-Code-Erweiterung: `QWord`, `UInt64` als Typen hervorheben.
-
-**Tests:** `testdata/etappe35` (beide Ziele, gleiche Ausgabe):
-Literale (dezimal, hex, Grenzen, Error 76 bei 18446744073709551616 und
-`Q := -1` als Konstante), Rechnen nahe `High(QWord)` und 2⁶³ (Überlauf
-modulo 2⁶⁴, `div`/`mod`/`shr` großer Werte), gemischte Operanden und
-Vergleiche (`QWord` gegen −1), Umwandlung nach `Double`
-(`High(QWord)` → `1.8446744073709552E+0019`, 2⁶³ + 1 rundet), `Str`/`Val`/
-`Read`, `for` bis `High(QWord)`, `case`, `SizeOf(LONG_PTR)` aus der Unit
-`Windows` (nur `win32`), `SizeOf(Integer)`/`SizeOf(Cardinal)`/
-`High(Cardinal)`, `SizeOf` und `MemAvail` als `Cardinal`, `$FFFFFFFF` in
-`Cardinal` und in `Integer`, `external` mit `QWord` (wasip1:
-`internal/wasmtest`; win32: kleine Test-DLL oder `kernel32`-Funktion mit
-64-Bit-Wert, z. B. `GetTickCount64` geht erst ab Vista, daher
-`QueryPerformanceFrequency` über einen Zeiger). Fehlertests für Indextyp
-und Menge; Error 3 („Unknown identifier“) für `USize`. Check-Tests für
-die Tabelle der gemischten Operanden. `TestLayout64CheckAndIR` erweitert:
-`Integer` = `Int64`, `Cardinal` = `QWord`, `LongInt` bleibt 4 Byte,
-`SizeOf`/`Ofs`/`MemAvail` sind `QWord`, `P - Q` ist `Int64`; die ganze
-Laufzeit übersetzt mit `Layout64` bis zur IR. Alle bisherigen `testdata`
-unter `wasip1` und `win32` unverändert (byte-gleiche Module bis auf
-verschobene Zeilennummern der Laufzeit).
-
-**Doku:** `docs/abweichungen.md` (Typen, Literale, gemischte Operanden,
-Abweichung zu Free Pascal bei Hex-Literalen, `Integer`/`Cardinal` je
-Ziel und Abweichung zu Delphi, Zeile 27 ohne `USize`), `docs/units.md`
-(`Cardinal` statt `USize` überall, Unit `Windows`: neue Typen, Hinweis zu
-C-`int`), PLAN.md „Typabbildung“ und „Größengrenzen“ (`MemAvail` …
-`Cardinal`), CHANGELOG (**Inkompatibel:** `USize` entfällt).
-
-**Fertig, wenn:** `QWord` und `UInt64` unter `wasip1` und `win32` mit
-gleichen Ergebnissen laufen, `USize` nirgends mehr vorkommt, `Integer`/
-`Cardinal` unter `Layout64` 64 Bit breit sind, die Unit `Windows`
-mit den zeigergroßen Typen übersetzt, die Demos unverändert laufen und
-alle Tests grün sind.
 
 #### Etappe 36: `win64` – Gerüst, Laufzeit für 64 Bit, Encoder, PE32+, erstes `.exe`
 

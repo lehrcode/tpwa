@@ -376,7 +376,7 @@ end;
 type
   PSearch = ^TSearch;
   TSearch = record
-    Handle: USize;
+    Handle: Cardinal;
     Cookie: LongInt;
     Attr: Word;
     Pattern: string;
@@ -487,7 +487,7 @@ procedure FindFirst(Path: PathStr; Attr: Word; var S: SearchRec);
 var
   I: Integer;
   Z: PSearch;
-  H: USize;
+  H: Cardinal;
   Dir: string;
 begin
   SearchState(S)^ := nil;
@@ -515,7 +515,7 @@ var
 
 begin
   DosError := 0;
-{$IFDEF WIN32}
+{$IFDEF MSWINDOWS}
   OffsetMin := _TzOffsetMin
 {$ELSE}
   Val(GetEnv('UTC_OFFSET_MIN'), OffsetMin, Code);

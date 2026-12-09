@@ -1,5 +1,5 @@
 { Unit Strings von TPWA (PLAN.md, Etappe 19): nullterminierte Strings
-  wie in Turbo Pascal 7. Laengen und Groessen sind USize (vorzeichenlos,
+  wie in Turbo Pascal 7. Laengen und Groessen sind Cardinal (vorzeichenlos,
   plattformabhaengig) statt Word, damit auch Texte ueber 64 KB richtig
   gemessen werden. Bytes, nicht Zeichen: UTF-8 bleibt eine Bytefolge, #0
   beendet den String. }
@@ -7,19 +7,19 @@ unit Strings;
 
 interface
 
-function StrLen(Str: PChar): USize;
+function StrLen(Str: PChar): Cardinal;
 function StrEnd(Str: PChar): PChar;
-function StrMove(Dest, Source: PChar; Count: USize): PChar;
+function StrMove(Dest, Source: PChar; Count: Cardinal): PChar;
 function StrCopy(Dest, Source: PChar): PChar;
 function StrECopy(Dest, Source: PChar): PChar;
-function StrLCopy(Dest, Source: PChar; MaxLen: USize): PChar;
+function StrLCopy(Dest, Source: PChar; MaxLen: Cardinal): PChar;
 function StrPCopy(Dest: PChar; Source: string): PChar;
 function StrCat(Dest, Source: PChar): PChar;
-function StrLCat(Dest, Source: PChar; MaxLen: USize): PChar;
+function StrLCat(Dest, Source: PChar; MaxLen: Cardinal): PChar;
 function StrComp(Str1, Str2: PChar): Integer;
 function StrIComp(Str1, Str2: PChar): Integer;
-function StrLComp(Str1, Str2: PChar; MaxLen: USize): Integer;
-function StrLIComp(Str1, Str2: PChar; MaxLen: USize): Integer;
+function StrLComp(Str1, Str2: PChar; MaxLen: Cardinal): Integer;
+function StrLIComp(Str1, Str2: PChar; MaxLen: Cardinal): Integer;
 function StrScan(Str: PChar; Chr: Char): PChar;
 function StrRScan(Str: PChar; Chr: Char): PChar;
 function StrPos(Str1, Str2: PChar): PChar;
@@ -42,9 +42,9 @@ end;
 
 { Vergleicht mit Limited hoechstens MaxLen Bytes, sonst unbegrenzt; mit
   Fold ohne Ruecksicht auf Gross-/Kleinschreibung. }
-function Compare(Str1, Str2: PChar; MaxLen: USize; Limited, Fold: Boolean): Integer;
+function Compare(Str1, Str2: PChar; MaxLen: Cardinal; Limited, Fold: Boolean): Integer;
 var
-  I: USize;
+  I: Cardinal;
   A, B: Char;
 begin
   I := 0;
@@ -69,9 +69,9 @@ begin
   Compare := 0
 end;
 
-function StrLen(Str: PChar): USize;
+function StrLen(Str: PChar): Cardinal;
 var
-  N: USize;
+  N: Cardinal;
 begin
   N := 0;
   while Str[N] <> #0 do
@@ -84,7 +84,7 @@ begin
   StrEnd := Str + StrLen(Str)
 end;
 
-function StrMove(Dest, Source: PChar; Count: USize): PChar;
+function StrMove(Dest, Source: PChar; Count: Cardinal): PChar;
 begin
   if Count > 0 then
     Move(Source^, Dest^, Count);
@@ -98,16 +98,16 @@ end;
 
 function StrECopy(Dest, Source: PChar): PChar;
 var
-  N: USize;
+  N: Cardinal;
 begin
   N := StrLen(Source);
   StrMove(Dest, Source, N + 1);
   StrECopy := Dest + N
 end;
 
-function StrLCopy(Dest, Source: PChar; MaxLen: USize): PChar;
+function StrLCopy(Dest, Source: PChar; MaxLen: Cardinal): PChar;
 var
-  N: USize;
+  N: Cardinal;
 begin
   N := 0;
   while (N < MaxLen) and (Source[N] <> #0) do
@@ -133,9 +133,9 @@ begin
   StrCat := Dest
 end;
 
-function StrLCat(Dest, Source: PChar; MaxLen: USize): PChar;
+function StrLCat(Dest, Source: PChar; MaxLen: Cardinal): PChar;
 var
-  N: USize;
+  N: Cardinal;
 begin
   N := StrLen(Dest);
   if N < MaxLen then
@@ -153,12 +153,12 @@ begin
   StrIComp := Compare(Str1, Str2, 0, False, True)
 end;
 
-function StrLComp(Str1, Str2: PChar; MaxLen: USize): Integer;
+function StrLComp(Str1, Str2: PChar; MaxLen: Cardinal): Integer;
 begin
   StrLComp := Compare(Str1, Str2, MaxLen, True, False)
 end;
 
-function StrLIComp(Str1, Str2: PChar; MaxLen: USize): Integer;
+function StrLIComp(Str1, Str2: PChar; MaxLen: Cardinal): Integer;
 begin
   StrLIComp := Compare(Str1, Str2, MaxLen, True, True)
 end;
@@ -192,7 +192,7 @@ end;
 { TP-ANNAHME: Ein leeres Str2 wird nicht gefunden (nil), wie in TP 7. }
 function StrPos(Str1, Str2: PChar): PChar;
 var
-  N: USize;
+  N: Cardinal;
 begin
   StrPos := nil;
   N := StrLen(Str2);
@@ -211,7 +211,7 @@ end;
 
 function StrUpper(Str: PChar): PChar;
 var
-  I: USize;
+  I: Cardinal;
 begin
   I := 0;
   while Str[I] <> #0 do
@@ -224,7 +224,7 @@ end;
 
 function StrLower(Str: PChar): PChar;
 var
-  I: USize;
+  I: Cardinal;
 begin
   I := 0;
   while Str[I] <> #0 do
@@ -251,7 +251,7 @@ end;
 { Wie in TP ergeben nil und '' nil. }
 function StrNew(Str: PChar): PChar;
 var
-  N: USize;
+  N: Cardinal;
   P: PChar;
 begin
   StrNew := nil;

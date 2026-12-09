@@ -4275,3 +4275,262 @@ gleichgesetzt) nur in den neuen Routinen aus `pcpos.inc` und ihrem
 Aufruf im Ausnahmefilter. `TestPCTable` prüft an vier Programmen, dass die
 Tabelle aufsteigend ist und jeder Eintrag auf einen Befehlsanfang zeigt
 (`objdump`, sonst übersprungen).
+
+## Etappe 35: `QWord`, `Integer`/`Cardinal` plattformabhängig, `MSWINDOWS` (alle bestehenden Ziele) ✅
+
+**Ziel:** Ein vorzeichenloser 64-Bit-Typ `QWord`, bevor es `win64` gibt,
+und eine Unit `Windows` mit zeigergroßen Typen, damit Programme, Laufzeit
+und Unit schon unter `wasip1` und `win32` 64-Bit-tauglich geschrieben
+werden können. Dazu werden `Integer` und `Cardinal` plattformabhängig
+und ersetzen `USize` (Entscheidung Dec 9, 2026). `NativeInt`/`NativeUInt`
+gibt es nicht (Entscheidung Dec 8, 2026). Unter `wasip1` und `win32`
+ändert sich am erzeugten Code nichts.
+
+**Typen:**
+
+| Name | `wasip1`/`win32` | `win64` | Bemerkung |
+| --- | --- | --- | --- |
+| `QWord` | 64 Bit, 0..18446744073709551615 | gleich | neuer Grundtyp (`types.UInt64`, bisher nur intern als `USize` unter `Layout64`, wird umbenannt) |
+| `UInt64` | = `QWord` | gleich | zweiter Name wie in Delphi |
+| `Integer` | = `LongInt` (32 Bit) | = `Int64` | plattformabhängig, ersetzt `Layout.PtrDiff` |
+| `Cardinal` | = `LongWord` (32 Bit) | = `QWord` | plattformabhängig, ersetzt `USize` (`Layout.USize`) |
+| `LongInt`, `LongWord` | 32 Bit | 32 Bit | fest; bisher waren `Integer` = `LongInt` und `Cardinal` = `LongWord` überall |
+| `USize` | – | – | **entfällt** (inkompatibel zu 0.10.0) |
+
+**`Integer` und `Cardinal` plattformabhängig:**
+
+- **Typidentität:** `Integer` ist auf 32-Bit-Zielen derselbe Typ wie
+  `LongInt` (wie heute, auch für `var`-Parameter), unter `Layout64`
+  derselbe wie `Int64`; `Cardinal` entsprechend `LongWord` bzw. `QWord`.
+  `types.Layout` bekommt `Integer` und `Cardinal` statt `USize` und
+  `PtrDiff`; `universe.go` trägt die Namen je Layout ein. Grundtypen sind
+  nur noch die festen Typen: `types.Integer` (heute 32 Bit mit dem Namen
+  „Integer“) wird `types.LongInt` mit dem Namen „LongInt“, und `Integer`
+  ist wie `Cardinal` nur ein zweiter Name (auf 32 Bit für `LongInt` bzw.
+  `LongWord`, unter `Layout64` für `Int64` bzw. `QWord`). Meldungen nennen
+  deshalb den festen Typ: „LongInt“ statt „Integer“ (z. B. bei Error 26
+  „Type mismatch“), unter `win64` „Int64“. Betroffene erwartete Ausgaben
+  und Check-Tests (`check_test.go`: `x + 1` ergibt `LongInt`) werden
+  angepasst und im Bericht genannt.
+- **Was mitwandert** (alles, was heute `USize` bzw. `PtrDiff` ist, und was
+  `Integer` liefert): `SizeOf`, `Ofs`, `MemAvail`, `MaxAvail`, Größen bei
+  `GetMem`/`FreeMem`/`Move`/`FillChar`, Längen in `Strings`/`WideStrUtils`
+  → `Cardinal`; `P - Q` → `Integer`; `MaxInt` = `High(Integer)`. Was heute
+  `Integer` liefert (`Length`, `Pos`, `Ord` von Ganzzahlen, `Random`,
+  Indizes …), wird unter `win64` 64 Bit breit. `Trunc`/`Round` liefern
+  `Integer` statt `LongInt` (auf 32 Bit dasselbe).
+- **Konstanten und gemischte Operanden:** Die Regeln aus Etappe 27 und
+  dieser Etappe gelten für die tatsächlichen Typen; dadurch bleibt
+  `Integer` mit `Cardinal` auf beiden Breiten `Int64`. Die Regel `Hex32`
+  gilt im Zusammenhang mit `Cardinal` (bisher `USize`): `$FFFFFFFF` ist
+  dort auf beiden Breiten 4294967295, sonst −1, auch in einem `Integer`
+  unter `win64`.
+- **Laufzeit:** `rtl/system.pas`, `crt.pas`, `dos.pas`, `strings.pas`,
+  `widestrutils.pas`, `rtl/win32/windows.pas` und die Demos ersetzen
+  `USize` durch `Cardinal`. Wo die Breite fest sein muss, steht
+  `LongInt`/`LongWord`: Felder von Betriebssystem-Strukturen (WASI,
+  Windows), Parameter und Ergebnisse von `external`-Routinen, die in C
+  `int`/`unsigned`/`DWORD` sind, Dateiformate. Die Durchsicht der 68
+  Stellen mit `Integer` in `rtl/system.pas` geschieht hier, auch wenn sie
+  sich erst unter `win64` auswirkt. `TFileRec`/`TTextRec` und ihre
+  Größen in `types` prüfen (Felder, die `Integer` sind, wachsen unter
+  `Layout64`).
+- **`external`:** Bei C-Funktionen entspricht `int` → `LongInt`,
+  `unsigned`/`DWORD` → `LongWord`, `INT_PTR`/`SSIZE_T` → `Integer`,
+  `UINT_PTR`/`SIZE_T` → `Cardinal`. Unter `win64` ist ein als `Integer`
+  deklariertes Ergebnis einer C-Funktion, die `int` liefert, falsch (die
+  obere Hälfte von `rax` ist undefiniert). In docs/abweichungen.md und
+  docs/units.md deutlich nennen.
+- **Folgen unter `win64`** (in docs/abweichungen.md): `Integer` rechnet
+  modulo 2⁶⁴ statt 2³², `SizeOf(Integer)` = 8, Arrays aus `Integer`
+  brauchen doppelt so viel Speicher, typisierte Dateien und `BlockRead`/
+  `BlockWrite` mit `Integer` sind zwischen den Zielen nicht austauschbar
+  (dafür `LongInt`), `div`/`mod` mit 64 Bit ist auf älteren CPUs
+  langsamer.
+- `testdata`, Demos, VS-Code-Erweiterung (`USize` raus, Test der
+  Grammatik), README, CLAUDE.md und docs ohne `USize`; `testdata/usize`
+  wird `testdata/cardinal`.
+- Wertebereich von `QWord` passt nicht in `Basic.Lo`/`Hi` (`int64`):
+  Prüfungen über eine Hilfe `types.InRange(t, v)` mit Sonderfall
+  `KUInt64` statt direkter Vergleiche mit `Hi`.
+
+**Konstanten:**
+
+- Dezimale Literale von 9223372036854775808 bis 18446744073709551615 sind
+  Konstanten vom Typ `QWord`; `types.Value` bekommt dafür eine Kennung
+  `U64` (der Wert steht als Bitmuster in `Int`). Größer: Error 76
+  („Constant out of range“) wie bisher bei zu großen Zahlen.
+- Hex-Literale `$8000000000000000`..`$FFFFFFFFFFFFFFFF` bleiben `Int64`
+  (negativ, wie Free Pascal), gelten aber im Zusammenhang mit `QWord`
+  ohne Vorzeichen, genau wie die bestehende Regel `Hex32` für
+  `$80000000`..`$FFFFFFFF` und `LongWord` (Kennung `Hex64`). So geht
+  `Q := $FFFFFFFFFFFFFFFF` ohne Typumwandlung, anders als in Free Pascal.
+- Konstantenausdrücke mit `QWord` rechnen ohne Vorzeichen
+  (`div`, `mod`, `shr`, Vergleiche); Überlauf ergibt wie bei `Int64`
+  Error 76.
+- `High(QWord)` = 18446744073709551615, `Low(QWord)` = 0.
+
+**Ausdrücke** (in die Tabelle der gemischten Operanden aus Etappe 27
+einordnen):
+
+| Operanden | Ergebnis |
+| --- | --- |
+| `QWord` mit `QWord`, `LongWord`, `Word`, `Byte` oder einer Konstante ≥ 0 | `QWord`, modulo 2⁶⁴; `div`/`mod`/`shr` ohne Vorzeichen |
+| `QWord` mit einem Typ mit Vorzeichen (`ShortInt` … `Int64`) | `Int64` (dieselben Bits bei `+ - *`, `div`/`mod` mit Vorzeichen); es gibt keinen breiteren Typ. Wer ohne Vorzeichen rechnen will, wandelt mit `QWord(…)` um. |
+| Vergleich `QWord` mit Typ mit Vorzeichen | mathematisch richtig (negativer Wert ist kleiner), nicht über die Bits |
+| `QWord` mit `Real`/`Double`/`Single` | Gleitkomma; Umwandlung `QWord` → `f64` exakt gerundet |
+| `QWord` → `Int64`/kleinere Typen und umgekehrt | Zuweisung wie zwischen den anderen Ganzzahltypen (Bits abschneiden bzw. erweitern, keine Prüfung, `{$R}` gibt es nicht) |
+
+- `Ord`, `Succ`, `Pred`, `Inc`, `Dec`, `Odd`, `Abs` (ohne Wirkung), `for`
+  mit `QWord`-Laufvariable (auch bis `High(QWord)` ohne Endlosschleife),
+  `case` mit `QWord`-Selektor. Als Indextyp von Arrays und Basistyp von
+  Mengen wie `Int64` nicht erlaubt. Teilbereiche mit Grenzen über
+  `High(Int64)`: Error 76 (später möglich).
+- `Write`/`WriteLn`, `Str`, `Val`, `Read`/`ReadLn` mit `QWord` (neue
+  Laufzeitroutinen `_WriteQWord`, `_StrQWord`, `_ValQWord` in reinem
+  Pascal über `DivUL`/`RemUL`).
+- `external` und `stdcall`/`cdecl`-Rückrufe: `QWord` an der Grenze wie
+  `Int64` (Error 909 bleibt für alles andere).
+
+**Backends:**
+
+- `wasip1`: `i64.div_u`, `rem_u`, `shr_u`, `lt_u` … (schon im IR),
+  `f64.convert_i64_u`; `f64` → `QWord` gibt es nur über `Trunc`/`Round`
+  (Ergebnis `Int64`), keine neue Umwandlung.
+- `win32`: Hilfsroutinen für `DivUL`/`RemUL` (wie die vorhandenen für
+  `Int64`, ohne Vorzeichen), Vergleiche ohne Vorzeichen über `edx:eax`
+  (obere Hälfte ohne Vorzeichen), `QWord` → `f64` über `fild` und
+  Korrektur um 2⁶⁴, wenn das oberste Bit gesetzt ist.
+
+**Symbole und Unit `Windows`:**
+
+- `MSWINDOWS` unter `win32` (und später `win64`), wie in Delphi und Free
+  Pascal. Die Laufzeit unterscheidet danach `{$IFDEF MSWINDOWS}`
+  (Windows allgemein) von `{$IFDEF WIN32}`/`{$IFDEF CPU32}` (nur 32 Bit).
+- Unit `Windows`: zeigergroße Typen mit den Namen des Windows-SDK:
+  `UINT_PTR`, `ULONG_PTR`, `SIZE_T` = `Cardinal`; `INT_PTR`, `LONG_PTR`
+  = `Integer` (ohne `{$IFDEF}`). Darauf aufbauend
+  `THandle`, `HWND`, `HINST`, `HMODULE`, `HICON`, `HCURSOR`, `HBRUSH`,
+  `HMENU`, `HDC`, `HFONT`, `HGDIOBJ`, `HRSRC`, `HGLOBAL`, `WPARAM` =
+  `UINT_PTR`; `LPARAM`, `LRESULT` = `LONG_PTR`; `UINT`, `DWORD` bleiben
+  `LongWord`. Unter `win32` dieselben Typen wie bisher,
+  die Demos laufen unverändert; neu `GetWindowLongPtrW`/
+  `SetWindowLongPtrW` (unter `win32` die Einsprungpunkte
+  `GetWindowLongW`/`SetWindowLongW`, die `…Ptr…`-Namen gibt es in der
+  32-Bit-`user32.dll` nicht). `HInstance` in der System-Unit wird
+  `Cardinal`. Alle C-`int`-Parameter und -Ergebnisse der Unit sind
+  `LongInt` (heute schon: die Unit benutzt `Integer` nirgends).
+- VS-Code-Erweiterung: `QWord`, `UInt64` als Typen hervorheben.
+
+**Tests:** `testdata/etappe35` (beide Ziele, gleiche Ausgabe):
+Literale (dezimal, hex, Grenzen, Error 76 bei 18446744073709551616 und
+`Q := -1` als Konstante), Rechnen nahe `High(QWord)` und 2⁶³ (Überlauf
+modulo 2⁶⁴, `div`/`mod`/`shr` großer Werte), gemischte Operanden und
+Vergleiche (`QWord` gegen −1), Umwandlung nach `Double`
+(`High(QWord)` → `1.8446744073709552E+0019`, 2⁶³ + 1 rundet), `Str`/`Val`/
+`Read`, `for` bis `High(QWord)`, `case`, `SizeOf(LONG_PTR)` aus der Unit
+`Windows` (nur `win32`), `SizeOf(Integer)`/`SizeOf(Cardinal)`/
+`High(Cardinal)`, `SizeOf` und `MemAvail` als `Cardinal`, `$FFFFFFFF` in
+`Cardinal` und in `Integer`, `external` mit `QWord` (wasip1:
+`internal/wasmtest`; win32: kleine Test-DLL oder `kernel32`-Funktion mit
+64-Bit-Wert, z. B. `GetTickCount64` geht erst ab Vista, daher
+`QueryPerformanceFrequency` über einen Zeiger). Fehlertests für Indextyp
+und Menge; Error 3 („Unknown identifier“) für `USize`. Check-Tests für
+die Tabelle der gemischten Operanden. `TestLayout64CheckAndIR` erweitert:
+`Integer` = `Int64`, `Cardinal` = `QWord`, `LongInt` bleibt 4 Byte,
+`SizeOf`/`Ofs`/`MemAvail` sind `QWord`, `P - Q` ist `Int64`; die ganze
+Laufzeit übersetzt mit `Layout64` bis zur IR. Alle bisherigen `testdata`
+unter `wasip1` und `win32` unverändert (byte-gleiche Module bis auf
+verschobene Zeilennummern der Laufzeit).
+
+**Doku:** `docs/abweichungen.md` (Typen, Literale, gemischte Operanden,
+Abweichung zu Free Pascal bei Hex-Literalen, `Integer`/`Cardinal` je
+Ziel und Abweichung zu Delphi, Zeile 27 ohne `USize`), `docs/units.md`
+(`Cardinal` statt `USize` überall, Unit `Windows`: neue Typen, Hinweis zu
+C-`int`), PLAN.md „Typabbildung“ und „Größengrenzen“ (`MemAvail` …
+`Cardinal`), CHANGELOG (**Inkompatibel:** `USize` entfällt).
+
+**Fertig, wenn** (ohne `UInt64`, siehe unten): `QWord` und `UInt64` unter `wasip1` und `win32` mit
+gleichen Ergebnissen laufen, `USize` nirgends mehr vorkommt, `Integer`/
+`Cardinal` unter `Layout64` 64 Bit breit sind, die Unit `Windows`
+mit den zeigergroßen Typen übersetzt, die Demos unverändert laufen und
+alle Tests grün sind.
+
+### Umgesetzt (Stand Dec 9, 2026)
+
+**Entscheidung bei der Umsetzung:** `UInt64` als zweiter Name für `QWord`
+entfällt (Vorgabe Dec 9, 2026); auch die VS-Code-Erweiterung hebt nur
+`QWord` hervor.
+
+**Typen:**
+
+- `types.Integer` heißt `types.LongInt` („LongInt“), `types.UInt64` heißt
+  `types.QWord` (`KQWord`, `Hi` = −1 als Bitmuster). `types.Layout` hat
+  `Integer`/`Cardinal` statt `USize`/`PtrDiff`; `universe.go` trägt
+  `Integer`, `Cardinal` je Layout ein, `MaxInt` = `High(Integer)`.
+  `types.InRange` prüft Bereiche (QWord: jedes Bitmuster).
+- Meldungen und `.sym`-Dateien nennen `LongInt` statt `Integer` (sechs
+  `.sym`-Dateien, nur diese Umbenennung; `check_test.go`). Fehlertexte
+  nennen keine Typnamen, `.err`-Dateien bleiben gleich.
+- `Length`, `Pos`, `IOResult`, `ParamCount`, `Random(n)`, `Trunc`,
+  `Round`, `P - Q` liefern `Integer`; `SizeOf`, `Ofs`, `MemAvail`,
+  `MaxAvail` und Größen `Cardinal`. Die Laufzeit-Hilfen, die der Compiler
+  mit 32-Bit-Werten aufruft (`_StrAssign`, `_StrCmp`, `_StrCopy`,
+  `_StrDelete`, `_StrInsert`, `_SetRange`, `_IOResult`), haben feste
+  `LongInt`-Parameter; der Code von `Val` legt `Code` als `Integer` an.
+  `irTypeErrors` (Test) prüft unter `Layout64` Argumente, Ergebnisse und
+  Zuweisungen der IR auf gleiche Werttypen.
+
+**Konstanten:** `Value.U64` (jede Konstante vom Typ `QWord`, gesetzt in
+`checker.record`) und `Value.Hex64`; `check.U64Value` liefert den Wert
+im `QWord`-Zusammenhang, `foldIntOp` faltet `+ - *` mit den
+mathematischen Werten (`math/big`) und Bereichsprüfung, `div`/`mod`/`shl`/
+`shr` mit `QWord` ohne Vorzeichen; `compareConst` vergleicht mathematisch.
+**Abweichend vom bisherigen Verhalten** sind Dezimalkonstanten über
+`High(QWord)` Error 76 statt Real-Konstanten (wie im Plan).
+
+**Ausdrücke:** `check.IntDomain` mit `QWord` (siehe Tabelle);
+`ir.mixedCompare` vergleicht `QWord` mit einem Typ mit Vorzeichen über
+`q < 0` (als `Int64`) plus Vergleich in `Int64`; `ir.ULToF` für `QWord`
+→ `Double` (`f64.convert_i64_u`; `win32`: `fild` plus 2⁶⁴ als Single,
+eine Rundung); `case` mit `Int64`/`QWord` (**über den Plan hinaus** auch
+`Int64`: sonst übersetzt unter `Layout64` schon `rtl/system.pas` nicht, weil
+`case` mit `Integer` dort `Int64` ist; der Fehlertest
+`etappe17/fehler/fall` entfällt). Marken im `QWord`-Zusammenhang über
+`U64Value` (`$FFFFFFFF` = 4294967295).
+
+**Laufzeit:** `_StrQWord`, `_WriteQWord`, `_ValQWord`, `_ReadQWord` in
+`rtl/qword.inc`, eingebunden mit `{$I}` hinter dem letzten `end;` vor dem
+Hauptteil von `system.pas` (zeilenneutral). `win32`: `$divu64`/`$remu64`
+(`emitDivMod64` ohne Vorzeichenbehandlung). Alle `{$IFDEF WIN32}` der
+Laufzeit (`system.pas`, `dos.pas`) sind `{$IFDEF MSWINDOWS}`; die Trennung
+in 32-Bit-Spezifisches folgt mit `win64` (Etappe 36).
+
+**Unit `Windows`:** `UINT_PTR`, `ULONG_PTR`, `SIZE_T` = `Cardinal`;
+`INT_PTR`, `LONG_PTR` = `Integer`; Handles, `WPARAM` = `UINT_PTR`;
+`LPARAM`, `LRESULT` = `LONG_PTR`; `GetWindowLongPtrW`/`SetWindowLongPtrW`
+(unter `CPU32` die Einsprungpunkte ohne `Ptr`). `HInstance` ist
+`Cardinal`.
+
+**Tests:** `testdata/etappe35` (`qword`, `qword_read`, `extern_qword`
+nur `wasip1`, Fehler `index`, `menge`, `negativ`, `teilbereich`,
+`usize`, `zugross`), `testdata/win32/qword_win` (`SizeOf(LONG_PTR)`,
+`QueryPerformanceFrequency`/`Counter` mit `var QWord`,
+`GetWindowLongPtrW`), `testdata/cardinal` (vorher `usize`),
+Check-Tests der gemischten Operanden, `TestLayout64CheckAndIR`
+(`compiler/layout64_test.go`, vorher `usize_test.go`) mit `Integer` =
+`Int64`, `Cardinal` = `QWord`, `MaxInt`, `P - Q`, `High(Cardinal)` und
+breiterem Programm samt `irTypeErrors`, `TestTargetDefines` mit
+`MSWINDOWS`. Ausgaben unter `wasip1` und `win32` gleich (auch `-noopt`).
+
+**Vergleich mit Etappe 34 (`ce1b845`):** Alle 362 Module aus `testdata`
+und Demos (beide Ziele) sind mit `-nolines` byte-gleich. Mit
+Zeilentabelle steht `qword.inc` zusätzlich in der Dateitabelle von
+`tpwa.lines` bzw. der Namentabelle (10 Byte, danach verschobene
+Dateiindizes), weil der Compiler für jede deklarierte Routine die Datei
+einträgt, auch wenn ihr Code nicht erreicht wird.
+
+**Offen für Etappe 36:** Mengen mit 64-Bit-Elementen (`[1..I]`,
+`I in [..]` mit `Integer` unter `Layout64`, heute Error 26),
+weitere Breitenfragen beim Übersetzen aller `testdata` für `win64`
+(`TestLowerWin64`).

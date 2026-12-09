@@ -388,10 +388,10 @@ func loadUnits(ctx context.Context, file ast.File, loader *source.Loader, dir st
 }
 
 // targetDefines liefert die vordefinierten bedingten Symbole des Ziels
-// (WASIP1/CPU32 bzw. WIN32/CPU32/CPUX86).
+// (WASIP1/CPU32 bzw. MSWINDOWS/WIN32/CPU32/CPUX86; MSWINDOWS seit Etappe 35).
 func targetDefines(t Target) []string {
 	if t == TargetWin32 {
-		return []string{"WIN32", "CPU32", "CPUX86"}
+		return []string{"MSWINDOWS", "WIN32", "CPU32", "CPUX86"}
 	}
 	return []string{"WASIP1", "CPU32"}
 }
@@ -434,7 +434,7 @@ func parseSystem(defines []string) (*ast.Unit, error) {
 func targetLayout(Target) *types.Layout { return types.Layout32 }
 
 // checkHeapSize prüft heapmin und heapmax aus {$M} gegen die Breite von
-// USize des Ziels (Etappe 32): Eine feste Obergrenze gibt es nicht, wie viel
+// Cardinal des Ziels (Etappe 32): Eine feste Obergrenze gibt es nicht, wie viel
 // Heap es wirklich gibt, entscheidet die Laufzeit.
 func checkHeapSize(lx *lexer.Lexer, layout *types.Layout) error {
 	h, ok := lx.HeapMax()

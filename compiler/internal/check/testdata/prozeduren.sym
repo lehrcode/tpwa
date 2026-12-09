@@ -1,42 +1,42 @@
-type TFeld = array[1..5] of Integer (size 20, align 4)
-var g: Integer (size 4)
+type TFeld = array[1..5] of LongInt (size 20, align 4)
+var g: LongInt (size 4)
 procedure Leer [level 1]
-procedure Modi(a: Integer; var b: Integer; const c: TFeld; var d; const e) [level 1]
-  param a: Integer (size 4)
-  param var b: Integer (size 4)
+procedure Modi(a: LongInt; var b: LongInt; const c: TFeld; var d; const e) [level 1]
+  param a: LongInt (size 4)
+  param var b: LongInt (size 4)
   param const c: TFeld (size 20)
   param var d: untyped
   param const e: untyped
   var lokal: Real (size 8)
-function Quadrat(x: Integer): Integer [level 1]
-  result Result: Integer (size 4)
-  param x: Integer (size 4)
-function Summe(const f: TFeld): Integer [level 1]
-  result Result: Integer (size 4)
+function Quadrat(x: LongInt): LongInt [level 1]
+  result Result: LongInt (size 4)
+  param x: LongInt (size 4)
+function Summe(const f: TFeld): LongInt [level 1]
+  result Result: LongInt (size 4)
   param const f: TFeld (size 20)
-  var x: Integer (size 4)
-procedure Aussen(n: Integer) [level 1]
-  param n: Integer (size 4)
-  var Tiefe: Integer (size 4)
-  function Mitte(k: Integer): Integer [level 2]
-    result Result: Integer (size 4)
-    param k: Integer (size 4)
+  var x: LongInt (size 4)
+procedure Aussen(n: LongInt) [level 1]
+  param n: LongInt (size 4)
+  var Tiefe: LongInt (size 4)
+  function Mitte(k: LongInt): LongInt [level 2]
+    result Result: LongInt (size 4)
+    param k: LongInt (size 4)
     procedure Innen [level 3]
 type TPunkt = record (size 8, align 4)
-  x: Integer @0
-  y: Integer @4
+  x: LongInt @0
+  y: LongInt @4
 type TZiffern = set of 0..9 (size 32, align 4)
-function Punkt(x: Integer; y: Integer): TPunkt [level 1]
+function Punkt(x: LongInt; y: LongInt): TPunkt [level 1]
   result Result: TPunkt (size 8)
-  param x: Integer (size 4)
-  param y: Integer (size 4)
+  param x: LongInt (size 4)
+  param y: LongInt (size 4)
 function Quadrate: TFeld [level 1]
   result Result: TFeld (size 20)
-  var i: Integer (size 4)
+  var i: LongInt (size 4)
 function Gerade: TZiffern [level 1]
   result Result: TZiffern (size 32)
-function Zaehlen: Integer [level 1]
-  result Result: Integer (size 4)
+function Zaehlen: LongInt [level 1]
+  result Result: LongInt (size 4)
 function Text(s: string): string [level 1]
   result Result: string (size 256)
   param s: string (size 256)

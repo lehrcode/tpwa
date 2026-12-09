@@ -32,7 +32,7 @@ func (s *fnState) ioCheck() {
 	if !s.io || s.rtl {
 		return
 	}
-	r := s.temp(types.Integer)
+	r := s.temp(types.LongInt)
 	s.callRtl("_IOResult", r)
 	trap, ok := s.fn.NewBlock(), s.fn.NewBlock()
 	trap.Term = Trap{CodeVar: r, Pos: s.at}
@@ -83,9 +83,9 @@ func (s *fnState) valueAddr(e ast.Expr, t types.Type) Expr {
 
 // builtin übersetzt eine Standardroutine und liefert gegebenenfalls ihr Ergebnis.
 func (s *fnState) builtin(at ast.Node, b *types.Builtin, args []ast.Expr) Expr {
-	// arg liefert ein 32-Bit-Argument; sizeArg liefert ein USize-Argument.
+	// arg liefert ein 32-Bit-Argument; sizeArg liefert ein Cardinal-Argument.
 	arg := func(i int) Expr { return s.i32(args[i]) }
-	sizeArg := func(i int) Expr { return s.value(args[i], s.l.m.Layout.USize) }
+	sizeArg := func(i int) Expr { return s.value(args[i], s.l.m.Layout.Cardinal) }
 	wide := func(i int) bool { return types.Is64BitInt(s.typeOf(args[i])) }
 	switch b.ID {
 	// ------------------------------------------------------------ E/A
@@ -193,14 +193,14 @@ func (s *fnState) builtin(at ast.Node, b *types.Builtin, args []ast.Expr) Expr {
 		if len(args) == 4 {
 			want = IntConst{V: 1}
 		}
-		r := s.rtlValue(name, s.l.m.Layout.USize, s.designator(args[0]), s.designator(args[1]), sizeArg(2), want)
+		r := s.rtlValue(name, s.l.m.Layout.Cardinal, s.designator(args[0]), s.designator(args[1]), sizeArg(2), want)
 		if len(args) == 4 {
-			s.storeTo(args[3], s.coerce(r, s.l.m.Layout.USize, s.typeOf(args[3])))
+			s.storeTo(args[3], s.coerce(r, s.l.m.Layout.Cardinal, s.typeOf(args[3])))
 		}
 		s.ioCheck()
 		return nil
 	case check.BIOResult:
-		return s.rtlValue("_IOResult", types.Integer)
+		return s.coerce(s.rtlValue("_IOResult", types.LongInt), types.LongInt, s.l.m.Layout.Integer)
 	case check.BChDir, check.BMkDir, check.BRmDir:
 		name := map[types.BuiltinID]string{check.BChDir: "_ChDir", check.BMkDir: "_MkDir", check.BRmDir: "_RmDir"}[b.ID]
 		s.callRtl(name, nil, s.strAddr(args[0]))
@@ -227,13 +227,15 @@ func (s *fnState) builtin(at ast.Node, b *types.Builtin, args []ast.Expr) Expr {
 		switch {
 		case types.IsReal(s.typeOf(x)):
 			str = s.rtlString("_RealStr", s.value(x, types.Real), width, prec)
+		case types.IsQWord(s.typeOf(x)): // Etappe 35
+			str = s.rtlString("_StrQWord", s.value(x, types.QWord), width)
 		default:
 			str = s.rtlString("_IntStr", s.value(x, types.Int64), width)
 		}
 		s.assignString(args[1], str)
 		return nil
 	case check.BVal:
-		code := s.temp(types.Integer)
+		code := s.temp(s.l.m.Layout.Integer) // var Code: Integer (Etappe 35)
 		code.Temp, code.Addressed = false, true
 		t := s.typeOf(args[1])
 		var r Expr
@@ -242,6 +244,9 @@ func (s *fnState) builtin(at ast.Node, b *types.Builtin, args []ast.Expr) Expr {
 		case types.IsReal(t):
 			r = s.rtlValue("_ValReal", types.Real, s.strAddr(args[0]), s.l.addrOf(code))
 			from = types.Real
+		case types.IsQWord(t): // Etappe 35
+			r = s.rtlValue("_ValQWord", types.QWord, s.strAddr(args[0]), s.l.addrOf(code))
+			from = types.QWord
 		case types.Is64BitInt(t):
 			r = s.rtlValue("_ValInt64", types.Int64, s.strAddr(args[0]), s.l.addrOf(code))
 			from = types.Int64
@@ -252,7 +257,7 @@ func (s *fnState) builtin(at ast.Node, b *types.Builtin, args []ast.Expr) Expr {
 			r = s.rtlValue("_ValInt", types.LongInt, s.strAddr(args[0]), s.l.addrOf(code))
 		}
 		s.storeTo(args[1], s.coerce(r, from, t))
-		s.storeTo(args[2], s.coerce(Get{Var: code}, types.Integer, s.typeOf(args[2])))
+		s.storeTo(args[2], s.coerce(Get{Var: code}, s.l.m.Layout.Integer, s.typeOf(args[2])))
 		return nil
 
 	// ------------------------------------------------------------ Ablauf
@@ -353,7 +358,7 @@ func (s *fnState) builtin(at ast.Node, b *types.Builtin, args []ast.Expr) Expr {
 		s.terminate(Trap{CodeVar: code, Pos: s.at, KeepPos: s.rtl})
 		return nil
 	case check.BParamCount:
-		return s.rtlValue("_ParamCount", types.Integer)
+		return s.rtlValue("_ParamCount", s.l.m.Layout.Integer)
 	case check.BParamStr:
 		return s.rtlString("_ParamStr", arg(0))
 	case check.BRandomize:
@@ -363,7 +368,7 @@ func (s *fnState) builtin(at ast.Node, b *types.Builtin, args []ast.Expr) Expr {
 		if len(args) == 0 {
 			return s.rtlValue("_RandomReal", types.Real)
 		}
-		return s.rtlValue("_Random", types.LongInt, arg(0))
+		return s.coerce(s.rtlValue("_Random", types.LongInt, arg(0)), types.LongInt, s.l.m.Layout.Integer)
 
 	// ------------------------------------------------------------ Heap
 	case check.BNew:
@@ -400,9 +405,9 @@ func (s *fnState) builtin(at ast.Node, b *types.Builtin, args []ast.Expr) Expr {
 		s.callRtl("_Release", nil, s.expr(args[0]))
 		return nil
 	case check.BMemAvail:
-		return s.rtlValue("_MemAvail", s.l.m.Layout.USize)
+		return s.rtlValue("_MemAvail", s.l.m.Layout.Cardinal)
 	case check.BMaxAvail:
-		return s.rtlValue("_MaxAvail", s.l.m.Layout.USize)
+		return s.rtlValue("_MaxAvail", s.l.m.Layout.Cardinal)
 
 	// ------------------------------------------------------------ Speicher
 	case check.BFillChar:
@@ -427,7 +432,7 @@ func (s *fnState) builtin(at ast.Node, b *types.Builtin, args []ast.Expr) Expr {
 	case check.BPtr:
 		return sizeArg(1)
 	case check.BMemGrow:
-		r := s.temp(s.l.m.Layout.PtrDiff)
+		r := s.temp(s.l.m.Layout.Integer)
 		s.emit(Grow{Pages: sizeArg(0), Dst: r})
 		return Get{Var: r}
 	case check.BMemSize:
@@ -438,11 +443,11 @@ func (s *fnState) builtin(at ast.Node, b *types.Builtin, args []ast.Expr) Expr {
 	// ------------------------------------------------------------ Strings
 	case check.BLength:
 		if types.Is(s.typeOf(args[0]), types.Char) {
-			return IntConst{V: 1}
+			return s.coerce(IntConst{V: 1}, types.LongInt, s.l.m.Layout.Integer)
 		}
-		return Load{Addr: s.strAddr(args[0]), Mem: MemU8}
+		return s.coerce(Load{Addr: s.strAddr(args[0]), Mem: MemU8}, types.LongInt, s.l.m.Layout.Integer)
 	case check.BPos:
-		return s.rtlValue("_StrPos", types.Integer, s.strAddr(args[0]), s.strAddr(args[1]))
+		return s.rtlValue("_StrPos", s.l.m.Layout.Integer, s.strAddr(args[0]), s.strAddr(args[1]))
 	case check.BDelete:
 		s.callRtl("_StrDelete", nil, s.target(args[0]), arg(1), arg(2))
 		return nil
@@ -503,7 +508,7 @@ func (s *fnState) builtin(at ast.Node, b *types.Builtin, args []ast.Expr) Expr {
 		if types.IsReal(at) {
 			return Un{Op: AbsF, X: s.expr(args[0])}
 		}
-		if types.IsLongWord(at) || types.IsUInt64(at) {
+		if types.IsLongWord(at) || types.IsQWord(at) {
 			return s.expr(args[0])
 		}
 		lt, sub, t := LtI, SubI, types.Type(types.LongInt)
@@ -527,18 +532,18 @@ func (s *fnState) builtin(at ast.Node, b *types.Builtin, args []ast.Expr) Expr {
 		x := s.keep(s.value(args[0], types.Real))
 		return Bin{Op: SubF, X: x, Y: Un{Op: TruncF, X: x}}
 	case check.BTrunc:
-		return Un{Op: FToInt, X: s.value(args[0], types.Real)}
+		return Un{Op: s.ftoInt(), X: s.value(args[0], types.Real)}
 	case check.BRound:
 		// Round rundet wie TP halbe Werte von null weg.
 		x := s.temp(types.Real)
 		s.emit(Set{Var: x, Val: s.value(args[0], types.Real)})
-		r := s.temp(types.LongInt)
+		r := s.temp(s.l.m.Layout.Integer)
 		s.ifElse(Bin{Op: LtF, X: Get{Var: x}, Y: FloatConst{V: 0}},
 			func() {
-				s.emit(Set{Var: r, Val: Un{Op: FToInt, X: Bin{Op: SubF, X: Get{Var: x}, Y: FloatConst{V: 0.5}}}})
+				s.emit(Set{Var: r, Val: Un{Op: s.ftoInt(), X: Bin{Op: SubF, X: Get{Var: x}, Y: FloatConst{V: 0.5}}}})
 			},
 			func() {
-				s.emit(Set{Var: r, Val: Un{Op: FToInt, X: Bin{Op: AddF, X: Get{Var: x}, Y: FloatConst{V: 0.5}}}})
+				s.emit(Set{Var: r, Val: Un{Op: s.ftoInt(), X: Bin{Op: AddF, X: Get{Var: x}, Y: FloatConst{V: 0.5}}}})
 			})
 		return Get{Var: r}
 	case check.BPi:
@@ -549,6 +554,15 @@ func (s *fnState) builtin(at ast.Node, b *types.Builtin, args []ast.Expr) Expr {
 		return s.rtlValue(name, types.Real, s.value(args[0], types.Real))
 	}
 	panic("ir: Standardroutine " + b.Text() + " nicht übersetzt")
+}
+
+// ftoInt ist die Umwandlung für Trunc und Round: nach Integer des Ziels
+// (Etappe 35).
+func (s *fnState) ftoInt() Op {
+	if types.Is64BitInt(s.l.m.Layout.Integer) {
+		return FToL
+	}
+	return FToInt
 }
 
 // checkRange prüft das Ziel von FillChar und Move: Bei Länge > 0 darf es
@@ -615,6 +629,8 @@ func (s *fnState) write(args []ast.Expr, ln bool) {
 			s.callRtl("_WriteWideChar", nil, f, s.expr(x), width)
 		case types.IsBool(t):
 			s.callRtl("_WriteBool", nil, f, s.expr(x), width)
+		case types.IsQWord(t): // Etappe 35
+			s.callRtl("_WriteQWord", nil, f, s.value(x, types.QWord), width)
 		default:
 			s.callRtl("_WriteInt", nil, f, s.value(x, types.Int64), width)
 		}
@@ -647,6 +663,8 @@ func (s *fnState) read(args []ast.Expr, ln bool) {
 			s.storeTo(a, s.rtlValue("_ReadChar", types.Char, f))
 		case types.Is(t, types.WideChar):
 			s.storeTo(a, s.coerce(s.rtlValue("_ReadWideChar", types.LongInt, f), types.LongInt, t))
+		case types.IsQWord(t): // Etappe 35
+			s.storeTo(a, s.rtlValue("_ReadQWord", types.QWord, f))
 		case types.Is64BitInt(t), types.IsLongWord(t): // LongWord: untere 32 Bit (Etappe 27)
 			s.storeTo(a, s.coerce(s.rtlValue("_ReadInt64", types.Int64, f), types.Int64, t))
 		default:

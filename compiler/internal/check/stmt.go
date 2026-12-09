@@ -237,7 +237,9 @@ func (c *checker) stmt(s ast.Stmt) {
 		}
 	case *ast.CaseStmt:
 		x := c.expr(s.X)
-		if !types.IsOrdinal(x.Type) || types.IsInt64(x.Type) || types.Is(x.Type, types.LongBool) {
+		// Int64 und QWord als Selektor (Etappe 35): Integer ist unter Layout64
+		// Int64, case mit Integer muss dort ebenso gehen.
+		if !types.IsOrdinal(x.Type) || types.Is(x.Type, types.LongBool) {
 			c.fail(s.X.Pos(), source.ErrOrdinalExprExpected, "")
 		}
 		for _, arm := range s.Arms {
@@ -255,6 +257,11 @@ func (c *checker) stmt(s ast.Stmt) {
 					}
 					if types.IsLongWord(x.Type) {
 						if _, ok := U32Value(k); !ok {
+							c.fail(e.Pos(), source.ErrConstOutOfRange, "")
+						}
+					}
+					if types.IsQWord(x.Type) { // case mit QWord (Etappe 35)
+						if _, ok := U64Value(k); !ok {
 							c.fail(e.Pos(), source.ErrConstOutOfRange, "")
 						}
 					}

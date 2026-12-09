@@ -275,6 +275,14 @@ func (c *checker) typeExpr(e ast.TypeExpr) types.Type {
 		// Teilbereich von LongWord (Etappe 27): eine Grenze ist LongWord, oder
 		// die Obergrenze liegt über MaxLongInt und die Untergrenze nicht unter 0
 		// (0..$FFFFFFFF, 3000000000..4000000000).
+		if types.IsQWord(lo.Type) || types.IsQWord(hi.Type) {
+			// Grenzen über High(Int64): Error 76, sonst wie Int64 kein
+			// Teilbereich (Etappe 35)
+			if (lo.Val.U64 && lo.Val.Int < 0) || (hi.Val.U64 && hi.Val.Int < 0) {
+				c.fail(e.Pos(), source.ErrConstOutOfRange, "")
+			}
+			c.fail(e.Pos(), source.ErrOrdinalTypeExpected, "")
+		}
 		if types.IsInteger(lo.Type) && types.IsInteger(hi.Type) {
 			lv, lok := U32Value(lo)
 			hv, hok := U32Value(hi)
@@ -350,7 +358,7 @@ func (c *checker) typeExpr(e ast.TypeExpr) types.Type {
 		return r
 	case *ast.SetType:
 		elem := c.typeExpr(e.Elem)
-		if !types.IsOrdinal(elem) || types.IsInt64(elem) || types.Is(elem, types.LongBool) {
+		if !types.IsOrdinal(elem) || types.Is64BitInt(elem) || types.Is(elem, types.LongBool) {
 			c.fail(e.Elem.Pos(), source.ErrOrdinalTypeExpected, "")
 		}
 		if lo, hi := types.Bounds(elem); lo < 0 || hi > 255 {
@@ -402,7 +410,7 @@ func (c *checker) typeExpr(e ast.TypeExpr) types.Type {
 
 func (c *checker) arrayType(e *ast.ArrayType, dim int) types.Type {
 	idx := c.typeExpr(e.Index[dim])
-	if !types.IsOrdinal(idx) || types.IsInt64(idx) || types.Is(idx, types.LongBool) {
+	if !types.IsOrdinal(idx) || types.Is64BitInt(idx) || types.Is(idx, types.LongBool) {
 		c.fail(e.Index[dim].Pos(), source.ErrOrdinalTypeExpected, "")
 	}
 	var elem types.Type

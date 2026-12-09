@@ -1,4 +1,4 @@
-{ Etappe 32: heapmax bis High(USize); der Heap ist hoechstens so gross wie
+{ Etappe 32: heapmax bis High(Cardinal); der Heap ist hoechstens so gross wie
   der verfuegbare Bereich (wasip1: bis HeapTop, win32: die gelungene
   Reserve) }
 program Gross;

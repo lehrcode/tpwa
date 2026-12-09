@@ -133,7 +133,12 @@ func (c *checker) assignable(dst types.Type, x TypeAndValue, e ast.Expr) {
 		if types.IsLongWord(dst) && types.IsInteger(x.Type) {
 			v = domainVal(x, types.LongWord) // $FFFFFFFF ist hier 4294967295
 		}
-		if lo, hi := types.Bounds(dst); v < lo || v > hi {
+		switch {
+		case types.IsQWord(dst):
+			if _, ok := U64Value(x); !ok && types.IsInteger(x.Type) {
+				c.fail(e.Pos(), source.ErrConstOutOfRange, "") // Q := -1 (Etappe 35)
+			}
+		case x.Val.U64 && v < 0, !types.InRange(dst, v):
 			c.fail(e.Pos(), source.ErrConstOutOfRange, "")
 		}
 	}
@@ -253,6 +258,12 @@ func charPtrPair(x, y types.Type) bool {
 // Einstieg
 
 func (c *checker) record(e ast.Expr, x TypeAndValue) TypeAndValue {
+	// Konstanten vom Typ QWord tragen U64, alle anderen nicht (Etappe 35).
+	if x.Mode == Constant && x.Val != nil && x.Val.Kind == types.VInt && x.Val.U64 != types.IsQWord(x.Type) {
+		v := *x.Val
+		v.U64 = !v.U64
+		x.Val = &v
+	}
 	c.info.Types[e] = x
 	return x
 }
@@ -430,7 +441,11 @@ func (c *checker) intLit(e *ast.IntLit) TypeAndValue {
 			if err != nil {
 				c.fail(e.Pos(), source.ErrIntConst, "")
 			}
-			return TypeAndValue{Mode: Constant, Type: types.Int64, Val: types.IntVal(int64(v))}
+			// TP-ANNAHME: wie Free Pascal negativ; neben einem QWord gelten sie
+			// ohne Vorzeichen (Hex64, Etappe 35).
+			val := types.IntVal(int64(v))
+			val.Hex64 = v > math.MaxInt64
+			return TypeAndValue{Mode: Constant, Type: types.Int64, Val: val}
 		}
 		v, err := strconv.ParseUint(e.Text[1:], 16, 32)
 		if err != nil {
@@ -440,18 +455,21 @@ func (c *checker) intLit(e *ast.IntLit) TypeAndValue {
 		// neben einem LongWord gelten sie positiv (Hex32, Etappe 27).
 		val := types.IntVal(int64(int32(uint32(v))))
 		val.Hex32 = v > types.MaxLongInt
-		return TypeAndValue{Mode: Constant, Type: types.Integer, Val: val}
+		return TypeAndValue{Mode: Constant, Type: types.LongInt, Val: val}
 	}
 	v, err := strconv.ParseInt(e.Text, 10, 64)
 	if err != nil {
-		// TP-ANNAHME: Dezimalkonstanten über High(Int64) sind Real-Konstanten.
-		f, _ := strconv.ParseFloat(e.Text, 64)
-		return TypeAndValue{Mode: Constant, Type: types.Real, Val: types.RealVal(f)}
+		// Über High(Int64) bis High(QWord): QWord (Etappe 35); größer: Error 76.
+		u, err := strconv.ParseUint(e.Text, 10, 64)
+		if err != nil {
+			c.fail(e.Pos(), source.ErrConstOutOfRange, "")
+		}
+		return TypeAndValue{Mode: Constant, Type: types.QWord, Val: &types.Value{Kind: types.VInt, Int: int64(u), U64: true}}
 	}
 	if v > types.MaxLongInt {
 		return TypeAndValue{Mode: Constant, Type: types.Int64, Val: types.IntVal(v)}
 	}
-	return TypeAndValue{Mode: Constant, Type: types.Integer, Val: types.IntVal(v)}
+	return TypeAndValue{Mode: Constant, Type: types.LongInt, Val: types.IntVal(v)}
 }
 
 // ---------------------------------------------------------------------------
@@ -589,7 +607,7 @@ func (c *checker) index(e *ast.IndexExpr) TypeAndValue {
 			if !types.IsCharPtr(a) {
 				c.fail(ie.Pos(), source.ErrTypeMismatch, "array or string expected")
 			}
-			if i := c.expr(ie); !types.IsInteger(i.Type) || types.IsInt64(i.Type) {
+			if i := c.expr(ie); !types.IsInteger(i.Type) || i.Type.Size() > c.layout.PtrSize {
 				c.fail(ie.Pos(), source.ErrIntExprExpected, "")
 			}
 			t = a.Elem
@@ -649,6 +667,11 @@ func (c *checker) unary(e *ast.UnaryExpr) TypeAndValue {
 			if x.Mode == Constant {
 				res.Mode, res.Val = Constant, types.IntVal(int64(^uint32(x.Val.Int)))
 			}
+		case types.IsQWord(x.Type):
+			res.Type = types.QWord
+			if x.Mode == Constant {
+				res.Mode, res.Val = Constant, types.IntVal(^x.Val.Int)
+			}
 		case types.IsInteger(x.Type):
 			res.Type = intResult(x.Type, x.Type)
 			if x.Mode == Constant {
@@ -659,10 +682,12 @@ func (c *checker) unary(e *ast.UnaryExpr) TypeAndValue {
 		}
 	case lexer.Minus, lexer.Plus:
 		switch {
-		case types.IsLongWord(x.Type) && e.Op == lexer.Minus:
-			res.Type = types.Int64 // -LongWord rechnet in Int64 (Delphi)
+		case (types.IsLongWord(x.Type) || types.IsQWord(x.Type)) && e.Op == lexer.Minus:
+			res.Type = types.Int64 // -LongWord und -QWord rechnen in Int64 (Delphi)
 		case types.IsLongWord(x.Type):
 			res.Type = types.LongWord
+		case types.IsQWord(x.Type):
+			res.Type = types.QWord
 		case types.IsInteger(x.Type):
 			res.Type = intResult(x.Type, x.Type)
 		case types.IsReal(x.Type):
@@ -674,7 +699,7 @@ func (c *checker) unary(e *ast.UnaryExpr) TypeAndValue {
 			res.Mode, res.Val = Constant, x.Val
 			if e.Op == lexer.Minus {
 				if x.Val.Kind == types.VInt {
-					res.Val = c.foldInt(e, res.Type, lexer.Minus, 0, x.Val.Int)
+					res.Val = c.foldIntOp(e, res.Type, lexer.Minus, TypeAndValue{Mode: Constant, Type: types.LongInt, Val: types.IntVal(0)}, x)
 				} else {
 					res.Val = types.RealVal(-x.Val.Real)
 				}
@@ -697,15 +722,57 @@ func U32Value(x TypeAndValue) (int64, bool) {
 	return v, v >= 0 && v <= types.MaxLongWord
 }
 
+// U64Value liefert den Wert einer Ganzzahlkonstante im QWord-Zusammenhang
+// als Bitmuster (Hex-Literale ab $80000000 bzw. $8000000000000000 positiv)
+// und ob er in 0..2^64-1 liegt (Etappe 35).
+func U64Value(x TypeAndValue) (int64, bool) {
+	if x.Mode != Constant || x.Val == nil || x.Val.Kind != types.VInt {
+		return 0, false
+	}
+	v := x.Val
+	switch {
+	case v.U64 || v.Hex64:
+		return v.Int, true
+	case v.Hex32:
+		return v.Int + 1<<32, true
+	}
+	return v.Int, v.Int >= 0
+}
+
+// bigVal liefert den mathematischen Wert einer Ganzzahlkonstante.
+func bigVal(v *types.Value) *big.Int {
+	if v.U64 {
+		return new(big.Int).SetUint64(uint64(v.Int))
+	}
+	return big.NewInt(v.Int)
+}
+
 // IntDomain liefert den Typ, in dem eine zweistellige Ganzzahloperation
 // rechnet und vergleicht (Etappe 27, Regeln von Delphi): Int64, wenn ein
 // Operand Int64 ist und kein LongWord beteiligt ist; mit LongWord LongWord,
 // wenn der andere Operand keine Werte unter 0 hat (Byte, Word, LongWord,
 // Teilbereiche ab 0, nicht-negative Konstanten), sonst Int64; ohne LongWord
-// Integer. TP-ANNAHME: Teilbereiche zählen nach ihrer Untergrenze.
+// Integer. Mit QWord entsprechend QWord bzw. Int64 (Etappe 35).
+// TP-ANNAHME: Teilbereiche zählen nach ihrer Untergrenze.
 func IntDomain(x, y TypeAndValue) types.Type {
-	if types.IsUInt64(x.Type) || types.IsUInt64(y.Type) {
-		return types.UInt64
+	if qx, qy := types.IsQWord(x.Type), types.IsQWord(y.Type); qx || qy {
+		unsigned := func(o TypeAndValue, q bool) bool {
+			switch {
+			case q || types.IsLongWord(o.Type):
+				return true
+			case o.Mode == Constant:
+				_, ok := U64Value(o)
+				return ok
+			case types.IsInt64(o.Type):
+				return false
+			}
+			lo, _ := types.Bounds(o.Type)
+			return lo >= 0
+		}
+		if unsigned(x, qx) && unsigned(y, qy) {
+			return types.QWord
+		}
+		return types.Int64
 	}
 	ux, uy := types.IsLongWord(x.Type), types.IsLongWord(y.Type)
 	if !ux && !uy {
@@ -733,8 +800,12 @@ func IntDomain(x, y TypeAndValue) types.Type {
 
 // domainVal liefert den Wert einer Konstante für die Rechnung in dom.
 func domainVal(x TypeAndValue, dom types.Type) int64 {
-	if dom == types.LongWord {
+	switch dom {
+	case types.LongWord:
 		v, _ := U32Value(x)
+		return v
+	case types.QWord:
+		v, _ := U64Value(x)
 		return v
 	}
 	return x.Val.Int
@@ -746,7 +817,7 @@ func intResult(a, b types.Type) types.Type {
 	if types.IsInt64(a) || types.IsInt64(b) {
 		return types.Int64
 	}
-	return types.Integer
+	return types.LongInt
 }
 
 // checkInt prüft ein gefaltetes Ganzzahlergebnis auf den LongInt-Bereich.
@@ -796,6 +867,42 @@ func (c *checker) foldInt(e ast.Node, t types.Type, op lexer.Kind, a, b int64) *
 	return types.IntVal(x.Int64())
 }
 
+// foldIntOp faltet x op y (+, -, *) im Typ t. LongWord rechnet modulo 2^32,
+// die übrigen Typen mit den mathematischen Werten und Überlaufprüfung
+// (Error 76), QWord ohne Vorzeichen (Etappe 35).
+func (c *checker) foldIntOp(e ast.Node, t types.Type, op lexer.Kind, x, y TypeAndValue) *types.Value {
+	if t == types.LongWord {
+		return c.foldInt(e, t, op, domainVal(x, t), domainVal(y, t))
+	}
+	a, b := bigVal(x.Val), bigVal(y.Val)
+	if t == types.QWord {
+		av, _ := U64Value(x)
+		bv, _ := U64Value(y)
+		a, b = new(big.Int).SetUint64(uint64(av)), new(big.Int).SetUint64(uint64(bv))
+	}
+	r := new(big.Int)
+	switch op {
+	case lexer.Plus:
+		r.Add(a, b)
+	case lexer.Minus:
+		r.Sub(a, b)
+	default:
+		r.Mul(a, b)
+	}
+	switch {
+	case t == types.QWord:
+		if !r.IsUint64() {
+			c.fail(e.Pos(), source.ErrConstOutOfRange, "")
+		}
+		return &types.Value{Kind: types.VInt, Int: int64(r.Uint64()), U64: true}
+	case !r.IsInt64():
+		c.fail(e.Pos(), source.ErrConstOutOfRange, "")
+	case types.IsInt64(t):
+		return types.IntVal(r.Int64())
+	}
+	return c.checkInt(e, r.Int64())
+}
+
 func (c *checker) binary(e *ast.BinaryExpr) TypeAndValue {
 	x, y := c.expr(e.X), c.expr(e.Y)
 	both := x.Mode == Constant && y.Mode == Constant
@@ -812,7 +919,7 @@ func (c *checker) binary(e *ast.BinaryExpr) TypeAndValue {
 		case e.Op == lexer.Plus && types.IsInteger(x.Type) && x.Type.Size() <= c.layout.PtrSize && types.IsCharPtr(y.Type):
 			res.Type = y.Type // N + P
 		case e.Op == lexer.Minus && charPtrPair(x.Type, y.Type):
-			res.Type = c.layout.PtrDiff // P - Q: vorzeichenbehafteter Abstand in Elementen
+			res.Type = c.layout.Integer // P - Q: vorzeichenbehafteter Abstand in Elementen
 		case e.Op == lexer.Plus && isStringish(x.Type) && isStringish(y.Type):
 			res.Type = types.StringType
 			if both {
@@ -840,7 +947,7 @@ func (c *checker) binary(e *ast.BinaryExpr) TypeAndValue {
 		case types.IsInteger(x.Type) && types.IsInteger(y.Type):
 			res.Type = IntDomain(x, y)
 			if both {
-				res.Val = c.foldInt(at, res.Type, e.Op, domainVal(x, res.Type), domainVal(y, res.Type))
+				res.Val = c.foldIntOp(at, res.Type, e.Op, x, y)
 			}
 		case types.IsNumeric(x.Type) && types.IsNumeric(y.Type):
 			res.Type = types.Real
@@ -880,6 +987,9 @@ func (c *checker) binary(e *ast.BinaryExpr) TypeAndValue {
 			if types.IsLongWord(x.Type) {
 				res.Type = types.LongWord
 			}
+			if types.IsQWord(x.Type) {
+				res.Type = types.QWord
+			}
 		}
 		if both && res.Type == types.LongWord {
 			a, b := uint32(domainVal(x, res.Type)), domainVal(y, types.LongWord)
@@ -898,6 +1008,28 @@ func (c *checker) binary(e *ast.BinaryExpr) TypeAndValue {
 			default:
 				res.Val = types.IntVal(int64(a >> (uint64(b) & 31)))
 			}
+		} else if both && res.Type == types.QWord {
+			a, b := uint64(domainVal(x, res.Type)), uint64(domainVal(y, res.Type))
+			if e.Op == lexer.Shl || e.Op == lexer.Shr {
+				b = uint64(y.Val.Int)
+			}
+			var r uint64
+			switch e.Op {
+			case lexer.Div, lexer.Mod:
+				if b == 0 {
+					c.fail(e.OpPos, source.ErrDivisionByZero, "")
+				}
+				if e.Op == lexer.Div {
+					r = a / b
+				} else {
+					r = a % b
+				}
+			case lexer.Shl:
+				r = a << (b & 63)
+			default:
+				r = a >> (b & 63)
+			}
+			res.Val = types.IntVal(int64(r))
 		} else if both {
 			a, b := domainVal(x, res.Type), domainVal(y, res.Type)
 			switch e.Op {
@@ -989,8 +1121,14 @@ func (c *checker) binary(e *ast.BinaryExpr) TypeAndValue {
 			bad()
 		}
 		if both {
-			if types.IsInteger(x.Type) && types.IsInteger(y.Type) && IntDomain(x, y) == types.LongWord {
-				x.Val, y.Val = types.IntVal(domainVal(x, types.LongWord)), types.IntVal(domainVal(y, types.LongWord))
+			if types.IsInteger(x.Type) && types.IsInteger(y.Type) {
+				switch dom := IntDomain(x, y); dom {
+				case types.LongWord:
+					x.Val, y.Val = types.IntVal(domainVal(x, dom)), types.IntVal(domainVal(y, dom))
+				case types.QWord:
+					x.Val = &types.Value{Kind: types.VInt, Int: domainVal(x, dom), U64: true}
+					y.Val = &types.Value{Kind: types.VInt, Int: domainVal(y, dom), U64: true}
+				}
 			}
 			res.Val = types.BoolVal(compareConst(e.Op, x, y))
 		}
@@ -1002,9 +1140,13 @@ func (c *checker) binary(e *ast.BinaryExpr) TypeAndValue {
 		// Hex-Literale ab $80000000 bleiben über gefaltete 32-Bit-Ausdrücke
 		// hinweg im LongWord-Zusammenhang positiv ($80000000 or $40000000,
 		// Etappe 27)
-		if res.Val.Kind == types.VInt && res.Type == types.Integer && res.Val.Int < 0 &&
+		if res.Val.Kind == types.VInt && res.Type == types.LongInt && res.Val.Int < 0 &&
 			(x.Val.Hex32 || y.Val.Hex32) {
 			res.Val.Hex32 = true
+		}
+		if res.Val.Kind == types.VInt && res.Type == types.Int64 && res.Val.Int < 0 &&
+			(x.Val.Hex64 || y.Val.Hex64) {
+			res.Val.Hex64 = true // ebenso $8000000000000000 or 1 neben QWord
 		}
 	}
 	return res
@@ -1081,12 +1223,7 @@ func compareConst(op lexer.Kind, x, y TypeAndValue) bool {
 			cmp = 1
 		}
 	case x.Val.Kind == types.VInt && y.Val.Kind == types.VInt:
-		switch {
-		case x.Val.Int < y.Val.Int:
-			cmp = -1
-		case x.Val.Int > y.Val.Int:
-			cmp = 1
-		}
+		cmp = bigVal(x.Val).Cmp(bigVal(y.Val)) // mathematisch, auch QWord (Etappe 35)
 	default:
 		a, b := x.Val.AsReal(), y.Val.AsReal()
 		switch {

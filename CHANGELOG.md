@@ -16,14 +16,33 @@ Etappe 32: `{$M}` mit einer bis drei Zahlen, `heapmax` ohne feste Grenze.
 Etappe 33: Erste Optimierungen – Fehlerstellen, Sprünge, Befehlsauswahl `win32`.
 Etappe 34: Optimierungen II – Stellen über Code-Adressen, Registervariablen,
 Schleifen `win32`.
+Etappe 35: `QWord`, `Integer`/`Cardinal` plattformabhängig statt `USize`,
+`MSWINDOWS`.
 
 ### Hinzugefügt
 
 - `pascal build -noopt` bzw. `compiler.Options.NoOptimize` schaltet die
   Optimierungen zur Fehlersuche im Compiler ab.
+- `QWord`: 64 Bit ohne Vorzeichen mit Konstanten bis 18446744073709551615,
+  gemischten Operanden nach Delphi (mit Vorzeichen → `Int64`, Vergleiche
+  mathematisch richtig), `Write`/`Read`/`Str`/`Val`, `for`, `case` und an
+  der Grenze zu `external`. `case` geht auch mit `Int64`.
+- Symbol `MSWINDOWS` unter `win32`.
+- Unit `Windows`: zeigergroße Typen `UINT_PTR`, `ULONG_PTR`, `INT_PTR`,
+  `LONG_PTR` (dazu `SIZE_T`), Handles und `WPARAM`/`LPARAM`/`LRESULT`
+  darauf aufgebaut; `GetWindowLongPtrW`/`SetWindowLongPtrW`.
 
 ### Geändert
 
+- **Inkompatibel:** `USize` entfällt (Error 3); stattdessen `Cardinal`.
+  `Integer` und `Cardinal` sind plattformabhängig (auf `wasip1` und `win32`
+  wie bisher `LongInt` und `LongWord`, unter dem geplanten `win64` 64 Bit).
+  `SizeOf`, `Ofs`, `MemAvail`, `MaxAvail` liefern `Cardinal`, `Length`,
+  `Pos`, `Trunc`, `Round` und `P - Q` `Integer`. Meldungen nennen den festen
+  Typ `LongInt` statt `Integer`. `HInstance` ist `Cardinal`.
+- **Inkompatibel:** Dezimalkonstanten über 9223372036854775807 sind
+  `QWord`-Konstanten, über 18446744073709551615 Error 76 (bisher
+  Real-Konstanten).
 - Kleinerer Code: Fehlerstellen werden nur noch vor Befehlen vorgemerkt, die
   abbrechen können, als eine Nummer statt Datei, Zeile und Routine; der
   Kontrollfluss wird aufgeräumt. Unter `win32` zusätzlich kurze Sprünge,

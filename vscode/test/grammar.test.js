@@ -91,11 +91,12 @@ test('exports-clause erkennt exports-Abschnitte und name-Direktive, aber nicht B
   assert.equal(nameRe.exec('  name,'), null);
 });
 
-test('types erkennt USize (case-insensitive)', () => {
+test('types erkennt QWord (case-insensitive), USize nicht mehr', () => {
   const typeRe = tmRegex(grammar.repository['types'].match);
-  for (const sample of ['var N: USize;', 'var n: usize;', 'type P = ^USIZE;']) {
+  for (const sample of ['var N: QWord;', 'var n: qword;', 'type P = ^QWORD;']) {
     const m = typeRe.exec(sample);
     assert.ok(m, `types muss matchen auf: ${sample}`);
-    assert.equal(m[0].toLowerCase(), 'usize');
+    assert.equal(m[0].toLowerCase(), 'qword');
   }
+  assert.equal(typeRe.exec('var N: USize;'), null);
 });
