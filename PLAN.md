@@ -337,10 +337,10 @@ festgelegt wurde, gilt weiter, soweit die Abschnitte oben oder
 | 29 | `LongBool` und kleine Sprachmittel aus TP 7 und Delphi | 0.9.0 |
 | 30 | Ressourcen in der `.exe`: `{$R}`, `{$ICON}`, `{$MANIFEST}`, `{$INCLUDE}` | 0.9.0 |
 | 31 | Bibliotheken mit `library` und `exports` | 0.10.0 |
-| 32 | `{$M}` mit einer bis drei Zahlen, `heapmax` ohne feste Grenze | Unreleased |
-| 33 | Erste Optimierungen: Fehlerstellen, Sprünge, Befehlsauswahl `win32` | Unreleased |
-| 34 | Optimierungen II: Stellen über Code-Adressen, Registervariablen, Schleifen `win32` | Unreleased |
-| 35 | `QWord`, `Integer`/`Cardinal` plattformabhängig statt `USize`, `MSWINDOWS` | Unreleased |
+| 32 | `{$M}` mit einer bis drei Zahlen, `heapmax` ohne feste Grenze | 0.11.0 |
+| 33 | Erste Optimierungen: Fehlerstellen, Sprünge, Befehlsauswahl `win32` | 0.11.0 |
+| 34 | Optimierungen II: Stellen über Code-Adressen, Registervariablen, Schleifen `win32` | 0.11.0 |
+| 35 | `QWord`, `Integer`/`Cardinal` plattformabhängig statt `USize`, `MSWINDOWS` | 0.11.0 |
 | 36 | Ziel `win64`: Gerüst, Laufzeit für 64 Bit, Encoder, PE32+ – erstes `.exe` | geplant |
 | 37 | Ziel `win64`: vollständiger Codegenerator mit Optimierungen | geplant |
 | 38 | Ziel `win64`: Windows-Schicht der Laufzeit, DLLs, Rückrufe, Unit `Windows` | geplant |

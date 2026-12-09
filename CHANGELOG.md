@@ -12,6 +12,8 @@ ausdrücklich genannt. Einzelheiten zu jeder Änderung stehen in
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-09
+
 Etappe 32: `{$M}` mit einer bis drei Zahlen, `heapmax` ohne feste Grenze.
 Etappe 33: Erste Optimierungen – Fehlerstellen, Sprünge, Befehlsauswahl `win32`.
 Etappe 34: Optimierungen II – Stellen über Code-Adressen, Registervariablen,
@@ -540,7 +542,8 @@ Erste Version: Etappen 0 bis 13.
 - Dokumentation: README, Referenz der Units (`docs/units.md`), Abweichungen
   von TP (`docs/abweichungen.md`), MIT-Lizenz.
 
-[Unreleased]: https://github.com/lehrcode/tpwa/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/lehrcode/tpwa/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/lehrcode/tpwa/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/lehrcode/tpwa/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/lehrcode/tpwa/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/lehrcode/tpwa/compare/v0.7.0...v0.8.0
