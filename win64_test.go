@@ -18,95 +18,109 @@ import (
 	"github.com/lehrcode/tpwa/compiler"
 )
 
-// TestCompileWin64 übersetzt die Programme der Etappe-36-Teilmenge (ohne
-// Gleitkomma und Mengen) für win64 – auch ohne Windows oder Wine64, mit
-// und ohne Optimierung.
+// win64Skip sind Testprogramme, die unter win64 nicht laufen, mit dem
+// Grund (wie win32Skip).
+var win64Skip = map[string]string{
+	"etappe6/verzeichnis":    pfade,
+	"etappe11/verzeichnisse": pfade,
+	"etappe15/fexpand":       pfade,
+	"etappe6/parameter":      "ParamStr(0) ist unter win64 der volle Pfad der .exe",
+	"etappe15/umgebung":      "Windows bringt eigene Umgebungsvariablen mit",
+	"etappe17/extern":        "Test-Importe des Hosts (nur wasip1)",
+	"etappe35/extern_qword":  "Test-Importe des Hosts (nur wasip1)",
+	"etappe20/gojsimport":    "Test-Importe des Hosts (nur wasip1)",
+	"etappe20/zielsymbol":    "Zielsymbol WASIP1",
+}
+
+// win64Cases liefert die Testprogramme mit erwarteter Ausgabe für win64
+// (ohne Bibliotheken, die es nur unter wasip1 gibt) samt der erwarteten
+// Ausgabe: name.win64.out hat Vorrang vor name.out (Etappe 37: Ausgaben,
+// die von der Breite von Integer abhängen).
+func win64Cases(t *testing.T, fsys fs.FS) (cases []string, want map[string][]byte) {
+	all, err := harness{fsys: fsys, win64: true}.cases()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want = map[string][]byte{}
+	for _, c := range all {
+		base := strings.TrimSuffix(c, ".pas")
+		if exists(fsys, base+".calls") {
+			continue
+		}
+		out, err := fs.ReadFile(fsys, base+".win64.out")
+		if err != nil {
+			out, err = fs.ReadFile(fsys, base+".out")
+		}
+		if err != nil {
+			continue // Compilerfehler (*.err): keine Ausgabe zu vergleichen
+		}
+		cases = append(cases, c)
+		want[c] = out
+	}
+	return cases, want
+}
+
+// TestCompileWin64 übersetzt alle Testprogramme mit erwarteter Ausgabe für
+// win64, mit und ohne Optimierung – auch ohne Windows oder Wine64.
 func TestCompileWin64(t *testing.T) {
 	fsys := os.DirFS("testdata")
-	subset := []string{
-		"win64/erstes.pas",
-		"win64/teilmenge.pas",
-		"etappe4/hallo.pas",
-		"etappe4/halt.pas",
-		"etappe4/schleifen.pas",
-		"etappe4/prozeduren.pas",
-		"etappe4/primzahlsieb.pas",
-		"etappe4/case.pas",
-		"etappe5/verschachtelt.pas",
-		"etappe5/records.pas",
-		"etappe5/quicksort.pas",
-		"etappe5/liste.pas",
-		"etappe5/binbaum.pas",
-	}
-	for _, c := range subset {
+	cases, _ := win64Cases(t, fsys)
+	for _, c := range cases {
 		for _, noOpt := range []bool{false, true} {
-			name := strings.TrimSuffix(c, ".pas")
-			if noOpt {
-				name += "_noopt"
+			if _, err := compiler.Compile(t.Context(), c, compiler.Options{
+				Target:     compiler.TargetWin64,
+				FS:         fsys,
+				NoOptimize: noOpt,
+			}); err != nil {
+				t.Errorf("%s (noopt=%v): %v", c, noOpt, err)
 			}
-			t.Run(name, func(t *testing.T) {
-				res, err := compiler.Compile(t.Context(), c, compiler.Options{
-					Target:     compiler.TargetWin64,
-					FS:         fsys,
-					NoOptimize: noOpt,
-				})
-				if err != nil {
-					t.Fatal(err)
-				}
-				if !bytes.HasPrefix(res.Exe, []byte("MZ")) {
-					t.Errorf("%s: keine PE-Datei", c)
-				}
-			})
 		}
 	}
 }
 
-// TestProgramsWin64 startet die Programme unter testdata/win64/ nativ unter
-// Windows/WSL oder Wine64 und vergleicht Ausgabe und Exit-Code mit *.out.
-func TestProgramsWin64(t *testing.T) {
+// TestProgramsWin64 startet alle Testprogramme nativ unter Windows/WSL oder
+// Wine64 und vergleicht Ausgabe und Exit-Code mit name.win64.out bzw.
+// name.out (Etappe 37).
+func TestProgramsWin64(t *testing.T) { testProgramsWin64(t, false) }
+
+// TestProgramsWin64NoOpt ist TestProgramsWin64 ohne Optimierungen: Die
+// Ausgaben müssen dieselben sein.
+func TestProgramsWin64NoOpt(t *testing.T) { testProgramsWin64(t, true) }
+
+func testProgramsWin64(t *testing.T, noOpt bool) {
 	run := exe64Runner(t)
 	fsys := os.DirFS("testdata")
-	cases, err := harness{fsys: fsys, win64: true}.cases()
-	if err != nil {
-		t.Fatal(err)
+	cases, want := win64Cases(t, fsys)
+	if len(cases) == 0 {
+		t.Fatal("keine Testprogramme für win64")
 	}
-	n := 0
 	for _, c := range cases {
-		if !strings.HasPrefix(c, "win64/") {
-			continue
-		}
 		base := strings.TrimSuffix(c, ".pas")
-		want, err := fs.ReadFile(fsys, base+".out")
-		if err != nil {
-			continue
-		}
-		n++
-		for _, noOpt := range []bool{false, true} {
-			name := base
-			if noOpt {
-				name += "_noopt"
+		t.Run(base, func(t *testing.T) {
+			if why := win64Skip[base]; why != "" {
+				t.Skip(why)
 			}
-			t.Run(name, func(t *testing.T) {
-				res, err := compiler.Compile(t.Context(), c, compiler.Options{
-					Target:     compiler.TargetWin64,
-					FS:         fsys,
-					NoOptimize: noOpt,
-				})
-				if err != nil {
-					t.Fatal(err)
-				}
-				got, err := run(t, res.Exe, nil, nil)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if got != string(want) {
-					t.Errorf("Ausgabe unter win64 weicht ab:\n%s", diff(string(want), got))
-				}
+			res, err := compiler.Compile(t.Context(), c, compiler.Options{
+				Target:     compiler.TargetWin64,
+				FS:         fsys,
+				NoOptimize: noOpt,
 			})
-		}
-	}
-	if n == 0 {
-		t.Fatal("keine Testprogramme unter testdata/win64/")
+			if err != nil {
+				t.Fatal(err)
+			}
+			in, _ := fs.ReadFile(fsys, base+".in")
+			var args []string
+			if a, err := fs.ReadFile(fsys, base+".args"); err == nil {
+				args = strings.Fields(string(a))
+			}
+			got, err := run(t, res.Exe, in, args)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != string(want[c]) {
+				t.Errorf("Ausgabe unter win64 weicht ab:\n%s", diff(string(want[c]), got))
+			}
+		})
 	}
 }
 

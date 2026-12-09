@@ -187,6 +187,32 @@ func TestEncode(t *testing.T) {
 		{"pandn xmm1, xmm0", func(a *Asm) { a.SseRR(PANDN, 1, 0) }, "660fdfc8"},
 		{"por xmm2, xmm3", func(a *Asm) { a.SseRR(POR, 2, 3) }, "660febd3"},
 		{"pxor xmm3, xmm3", func(a *Asm) { a.SseRR(PXOR, 3, 3) }, "660fefdb"},
+		// Etappe 37: weitere Befehle des Codegenerators
+		{"orpd xmm1, xmm2", func(a *Asm) { a.SseRR(ORPD, 1, 2) }, "660f56ca"},
+		{"movapd xmm0, xmm9", func(a *Asm) { a.SseRR(MOVAPD, 0, 9) }, "66410f28c1"},
+		{"andpd xmm2, [rax]", func(a *Asm) { a.SseRM(ANDPD, 2, At(RAX, 0)) }, "660f5410"},
+		{"xorpd xmm8, xmm8", func(a *Asm) { a.SseRR(XORPD, 8, 8) }, "66450f57c0"},
+		{"cvtsd2ss xmm1, xmm1", func(a *Asm) { a.SseRR(CVTSD2SS, 1, 1) }, "f20f5ac9"},
+		{"cvtss2sd xmm0, xmm0", func(a *Asm) { a.SseRR(CVTSS2SD, 0, 0) }, "f30f5ac0"},
+		{"pcmpeqb xmm0, xmm2", func(a *Asm) { a.SseRR(PCMPEQB, 0, 2) }, "660f74c2"},
+		{"pmovmskb eax, xmm2", func(a *Asm) { a.SseRR(PMOVMSKB, uint8(RAX), 2) }, "660fd7c2"},
+		{"pmovmskb r9d, xmm10", func(a *Asm) { a.SseRR(PMOVMSKB, uint8(R9), 10) }, "66450fd7ca"},
+		{"cvtsi2sd xmm1, qword [rbp-8]", func(a *Asm) { a.SseRM64(CVTSI2SD, 1, At(RBP, -8)) }, "f2480f2a4df8"},
+		{"cvtsi2sd xmm1, dword [rbp-8]", func(a *Asm) { a.SseRM(CVTSI2SD, 1, At(RBP, -8)) }, "f20f2a4df8"},
+		{"ucomisd xmm0, [rcx+16]", func(a *Asm) { a.SseRM(UCOMISD, 0, At(RCX, 16)) }, "660f2e4110"},
+		{"movdqu xmm4, [rdx+r8]", func(a *Asm) { a.SseRM(MOVDQU, 4, At(RDX, 0).WithIndex(R8, 1)) }, "f3420f6f2402"},
+		{"call qword [rbp-16]", func(a *Asm) { a.CallM(At(RBP, -16)) }, "ff55f0"},
+		{"call r11", func(a *Asm) { a.CallR(R11) }, "41ffd3"},
+		{"mul ecx", func(a *Asm) { a.MulR32(RCX) }, "f7e1"},
+		{"imul r8d", func(a *Asm) { a.ImulR32(R8) }, "41f7e8"},
+		{"imul eax, [rbp-8]", func(a *Asm) { a.ImulRM32(RAX, At(RBP, -8)) }, "0faf45f8"},
+		{"imul r9, [rax]", func(a *Asm) { a.ImulRM64(R9, At(RAX, 0)) }, "4c0faf08"},
+		{"sbb eax, eax", func(a *Asm) { a.AluRR32(SBB, RAX, RAX) }, "19c0"},
+		{"lea rax, [rax+rax*8]", func(a *Asm) { a.Lea(RAX, At(RAX, 0).WithIndex(RAX, 8)) }, "488d04c0"},
+		{"shr r11, 63", func(a *Asm) { a.ShiftRI64(SHR, R11, 63) }, "49c1eb3f"},
+		{"sar edx, 1", func(a *Asm) { a.ShiftRI32(SAR, RDX, 1) }, "d1fa"},
+		{"std", func(a *Asm) { a.Std() }, "fd"},
+		{"cld", func(a *Asm) { a.Cld() }, "fc"},
 	}
 	for _, c := range cases {
 		var a Asm
@@ -249,6 +275,12 @@ func TestEncodeObjdump(t *testing.T) {
 	a.SseRR64(CVTSI2SD, 0, uint8(RAX))
 	a.SseRR(ADDSD, 0, 8)
 	a.SseRR64(CVTTSD2SI, uint8(RAX), 0)
+	a.SseRR(ORPD, 1, 2)
+	a.SseRR(MOVAPD, 0, 9)
+	a.SseRM64(CVTSI2SD, 1, At(RBP, -8))
+	a.SseRR(PMOVMSKB, uint8(R9), 10)
+	a.CallM(At(RBP, -16))
+	a.ImulRM64(R9, At(RAX, 0))
 	a.Lea(RSP, At(RBP, 0))
 	a.PopR(RBP)
 	a.Ret()
@@ -265,7 +297,7 @@ func TestEncodeObjdump(t *testing.T) {
 	if strings.Contains(text, "(bad)") {
 		t.Errorf("ungültiger Befehl laut objdump:\n%s", text)
 	}
-	for _, want := range []string{"push", "mov", "sub", "add", "cqo", "idiv", "cvtsi2sd", "addsd", "cvttsd2si", "lea", "pop", "ret"} {
+	for _, want := range []string{"push", "mov", "sub", "add", "cqo", "idiv", "cvtsi2sd", "addsd", "cvttsd2si", "orpd", "movapd", "pmovmskb", "imul", "lea", "pop", "ret"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("objdump vermisst %q:\n%s", want, text)
 		}

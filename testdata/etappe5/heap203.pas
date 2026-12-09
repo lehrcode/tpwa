@@ -4,5 +4,5 @@ var
 begin
   GetMem(p, 1000);
   WriteLn('1000 Bytes ok');
-  GetMem(p, $FFFF0000)
+  GetMem(p, High(Cardinal))
 end.

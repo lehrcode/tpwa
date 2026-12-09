@@ -932,7 +932,9 @@ const (
 	CVTSD2SI  SSE = 0xF22D // r32 ← xmm/m64 gerundet (mit REX.W: r64)
 	UCOMISD   SSE = 0x662E
 	ANDPD     SSE = 0x6654
+	ORPD      SSE = 0x6656
 	XORPD     SSE = 0x6657
+	MOVAPD    SSE = 0x6628 // xmm ← xmm/m128 (ganzes Register)
 	MOVDQU    SSE = 0xF36F // xmm ← m128
 	MOVDQUst  SSE = 0xF37F // m128 ← xmm
 	PCMPEQB   SSE = 0x6674

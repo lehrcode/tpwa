@@ -27,8 +27,9 @@ Pascal-Testprogramme für den Test-Harness (`harness_test.go` im Wurzelverzeichn
 Ohne `*.out` und damit kein Testfall sind die Laufzeitmessungen in
 `bench/` (Etappe 33, von Hand gemessen, Ergebnisse in `docs/etappen.md`).
 `TestCodeSize` (`codesize_test.go`) vergleicht die Größe von `.text` einiger
-Programme unter `win32` mit `etappe33/size.golden`; größer ist ein Fehler,
-`go test . -run TestCodeSize -update` schreibt die Datei neu.
+Programme unter `win32` mit `etappe33/size.golden`, `TestCodeSizeWin64`
+unter `win64` mit `win64/size.golden` (Etappe 37); größer ist ein Fehler,
+`go test . -run TestCodeSize -update` schreibt beide Dateien neu.
 `TestPCTable` (`pctable_test.go`, Etappe 34) prüft die Tabelle der
 Code-Adressen in `.rdata` einiger `win32`-Programme: aufsteigend, gültige
 Stellen, jeder Eintrag auf einem Befehlsanfang (mit `objdump`, sonst nur
@@ -45,10 +46,21 @@ Laufzeitfehler in der `*.out` und die Liste `win32Skip` (mit Grund).
 Programme unter `win32/` laufen nur unter `win32` (DLL-Aufrufe, Pfade,
 GUI) und fehlen in `TestPrograms`; ihre `*.out` stammt von einem Lauf unter
 Windows und ist von Hand geprüft.
+`TestProgramsWin64` und `TestProgramsWin64NoOpt` (`win64_test.go`, Etappe 37)
+übersetzen alle Programme mit `*.out` für `win64` (dazu die unter `win64/`)
+und starten sie direkt (Windows, WSL) oder mit Wine64, sonst werden sie
+übersprungen; Eingabe und Argumente wie unter `win32`, Ausnahmen in
+`win64Skip` (mit Grund). Weil `Integer` und `Cardinal` dort 64 Bit breit
+sind, hat eine `name.win64.out` Vorrang vor `name.out` (Ausgaben mit
+`SizeOf`, `MaxInt`, `High(Cardinal)`); Tests, die gerade 32-Bit-Überlauf
+oder ein festes Dateiformat prüfen, rechnen mit `LongInt`.
+`TestCompileWin64` übersetzt dieselben Programme mit und ohne Optimierung,
+auch ohne Windows.
 Mit dem Registry-Wert `AllocationPreference` = `0x100000` (Speicher von
 oben, unter `HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management`)
 lassen sich Adressen über 2 GB erzwingen, etwa für `etappe32/gross` und
-`win32/heapreserve`. `name.args` geht dort als Kommandozeile
+`win32/heapreserve`, unter `win64` auch Heap-Adressen über 4 GB
+(`win64/adressen`; Code und Daten liegen dort immer darüber). `name.args` geht dort als Kommandozeile
 an die `.exe`. Eine `*.err` unter `win32/` prüft `TestErrorsWin32` mit dem
 Ziel `win32` (Fehler in Ressourcen, Etappe 30; `-update` schreibt sie neu).
 

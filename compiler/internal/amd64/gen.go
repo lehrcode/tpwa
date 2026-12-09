@@ -1,37 +1,57 @@
 package amd64
 
 import (
+	"cmp"
 	"encoding/binary"
 	"fmt"
+	"math"
 	"path"
+	"slices"
 
+	"github.com/lehrcode/tpwa/compiler/internal/analysis"
 	"github.com/lehrcode/tpwa/compiler/internal/ir"
 	"github.com/lehrcode/tpwa/compiler/internal/native"
 	"github.com/lehrcode/tpwa/compiler/internal/obj"
 	"github.com/lehrcode/tpwa/compiler/internal/source"
+	"github.com/lehrcode/tpwa/compiler/internal/types"
 )
 
-// Codegenerator für win64 (Etappe 36: Teilmenge für das erste .exe; vollständiger
-// Codegenerator mit Wertestapel und Optimierungen in Etappe 37).
+// Codegenerator für win64 (Etappe 36: Gerüst, Etappe 37: vollständig mit den
+// Optimierungen der Etappen 33 und 34 außer Registervariablen). Aufbau:
 //
-// Aufbau:
-//   - Aufrufkonvention durchweg Microsoft x64: erste 4 Argumente in rcx, rdx,
-//     r8, r9, weitere ab [rsp+32], 32 Byte Schattenbereich [rsp+0..31], rsp
-//     beim Aufruf auf 16 Byte ausgerichtet, Ergebnis in rax.
-//   - Frame über rbp: Prolog "push rbp; mov rbp, rsp; sub rsp, N" (N Vielfaches
-//     von 16), Epilog "lea rsp, [rbp+0]; pop rbp; ret". Alle Parameter landen
-//     ab [rbp+16] (0..3 im Prolog aus rcx..r9 in den Schattenbereich des
-//     Aufrufers gesichert, 4.. liegen dort bereits), lokale Variablen und
-//     Spill-Plätze darunter ([rbp-off]). Static Links sind normale erste
-//     Parameter; die Frame-Adresse ist rbp.
-//   - Code und Daten werden RIP-relativ adressiert; absolute 64-Bit-Adressen
-//     stehen nur in Daten (CodeRefs, VMTs, Funktionstabelle) als obj.Abs64.
+//   - Aufrufkonvention durchweg Microsoft x64, auch intern: die ersten vier
+//     Argumente in rcx, rdx, r8, r9 bzw. xmm0–xmm3 nach Position, weitere ab
+//     [rsp+32], 32 Byte Schattenbereich, rsp beim Aufruf auf 16 Byte
+//     ausgerichtet, Ergebnis in rax bzw. xmm0. stdcall/cdecl ändern nichts,
+//     außer dass Single und Comp an der Grenze in ihrem Speicherformat kommen
+//     (Single in xmm, Comp als Int64 in einem Ganzzahlregister).
+//   - Frame über rbp: Prolog "push rbp; mov rbp, rsp; sub rsp, N" (N
+//     Vielfaches von 16), Epilog "lea rsp, [rbp]; pop rbp; ret". Parameter
+//     liegen ab [rbp+16] (0..3 sichert der Prolog aus den Registern in den
+//     Schattenbereich des Aufrufers), alle übrigen Variablen, Hilfswerte und
+//     ausgelagerten Zwischenwerte darunter ([rbp-off]); ab [rsp] der feste
+//     Ausgabebereich für Argumente.
+//   - Ausdrücke rechnen über einen Wertestapel mit Registerzuteilung
+//     (vstack.go) auf den flüchtigen Registern rax, rcx, rdx, r8–r11 und
+//     xmm0–xmm5; über eine Anweisung hinweg bleibt nichts in Registern (bis
+//     auf Aufrufergebnisse, die der nächste Befehl liest, und gemerkte Werte
+//     im Block, cache.go). Die gesicherten Register (rbx, rsi, rdi, r12–r15,
+//     xmm6–xmm15) bleiben unberührt (Registervariablen erst in Etappe 40).
+//   - Code und Daten werden RIP-relativ angesprochen; absolute Adressen
+//     stehen nur in Daten (obj.Abs64).
+//   - Laufzeitfehler wie unter win32 (Etappen 26, 33, 34): ir.SetPos schreibt
+//     die Stellennummer nach _RtPos, sonst gilt die Tabelle der
+//     Code-Adressen; ir.Trap ruft _ErrorTrap(Fehlernummer). Ausnahmen der
+//     CPU fängt bis Etappe 39 nur der Filter aus der Laufzeit.
 //   - Jede Routine (samt Hilfsroutinen und Import-Sprungstellen) erhält
-//     Unwind-Daten in .pdata/.rdata.
+//     Unwind-Daten in .pdata/.rdata (unwind.go).
 
 // Options steuert die Codegenerierung.
 type Options struct {
-	NoLines    bool
+	// NoLines lässt das Vormerken der Quelltextstellen und die Namentabelle
+	// weg (-nolines); Laufzeitfehler melden dann nur die Nummer.
+	NoLines bool
+	// NoOptimize: nur die direkte Übersetzung (Etappe 37, -noopt).
 	NoOptimize bool
 }
 
@@ -40,9 +60,9 @@ const (
 	rdataSym = "$rdata"
 )
 
-// Generate übersetzt m (Teilmenge Etappe 36) in ein obj.File mit .data
-// (erster Abschnitt ab m.DataBase), .text, .rdata und .pdata. Noch nicht
-// umgesetzte IR-Befehle melden Error 902 („win64: … ab Etappe 37“).
+// Generate übersetzt m in ein obj.File mit .data (erster Abschnitt ab
+// m.DataBase), .text, .rdata und .pdata. Was der Codegenerator nicht kann,
+// ergibt Error 902 an der betroffenen Routine.
 func Generate(m *ir.Module, opts Options) (f *obj.File, err error) {
 	g := &gen{
 		m:       m,
@@ -54,10 +74,16 @@ func Generate(m *ir.Module, opts Options) (f *obj.File, err error) {
 		thunks:  map[*ir.Host]Label{},
 		helpers: map[string]Label{},
 		imports: map[string]*obj.Import{},
+		poolIdx: map[string]int32{},
+		funcID:  map[*ir.Func]int32{},
+	}
+	if m.RtPos == nil {
+		g.opts.NoLines = true // ohne Laufzeit keine Stellen
 	}
 	// Stackgrenze: 8 Byte hinter dem BSS im Abschnitt .data
 	endData := max(m.BSSBase+m.BSSSize, m.DataBase+int64(len(m.Data)))
 	g.stackLimitOff = alignUp(endData-m.DataBase, 8)
+	g.dataEnd = m.DataBase + g.stackLimitOff + 8
 	defer func() {
 		if r := recover(); r != nil {
 			e, ok := r.(*source.Error)
@@ -67,14 +93,16 @@ func Generate(m *ir.Module, opts Options) (f *obj.File, err error) {
 			f, err = nil, e
 		}
 	}()
-	for _, fn := range m.Funcs {
+	g.ana = analysis.NewRegs(m)
+	for i, fn := range m.Funcs {
 		g.funcs[fn] = g.a.NewLabel()
 		g.layouts[fn] = g.layout(fn)
+		g.funcID[fn] = int32(i + 1)
 	}
 	for _, fn := range m.Funcs {
 		g.function(fn)
 	}
-	// Prozedurale Werte im Datensegment (8-Byte-Einträge unter Layout64)
+	// Prozedurale Werte im Datensegment (8-Byte-Einträge)
 	for _, addr := range m.CodeRefs {
 		off := addr - m.DataBase
 		if idx := int32(binary.LittleEndian.Uint64(m.Data[off:])); idx != 0 {
@@ -82,6 +110,9 @@ func Generate(m *ir.Module, opts Options) (f *obj.File, err error) {
 		}
 	}
 	g.emitHelpers()
+	if len(g.thunkOrder) > 0 {
+		g.markPC(0)
+	}
 	for _, h := range g.thunkOrder {
 		start := g.thunks[h]
 		end := g.a.NewLabel()
@@ -105,6 +136,8 @@ type gen struct {
 	m             *ir.Module
 	opts          Options
 	stackLimitOff int64 // Offset der 8-Byte-Stackgrenze ab m.DataBase
+	dataEnd       int64 // Ende von .data samt BSS (absolute Adresse)
+	funcID        map[*ir.Func]int32
 	file          *obj.File
 	a             Asm
 	funcs         map[*ir.Func]Label
@@ -114,22 +147,66 @@ type gen struct {
 	helpers       map[string]Label
 	helperUse     []string
 	imports       map[string]*obj.Import
+	pool          []byte // Konstanten in .rdata
+	poolIdx       map[string]int32
 	dataRefs      []dataRef
 	unwinds       []funcUnwind
+	pcMarks       []pcMark
+	ana           *analysis.Regs
 
 	// Funktion in Arbeit
 	fn        *ir.Func
 	fr        *frame
+	regs      [16]*val
+	xregs     [16]*val
+	slots     []int32
+	traps     map[trapKey]Label
+	trapOrder []trapKey
+	pending   map[*ir.Var]*val // weitergereichte Aufrufergebnisse
 	ret       Label
-	freeSlots []int32
-	traps     map[int]Label
-	trapOrder []int
+	nextID    int
+	curPos    int
+	cache     cacheState
+	depth     map[*ir.Block]int
+	// prefer ist das Register, das alloc zuerst nimmt, wenn es frei ist:
+	// beim Auswerten eines Arguments sein Argumentregister (Etappe 37)
+	prefer  Reg
+	xprefer XReg
 }
 
+// pcMark ist ein Eintrag der Tabelle von Code-Adressen zu Stellen (wie
+// x86, Etappe 34): ab der Marke l gilt die Stelle id (0: die vorgemerkte,
+// ir.PosCaller: die des Aufrufers über [rbp+8], pcCallerRSP: die des
+// Aufrufers über [rsp]).
+type pcMark struct {
+	l  Label
+	id int
+}
+
+// pcCallerRSP steht in der Tabelle für Hilfsroutinen ohne eigenen Frame,
+// deren Rücksprungadresse bei einem Abbruch an [rsp] steht ($memmove).
+const pcCallerRSP = -2
+
+func (g *gen) markPC(id int) {
+	if g.opts.NoLines {
+		return
+	}
+	if n := len(g.pcMarks); n > 0 && g.pcMarks[n-1].id == id {
+		return
+	}
+	l := g.a.NewLabel()
+	g.a.Bind(l)
+	g.pcMarks = append(g.pcMarks, pcMark{l: l, id: id})
+}
+
+// frame ist die Lage der Variablen einer Funktion relativ zu ihrem rbp.
 type frame struct {
 	off      map[*ir.Var]int32
-	size     int32 // Bytes für lokale Variablen + Spill-Plätze unterhalb rbp
-	outBytes int32 // fester Ausgabebereich ab [rsp+0] (mind. 32 Byte Schattenbereich)
+	argOff   map[*ir.Var]int32 // Parameter (Heimplätze ab [rbp+16])
+	conv     []*ir.Var         // Single/Comp als Double übergeben: Prolog wandelt um
+	forward  map[*ir.Var]bool  // Aufrufergebnisse im Register
+	size     int32             // Bytes unterhalb von rbp (wächst beim Auslagern)
+	outBytes int32             // fester Ausgabebereich ab [rsp+0]
 }
 
 func alignUp(v, a int64) int64 {
@@ -143,56 +220,33 @@ func stackMargin(size int64) int32 {
 	return int32(min(size/4, 64<<10))
 }
 
-func (g *gen) unsupported(what string) {
-	pos := source.Pos{Line: g.fn.Pos.Line, Col: 1}
-	if g.fn.Pos.File < len(g.m.Files) {
-		pos.File = g.m.Files[g.fn.Pos.File]
+func boundary(fn *ir.Func) bool { return fn.Conv != types.ConvDefault }
+
+// wireVT ist die Darstellung eines Parameters bei der Übergabe: Adressen
+// und Ganzzahlen in Ganzzahlregistern, Double in xmm; an der Grenze
+// (stdcall/cdecl) Single als F32 in xmm und Comp als Int64.
+func wireVT(fn *ir.Func, p *ir.Var) ir.ValType {
+	if p.Storage == ir.Indirect {
+		return ir.I64
 	}
-	name := g.fn.Display
-	if name == "" {
-		name = path.Base(g.fn.Name)
+	if boundary(fn) {
+		switch p.Mem {
+		case ir.MemF32:
+			return ir.F32
+		case ir.MemComp:
+			return ir.I64
+		}
 	}
-	panic(source.Errorf(pos, source.ErrNotSupported, "win64: %s in %s (ab Etappe 37)", what, name))
+	return p.VT
 }
 
-func (g *gen) importSym(dll, name string) string {
-	key := "imp:" + dll + "!" + name
-	if _, ok := g.imports[key]; !ok {
-		g.imports[key] = g.file.Import(dll, name)
-	}
-	return key
-}
+func isFloat(vt ir.ValType) bool { return vt == ir.F64 || vt == ir.F32 }
 
-func (g *gen) funcLabel(idx int32) Label {
-	f := g.m.Table[idx-1]
-	if f.Host == nil {
-		return g.funcs[f]
-	}
-	l, ok := g.thunks[f.Host]
-	if !ok {
-		l = g.a.NewLabel()
-		g.thunks[f.Host] = l
-		g.thunkOrder = append(g.thunkOrder, f.Host)
-	}
-	return l
-}
-
-func (g *gen) helper(name string) Label {
-	if l, ok := g.helpers[name]; ok {
-		return l
-	}
-	l := g.a.NewLabel()
-	g.helpers[name] = l
-	g.helperUse = append(g.helperUse, name)
-	return l
-}
-
-// layout legt Parameter (ab [rbp+16]), lokale Variablen (unterhalb rbp) und
-// die Größe des Ausgabebereichs fest.
+// layout legt die Plätze der Variablen fest.
 func (g *gen) layout(fn *ir.Func) *frame {
-	fr := &frame{off: map[*ir.Var]int32{}}
+	fr := &frame{off: map[*ir.Var]int32{}, argOff: map[*ir.Var]int32{}}
 	for i, p := range fn.Params {
-		fr.off[p] = 16 + 8*int32(i)
+		fr.argOff[p] = 16 + 8*int32(i)
 	}
 	size := int64(0)
 	local := func(v *ir.Var) {
@@ -203,19 +257,33 @@ func (g *gen) layout(fn *ir.Func) *frame {
 		size = alignUp(size+n, al)
 		fr.off[v] = int32(-size)
 	}
+	if !g.opts.NoOptimize && fn.Host == nil {
+		fr.forward = native.ForwardTemps(fn, true)
+	}
 	vars := fn.Vars
 	if fn.Result != nil && fn.Result.Owner == nil && fn.Result.Storage != ir.Indirect {
 		vars = append(vars[:len(vars):len(vars)], fn.Result)
 	}
 	for _, v := range vars {
-		if v.Param >= 0 || v.Storage == ir.Global {
-			continue
+		switch {
+		case v.Param >= 0:
+			// Single und Comp kommen als Double; der Prolog wandelt sie in
+			// ihr Speicherformat in einem eigenen Platz um. An der Grenze
+			// kommen sie schon im Speicherformat.
+			if v.Storage != ir.Indirect && (v.Mem == ir.MemF32 || v.Mem == ir.MemComp) && !boundary(fn) {
+				local(v)
+				fr.conv = append(fr.conv, v)
+			} else {
+				fr.off[v] = fr.argOff[v]
+			}
+		case v.Storage == ir.Global, fr.forward[v]:
+		default:
+			local(v)
 		}
-		local(v)
 	}
 	fr.size = int32(alignUp(size, 8))
-	// Ausgabebereich: immer mindestens 32 Byte Schattenbereich (für Aufrufe,
-	// Traps und Stackprüfung), bei mehr als 4 Argumenten entsprechend größer.
+	// Ausgabebereich: mindestens 32 Byte Schattenbereich (für Aufrufe,
+	// _ErrorTrap und die Hilfsroutinen), bei mehr als 4 Argumenten größer.
 	maxArgs := 4
 	for _, b := range fn.Blocks {
 		for _, in := range b.Instrs {
@@ -233,20 +301,79 @@ func (g *gen) layout(fn *ir.Func) *frame {
 	return fr
 }
 
-// allocSlot reserviert einen 8-Byte-Spill-Platz unterhalb von rbp.
-func (g *gen) allocSlot() int32 {
-	if n := len(g.freeSlots); n > 0 {
-		off := g.freeSlots[n-1]
-		g.freeSlots = g.freeSlots[:n-1]
-		return off
+func (g *gen) unsupportedAt(fn *ir.Func, what string) {
+	pos := source.Pos{Line: fn.Pos.Line, Col: 1}
+	if fn.Pos.File < len(g.m.Files) {
+		pos.File = g.m.Files[fn.Pos.File]
 	}
-	g.fr.size = int32(alignUp(int64(g.fr.size)+8, 8))
-	return -g.fr.size
+	name := fn.Display
+	if name == "" {
+		name = path.Base(fn.Name)
+	}
+	panic(source.Errorf(pos, source.ErrNotSupported, "win64: %s in %s", what, name))
 }
 
-func (g *gen) freeSlot(off int32) {
-	g.freeSlots = append(g.freeSlots, off)
+func (g *gen) unsupported(what string) { g.unsupportedAt(g.fn, what) }
+
+func (g *gen) importSym(dll, name string) string {
+	key := "imp:" + dll + "!" + name
+	if _, ok := g.imports[key]; !ok {
+		g.imports[key] = g.file.Import(dll, name)
+	}
+	return key
 }
+
+// funcLabel liefert die Marke der Routine mit dem Tabellenindex idx (ab 1);
+// Importe bekommen eine Sprungstelle.
+func (g *gen) funcLabel(idx int32) Label {
+	f := g.m.Table[idx-1]
+	if f.Host == nil {
+		return g.funcs[f]
+	}
+	l, ok := g.thunks[f.Host]
+	if !ok {
+		l = g.a.NewLabel()
+		g.thunks[f.Host] = l
+		g.thunkOrder = append(g.thunkOrder, f.Host)
+	}
+	return l
+}
+
+// constant legt b (8 oder 16 Byte, entsprechend ausgerichtet) in .rdata ab.
+func (g *gen) constant(b []byte) Mem {
+	key := string(b)
+	if off, ok := g.poolIdx[key]; ok {
+		return RipSym(rdataSym, off)
+	}
+	for len(g.pool)%len(b) != 0 {
+		g.pool = append(g.pool, 0)
+	}
+	off := int32(len(g.pool))
+	g.pool = append(g.pool, b...)
+	g.poolIdx[key] = off
+	return RipSym(rdataSym, off)
+}
+
+func (g *gen) constF64(f float64) Mem {
+	return g.constant(binary.LittleEndian.AppendUint64(nil, math.Float64bits(f)))
+}
+
+// mask128 ist eine 16-Byte-Konstante aus zwei gleichen Hälften.
+func (g *gen) mask128(v uint64) Mem {
+	b := binary.LittleEndian.AppendUint64(nil, v)
+	return g.constant(append(b, b...))
+}
+
+// dataAddr meldet, ob die Konstante c eine Adresse in .data (samt BSS) ist,
+// und liefert den Operanden dafür (RIP-relativ).
+func (g *gen) dataAddr(c int64) (Mem, bool) {
+	if c < g.m.DataBase || c >= g.dataEnd {
+		return Mem{}, false
+	}
+	return RipSym(dataSym, int32(c-g.m.DataBase)), true
+}
+
+func (g *gen) globalMem(v *ir.Var) Mem { return RipSym(dataSym, int32(v.Offset-g.m.DataBase)) }
 
 var argRegs = [4]Reg{RCX, RDX, R8, R9}
 
@@ -255,30 +382,35 @@ var argRegs = [4]Reg{RCX, RDX, R8, R9}
 
 func (g *gen) function(fn *ir.Func) {
 	if fn.Host != nil {
-		return
+		return // Import selbst (nur in der Funktionstabelle)
 	}
 	g.fn, g.fr = fn, g.layouts[fn]
-	g.freeSlots = nil
-	g.traps = map[int]Label{}
+	g.regs, g.xregs = [16]*val{}, [16]*val{}
+	g.slots = nil
+	g.traps = map[trapKey]Label{}
 	g.trapOrder = nil
+	g.pending = map[*ir.Var]*val{}
+	g.prefer, g.xprefer = noReg, noX
 	g.ret = g.a.NewLabel()
 	a := &g.a
 
 	// Prolog (kanonische Windows-x64-Form für .pdata/.xdata):
 	//   push rbp            (1 Byte)
 	//   mov rbp, rsp        (3 Byte)
-	//   sub rsp, frameBytes (0, 4 oder 7 Byte; Größe steht erst am Ende fest)
+	//   sub rsp, frameBytes (4 oder 7 Byte; Größe steht erst am Ende fest)
 	start := g.funcs[fn]
 	p1, p2, p3 := a.NewLabel(), a.NewLabel(), a.NewLabel()
 	a.Bind(start)
+	g.markPC(fn.PosID) // 0 in der Laufzeit
 	a.PushR(RBP)
 	a.Bind(p1)
 	a.MovRR64(RBP, RSP)
 	a.Bind(p2)
-	subRes := a.Reserve(7) // sub rsp, frameBytes
+	subRes := a.Reserve(7)
 	a.Bind(p3)
 
-	// Stackprüfung nach sub rsp (vor dem ersten Schreibzugriff auf den Frame)
+	// Stackprüfung nach sub rsp (der Frame ist noch unbenutzt); das
+	// Hauptprogramm setzt die Grenze.
 	var overflow Label
 	if fn == g.m.Main {
 		a.Lea(RAX, At(RBP, -int32(g.m.StackSize)+stackMargin(g.m.StackSize)))
@@ -293,59 +425,69 @@ func (g *gen) function(fn *ir.Func) {
 	afterProbe := a.NewLabel()
 	a.Bind(afterProbe)
 
-	// Registerparameter 0..3 in den Schattenbereich des Aufrufers [rbp+16..40]
-	// sichern; Ganzzahlen unter 64 Bit auf 64 Bit erweitern (obere Bits sind
-	// nach der Windows-x64-Konvention undefiniert).
+	// Registerparameter 0..3 in ihre Heimplätze [rbp+16..40]; die Breite
+	// liest jeder Zugriff aus dem Speichertyp (obere Bits sind nach der
+	// Windows-x64-Konvention undefiniert und werden nie gelesen).
 	for i := 0; i < len(fn.Params) && i < 4; i++ {
 		p := fn.Params[i]
-		if p.Storage != ir.Indirect && (p.VT == ir.F64 || p.VT == ir.F32) {
-			g.unsupported("floating-point parameter")
-		}
-		r := argRegs[i]
-		dst := At(RBP, g.fr.off[p])
-		if p.Storage == ir.Indirect {
-			a.Store64(dst, r)
-			continue
-		}
-		switch p.Mem {
-		case ir.MemI8:
-			a.MovsxRR8_64(RAX, r)
-			a.Store64(dst, RAX)
-		case ir.MemU8:
-			a.MovzxRR8(RAX, r)
-			a.Store64(dst, RAX)
-		case ir.MemI16:
-			a.MovsxRR16_64(RAX, r)
-			a.Store64(dst, RAX)
-		case ir.MemU16:
-			a.MovzxRR16(RAX, r)
-			a.Store64(dst, RAX)
-		case ir.MemI32:
-			a.MovRR32(RAX, r) // obere 32 Bit auf 0
-			a.Store64(dst, RAX)
-		case ir.MemI64:
-			a.Store64(dst, r)
+		dst := At(RBP, g.fr.argOff[p])
+		switch wireVT(fn, p) {
+		case ir.F64:
+			a.SseRM(MOVSDst, uint8(i), dst)
+		case ir.F32:
+			a.SseRM(MOVSSst, uint8(i), dst)
 		default:
-			g.unsupported(fmt.Sprintf("parameter type %v", p.Mem))
+			a.Store64(dst, argRegs[i])
 		}
 	}
+	for _, v := range g.fr.conv {
+		x := g.memVal(ir.F64, At(RBP, g.fr.argOff[v]), ir.MemF64)
+		g.storeTo(v.Mem, At(RBP, g.fr.off[v]), x)
+	}
 
-	// Blöcke in Reihenfolge aus native.BlockOrder
-	order := native.BlockOrder(fn, !g.opts.NoOptimize)
-	labels := make(map[*ir.Block]Label, len(order))
-	for _, b := range order {
+	// Blöcke; mit Optimierung gehen Abbrüche ohne eigenen Code an gemeinsame
+	// Stellen am Ende (sharedTrap)
+	labels := map[*ir.Block]Label{}
+	var order []*ir.Block
+	ends := map[*ir.Block]cacheState{}
+	preds := map[*ir.Block]int{}
+	for _, b := range fn.Blocks {
+		for _, s := range b.Succs() {
+			preds[s]++
+		}
+	}
+	g.cache = cacheState{}
+	g.depth = nil
+	if !g.opts.NoOptimize {
+		g.depth = analysis.LoopDepth(fn)
+	}
+	for _, b := range native.BlockOrder(fn, !g.opts.NoOptimize) {
+		if l, ok := g.sharedTrap(b); ok {
+			labels[b] = l
+			continue
+		}
 		labels[b] = a.NewLabel()
+		order = append(order, b)
 	}
 	for i, b := range order {
 		a.Bind(labels[b])
+		g.startCache(b, ends, preds)
+		g.curPos = b.PosID
+		g.markPC(b.PosID)
 		for _, in := range b.Instrs {
 			g.instr(in)
+			g.checkFree(in)
 		}
 		var next *ir.Block
 		if i+1 < len(order) {
 			next = order[i+1]
 		}
 		g.term(b.Term, labels, next)
+		ends[b] = g.cache
+		if len(g.pending) > 0 {
+			panic(fmt.Sprintf("amd64: weitergereichtes Ergebnis in %s nicht gelesen", fn.Name))
+		}
+		g.checkFree(b.Term)
 	}
 
 	// Epilog (Windows-x64-erkennbar: lea rsp, [rbp+0]; pop rbp; ret)
@@ -354,49 +496,51 @@ func (g *gen) function(fn *ir.Func) {
 	a.PopR(RBP)
 	a.Ret()
 
-	// Stacküberlauf außerhalb der Reihe
+	// Stapelüberlauf außerhalb der Reihe: Exit-Prozeduren und Meldung laufen
+	// im Rest des Stacks ohne weitere Prüfung
 	if fn != g.m.Main {
 		a.Bind(overflow)
 		a.StoreI64(RipSym(dataSym, int32(g.stackLimitOff)), 0)
-		a.Lea(RSP, At(RBP, -32)) // sicherer, 16-Byte-ausgerichteter Schattenbereich
+		if !fn.RTL {
+			g.setPos(fn.PosID)
+		}
 		g.exitWith(202)
 	}
 
-	// Laufzeitfehler (vorläufig bis Etappe 39: ExitProcess(code))
-	for _, code := range g.trapOrder {
-		a.Bind(g.traps[code])
-		g.exitWith(code)
+	// Laufzeitfehler außerhalb der Reihe, nach Fehlernummer und Stelle
+	slices.SortFunc(g.trapOrder, func(x, y trapKey) int {
+		return cmp.Or(cmp.Compare(x.code, y.code), cmp.Compare(x.pos, y.pos))
+	})
+	for _, k := range g.trapOrder {
+		a.Bind(g.traps[k])
+		g.setPos(k.pos)
+		g.exitWith(k.code)
 	}
 
-	// Prolog-Reserven eintragen (Framegröße jetzt fest, Vielfaches von 16)
+	// Prolog eintragen (Framegröße jetzt fest, Vielfaches von 16)
 	frameBytes := int32(alignUp(int64(g.fr.size)+int64(g.fr.outBytes), 16))
 	longSub := binary.LittleEndian.AppendUint32([]byte{0x48, 0x81, 0xEC}, uint32(frameBytes))
 	shortSub := longSub
-	if frameBytes <= 120 {
+	if frameBytes <= 127 {
 		shortSub = []byte{0x48, 0x83, 0xEC, byte(frameBytes)}
 	}
 	a.FillReserve(subRes, longSub, shortSub)
-
 	if frameBytes < 4096 {
-		a.FillReserve(probeRes, []byte{0x90, 0x90, 0x90, 0x90, 0x90}, nil)
+		a.FillReserve(probeRes, []byte{0x0F, 0x1F, 0x44, 0x00, 0x00}, nil) // nop
 	} else {
-		// Große Frames: jede 4-KB-Seite abwärts berühren, damit Windows die
-		// Guard Page des Stacks nachführt; zuletzt [rsp] selbst.
+		// große Frames: jede 4-KB-Seite abwärts berühren, damit Windows die
+		// Schutzseite des Stacks nachführt
 		probe := a.NewLabel()
 		a.PatchJmp(a.ReserveAt(probeRes), probe)
 		a.Bind(probe)
 		loop := a.NewLabel()
-		done := a.NewLabel()
 		a.MovRR64(RAX, RBP)
 		a.Bind(loop)
 		a.AluRI64(SUB, RAX, 4096)
 		a.AluRR64(CMP, RAX, RSP)
-		a.Jcc(CondB, done)
+		a.Jcc(CondB, afterProbe)
 		a.TestMR32(At(RAX, 0), RAX)
 		a.Jmp(loop)
-		a.Bind(done)
-		a.TestMR32(At(RSP, 0), RAX)
-		a.Jmp(afterProbe)
 	}
 
 	end := a.NewLabel()
@@ -412,100 +556,78 @@ func (g *gen) function(fn *ir.Func) {
 	})
 }
 
-func (g *gen) trap(code int) Label {
-	if l, ok := g.traps[code]; ok {
-		return l
+// checkFree prüft, dass nach einer Anweisung kein Wert mehr ein Register
+// belegt (außer weitergereichten Aufrufergebnissen).
+func (g *gen) checkFree(what any) {
+	if g.live() {
+		panic(fmt.Sprintf("amd64: Register nach %v in %s noch belegt", what, g.fn.Name))
 	}
-	l := g.a.NewLabel()
-	g.traps[code] = l
-	g.trapOrder = append(g.trapOrder, code)
+}
+
+// trapKey ist ein Abbruch am Ende der Funktion: Stelle (0: keine setzen)
+// und Laufzeitfehler.
+type trapKey struct{ pos, code int }
+
+// trap liefert die Marke einer Stelle, die mit dem Laufzeitfehler code
+// abbricht (am Ende der Funktion).
+func (g *gen) trap(code int) Label {
+	k := trapKey{code: code}
+	if !g.opts.NoLines && g.curPos > 0 {
+		// mit Stellen über Code-Adressen ist die vorgemerkte Stelle hier
+		// nicht unbedingt gesetzt (ir.PosOptions.HardwarePC)
+		k.pos = g.curPos
+	}
+	return g.trapAt(k)
+}
+
+func (g *gen) trapAt(k trapKey) Label {
+	l, ok := g.traps[k]
+	if !ok {
+		l = g.a.NewLabel()
+		g.traps[k] = l
+		g.trapOrder = append(g.trapOrder, k)
+	}
 	return l
 }
 
-// exitWith beendet das Programm vorläufig bis Etappe 39 direkt über
-// ExitProcess(code).
+// sharedTrap liefert für einen Block, der nur mit einem festen
+// Laufzeitfehler abbricht, die gemeinsame Stelle am Ende der Funktion (nur
+// mit Optimierung, Etappe 33).
+func (g *gen) sharedTrap(b *ir.Block) (Label, bool) {
+	t, ok := b.Term.(ir.Trap)
+	if g.opts.NoOptimize || !ok || t.CodeVar != nil || !native.OnlyMarks(b) {
+		return 0, false
+	}
+	k := trapKey{code: t.Code}
+	if !t.KeepPos && !g.opts.NoLines {
+		k.pos = t.PosID
+	}
+	return g.trapAt(k), true
+}
+
+// exitWith meldet den Laufzeitfehler code an der vorgemerkten Stelle über
+// _ErrorTrap (ohne Laufzeit: ExitProcess). rsp ist im Rumpf ausgerichtet.
 func (g *gen) exitWith(code int) {
 	g.a.MovRI32(RCX, int32(code))
-	g.a.CallSym(g.importSym("kernel32.dll", "ExitProcess"))
+	g.callTrap()
+}
+
+// callTrap ruft _ErrorTrap mit der Fehlernummer in ecx; es kehrt nie zurück.
+func (g *gen) callTrap() {
+	if g.m.ErrorTrap != nil {
+		g.a.Call(g.funcs[g.m.ErrorTrap])
+	} else {
+		g.a.CallSym(g.importSym("kernel32.dll", "ExitProcess"))
+	}
 	g.a.Ud2()
 }
 
-// ---------------------------------------------------------------------------
-// Anweisungen und Block-Enden
-
-func (g *gen) instr(in ir.Instr) {
-	switch in := in.(type) {
-	case ir.Line, ir.SetPos:
-		// Fehlerstellen folgen in Etappe 37/39
-	case ir.Set:
-		g.eval(in.Val)
-		g.storeVar(in.Var)
-	case ir.Store:
-		g.eval(in.Addr)
-		slot := g.allocSlot()
-		g.a.Store64(At(RBP, slot), RAX)
-		g.eval(in.Val)
-		g.a.Load64(RCX, At(RBP, slot))
-		g.freeSlot(slot)
-		g.storeMem(in.Mem, At(RCX, int32(in.Off)), RAX)
-	case ir.Copy:
-		g.callHelper3("$memmove", in.Dst, in.Src, in.N)
-	case ir.Fill:
-		g.callHelper3("$memset", in.Dst, in.Val, in.N)
-	case ir.Call:
-		g.emitCall(in.Args, in.Dst, func() { g.a.Call(g.funcs[in.Fn]) })
-	case ir.HostCall:
-		g.emitCall(in.Args, in.Dst, func() { g.a.CallSym(g.importSym(in.Fn.Module, in.Fn.Name)) })
-	case ir.CallIndirect:
-		g.eval(in.Index)
-		slot := g.allocSlot()
-		g.a.Store64(At(RBP, slot), RAX)
-		g.emitCall(in.Args, in.Dst, func() {
-			g.a.Load64(R11, At(RBP, slot))
-			g.a.CallR(R11)
-		})
-		g.freeSlot(slot)
-	case ir.SetOp:
-		g.unsupported("set operation")
-	case ir.Grow:
-		g.unsupported("memory grow")
-	default:
-		g.unsupported(fmt.Sprintf("instruction %T", in))
+// setPos merkt die Stelle Nummer id (Module.Positions) vor.
+func (g *gen) setPos(id int) {
+	if g.opts.NoLines || id == 0 {
+		return
 	}
-}
-
-func (g *gen) callHelper3(name string, a0, a1, a2 ir.Expr) {
-	args := []ir.Expr{a0, a1, a2}
-	g.emitCall(args, nil, func() { g.a.Call(g.helper(name)) })
-}
-
-func (g *gen) emitCall(args []ir.Expr, dst *ir.Var, emit func()) {
-	a := &g.a
-	for _, arg := range args {
-		if arg.VT() == ir.F64 || arg.VT() == ir.F32 {
-			g.unsupported("floating-point call argument")
-		}
-	}
-	if dst != nil && (dst.VT == ir.F64 || dst.VT == ir.F32) {
-		g.unsupported("floating-point call result")
-	}
-	// Alle Argumente im festen Ausgabebereich [rsp+8*i] ablegen (kein push,
-	// keine Registerkonflikte zwischen den Ausdrücken), dann 0..3 nach
-	// rcx, rdx, r8, r9 laden.
-	for i, arg := range args {
-		g.eval(arg)
-		if arg.VT() == ir.I32 {
-			a.MovRR32(RAX, RAX) // obere 32 Bit auf 0
-		}
-		a.Store64(At(RSP, int32(8*i)), RAX)
-	}
-	for i := 0; i < len(args) && i < 4; i++ {
-		a.Load64(argRegs[i], At(RSP, int32(8*i)))
-	}
-	emit()
-	if dst != nil {
-		g.storeVar(dst)
-	}
+	g.a.StoreI32(g.globalMem(g.m.RtPos), int32(id))
 }
 
 func (g *gen) term(t ir.Term, labels map[*ir.Block]Label, next *ir.Block) {
@@ -516,34 +638,26 @@ func (g *gen) term(t ir.Term, labels map[*ir.Block]Label, next *ir.Block) {
 			a.Jmp(labels[t.To])
 		}
 	case ir.Branch:
-		g.eval(t.Cond)
-		a.Test32(RAX, RAX)
-		switch {
-		case t.Else == next:
-			a.Jcc(CondNE, labels[t.Then])
-		case t.Then == next:
-			a.Jcc(CondE, labels[t.Else])
-		default:
-			a.Jcc(CondNE, labels[t.Then])
-			a.Jmp(labels[t.Else])
-		}
+		// folgt keines der Ziele, springt der bedingte Sprung in die
+		// Schleife (Etappe 34), der unbedingte hinaus
+		g.branch(t.Cond, labels[t.Then], labels[t.Else], t.Then == next, t.Else == next, g.depth[t.Else] > g.depth[t.Then])
 	case ir.Return:
 		if r := g.fn.Result; r != nil && r.Scalar {
-			if r.VT == ir.F64 || r.VT == ir.F32 {
-				g.unsupported("floating-point return")
-			}
-			g.loadVar(r)
+			g.returnValue(r)
 		}
 		if next != nil {
 			a.Jmp(g.ret)
 		}
 	case ir.Trap:
+		if !t.KeepPos {
+			g.setPos(t.PosID)
+		}
 		if t.CodeVar != nil {
-			g.loadVar(t.CodeVar)
-			a.AluRI32(AND, RAX, 0xFFFF)
-			a.MovRR32(RCX, RAX)
-			a.CallSym(g.importSym("kernel32.dll", "ExitProcess"))
-			a.Ud2()
+			v := g.getVar(t.CodeVar)
+			g.fix(v, RCX)
+			a.AluRI32(AND, RCX, 0xFFFF)
+			g.release(v)
+			g.callTrap()
 		} else {
 			g.exitWith(t.Code)
 		}
@@ -554,9 +668,70 @@ func (g *gen) term(t ir.Term, labels map[*ir.Block]Label, next *ir.Block) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// Variablen und Ausdrücke (Ergebnis immer in RAX)
+// returnValue lädt das Ergebnis nach rax bzw. xmm0; an der Grenze Single
+// als F32 und Comp als Int64.
+func (g *gen) returnValue(r *ir.Var) {
+	a := &g.a
+	if boundary(g.fn) && r.Mem == ir.MemComp {
+		m, base := g.varRef(r)
+		v := g.memVal(ir.I64, m, ir.MemI64)
+		if base != nil {
+			v = g.loadVia(ir.I64, ir.MemI64, m, base)
+		}
+		g.fix(v, RAX)
+		g.release(v)
+		return
+	}
+	v := g.getVar(r)
+	switch {
+	case isFloat(r.VT):
+		g.fixX(v, XMM0)
+		if boundary(g.fn) && r.Mem == ir.MemF32 && v.vt == ir.F64 {
+			a.SseRR(CVTSD2SS, 0, 0)
+		}
+	default:
+		g.fix(v, RAX)
+	}
+	g.release(v)
+}
 
+// ---------------------------------------------------------------------------
+// Variablen
+
+// varRef liefert den Speicheroperanden einer Variable (bei var-Parametern
+// das Ziel ihrer Adresse) und den Wert, der dafür ein Register belegt (oder
+// nil); der Aufrufer gibt ihn nach dem Zugriff frei.
+func (g *gen) varRef(v *ir.Var) (Mem, *val) {
+	if v.Storage == ir.Global {
+		return g.globalMem(v), nil
+	}
+	off := g.layouts[v.Owner].off[v]
+	var base *val
+	b := RBP
+	if v.Owner != g.fn {
+		base = g.frameBaseVal(v.Owner)
+		b = base.r
+	}
+	if v.Storage == ir.Indirect {
+		if base == nil {
+			base = g.regVal(g.alloc(maskAll), ir.I64)
+		}
+		g.a.Load64(base.r, At(b, off))
+		return At(base.r, 0), base
+	}
+	return At(b, off), base
+}
+
+// frameBaseVal lädt die Frame-Adresse einer umschließenden Funktion in ein
+// Register.
+func (g *gen) frameBaseVal(target *ir.Func) *val {
+	v := g.regVal(g.alloc(maskAll), ir.I64)
+	g.frameBase(target, v.r)
+	return v
+}
+
+// frameBase lädt die Frame-Adresse (rbp) der Funktion target über die Kette
+// der Static Links nach r.
 func (g *gen) frameBase(target *ir.Func, r Reg) {
 	a := &g.a
 	if target == g.fn {
@@ -573,360 +748,215 @@ func (g *gen) frameBase(target *ir.Func, r Reg) {
 	}
 }
 
-// varAddr lädt die Adresse der Variable v nach r.
-func (g *gen) varAddr(v *ir.Var, r Reg) {
-	a := &g.a
-	if v.Storage == ir.Global {
-		a.Lea(r, RipSym(dataSym, int32(v.Offset-g.m.DataBase)))
-		return
+// getVar liest eine skalare Variable.
+func (g *gen) getVar(v *ir.Var) *val {
+	if g.cacheable(v) {
+		if c := g.cached(v); c != nil {
+			return c
+		}
+		m, _ := g.varRef(v)
+		res := g.memVal(v.VT, m, v.Mem)
+		res.src = v
+		return res
 	}
-	off := g.layouts[v.Owner].off[v]
-	base := RBP
-	if v.Owner != g.fn {
-		g.frameBase(v.Owner, r)
-		base = r
+	if g.fr.forward[v] {
+		p := g.pending[v]
+		if p == nil {
+			panic("amd64: weitergereichtes Ergebnis " + v.Name + " fehlt")
+		}
+		delete(g.pending, v)
+		return p
 	}
-	if v.Storage == ir.Indirect {
-		a.Load64(r, At(base, off))
-		return
+	m, base := g.varRef(v)
+	if base == nil {
+		return g.memVal(v.VT, m, v.Mem)
 	}
-	a.Lea(r, At(base, off))
+	return g.loadVia(v.VT, v.Mem, m, base)
 }
 
-func (g *gen) loadVar(v *ir.Var) {
-	if v.Storage == ir.Global {
-		g.loadMem(v.Mem, RipSym(dataSym, int32(v.Offset-g.m.DataBase)), RAX)
-		return
+// loadVia lädt einen Wert von m, das das Register von base benutzt; base
+// wird verbraucht.
+func (g *gen) loadVia(vt ir.ValType, mt ir.MemType, m Mem, base *val) *val {
+	base.src = nil
+	if isFloat(vt) {
+		v := g.memVal(vt, m, mt)
+		pin(base)
+		g.toX(v)
+		unpin(base)
+		g.release(base)
+		return v
 	}
-	if v.Owner == g.fn && v.Storage != ir.Indirect {
-		g.loadMem(v.Mem, At(RBP, g.fr.off[v]), RAX)
-		return
-	}
-	g.varAddr(v, RCX)
-	g.loadMem(v.Mem, At(RCX, 0), RAX)
+	g.loadMem(base.r, mt, m)
+	base.vt = vt
+	loaded(base, mt)
+	return base
 }
 
-func (g *gen) storeVar(v *ir.Var) {
-	if v.Storage == ir.Global {
-		g.storeMem(v.Mem, RipSym(dataSym, int32(v.Offset-g.m.DataBase)), RAX)
-		return
+// storeVar weist der Variable den Wert v zu und verbraucht ihn.
+func (g *gen) storeVar(dst *ir.Var, v *val) {
+	g.forget(dst)
+	if dst.Storage == ir.Indirect {
+		g.forgetAliased() // Schreiben über die Adresse eines var-Parameters
 	}
-	if v.Owner == g.fn && v.Storage != ir.Indirect {
-		g.storeMem(v.Mem, At(RBP, g.fr.off[v]), RAX)
-		return
+	if g.cacheable(dst) {
+		v.src = dst // nach dem Speichern hält das Register den Wert von dst
 	}
-	g.varAddr(v, RCX)
-	g.storeMem(v.Mem, At(RCX, 0), RAX)
+	pin(v)
+	m, base := g.varRef(dst)
+	unpin(v)
+	pin(base)
+	g.storeTo(dst.Mem, m, v)
+	unpin(base)
+	g.release(base)
 }
 
-func (g *gen) loadMem(mt ir.MemType, m Mem, r Reg) {
-	a := &g.a
-	switch mt {
-	case ir.MemI8:
-		a.Movsx8(r, m)
-	case ir.MemU8:
-		a.Movzx8(r, m)
-	case ir.MemI16:
-		a.Movsx16(r, m)
-	case ir.MemU16:
-		a.Movzx16(r, m)
-	case ir.MemI32:
-		a.Load32(r, m)
-	case ir.MemI64:
-		a.Load64(r, m)
-	default:
-		g.unsupported(fmt.Sprintf("load %v", mt))
-	}
-}
-
-func (g *gen) storeMem(mt ir.MemType, m Mem, r Reg) {
+// storeTo schreibt v im Speichertyp mt nach m und verbraucht v.
+func (g *gen) storeTo(mt ir.MemType, m Mem, v *val) {
 	a := &g.a
 	switch mt {
 	case ir.MemI8, ir.MemU8:
-		a.Store8(m, r)
-	case ir.MemI16, ir.MemU16:
-		a.Store16(m, r)
-	case ir.MemI32:
-		a.Store32(m, r)
-	case ir.MemI64:
-		a.Store64(m, r)
-	default:
-		g.unsupported(fmt.Sprintf("store %v", mt))
-	}
-}
-
-func (g *gen) eval(e ir.Expr) {
-	a := &g.a
-	switch e := e.(type) {
-	case ir.IntConst:
-		if e.V == 0 {
-			a.AluRR32(XOR, RAX, RAX)
+		if v.loc == lConst {
+			a.StoreI8(m, int8(v.c))
 		} else {
-			a.MovRI32(RAX, e.V)
+			a.Store8(m, g.readReg(v, maskAll))
 		}
-	case ir.Int64Const:
-		switch {
-		case e.V == 0:
-			a.AluRR32(XOR, RAX, RAX)
-		case e.V >= 0 && e.V <= 0xFFFFFFFF:
-			a.MovRI32(RAX, int32(e.V))
-		case e.V >= -0x80000000 && e.V < 0:
-			a.MovRI64Sign(RAX, int32(e.V))
-		default:
-			a.MovRI64(RAX, e.V)
+	case ir.MemI16, ir.MemU16:
+		if v.loc == lConst {
+			a.StoreI16(m, int16(v.c))
+		} else {
+			a.Store16(m, g.readReg(v, maskAll))
 		}
-	case ir.FloatConst:
-		g.unsupported("floating-point constant")
-	case ir.Get:
-		g.loadVar(e.Var)
-	case ir.Addr:
-		g.varAddr(e.Var, RAX)
-	case ir.FrameBase:
-		g.frameBase(e.F, RAX)
-	case ir.FuncRef:
-		a.Lea(RAX, RipLabel(g.funcLabel(e.Index)))
-	case ir.Load:
-		g.eval(e.Addr)
-		g.loadMem(e.Mem, At(RAX, int32(e.Off)), RAX)
-	case ir.Un:
-		g.evalUn(e)
-	case ir.Bin:
-		g.evalBin(e)
-	case ir.SetCmp:
-		g.unsupported("set comparison")
-	case ir.HeapBase, ir.MemSize:
-		g.unsupported(fmt.Sprintf("intrinsic %T", e))
-	default:
-		g.unsupported(fmt.Sprintf("expression %T", e))
+	case ir.MemI32:
+		if v.loc == lConst {
+			a.StoreI32(m, int32(v.c))
+		} else {
+			a.Store32(m, g.readReg(v, maskAll))
+		}
+	case ir.MemI64:
+		if v.loc == lConst && v.c == int64(int32(v.c)) {
+			a.StoreI64(m, int32(v.c))
+		} else {
+			a.Store64(m, g.readReg(v, maskAll))
+		}
+	case ir.MemF64:
+		a.SseRM(MOVSDst, uint8(g.readX(v)), m)
+	case ir.MemF32:
+		x := g.toX(v)
+		if v.vt == ir.F64 {
+			a.SseRR(CVTSD2SS, uint8(x), uint8(x))
+		}
+		a.SseRM(MOVSSst, uint8(x), m)
+	case ir.MemComp:
+		if v.vt == ir.I64 { // Comp im Format der Grenze
+			a.Store64(m, g.readReg(v, maskAll))
+			break
+		}
+		// wie FToL: gerundet, außerhalb $8000000000000000 (cvtsd2si)
+		x := g.readX(v)
+		pin(v)
+		r := g.alloc(maskAll)
+		unpin(v)
+		a.SseRR64(CVTSD2SI, uint8(r), uint8(x))
+		a.Store64(m, r)
 	}
-}
-
-func (g *gen) evalUn(e ir.Un) {
-	a := &g.a
-	g.eval(e.X)
-	switch e.Op {
-	case ir.EqzI:
-		a.Test32(RAX, RAX)
-		a.Setcc(CondE, RAX)
-		a.MovzxRR8(RAX, RAX)
-	case ir.EqzL:
-		a.Test64(RAX, RAX)
-		a.Setcc(CondE, RAX)
-		a.MovzxRR8(RAX, RAX)
-	case ir.Ext8:
-		a.MovsxRR8(RAX, RAX)
-	case ir.Ext16:
-		a.MovsxRR16(RAX, RAX)
-	case ir.ExtS64:
-		a.MovsxdRR(RAX, RAX)
-	case ir.ExtU64, ir.WrapL:
-		a.MovRR32(RAX, RAX)
-	default:
-		g.unsupported(fmt.Sprintf("unary op %v", e.Op))
-	}
-}
-
-func (g *gen) evalBin(e ir.Bin) {
-	a := &g.a
-	g.eval(e.X)
-	slot := g.allocSlot()
-	a.Store64(At(RBP, slot), RAX)
-	g.eval(e.Y)
-	a.MovRR64(RCX, RAX) // RCX = rechts
-	a.Load64(RAX, At(RBP, slot))
-	g.freeSlot(slot) // RAX = links
-
-	switch e.Op {
-	case ir.AddI:
-		a.AluRR32(ADD, RAX, RCX)
-	case ir.SubI:
-		a.AluRR32(SUB, RAX, RCX)
-	case ir.MulI:
-		a.Imul32(RAX, RCX)
-	case ir.AndI:
-		a.AluRR32(AND, RAX, RCX)
-	case ir.OrI:
-		a.AluRR32(OR, RAX, RCX)
-	case ir.XorI:
-		a.AluRR32(XOR, RAX, RCX)
-	case ir.ShlI:
-		a.ShiftCL32(SHL, RAX)
-	case ir.ShrI:
-		a.ShiftCL32(SHR, RAX)
-	case ir.DivI, ir.RemI:
-		a.Test32(RCX, RCX)
-		a.Jcc(CondE, g.trap(200))
-		ok := a.NewLabel()
-		a.AluRI32(CMP, RAX, -1<<31)
-		a.Jcc(CondNE, ok)
-		a.AluRI32(CMP, RCX, -1)
-		a.Jcc(CondE, g.trap(200))
-		a.Bind(ok)
-		a.Cdq()
-		a.Idiv32(RCX)
-		if e.Op == ir.RemI {
-			a.MovRR32(RAX, RDX)
-		}
-	case ir.DivU, ir.RemU:
-		a.Test32(RCX, RCX)
-		a.Jcc(CondE, g.trap(200))
-		a.AluRR32(XOR, RDX, RDX)
-		a.Div32(RCX)
-		if e.Op == ir.RemU {
-			a.MovRR32(RAX, RDX)
-		}
-	case ir.EqI, ir.NeI, ir.LtI, ir.LeI, ir.GtI, ir.GeI, ir.LtU, ir.LeU, ir.GtU, ir.GeU:
-		a.AluRR32(CMP, RAX, RCX)
-		a.Setcc(cmpCond(e.Op), RAX)
-		a.MovzxRR8(RAX, RAX)
-
-	case ir.AddL:
-		a.AluRR64(ADD, RAX, RCX)
-	case ir.SubL:
-		a.AluRR64(SUB, RAX, RCX)
-	case ir.MulL:
-		a.Imul64(RAX, RCX)
-	case ir.AndL:
-		a.AluRR64(AND, RAX, RCX)
-	case ir.OrL:
-		a.AluRR64(OR, RAX, RCX)
-	case ir.XorL:
-		a.AluRR64(XOR, RAX, RCX)
-	case ir.ShlL:
-		a.ShiftCL64(SHL, RAX)
-	case ir.ShrL:
-		a.ShiftCL64(SHR, RAX)
-	case ir.DivL, ir.RemL:
-		a.Test64(RCX, RCX)
-		a.Jcc(CondE, g.trap(200))
-		ok := a.NewLabel()
-		a.MovRI64(R8, -1<<63)
-		a.AluRR64(CMP, RAX, R8)
-		a.Jcc(CondNE, ok)
-		a.AluRI64(CMP, RCX, -1)
-		a.Jcc(CondE, g.trap(200))
-		a.Bind(ok)
-		a.Cqo()
-		a.Idiv64(RCX)
-		if e.Op == ir.RemL {
-			a.MovRR64(RAX, RDX)
-		}
-	case ir.DivUL, ir.RemUL:
-		a.Test64(RCX, RCX)
-		a.Jcc(CondE, g.trap(200))
-		a.AluRR32(XOR, RDX, RDX)
-		a.Div64(RCX)
-		if e.Op == ir.RemUL {
-			a.MovRR64(RAX, RDX)
-		}
-	case ir.EqL, ir.NeL, ir.LtL, ir.LeL, ir.GtL, ir.GeL, ir.LtUL, ir.LeUL, ir.GtUL, ir.GeUL:
-		a.AluRR64(CMP, RAX, RCX)
-		a.Setcc(cmpCond(e.Op), RAX)
-		a.MovzxRR8(RAX, RAX)
-
-	default:
-		g.unsupported(fmt.Sprintf("binary op %v", e.Op))
-	}
-}
-
-func cmpCond(op ir.Op) Cond {
-	switch op {
-	case ir.EqI, ir.EqL:
-		return CondE
-	case ir.NeI, ir.NeL:
-		return CondNE
-	case ir.LtI, ir.LtL:
-		return CondL
-	case ir.LeI, ir.LeL:
-		return CondLE
-	case ir.GtI, ir.GtL:
-		return CondG
-	case ir.GeI, ir.GeL:
-		return CondGE
-	case ir.LtU, ir.LtUL:
-		return CondB
-	case ir.LeU, ir.LeUL:
-		return CondBE
-	case ir.GtU, ir.GtUL:
-		return CondA
-	case ir.GeU, ir.GeUL:
-		return CondAE
-	default:
-		panic("amd64: kein Vergleichsoperator")
-	}
+	g.release(v)
 }
 
 // ---------------------------------------------------------------------------
-// Hilfsroutinen ($memmove, $memset) mit Unwind-Daten (rsi/rdi gesichert)
+// Zusammensetzen
 
-func (g *gen) emitHelpers() {
-	a := &g.a
-	for _, name := range g.helperUse {
-		start := g.helpers[name]
-		end := a.NewLabel()
-		p1, p2 := a.NewLabel(), a.NewLabel()
-		a.Bind(start)
-		switch name {
-		case "$memmove":
-			// rcx = dst, rdx = src, r8 = n (überlappungssicher)
-			a.PushR(RSI)
-			a.Bind(p1)
-			a.PushR(RDI)
-			a.Bind(p2)
-			done, fwd := a.NewLabel(), a.NewLabel()
-			a.Test64(R8, R8)
-			a.Jcc(CondLE, done)
-			a.MovRR64(RDI, RCX)
-			a.MovRR64(RSI, RDX)
-			a.MovRR64(RCX, R8)
-			a.AluRR64(CMP, RDI, RSI)
-			a.Jcc(CondBE, fwd)
-			// Überlappung: dst > src && dst < src + n → rückwärts kopieren
-			a.Lea(RAX, At(RSI, 0).WithIndex(RCX, 1))
-			a.AluRR64(CMP, RDI, RAX)
-			a.Jcc(CondAE, fwd)
-			a.Lea(RSI, At(RSI, -1).WithIndex(RCX, 1))
-			a.Lea(RDI, At(RDI, -1).WithIndex(RCX, 1))
-			a.Std()
-			a.RepMovsb()
-			a.Cld()
-			a.Jmp(done)
-			a.Bind(fwd)
-			a.RepMovsb()
-			a.Bind(done)
-			a.PopR(RDI)
-			a.PopR(RSI)
-			a.Ret()
-			a.Bind(end)
-			g.unwinds = append(g.unwinds, funcUnwind{
-				start: start, end: end,
-				pushes: []pushMark{{after: p1, reg: RSI}, {after: p2, reg: RDI}},
-			})
-		case "$memset":
-			// rcx = dst, rdx = val, r8 = n
-			a.PushR(RDI)
-			a.Bind(p1)
-			done := a.NewLabel()
-			a.Test64(R8, R8)
-			a.Jcc(CondLE, done)
-			a.MovRR64(RDI, RCX)
-			a.MovRR32(RAX, RDX)
-			a.MovRR64(RCX, R8)
-			a.RepStosb()
-			a.Bind(done)
-			a.PopR(RDI)
-			a.Ret()
-			a.Bind(end)
-			g.unwinds = append(g.unwinds, funcUnwind{
-				start: start, end: end,
-				pushes: []pushMark{{after: p1, reg: RDI}},
-			})
-		}
+// names legt die Namen- und Stellentabelle für Laufzeitfehlermeldungen in
+// .rdata an (wie x86, mit 8-Byte-Zeigern; rtl/windows/pcpos.inc). Kopf:
+// Anzahl der Dateien, Routinen und Stellen (je 4 Byte, dann 4 frei),
+// Zeiger auf die Stellen, Zeiger auf die Tabelle der Code-Adressen, deren
+// Anzahl (4 Byte, 4 frei), Anfang von .text, Länge von .text (4 Byte, 4
+// frei), dann je ein Zeiger auf den Namen als ShortString. Die Adresse
+// des Kopfs kommt in die Variable _RtNames.
+func (g *gen) names(data, text, rdata *obj.Section) {
+	var names []string
+	for _, f := range g.m.Files {
+		names = append(names, path.Base(f))
 	}
+	for _, fn := range g.m.Funcs {
+		names = append(names, fn.Display)
+	}
+	pcs := g.pcTable()
+	for len(rdata.Data)%8 != 0 {
+		rdata.Data = append(rdata.Data, 0)
+	}
+	u32 := func(v uint32) { rdata.Data = binary.LittleEndian.AppendUint32(rdata.Data, v) }
+	u64 := func(v uint64) { rdata.Data = binary.LittleEndian.AppendUint64(rdata.Data, v) }
+	ptr := func(at int64, target obj.Ref) {
+		rdata.Relocs = append(rdata.Relocs, obj.Reloc{Off: at, Kind: obj.Abs64, Target: target})
+	}
+	table := int64(len(rdata.Data))
+	u32(uint32(len(g.m.Files)))
+	u32(uint32(len(g.m.Funcs)))
+	u32(uint32(len(g.m.Positions)))
+	u32(0)
+	posPtr := int64(len(rdata.Data))
+	u64(0)
+	pcPtr := int64(len(rdata.Data))
+	u64(0)
+	u32(uint32(len(pcs) / 2))
+	u32(0)
+	ptr(int64(len(rdata.Data)), obj.Ref{Sec: text})
+	u64(0)
+	u32(uint32(len(text.Data)))
+	u32(0)
+	ptrs := int64(len(rdata.Data))
+	rdata.Data = append(rdata.Data, make([]byte, 8*len(names))...)
+	for i, n := range names {
+		if len(n) > 255 {
+			n = n[:255]
+		}
+		at := ptrs + 8*int64(i)
+		binary.LittleEndian.PutUint64(rdata.Data[at:], uint64(len(rdata.Data)))
+		ptr(at, obj.Ref{Sec: rdata})
+		rdata.Data = append(append(rdata.Data, byte(len(n))), n...)
+	}
+	for len(rdata.Data)%4 != 0 {
+		rdata.Data = append(rdata.Data, 0)
+	}
+	binary.LittleEndian.PutUint64(rdata.Data[posPtr:], uint64(len(rdata.Data)))
+	ptr(posPtr, obj.Ref{Sec: rdata})
+	for _, p := range g.m.Positions {
+		u32(uint32(p.Pos.File))
+		u32(uint32(g.funcID[p.Func]))
+		u32(uint32(p.Pos.Line))
+	}
+	binary.LittleEndian.PutUint64(rdata.Data[pcPtr:], uint64(len(rdata.Data)))
+	ptr(pcPtr, obj.Ref{Sec: rdata})
+	for _, v := range pcs {
+		u32(uint32(v))
+	}
+	off := g.m.RtNames.Offset - g.m.DataBase
+	binary.LittleEndian.PutUint64(data.Data[off:], uint64(table))
+	data.Relocs = append(data.Relocs, obj.Reloc{Off: off, Kind: obj.Abs64, Target: obj.Ref{Sec: rdata}})
 }
 
-// ---------------------------------------------------------------------------
-// Zusammensetzen zum obj.File
+// pcTable liefert die Tabelle der Code-Adressen als Paare (Versatz, Stelle)
+// nach der Relaxation: aufsteigend, je Versatz der letzte Eintrag, gleiche
+// Stellen hintereinander zusammengefasst.
+func (g *gen) pcTable() []int32 {
+	var out []int32
+	for _, pm := range g.pcMarks {
+		at, id := int32(g.a.Offset(pm.l)), int32(pm.id)
+		n := len(out)
+		if n > 0 && out[n-2] == at {
+			out = out[:n-2]
+			n -= 2
+		}
+		if n > 0 && out[n-1] == id {
+			continue
+		}
+		if n > 0 && out[n-2] > at {
+			panic("amd64: Tabelle der Code-Adressen nicht aufsteigend")
+		}
+		out = append(out, at, id)
+	}
+	return out
+}
 
 func (g *gen) link() *obj.File {
 	m := g.m
@@ -934,7 +964,10 @@ func (g *gen) link() *obj.File {
 	data := &obj.Section{Name: ".data", Data: append([]byte{}, m.Data...), Write: true}
 	data.BSS = g.stackLimitOff + 8 - int64(len(m.Data))
 	text := &obj.Section{Name: ".text", Data: g.a.B, Exec: true}
-	rdata := &obj.Section{Name: ".rdata"}
+	rdata := &obj.Section{Name: ".rdata", Data: g.pool}
+	if !g.opts.NoLines {
+		g.names(data, text, rdata)
+	}
 	pdata := g.buildPData(text, rdata)
 
 	for _, r := range g.dataRefs {

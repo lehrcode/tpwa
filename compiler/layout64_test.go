@@ -432,20 +432,9 @@ func TestLowerWin64(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Programme, die ausdrücklich 32-Bit-Identitäten prüfen (Integer = LongInt,
-	// Cardinal = LongWord als var-Parameter, LongInt(Pointer)): unter win64
-	// sind Integer/Cardinal/Pointer 64 Bit breit (Etappe 35).
-	skip := map[string]string{
-		"etappe27/integer_longint": "prüft 32-Bit-Identität Integer = LongInt",
-		"etappe27/longword":        "prüft var-Parameter Cardinal = LongWord (32 Bit)",
-		"etappe5/adressen":         "LongInt(Pointer) erfordert 32-Bit-Zeiger",
-	}
 	for _, c := range cases {
 		name := strings.TrimSuffix(c, ".pas")
 		t.Run(name, func(t *testing.T) {
-			if reason := skip[name]; reason != "" {
-				t.Skip(reason)
-			}
 			opts := Options{Target: TargetWin64, FS: fsys, Defines: defines}
 			loader := source.NewLoader(fsys, nil)
 			lx, err := lexer.New(loader, c, source.NewDefines(defines...))

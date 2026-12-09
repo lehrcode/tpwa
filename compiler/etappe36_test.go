@@ -6,7 +6,6 @@ import (
 	"encoding/binary"
 	"errors"
 	"slices"
-	"strings"
 	"testing"
 	"testing/fstest"
 
@@ -123,26 +122,6 @@ func TestWin64AppTypeAndLibrary(t *testing.T) {
 	var d *Diagnostic
 	if !errors.As(err, &d) || d.Code != 902 {
 		t.Errorf("library win64: err = %v, want Error 902", err)
-	}
-}
-
-// Nicht umgesetzte Sprachmittel der Teilmenge (Gleitkomma, Mengen) liefern
-// in Etappe 36 Error 902 („ab Etappe 37“).
-func TestWin64SubsetErrors(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		src  string
-	}{
-		{"float", "program P; var R: Real; begin R := 1.5; R := R + 2.0 end."},
-		{"set", "program P; var A, B: set of Byte; begin A := [1]; B := A + [2] end."},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			_, err := buildWin64(t, tc.src)
-			var d *Diagnostic
-			if !errors.As(err, &d) || d.Code != 902 || !strings.Contains(d.Msg, "Etappe 37") {
-				t.Errorf("%s: err = %v, want Error 902 mit Etappe 37", tc.name, err)
-			}
-		})
 	}
 }
 

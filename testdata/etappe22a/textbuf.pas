@@ -4,7 +4,7 @@ program TextBuf;
 uses Dos;
 var
   F: Text;
-  G: file of Integer;
+  G: file of LongInt;
   Puffer: array[1..1024] of Char;
   Klein: array[1..16] of Char;
   I: Integer;

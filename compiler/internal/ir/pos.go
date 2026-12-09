@@ -481,7 +481,7 @@ func exprNeedsPos(e Expr) bool {
 		return exprNeedsPos(e.X) || exprNeedsPos(e.Y)
 	case Un:
 		switch e.Op {
-		case FToInt, FToL:
+		case FToInt, FToL, FToIntL:
 			return true
 		}
 		return exprNeedsPos(e.X)

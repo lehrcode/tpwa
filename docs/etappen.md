@@ -4599,3 +4599,124 @@ weitere Breitenfragen beim Übersetzen aller `testdata` für `win64`
   `testdata/win64/teilmenge.pas` (6 Argumente, Static Links, indirekter
   Aufruf, 32-KB-Frame mit Stack-Proben, `Copy`/`Fill`, `Int64`/`QWord`) –
   nativ auf Windows amd64 mit und ohne `-noopt` bestanden.
+
+### Etappe 37: `win64` – vollständiger Codegenerator mit Optimierungen ✅
+
+**Erledigt (Dec 9, 2026).** Alle Programme mit `*.out` liefern unter
+`win64` dieselbe Ausgabe wie unter `wasip1` (mit `name.win64.out`, wo die
+Breite von `Integer` sie ändert), mit und ohne `-noopt`; auch die
+Laufzeitfehler mit Stelle stimmen schon.
+
+- **Codegenerator (`compiler/internal/amd64`)**, aufgebaut wie `x86`:
+  `gen.go` (Ablage, Prolog/Epilog, Abbrüche, Namen- und Stellentabelle,
+  Zusammensetzen), `vstack.go` (Wertestapel: Konstante, Code-Adresse,
+  Speicheroperand oder Register; `rax`, `rcx`, `rdx`, `r8`–`r11` und
+  `xmm0`–`xmm5`, Auslagern in 8-Byte-Slots), `expr.go` (Ganzzahlen mit 32
+  und 64 Bit, Adressen, SSE2, Mengenvergleiche), `instr.go` (Anweisungen,
+  Aufrufe, `Copy`/`Fill`, Mengen, Rechnen im Speicher), `cache.go`,
+  `divconst.go`, `runtime.go`. Gesicherte Register bleiben unberührt
+  (Registervariablen erst in Etappe 40).
+- **Werte:** Ein `I32` im Register gilt nur in den unteren 32 Bit;
+  `ExtS64` ist `movsxd`, `ExtU64` `mov r32, r32` und entfällt nach einem
+  Laden mit 32 Bit oder weniger (bei `Byte`/`Word` auch `ExtS64`), `WrapL`
+  ändert nur den Typ. Konstanten: 0 mit `xor r32, r32`, bis 32 Bit mit
+  `mov r32, imm32`, mit Vorzeichen aus 32 Bit, Adressen in `.data` mit
+  `lea [rip+…]`, sonst `mov r64, imm64`; 64-Bit-Operanden nur als `imm32`.
+- **Aufrufe:** Microsoft x64 auch intern. Argumente ab dem fünften kommen
+  beim Auswerten sofort in den festen Ausgabebereich `[rsp+8i]`, die
+  ersten vier werden (mit Optimierung) gleich im Argumentregister
+  berechnet (`gen.prefer`/`xprefer`), dann festgehalten; alles übrige wird
+  vor dem Aufruf ausgelagert. Indirekte Aufrufe mit `call [m]` oder
+  `call r`. Bei `cdecl` steht ein Gleitkommaargument zusätzlich im
+  Ganzzahlregister (variable Argumentlisten in C). Ergebnisse in `rax` bzw.
+  `xmm0`; an der Grenze (`stdcall`/`cdecl`) `Single` als `float` (Prolog
+  und Ergebnis mit `cvtss2sd`/`cvtsd2ss`) und `Comp` als `Int64` im
+  Ganzzahlregister. Der Prolog legt die Registerparameter in ihre
+  Heimplätze ab `[rbp+16]`; `Single`/`Comp` ohne Grenze kommen als
+  `Double` und werden in einen eigenen Platz umgewandelt.
+- **Gleitkomma mit SSE2** (kein x87): `cvtsi2sd`/`cvttsd2si` mit 32 und 64
+  Bit, `QWord` → `Double` über Halbieren mit Rundungsbit, `Trunc`/`Round`
+  mit Prüfung auf den kleinsten Wert (207), `Comp` speichern mit
+  `cvtsd2si` (zur geraden, außerhalb `$8000000000000000`), `Int`/`Frac`
+  (`TruncF`) ohne SSE4.1 über `cvttsd2si` mit Vorzeichen, ab 2⁵² und NaN
+  unverändert; Vergleiche mit `ucomisd` wie unter WASM (NaN nur bei `<>`
+  wahr). Mengen mit 128-Bit-Befehlen wie `x86`.
+- **Neuer IR-Befehl `FToIntL`:** `Trunc`/`Round` mit 64-Bit-`Integer`
+  schneiden jetzt ab und brechen außerhalb des Bereichs mit 207 ab
+  (bisher `FToL`, das rundet); unter `wasip1` `i64.trunc_f64_s`. Dazu der
+  fehlende Name `ultof` in `opNames`.
+- **Division:** `idiv`/`div` mit 32 und 64 Bit; `x div -1` als `neg` mit
+  Prüfung auf Überlauf (`Low(Int64) div -1` und `Low(LongInt) div -1` →
+  207 wie unter `wasip1`; im Plan stand irrtümlich 200), `x mod -1` = 0.
+  Durch Konstanten wie `x86` (Zweierpotenzen, magische Zahlen nach
+  Hacker's Delight), jetzt auch mit 64 Bit (`magicS`/`magicU` mit Breite,
+  mit `imul`/`mul` 64 Bit und `rdx`; mit Vorzeichen für Divisoren aus 32
+  Bit, ohne für Divisoren bis 2³¹ und Zweierpotenzen; Masken über 32 Bit
+  über ein Register bzw. `mov r32, r32`).
+- **Laufzeitfehler** wie `win32` nach Etappe 34: `ir.Trap` ist
+  `mov ecx, Nummer; call _ErrorTrap; ud2` (ohne Laufzeit `ExitProcess`),
+  `CodeVar` mit `and ecx, $FFFF`; `SetPos` als `mov dword [rip+_RtPos],
+  imm32`; Tabelle der Code-Adressen und Namentabelle mit dem 64-Bit-Kopf
+  aus Etappe 36 in `.rdata` (`_RtNames` mit `obj.Abs64`). Stapelüberlauf:
+  Grenze löschen, Stelle der Routine vormerken, `_ErrorTrap(202)`.
+- **Hilfsroutinen** `$memmove` und `$memset` als Blattroutinen ohne
+  Stackzugriff (`rsi`/`rdi` in `r10`/`r11` gesichert), damit bei einem
+  Abbruch die Rücksprungadresse an `[rsp]` steht (Eintrag −2 der Tabelle);
+  ihr `.pdata`-Eintrag hat keine Unwind-Codes.
+- **Optimierungen (nur ohne `-noopt`):** aus Etappe 33 kurze Sprünge,
+  Prolog mit kurzem `sub`, Blockreihenfolge mit Schleifentiefe (über
+  `native.BlockOrder`, auch das Rotieren der Schleifen), gemeinsame
+  Abbrüche, Array-Elemente mit Index per `shl`/`lea` im Register und
+  Basis, Untergrenze und Versatz im Operanden (`[rip+…]` lässt keinen
+  Index zu, die Basis kommt per `lea` dazu; SIB nicht, wie geplant),
+  `shl`/`lea` statt `imul`, `test r, r`, Rechnen im Speicher über Adressen
+  (auch 8 Byte), Weiterreichen von Aufrufergebnissen (auch `xmm0`), `xor`
+  für 0; aus Etappe 34 Werte im Block (32 und 64 Bit, `Double`),
+  `cmp [m], imm` (auch `qword`), Division durch Konstanten. Dazu `cmp` +
+  `jcc` direkt in `Branch` (auch mit `EqzL`) und `Copy`/`Fill` mit fester
+  Länge bis 64 Byte als `mov`/`movdqu` (erst alle Teile laden, dann
+  speichern; überlappende Teile am Ende; `Fill` nur mit konstantem Byte).
+- **Messung** (`testdata/bench`, WSL, beste von drei Läufen, gleiche
+  Ausgaben): `bubble` 0,21 s (win32 0,31 s), `fib` 0,20 s (0,62 s),
+  `real` 0,34 s (1,11 s), `sieb` 0,48 s (0,79 s), `strings` 0,68 s
+  (1,77 s). `.text` ist rund 15 % größer als unter `win32` (REX-Präfixe,
+  längere Konstanten; `testdata/win64/size.golden`).
+- **Tests:** `TestCompileWin64` über alle Programme mit `*.out`, mit und
+  ohne `NoOptimize`; `TestProgramsWin64` und `TestProgramsWin64NoOpt` über
+  alle `testdata` (Eingabe und Argumente wie `win32`, `win64Skip` mit
+  denselben Gründen wie `win32Skip`: Pfade, `ParamStr(0)`, Umgebung,
+  Test-Importe des Hosts, Zielsymbol). `name.win64.out` hat Vorrang:
+  `cardinal/cardinal`, `etappe4/typen`, `etappe5/records`,
+  `etappe5/adressen`, `etappe22/figuren`, `etappe22/mischung`,
+  `etappe29/aufzaehlung`, `etappe33/forkonst`, `etappe35/qword`
+  (`SizeOf`, `MaxInt`, `High(Cardinal)`, `CPU32`). Auf `LongInt`
+  umgestellt (Ausgabe unter `wasip1`/`win32` unverändert):
+  `etappe33/mult` (32-Bit-Überlauf), `etappe6/typdatei`,
+  `etappe11/filemode`, `etappe22a/textbuf` (Dateien aus `LongInt`).
+  Angepasst: `etappe27/integer_longint` (unter `CPU64` `LongInt = Int64`,
+  `High(LongInt)` statt `MaxLongInt`), `etappe27/longword` (`C: LongWord`
+  statt `Cardinal`), `etappe5/adressen` (`Integer(p)` statt
+  `LongInt(p)`), `etappe5/heap203` (`GetMem` mit `High(Cardinal)` statt
+  `$FFFF0000`, der unter `win64` gelingt), `etappe32/zuviel` (unter
+  `CPU64` `High(Cardinal)` als heapmin). `TestLowerWin64` übersetzt damit
+  alle Programme. Neu unter `testdata/win64`: `grenzen` (`Int64`/`QWord`
+  an den Grenzen, Schieben um 63/64, `div`/`mod` durch alle kleinen
+  Konstanten, `Low(Int64) div -1` → 207), `gleitkomma` (Umwandlungen,
+  `Single`, `Comp`, `Int`/`Frac`, `Trunc` über 2⁶³ → 207), `argumente`
+  (Rekursion mit sechs gemischten Argumenten, 13 Argumente, prozeduraler
+  Wert, drei Ebenen mit Static Link), `adressen` (Daten über 4 GB, 600-MB-
+  Block, `P - Q`, `Int64(Pointer)`, `Copy`/`Fill` 1..63 Byte und
+  überlappend). `TestCodeSizeWin64` mit `testdata/win64/size.golden`
+  (ohne `demos/notepad.pas` bis Etappe 38). Encoder-Tests für `orpd`,
+  `movapd`, `andpd`/`xorpd`, `cvtsd2ss`/`cvtss2sd`, `pcmpeqb`, `pmovmskb`,
+  `cvtsi2sd` aus dem Speicher, `ucomisd [m]`, `movdqu` mit Index,
+  `call [m]`/`call r11`, `mul`/`imul` 32 Bit, `sbb`, `lea` mit Faktor 8,
+  Schieben, `std`/`cld` (mit `objdump`-Gegenprobe);
+  `TestDivConst32`/`TestDivConst64` rechnen die Befehlsfolgen der
+  Division durch Konstanten nach (64 Bit gegen `bits.Mul64`).
+  `TestWin64SubsetErrors` (Error 902 „ab Etappe 37“) entfällt.
+
+**Offen für Etappe 38/39:** Ausnahmen der CPU (Vectored Exception
+Handler, `SetThreadStackGuarantee`) und die Prüfung der Fehlerstellen
+(`TestPCTable` für `win64`); `demos/notepad.pas` übersetzt unter `win64`
+noch nicht (Error 61 bei einer Typumwandlung, Unit `Windows`).

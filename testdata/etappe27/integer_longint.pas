@@ -1,6 +1,11 @@
 program IntegerLongInt;
-{ Integer und LongInt sind derselbe Typ (Etappe 27, wie Delphi). }
+{ Integer und LongInt sind derselbe Typ (Etappe 27, wie Delphi). Unter
+  win64 ist Integer Int64 (Etappe 35); dort prueft der Test dasselbe mit
+  LongInt = Int64 (Etappe 37). }
 type
+{$IFDEF CPU64}
+  LongInt = Int64;
+{$ENDIF}
   PInt = ^Integer;
   TF = function(X: LongInt): Integer;
   TA = object
@@ -68,7 +73,7 @@ begin
   Q^ := 100;
   WriteLn(L, ' ', P^);
   F := Doppelt;
-  WriteLn(F(21), ' ', Spaeter(1), ' ', SizeOf(Integer) = SizeOf(LongInt), ' ', High(Integer) = MaxLongInt);
+  WriteLn(F(21), ' ', Spaeter(1), ' ', SizeOf(Integer) = SizeOf(LongInt), ' ', High(Integer) = High(LongInt));
   B.Init;
   A := @B;
   A^.M(5)

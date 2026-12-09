@@ -231,6 +231,9 @@ const (
 	DivUL
 	RemUL
 	ULToF // i64 ohne Vorzeichen → f64 (QWord, Etappe 35)
+	// FToIntL: f64 → i64 (abschneiden) für Trunc und Round mit 64-Bit-Integer
+	// (Etappe 37; außerhalb des Bereichs Laufzeitfehler 207 wie FToInt)
+	FToIntL
 )
 
 // Long liefert zur 32-Bit-Ganzzahloperation op die 64-Bit-Variante.
@@ -252,7 +255,7 @@ var opNames = [...]string{
 	"ladd", "lsub", "lmul", "ldiv", "lrem", "land", "lor", "lxor", "lshl", "lshr",
 	"leq", "lne", "llt", "lle", "lgt", "lge", "leqz", "wrap", "ltof", "ftol", "tof32",
 	"ltu", "leu", "gtu", "geu", "divu", "remu",
-	"lltu", "lleu", "lgtu", "lgeu", "ldivu", "lremu",
+	"lltu", "lleu", "lgtu", "lgeu", "ldivu", "lremu", "ultof", "ftoil",
 }
 
 func (o Op) String() string { return opNames[o] }
@@ -341,7 +344,7 @@ func (u Un) VT() ValType {
 	switch u.Op {
 	case NegF, AbsF, SqrtF, TruncF, IntToF, RoundF32:
 		return F64
-	case ExtS64, ExtU64, FToL:
+	case ExtS64, ExtU64, FToL, FToIntL:
 		return I64
 	case LToF, ULToF:
 		return F64

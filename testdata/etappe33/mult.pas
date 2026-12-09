@@ -1,24 +1,25 @@
 program mult;
-{ Multiplikation mit Konstanten: shl, add, neg, lea statt imul (Etappe 33) }
+{ Multiplikation mit Konstanten: shl, add, neg, lea statt imul (Etappe 33);
+  mit LongInt, damit auch unter win64 der 32-Bit-Ueberlauf geprueft wird }
 var
-  I, J: Integer;
+  I, J: LongInt;
   B: Byte;
   W: Word;
   S: ShortInt;
-  Aufrufe: Integer;
-  Werte: array[1..7] of Integer;
+  Aufrufe: LongInt;
+  Werte: array[1..7] of LongInt;
 
-function F: Integer;
+function F: LongInt;
 begin
   Aufrufe := Aufrufe + 1;
   F := 7
 end;
 
-procedure Zeige(X: Integer);
+procedure Zeige(X: LongInt);
 begin
   WriteLn(X, ': ', X * 0, ' ', X * 1, ' ', X * (-1), ' ', X * 2, ' ', X * (-2), ' ',
     X * 3, ' ', X * 5, ' ', X * 9, ' ', X * 1024, ' ', X * $40000000, ' ',
-    X * (-8), ' ', X * (-MaxInt - 1), ' ', X * 6, ' ', 4 * X)
+    X * (-8), ' ', X * (-MaxLongInt - 1), ' ', X * 6, ' ', 4 * X)
 end;
 
 begin
@@ -27,8 +28,8 @@ begin
   Werte[3] := -1;
   Werte[4] := 7;
   Werte[5] := 12345;
-  Werte[6] := MaxInt;
-  Werte[7] := -MaxInt - 1;
+  Werte[6] := MaxLongInt;
+  Werte[7] := -MaxLongInt - 1;
   for I := 1 to 7 do
     Zeige(Werte[I]);
   { Kürzung bei kleinen Typen }

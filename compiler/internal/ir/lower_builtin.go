@@ -567,7 +567,7 @@ func (s *fnState) builtin(at ast.Node, b *types.Builtin, args []ast.Expr) Expr {
 // (Etappe 35).
 func (s *fnState) ftoInt() Op {
 	if types.Is64BitInt(s.l.m.Layout.Integer) {
-		return FToL
+		return FToIntL // abschneiden wie FToInt (Etappe 37; FToL rundet)
 	}
 	return FToInt
 }

@@ -6,7 +6,7 @@ type
   TAlle = 0..$FFFFFFFF;
 var
   W, V: LongWord;
-  C: Cardinal;
+  C: LongWord;
   I: Integer;
   B: Byte;
   L: Int64;

@@ -4,10 +4,10 @@ program Zugriff;
   Schreiben gegen die Zugriffsart ergibt E/A-Fehler 5. Rewrite und
   Textdateien beachten FileMode nicht. }
 var
-  F: file of Integer;
+  F: file of LongInt;
   U: file;
   T: Text;
-  I, N: Integer;
+  I, N: LongInt;
   Puffer: array[1..4] of Byte;
   S: string;
 begin

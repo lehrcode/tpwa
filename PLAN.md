@@ -342,7 +342,7 @@ festgelegt wurde, gilt weiter, soweit die Abschnitte oben oder
 | 34 | Optimierungen II: Stellen über Code-Adressen, Registervariablen, Schleifen `win32` | 0.11.0 |
 | 35 | `QWord`, `Integer`/`Cardinal` plattformabhängig statt `USize`, `MSWINDOWS` | 0.11.0 |
 | 36 | Ziel `win64`: Gerüst, Laufzeit für 64 Bit, Encoder, PE32+ – erstes `.exe` | 0.12.0 |
-| 37 | Ziel `win64`: vollständiger Codegenerator mit Optimierungen | geplant |
+| 37 | Ziel `win64`: vollständiger Codegenerator mit Optimierungen | 0.12.0 |
 | 38 | Ziel `win64`: Windows-Schicht der Laufzeit, DLLs, Rückrufe, Unit `Windows` | geplant |
 | 39 | Ziel `win64`: Laufzeitfehler, Exit-Prozeduren, Werkzeuge | geplant |
 | 40 | Ziel `win64`: Registervariablen und weitere Geschwindigkeitsoptimierungen | geplant |
@@ -494,7 +494,7 @@ ir.Module ──┼─► x86   (32 Bit) ──► obj.File ──► pe (PE32) 
 | --- | --- |
 | 35 | `QWord`, `Integer`/`Cardinal` plattformabhängig statt `USize`, Symbol `MSWINDOWS` – auf den bestehenden Zielen `wasip1` und `win32` (erledigt, [docs/etappen.md](docs/etappen.md)) |
 | 36 | `win64`: Gerüst – Ziel, Symbole, Laufzeit für 64 Bit, Encoder, PE32+ mit `.pdata`, erstes `.exe` (erledigt, [docs/etappen.md](docs/etappen.md)) |
-| 37 | `win64`: vollständiger Codegenerator mit den Optimierungen aus den Etappen 33 und 34 |
+| 37 | `win64`: vollständiger Codegenerator mit den Optimierungen aus den Etappen 33 und 34 (erledigt, [docs/etappen.md](docs/etappen.md)) |
 | 38 | `win64`: Windows-Schicht der Laufzeit, DLLs, Rückrufe, Unit `Windows`, Ressourcen, Demos |
 | 39 | `win64`: Laufzeitfehler (Vectored Exception Handler, Unwind-Daten), Exit-Prozeduren, Werkzeuge |
 | 40 | `win64`: Registervariablen und weitere Geschwindigkeitsoptimierungen |
@@ -561,72 +561,6 @@ ir.Module ──┼─► x86   (32 Bit) ──► obj.File ──► pe (PE32) 
 - **Bibliotheken** (`library`) bleiben nur `wasip1` (Error 902 unter
   `win64` wie unter `win32`). Ziel `linux-amd64` (ELF) wäre später mit
   demselben `amd64`-Codegenerator möglich, ist aber nicht geplant.
-
-#### Etappe 37: `win64` – vollständiger Codegenerator mit Optimierungen
-
-**Ziel:** alle IR-Befehle, damit alle `testdata`-Programme unter `win64`
-dieselbe Ausgabe liefern wie unter `wasip1` (außer Fehlerstellen,
-Etappe 39); der Code ist von Anfang an so gut wie der von `win32` nach
-Etappe 34 (Registervariablen erst in Etappe 40).
-
-- **Vollständig:** Gleitkomma mit SSE2 (`Double` in `xmm`, `Single` nur
-  im Speicher und an der Grenze, `Int64`/`QWord`/`Comp` ↔ `f64` direkt mit
-  `cvtsi2sd`/`cvttsd2si` 64 Bit, `QWord` → `f64` mit Korrektur, kein
-  x87), `Int64`/`QWord` als ein Register (die Hilfsroutinen von `win32`
-  entfallen; `idiv` mit Prüfung auf `Low(Int64) div -1` → Fehler 200 wie
-  heute), Mengen mit 128-Bit-SSE, Strings, Records, Arrays, Objekte mit
-  VMT (8-Byte-Einträge), prozedurale Werte (Code-Adressen, 8 Byte),
-  verschachtelte Routinen, `goto`, `with`, `Exit`, `Break`/`Continue`,
-  `ExitProc`, initialisierte Variablen. Stellen wie unter `win32` nach
-  Etappe 34: `PlacePos` mit `HardwarePC`, Tabelle über Code-Adressen in
-  `.rdata`, `SetPos` nur noch vor Aufrufen der Laufzeit, indirekten
-  Aufrufen und `external` (`mov dword [rip+_RtPos], imm32`).
-- **Wertestapel** wie `x86/vstack.go`, aber mit den flüchtigen Registern
-  `rax`, `rcx`, `rdx`, `r8`–`r11` und `xmm0`–`xmm5`: deutlich weniger
-  Auslagerungen. Über eine Anweisung hinweg bleibt nichts in Registern
-  (bis Etappe 40).
-- **Aus Etappe 33 übernommen** (über `native` und eigene Muster):
-  kurze Sprünge mit Relaxation, Prolog ohne Füllung und mit kurzen
-  Konstanten, Blockreihenfolge mit Schleifentiefe, gemeinsame Abbrüche,
-  Array-Elemente wie unter `win32` (Index mit `shl` im Register, Basis und
-  Untergrenze im Versatz; SIB nur, wenn Messungen auf x86-64 dafür
-  sprechen), `shl`/`lea` statt `imul` mit Zweierpotenz/3/5/9, `test r,r`
-  statt `cmp r,0`, Rechnen im Speicher nur über Adressen,
-  Weiterreichen von Aufrufergebnissen in `rax`/`xmm0`, `xor r32,r32` für 0
-  (32-Bit-Form, setzt die oberen Bits mit 0); aus Etappe 34 Werte im Block
-  merken, Schleifen rotieren, `cmp [m],imm`, Division durch Konstanten
-  (auch für `Int64`/`QWord` mit `imul`/`mul` 64 Bit und `rdx`).
-- **Zusätzlich für x86-64:**
-  - Argumente, deren Ausdruck keinen Aufruf enthält, werden direkt in
-    `rcx`/`rdx`/`r8`/`r9`/`xmm0`–`xmm3` berechnet statt über den
-    Wertestapel und den Ausgabebereich.
-  - Konstanten bis 32 Bit mit `mov r32, imm32` (5 Byte), 64-Bit-
-    Konstanten nur, wo nötig, mit `mov r64, imm64`.
-  - Vergleiche mit anschließendem `Branch` direkt als `cmp` + `jcc`
-    (ohne `setcc`), `Boolean`-Ergebnisse aus Vergleichen mit `setcc`.
-  - Kleine `Copy`/`Fill` mit fester Länge bis 64 Byte als Folge von
-    `mov`/`movdqu` statt `rep movsb`.
-- `-noopt`: nur die direkte Übersetzung (Wertestapel bleibt).
-
-**Tests:** `TestProgramsWin64` wie `TestProgramsWin32` (Windows, WSL oder
-Wine64; sonst übersprungen), gleiche `*.out`, eigene `win64Skip`-Liste mit
-Grund (leer am Ende von Etappe 39). Weil `Integer`/`Cardinal` unter `win64`
-64 Bit breit sind, weichen Ausgaben ab, die von deren Breite abhängen
-(Überlauf, `SizeOf`, `High(Integer)`, `MaxInt`, Speicherangaben): Solche
-Programme bekommen eine `name.win64.out`, die der Test bevorzugt; soll ein
-Test gerade den 32-Bit-Überlauf prüfen, wird er auf `LongInt`
-umgestellt (Durchsicht aller `testdata`, jede Datei im Bericht nennen); `TestCompileWin64` übersetzt alle
-Programme auch ohne Windows; zusätzlich mit `NoOptimize`. Encoder-Tests
-für jeden neuen Befehl. `testdata/win64`: `Int64`/`QWord` an Grenzen
-(`Low(Int64) div -1`, Schieben um 63/64), Gleitkomma-Umwandlungen,
-Rekursion mit vielen Argumenten (mehr als 4, gemischt Ganzzahl/
-Gleitkomma), verschachtelte Routinen mit Static Link, Adressen über 4 GB
-(großer Heap, `Int64(Pointer)`, `P - Q`; Hinweis auf
-`AllocationPreference` aus testdata/README.md). Größentest wie Etappe 33
-mit `size.golden` für `win64`.
-
-**Fertig, wenn:** alle Programme mit `*.out` unter `win64` dieselbe
-Ausgabe liefern (bis auf die Liste mit Fehlerstellen), auch mit `-noopt`.
 
 #### Etappe 38: `win64` – Windows-Schicht der Laufzeit, DLLs, Rückrufe, Unit `Windows`
 

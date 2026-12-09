@@ -598,6 +598,7 @@ var unOps = map[ir.Op][]byte{
 	ir.WrapL:    {wasm.OpI32WrapI64},
 	ir.LToF:     {wasm.OpF64ConvertI64S},
 	ir.ULToF:    {wasm.OpF64ConvertI64U},
+	ir.FToIntL:  {wasm.OpI64TruncF64S},
 	ir.ToF32:    {wasm.OpF32DemoteF64},
 }
 

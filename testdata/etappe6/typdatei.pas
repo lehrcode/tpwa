@@ -11,8 +11,8 @@ var
   i: Integer;
   g: file;
   Puffer: array[1..10] of Byte;
-  Zahlen: file of Integer;
-  z, Gelesen: Integer;
+  Zahlen: file of LongInt;
+  z: LongInt; Gelesen: Integer;
 begin
   Assign(f, 'artikel.dat');
   Rewrite(f);
