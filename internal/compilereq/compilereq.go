@@ -149,12 +149,27 @@ func RequestError(id json.RawMessage, err error) Response {
 // Handle übersetzt eine mit Decode gelesene Anfrage. ctx begrenzt die Zeit
 // (Antwort KindTimeout); Panics kommen als KindInternal zurück.
 func Handle(ctx context.Context, req Request) Response {
-	return handle(ctx, req, compiler.Compile)
+	return handle(ctx, req, Settings{}, compiler.Compile)
+}
+
+// Settings sind Einstellungen des Servers, die für jede Anfrage gelten und
+// die eine Anfrage nicht ändern kann (Etappe 41).
+type Settings struct {
+	// RangeChecks erzwingt die Bereichsprüfung wie {$R+} (pascal serve
+	// -rangechecks): Ein {$R-} in einer Anfrage ist dann Error 917, ein
+	// Quelltextfehler (KindSource).
+	RangeChecks bool
+}
+
+// HandleWith bearbeitet eine Anfrage wie Handle, mit den Einstellungen s
+// des Servers.
+func HandleWith(ctx context.Context, req Request, s Settings) Response {
+	return handle(ctx, req, s, compiler.Compile)
 }
 
 type compileFunc func(context.Context, string, compiler.Options) (*compiler.Result, error)
 
-func handle(ctx context.Context, req Request, compile compileFunc) (resp Response) {
+func handle(ctx context.Context, req Request, s Settings, compile compileFunc) (resp Response) {
 	defer func() {
 		if r := recover(); r != nil {
 			resp = Response{ID: req.ID, Kind: KindInternal, Error: fmt.Sprintf("%v: %v", compiler.ErrInternal, r)}
@@ -171,10 +186,11 @@ func handle(ctx context.Context, req Request, compile compileFunc) (resp Respons
 		files[name] = &fstest.MapFile{Data: data}
 	}
 	opts := compiler.Options{
-		FS:        files,
-		Defines:   req.Defines,
-		StackSize: req.Stack,
-		Limits:    compiler.Limits(req.Limits),
+		FS:          files,
+		Defines:     req.Defines,
+		StackSize:   req.Stack,
+		Limits:      compiler.Limits(req.Limits),
+		RangeChecks: s.RangeChecks,
 	}
 	switch req.Target {
 	case "win32":

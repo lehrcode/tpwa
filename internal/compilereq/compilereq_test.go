@@ -125,12 +125,12 @@ func TestInternal(t *testing.T) {
 	broken := func(context.Context, string, compiler.Options) (*compiler.Result, error) {
 		return nil, fmt.Errorf("%w: kaputt", compiler.ErrInternal)
 	}
-	resp := handle(context.Background(), Request{Files: map[string]string{"p.pas": hallo}}, broken)
+	resp := handle(context.Background(), Request{Files: map[string]string{"p.pas": hallo}}, Settings{}, broken)
 	if resp.Kind != KindInternal || !strings.Contains(resp.Error, "kaputt") {
 		t.Errorf("%+v", resp)
 	}
 	panicky := func(context.Context, string, compiler.Options) (*compiler.Result, error) { panic("au") }
-	resp = handle(context.Background(), Request{Files: map[string]string{"p.pas": hallo}}, panicky)
+	resp = handle(context.Background(), Request{Files: map[string]string{"p.pas": hallo}}, Settings{}, panicky)
 	if resp.Kind != KindInternal || !strings.Contains(resp.Error, "au") {
 		t.Errorf("%+v", resp)
 	}
@@ -207,5 +207,24 @@ func TestWin64(t *testing.T) {
 	}
 	if !bytes.Equal(resp.Exe, res.Exe) {
 		t.Error(".exe weicht von compiler.Compile ab")
+	}
+}
+
+// TestRangeChecks prüft, dass Settings.RangeChecks beim Compiler ankommt
+// (Etappe 41): dasselbe Modul wie {$R+} im Quelltext.
+func TestRangeChecks(t *testing.T) {
+	const prog = "program P; var A: array[1..2] of Byte; I: Integer; begin I := 3; A[I] := 1 end."
+	files := func(src string) map[string]string { return map[string]string{"p.pas": src} }
+	forced := HandleWith(context.Background(), Request{Files: files("{    }" + prog)}, Settings{RangeChecks: true})
+	direct := Handle(context.Background(), Request{Files: files("{$R+}" + prog)})
+	plain := Handle(context.Background(), Request{Files: files("{    }" + prog)})
+	if forced.Kind != "" || direct.Kind != "" || plain.Kind != "" {
+		t.Fatalf("Fehler: %q, %q, %q", forced.Error, direct.Error, plain.Error)
+	}
+	if !bytes.Equal(forced.Wasm, direct.Wasm) {
+		t.Error("Settings.RangeChecks übersetzt anders als {$R+}")
+	}
+	if bytes.Equal(forced.Wasm, plain.Wasm) {
+		t.Error("Settings.RangeChecks ohne Wirkung")
 	}
 }

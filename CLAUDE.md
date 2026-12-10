@@ -165,4 +165,5 @@ Test-Importe von `internal/wasmtest.Imports`). Die Unit Dos nimmt die Ortszeit a
 
 Server: `pascal serve` (`cmd/pascal/serve.go`) liest JSON-Anfragen zeilenweise und antwortet je Zeile; Prüfen,
 Übersetzen und Antworten liegen in `internal/compilereq`. Der Compiler läuft nativ im Prozess, geschützt durch
-`compiler.Limits` und ein Zeitlimit je Anfrage (docs/etappen.md, Etappe 13).
+`compiler.Limits` und ein Zeitlimit je Anfrage (docs/etappen.md, Etappe 13); `-rangechecks` erzwingt die Bereichsprüfung
+für jede Anfrage (`compilereq.Settings`/`HandleWith`, Etappe 41).

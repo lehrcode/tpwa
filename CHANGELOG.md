@@ -24,6 +24,8 @@ Etappe 41: Schalter `{$O}`, `{$D}` und `{$R}`.
   `Chr`, `Succ`/`Pred`/`Inc`/`Dec` auf Teilbereiche und Aufzählungen;
   ein Verstoß ist Runtime error 201. Gilt für das ganze Programm (nicht
   örtlich wie in TP), nicht für die Laufzeit.
+- `pascal serve -rangechecks` erzwingt die Bereichsprüfung für jede
+  Anfrage; ein `{$R-}` in einer Anfrage ist dann Error 917.
 - `{$O-}` schaltet die Optimierung ab wie `-noopt`, `{$D-}` die
   Zeilennummern wie `-nolines`. Ein Schalter, der einer Option der
   Kommandozeile widerspricht oder sich nach dem Programmkopf ändert, ist

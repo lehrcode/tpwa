@@ -5035,7 +5035,15 @@ Zielen dieselben Dateien wie `-noopt`/`-nolines`/`-rangechecks`
   Routinen der Laufzeit (`Func.RTL`). Konstanten prüft weiter `check`
   (Error 76).
 - **CLI:** `-rangechecks` für `build`, `run` und `check`; die Hilfe zu
-  `-noopt`/`-nolines` nennt die Schalter. `pascal serve` ohne neue Felder.
+  `-noopt`/`-nolines` nennt die Schalter. Die Option hieß zuerst
+  `-rangecheck` und wurde vor der Freigabe in `-rangechecks` umbenannt.
+- **`pascal serve -rangechecks`** (nach der ersten Fassung ergänzt):
+  erzwingt die Bereichsprüfung für jede Anfrage über
+  `compilereq.Settings` und `HandleWith`, die eine Anfrage nicht ändern
+  kann; `{$R-}` in einer Anfrage ist dann Error 917 (`"kind": "source"`).
+  Die Anfragen haben weiter keine Felder für Optimierung, Zeilen und
+  Bereichsprüfung. Tests `TestServeRangeChecks`, `TestRangeChecks`
+  (`compilereq`), `ExampleHandleWith`.
 
 **Tests:** `testdata/etappe41` – je Art ein Programm, das mit 201 an der
 richtigen Zeile endet (`index`, `index_var`, `stringindex`, `zuweisung`,
@@ -5133,8 +5141,10 @@ Kommandozeile widerspricht, ist ein Compilerfehler.
   die Einstellung von Optimierung und Zeilen gilt auch für die Units und
   die Laufzeit (Stellen der Laufzeit unter `{$D-}` entfallen wie mit
   `-nolines`).
-- **`pascal serve`:** hat keine Optionen für Optimierung, Zeilen und
-  Bereichsprüfung; die Direktiven wirken dort wie bei `build`.
+- **`pascal serve`:** die Anfragen haben keine Felder für Optimierung,
+  Zeilen und Bereichsprüfung; die Direktiven wirken dort wie bei `build`.
+  (Umgesetzt dazu: die Startoption `pascal serve -rangechecks`, siehe
+  oben.)
 
 **Was `{$R+}` prüft** (wie TP 6.0; was dort unklar ist, vor der Umsetzung
 klären und als `TP-ANNAHME` markieren):

@@ -26,6 +26,7 @@ func serve(ctx context.Context, args []string, stdin io.Reader, stdout, stderr i
 	timeout := fl.Duration("timeout", 10*time.Second, "Zeitlimit je Anfrage")
 	memory := fl.Int("memory", 0, "weiches Speicherziel des Prozesses in MB (debug.SetMemoryLimit, 0 = nicht setzen)")
 	maxRequest := fl.Int("maxrequest", 64, "größte Anfrage (eine Zeile) in MB")
+	rangeChecks := fl.Bool("rangechecks", false, "Bereichsprüfung für jede Anfrage erzwingen (wie {$R+}; {$R-} ist dann Error 917)")
 	fl.Usage = func() {
 		fmt.Fprint(stderr, `Aufruf: pascal serve [Optionen]
 
@@ -72,7 +73,7 @@ der Server läuft danach weiter und endet am Ende der Eingabe.
 			r := compilereq.RequestError(nil, fmt.Errorf("Anfrage länger als %d MB", *maxRequest))
 			resp = &r
 		case len(bytes.TrimSpace(line)) > 0:
-			r := handleLine(ctx, line, *timeout)
+			r := handleLine(ctx, line, *timeout, compilereq.Settings{RangeChecks: *rangeChecks})
 			resp = &r
 		}
 		if resp != nil {
@@ -95,14 +96,14 @@ der Server läuft danach weiter und endet am Ende der Eingabe.
 }
 
 // handleLine bearbeitet eine Anfrage mit eigenem Zeitlimit.
-func handleLine(ctx context.Context, line []byte, timeout time.Duration) compilereq.Response {
+func handleLine(ctx context.Context, line []byte, timeout time.Duration, s compilereq.Settings) compilereq.Response {
 	req, err := compilereq.Decode(line)
 	if err != nil {
 		return compilereq.RequestError(req.ID, err)
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	return compilereq.Handle(ctx, req)
+	return compilereq.HandleWith(ctx, req, s)
 }
 
 // readLine liest eine Zeile ohne Zeilenende. Ist sie länger als max Byte,

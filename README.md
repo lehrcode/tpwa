@@ -300,7 +300,9 @@ optional `id`, die die Antwort unverändert enthält. Antwort: `wasm`
 `line`, `column` und `code`. Weitere Arten sind `request` (kaputte Anfrage),
 `internal` und `timeout`. Fehler beenden den Server nicht; er endet am Ende
 der Eingabe. Optionen: `-timeout` je Anfrage (10 s), `-maxrequest` (64 MB je
-Zeile), `-memory` (weiches Speicherziel des Prozesses).
+Zeile), `-memory` (weiches Speicherziel des Prozesses), `-rangechecks`
+(Bereichsprüfung für jede Anfrage erzwingen; `{$R-}` in einer Anfrage ist dann
+Error 917, eine Antwort mit `"kind": "source"`).
 
 In Go als Kindprozess:
 

@@ -106,3 +106,31 @@ func TestServeFlags(t *testing.T) {
 		t.Errorf("leere Eingabe: Exit-Code %d, %d Antworten", code, len(resps))
 	}
 }
+
+// TestServeRangeChecks prüft die Startoption -rangechecks (Etappe 41): Sie
+// gilt für jede Anfrage wie {$R+}, ein {$R-} in der Anfrage ist Error 917.
+func TestServeRangeChecks(t *testing.T) {
+	const prog = "program P; var A: array[1..2] of Byte; I: Integer; begin I := 3; A[I] := 1 end."
+	input := req(1, prog, "") + req(2, "{$R+}"+prog, "") + req(3, "{$R-}"+prog, "")
+	plain, code, stderr := serveLines(t, nil, input)
+	if code != 0 || len(plain) != 3 {
+		t.Fatalf("ohne Option: Exit-Code %d, %d Antworten, %s", code, len(plain), stderr)
+	}
+	forced, code, stderr := serveLines(t, []string{"-rangechecks"}, input)
+	if code != 0 || len(forced) != 3 {
+		t.Fatalf("-rangechecks: Exit-Code %d, %d Antworten, %s", code, len(forced), stderr)
+	}
+	if bytes.Equal(plain[0].Wasm, forced[0].Wasm) {
+		t.Error("-rangechecks ohne Wirkung")
+	}
+	if len(forced[1].Wasm) != len(plain[1].Wasm) || forced[1].Kind != "" {
+		t.Errorf("{$R+} mit -rangechecks: %d Byte, ohne %d (%s)", len(forced[1].Wasm), len(plain[1].Wasm), forced[1].Error)
+	}
+	if plain[2].Kind != "" {
+		t.Errorf("{$R-} ohne Option: %s", plain[2].Error)
+	}
+	if forced[2].Kind != "source" || forced[2].Code != 917 ||
+		!strings.Contains(forced[2].Error, "{$R-} contradicts -rangechecks") {
+		t.Errorf("{$R-} mit -rangechecks: %+v", forced[2])
+	}
+}

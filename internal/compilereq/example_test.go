@@ -26,3 +26,12 @@ func Example() {
 	// {"id":1,"kind":"source","error":"p.pas(1,18): Error 3: Unknown identifier (x)","file":"p.pas","line":1,"column":18,"code":3}
 	// source
 }
+
+// Ein Server, der die Bereichsprüfung erzwingt (pascal serve -rangechecks):
+// Ein {$R-} in der Anfrage ist ein Quelltextfehler.
+func ExampleHandleWith() {
+	req := compilereq.Request{Files: map[string]string{"p.pas": "{$R-} program P; begin end."}}
+	resp := compilereq.HandleWith(context.Background(), req, compilereq.Settings{RangeChecks: true})
+	fmt.Println(resp.Kind, resp.Code, resp.Error)
+	// Output: source 917 p.pas(1,1): Error 917: Switch conflict ({$R-} contradicts -rangechecks)
+}
