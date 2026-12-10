@@ -19,6 +19,18 @@ func TestCLI(t *testing.T) {
 		t.Fatal(err)
 	}
 	missing := filepath.Join(dir, "fehlt.pas")
+	optOn := filepath.Join(dir, "o.pas")
+	rangeOff := filepath.Join(dir, "r.pas")
+	index := filepath.Join(dir, "index.pas")
+	for name, src := range map[string]string{
+		optOn:    "{$O+} program O; begin end.\n",
+		rangeOff: "program R; {$R-} begin end.\n",
+		index:    "program I; var A: array[1..2] of Byte; N: Integer; begin N := 3; A[N] := 1 end.\n",
+	} {
+		if err := os.WriteFile(name, []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
 
 	tests := []struct {
 		args     []string
@@ -43,6 +55,12 @@ func TestCLI(t *testing.T) {
 		{[]string{"check", "-target", "wasi", prog}, 0, ""},
 		{[]string{"run", "-I", dir, "-D", "X", "-stack", "65536", "-nolines", prog}, 0, ""},
 		{[]string{"run", "-I", dir, "-D", "X", "-noopt", prog}, 0, ""},
+		// Etappe 41: Schalter gegen Optionen
+		{[]string{"build", "-noopt", "-o", filepath.Join(dir, "o.wasm"), optOn}, 1, "o.pas(1,1): Error 917: Switch conflict ({$O+} contradicts -noopt)"},
+		{[]string{"check", "-rangecheck", rangeOff}, 1, "Error 917: Switch conflict ({$R-} contradicts -rangecheck)"},
+		{[]string{"check", rangeOff}, 0, ""},
+		{[]string{"run", "-rangecheck", index}, 201, "Runtime error 201 at index.pas(1) in I"},
+		{[]string{"run", index}, 0, ""},
 	}
 	for _, tt := range tests {
 		var stdout, stderr bytes.Buffer

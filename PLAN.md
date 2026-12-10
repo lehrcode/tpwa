@@ -298,7 +298,7 @@ Eine Prozedur mit `goto` wird als Dispatch-Schleife übersetzt (`loop` + `br_tab
 
 ## Etappen mit Akzeptanzkriterien
 
-Einundvierzig Etappen (0 bis 40). Jede endet mit grünen Tests und einem Commit; die nächste beginnt erst danach. Nach jeder Etappe kurz berichten und auf Freigabe warten.
+Zweiundvierzig Etappen (0 bis 41). Jede endet mit grünen Tests und einem Commit; die nächste beginnt erst danach. Nach jeder Etappe kurz berichten und auf Freigabe warten.
 
 Erledigte Etappen stehen mit allen Entscheidungen, Umsetzungsnotizen und Tests in
 [docs/etappen.md](docs/etappen.md); hier bleibt nur die Übersicht. Was dort
@@ -349,6 +349,7 @@ festgelegt wurde, gilt weiter, soweit die Abschnitte oben oder
 | 38 | Ziel `win64`: Windows-Schicht der Laufzeit, DLLs, Rückrufe, Unit `Windows` | 0.12.0 |
 | 39 | Ziel `win64`: Laufzeitfehler, Exit-Prozeduren, Werkzeuge | 0.12.0 |
 | 40 | Ziel `win64`: Registervariablen und weitere Geschwindigkeitsoptimierungen | unveröffentlicht |
+| 41 | Schalter `{$O}` (Optimierung), `{$D}` (Zeilennummern) und `{$R}` (Bereichsprüfung) | unveröffentlicht |
 
 ### Etappen 23–26: Natives Ziel `win32` (x86-32, PE) ✅
 

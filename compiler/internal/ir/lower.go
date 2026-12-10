@@ -27,6 +27,9 @@ type Options struct {
 	NoLines bool
 	// NoOptimize: keine Optimierungen im Lowering (Etappe 33, -noopt).
 	NoOptimize bool
+	// RangeChecks: Bereichsprüfung wie {$R+} (Etappe 41, -rangecheck) im
+	// Programm und seinen Units, nicht in der Laufzeit.
+	RangeChecks bool
 	// Windows: Ziel win32 oder win64 (Etappen 25, 36). Importe kommen aus
 	// DLLs (ohne Endung wird .dll angehängt, wasi_snapshot_preview1 ist
 	// Error 902), und Aufrufe von Routinen mit stdcall/cdecl übergeben
@@ -1238,11 +1241,11 @@ func (s *fnState) assign(st *ast.AssignStmt) {
 		return
 	}
 	if v, ok := s.directVar(st.Lhs); ok && v.Scalar {
-		s.emit(Set{Var: v, Val: s.value(st.Rhs, t)})
+		s.emit(Set{Var: v, Val: s.checkedValue(st.Rhs, t)})
 		return
 	}
 	if _, mem, ok := s.l.scalar(t); ok {
-		val := s.value(st.Rhs, t)
+		val := s.checkedValue(st.Rhs, t)
 		s.emit(Store{Addr: s.target(st.Lhs), Mem: mem, Val: val})
 		return
 	}
@@ -1254,9 +1257,9 @@ func (s *fnState) assign(st *ast.AssignStmt) {
 func (s *fnState) assignTo(t types.Type, dst Expr, v *Var, rhs ast.Expr) {
 	if _, mem, ok := s.l.scalar(t); ok {
 		if v != nil && v.Scalar {
-			s.emit(Set{Var: v, Val: s.value(rhs, t)})
+			s.emit(Set{Var: v, Val: s.checkedValue(rhs, t)})
 		} else {
-			s.emit(Store{Addr: dst, Mem: mem, Val: s.value(rhs, t)})
+			s.emit(Store{Addr: dst, Mem: mem, Val: s.checkedValue(rhs, t)})
 		}
 		return
 	}

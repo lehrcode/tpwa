@@ -726,8 +726,8 @@ func (s *fnState) placeW(e ast.Expr, write bool) Expr {
 		}
 		base := s.addrW(e.X, write)
 		for _, ie := range e.Indices {
-			if _, ok := t.(*types.String); ok {
-				base = s.l.addrAdd(base, s.value(ie, s.l.m.Layout.Integer))
+			if st, ok := t.(*types.String); ok {
+				base = s.l.addrAdd(base, s.checkedIndex(ie, 0, int64(st.Max)))
 				t = types.Char
 				continue
 			}
@@ -736,7 +736,7 @@ func (s *fnState) placeW(e ast.Expr, write bool) Expr {
 			if tv := s.l.info.Types[ie]; tv.Mode == check.Constant {
 				base = s.l.addrAddConst(base, (tv.Val.Int-arr.Lo)*size)
 			} else {
-				i := s.l.addrSub(s.value(ie, s.l.m.Layout.Integer), s.l.addrConst(arr.Lo))
+				i := s.l.addrSub(s.checkedIndex(ie, arr.Lo, arr.Hi), s.l.addrConst(arr.Lo))
 				base = s.l.addrAdd(base, s.l.addrMulConst(i, size))
 			}
 			t = arr.Elem
@@ -950,7 +950,7 @@ func (s *fnState) arg(a ast.Expr, mode types.ParamMode, t types.Type) Expr {
 		return s.place(a)
 	}
 	if _, _, ok := s.l.scalar(t); ok {
-		return s.value(a, t)
+		return s.checkedValue(a, t)
 	}
 	switch t.(type) { // nach dem Parametertyp: auch ein Char wird zum String
 	case *types.String:

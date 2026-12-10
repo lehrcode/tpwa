@@ -127,7 +127,9 @@ pascal run mittel.pas
 
 Weitere Optionen: `-I pfad` (Units und Include-Dateien), `-D symbol`
 (`{$DEFINE}`), `-stack n` (Schatten-Stack in Byte), `-nolines` (ohne
-Zeilentabelle), `-noopt` (ohne Optimierungen, zur Fehlersuche im Compiler). Fehler erscheinen wie in Turbo Pascal, etwa
+Zeilentabelle, wie `{$D-}`), `-noopt` (ohne Optimierungen, zur Fehlersuche im Compiler, wie `{$O-}`),
+`-rangecheck` (Bereichsprüfung, Runtime error 201, wie `{$R+}`; auch bei `check`). Die Schalter `{$O-}`, `{$D-}` und `{$R+}`
+gelten für das ganze Programm; widerspricht einer der Kommandozeile, ist das Error 917. Fehler erscheinen wie in Turbo Pascal, etwa
 `mittel.pas(15,5): Error 85: ";" expected` für ein fehlendes Semikolon in
 Zeile 14 oder `Runtime error 200 at mittel.pas(23) in Mittelwert`, wenn die
 Abfrage `Anzahl > 0` fehlte und durch 0 geteilt würde.

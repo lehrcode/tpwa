@@ -98,6 +98,15 @@ type Options struct {
 	// Quelltextstelle an jeder Anweisung und nach jedem Aufruf, unter win32
 	// keine kurzen Sprünge und keine besondere Befehlsauswahl.
 	NoOptimize bool
+	// RangeChecks schaltet die Bereichsprüfung ein wie {$R+} (Etappe 41):
+	// Array- und String-Indizes, Zuweisungen an Teilbereiche, Aufzählungen
+	// und kleinere Ganzzahltypen; ein Verstoß ist Runtime error 201.
+	//
+	// {$O-}, {$D-} und {$R+} in der Hauptdatei wirken wie NoOptimize,
+	// NoLines und RangeChecks für das ganze Programm; eine Direktive, die
+	// einer gesetzten Option widerspricht ({$O+} mit NoOptimize, {$D+} mit
+	// NoLines, {$R-} mit RangeChecks), ist Error 917.
+	RangeChecks bool
 	// Limits begrenzt Arbeit und Speicher der Übersetzung, etwa für
 	// Quelltexte aus fremder Hand; der Nullwert sind sichere Voreinstellungen.
 	Limits Limits
@@ -234,10 +243,14 @@ func compile(ctx context.Context, mainFile string, opts Options, emit bool) (res
 	if err != nil {
 		return nil, diagnostic(err)
 	}
+	forceSwitches(lx, opts)
 	file, err := parser.ParseDepth(lx, lim.MaxDepth)
 	if err != nil {
 		return nil, diagnostic(err)
 	}
+	// {$O}, {$D} und {$R} der Hauptdatei gelten für das ganze Programm
+	// (Etappe 41)
+	opts.NoOptimize, opts.NoLines, opts.RangeChecks = !lx.Switch('O'), !lx.Switch('D'), lx.Switch('R')
 	if err := checkHeapSize(lx, targetLayout(opts.Target)); err != nil {
 		return nil, diagnostic(err)
 	}
@@ -286,7 +299,8 @@ func compile(ctx context.Context, mainFile string, opts Options, emit bool) (res
 	if stack == 0 {
 		stack = 1 << 20
 	}
-	irOpts := ir.Options{StackSize: stack, NoLines: opts.NoLines, NoOptimize: opts.NoOptimize, Layout: targetLayout(opts.Target)}
+	irOpts := ir.Options{StackSize: stack, NoLines: opts.NoLines, NoOptimize: opts.NoOptimize,
+		RangeChecks: opts.RangeChecks, Layout: targetLayout(opts.Target)}
 	if h, ok := lx.HeapMax(); ok {
 		irOpts.HeapMin, irOpts.HeapMax, irOpts.HasHeapMax = lx.HeapMin(), h, true
 	}
@@ -380,6 +394,7 @@ func loadUnits(ctx context.Context, file ast.File, loader *source.Loader, dir st
 		if err != nil {
 			return nil, nil, err
 		}
+		forceSwitches(lx, opts)
 		f, err := parser.ParseDepth(lx, opts.Limits.MaxDepth)
 		if err != nil {
 			return nil, nil, err
@@ -402,6 +417,21 @@ func loadUnits(ctx context.Context, file ast.File, loader *source.Loader, dir st
 		delete(units, u.Name.Name)
 	}
 	return units, embedded, nil
+}
+
+// forceSwitches setzt die Schalter, die eine Option der Kommandozeile
+// festlegt (Etappe 41): {$O-} für NoOptimize, {$D-} für NoLines, {$R+} für
+// RangeChecks; eine Direktive dagegen ist Error 917.
+func forceSwitches(lx *lexer.Lexer, opts Options) {
+	if opts.NoOptimize {
+		lx.Force('O', false, "-noopt")
+	}
+	if opts.NoLines {
+		lx.Force('D', false, "-nolines")
+	}
+	if opts.RangeChecks {
+		lx.Force('R', true, "-rangecheck")
+	}
 }
 
 // isWindows meldet, ob t ein Windows-Ziel (win32 oder win64) ist.

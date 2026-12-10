@@ -49,6 +49,8 @@ type Lexer struct {
 	defines   source.Defines
 	cond      source.Conditionals
 	switches  map[byte]bool
+	forced    map[byte]string // Schalter aus der Kommandozeile: Name der Option (Etappe 41)
+	frozen    bool            // Programmkopf gelesen: O, D, R stehen fest
 	stackSize int
 	heapMin   uint64     // heapmin aus {$M}, sonst 0
 	heapMax   uint64     // heapmax aus {$M}, gültig mit hasHeap
@@ -61,13 +63,19 @@ type Lexer struct {
 }
 
 // defaultSwitches sind die Voreinstellungen der Schalter von TP 5.0 (A kam
-// mit 5.0 dazu). Außer I und V (Etappe 22a) haben sie keine Wirkung, werden
-// aber für {$IFOPT} mitgeführt; {$A-} ändert die Ausrichtung nicht
+// mit 5.0 dazu) und X von TP 6.0; O ist wie in Delphi die Optimierung
+// (Vorgabe an, Etappe 41). Wirkung haben I und V (Etappe 22a) sowie O, D
+// und R (Etappe 41, für das ganze Programm); die übrigen werden nur für
+// {$IFOPT} mitgeführt, {$A-} ändert die Ausrichtung nicht
 // (docs/abweichungen.md).
 var defaultSwitches = map[byte]bool{
 	'A': true, 'B': false, 'D': true, 'E': true, 'F': false, 'I': true, 'L': true,
-	'N': false, 'R': false, 'S': true, 'T': false, 'V': true,
+	'N': false, 'O': true, 'R': false, 'S': true, 'T': false, 'V': true, 'X': true,
 }
+
+// programSwitches gelten für das ganze Programm (Etappe 41): Maßgeblich ist
+// der Stand in der Hauptdatei nach dem Programmkopf.
+const programSwitches = "ODR"
 
 // New öffnet die Datei name aus dem Loader. defines sind die bedingten Symbole
 // zu Beginn (siehe source.NewDefines); der Lexer arbeitet auf einer Kopie.
@@ -94,6 +102,43 @@ func New(loader *source.Loader, name string, defines source.Defines) (*Lexer, er
 		l.switches[k] = v
 	}
 	return l, nil
+}
+
+// Force setzt Schalter c ('O', 'D' oder 'R') wie die Option opt der
+// Kommandozeile (etwa "-noopt" für O-) und vor dem ersten Token. Eine
+// Direktive, die ihn auf den anderen Wert setzt, ist dann Error 917
+// (Etappe 41).
+func (l *Lexer) Force(c byte, on bool, opt string) {
+	if l.forced == nil {
+		l.forced = map[byte]string{}
+	}
+	l.switches[c], l.forced[c] = on, opt
+}
+
+// FreezeSwitches meldet, dass der Programmkopf gelesen ist (der Parser ruft
+// es vor uses): Danach ist eine Direktive, die O, D oder R ändert, Error 917.
+func (l *Lexer) FreezeSwitches() { l.frozen = true }
+
+// Switch liefert den Stand von Schalter c (Großbuchstabe).
+func (l *Lexer) Switch(c byte) bool { return l.switches[c] }
+
+// setSwitch setzt Schalter c aus einer Direktive an pos.
+func (l *Lexer) setSwitch(c byte, on bool, pos source.Pos) error {
+	if opt, ok := l.forced[c]; ok && l.switches[c] != on {
+		return source.Errorf(pos, source.ErrSwitchConflict, "{$%c%s} contradicts %s", c, plusMinus(on), opt)
+	}
+	if l.frozen && strings.IndexByte(programSwitches, c) >= 0 && l.switches[c] != on {
+		return source.Errorf(pos, source.ErrSwitchConflict, "{$%c%s} after the program heading", c, plusMinus(on))
+	}
+	l.switches[c] = on
+	return nil
+}
+
+func plusMinus(on bool) string {
+	if on {
+		return "+"
+	}
+	return "-"
 }
 
 // SetTypeMode legt fest, ob ein folgendes ^ als Zeigertyp gelesen wird. Der
@@ -553,7 +598,9 @@ func (l *Lexer) directive(text string, pos source.Pos) error {
 			if len(t) < 2 || !isLetter(t[0]) || (t[1] != '+' && t[1] != '-') {
 				return bad("switch expected")
 			}
-			l.switches[upper(t[0])] = t[1] == '+'
+			if err := l.setSwitch(upper(t[0]), t[1] == '+', pos); err != nil {
+				return err
+			}
 			t = t[2:]
 			if !strings.HasPrefix(t, ",") {
 				break
@@ -571,7 +618,7 @@ func (l *Lexer) directive(text string, pos source.Pos) error {
 		return l.include(file, pos)
 	case name == "R" && isSwitchArg(arg):
 		// {$R +} mit Leerzeichen: der Schalter der Bereichsprüfung
-		l.switches['R'] = arg == "+"
+		return l.setSwitch('R', arg == "+", pos)
 	case name == "R" || name == "RESOURCE" || name == "ICON" || name == "MANIFEST":
 		if isSwitchArg(arg) {
 			return bad("file name expected")

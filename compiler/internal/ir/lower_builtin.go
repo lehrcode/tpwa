@@ -75,7 +75,7 @@ func (s *fnState) valueAddr(e ast.Expr, t types.Type) Expr {
 		tmp := s.temp(t)
 		tmp.Temp = false // braucht eine Adresse
 		tmp.Addressed = true
-		s.emit(Set{Var: tmp, Val: s.value(e, t)})
+		s.emit(Set{Var: tmp, Val: s.checkedValue(e, t)})
 		return s.l.addrOf(tmp)
 	}
 	return s.addr(e)
@@ -288,12 +288,20 @@ func (s *fnState) builtin(at ast.Node, b *types.Builtin, args []ast.Expr) Expr {
 			}
 		}
 		if v, ok := s.directVar(args[0]); ok && v.Scalar {
-			s.emit(Set{Var: v, Val: s.l.narrow(Bin{Op: op, X: Get{Var: v}, Y: n}, t)})
+			var r Expr = Bin{Op: op, X: Get{Var: v}, Y: n}
+			if s.rangedType(t) {
+				r = s.checkedStep(r, t)
+			}
+			s.emit(Set{Var: v, Val: s.l.narrow(r, t)})
 			return nil
 		}
 		a := s.keep(s.target(args[0]))
 		mem := s.l.memOf(t)
-		s.emit(Store{Addr: a, Mem: mem, Val: Bin{Op: op, X: Load{Addr: a, Mem: mem}, Y: n}})
+		var r Expr = Bin{Op: op, X: Load{Addr: a, Mem: mem}, Y: n}
+		if s.rangedType(t) {
+			r = s.checkedStep(r, t)
+		}
+		s.emit(Store{Addr: a, Mem: mem, Val: r})
 		return nil
 	case check.BHalt:
 		var code Expr = IntConst{V: 0}
@@ -469,6 +477,11 @@ func (s *fnState) builtin(at ast.Node, b *types.Builtin, args []ast.Expr) Expr {
 	case check.BOrd:
 		return s.expr(args[0])
 	case check.BChr:
+		if from := s.typeOf(args[0]); s.rangeChecks() && s.l.info.Types[args[0]].Mode != check.Constant &&
+			s.needsRangeCheck(from, 0, 255, false) {
+			// TP-ANNAHME: Chr prüft mit {$R+} auf 0..255 wie eine Zuweisung an Char
+			return wrap(s.checkBounds(s.expr(args[0]), from, 0, 255, false))
+		}
 		return Bin{Op: AndI, X: arg(0), Y: IntConst{V: 255}}
 	case check.BSucc, check.BPred:
 		op := AddI
@@ -477,6 +490,9 @@ func (s *fnState) builtin(at ast.Node, b *types.Builtin, args []ast.Expr) Expr {
 		}
 		if wide(0) {
 			return Bin{Op: Long(op), X: s.expr(args[0]), Y: Int64Const{V: 1}}
+		}
+		if t := s.typeOf(args[0]); s.rangedType(t) {
+			return s.checkedStep(Bin{Op: op, X: arg(0), Y: IntConst{V: 1}}, t)
 		}
 		return Bin{Op: op, X: arg(0), Y: IntConst{V: 1}}
 	case check.BOdd:
@@ -667,15 +683,15 @@ func (s *fnState) read(args []ast.Expr, ln bool) {
 		case types.IsReal(t):
 			s.storeTo(a, s.rtlValue("_ReadReal", types.Real, f))
 		case types.Is(t, types.Char):
-			s.storeTo(a, s.rtlValue("_ReadChar", types.Char, f))
+			s.storeTo(a, s.checkedConv(s.rtlValue("_ReadChar", types.Char, f), types.Char, t))
 		case types.Is(t, types.WideChar):
-			s.storeTo(a, s.coerce(s.rtlValue("_ReadWideChar", types.LongInt, f), types.LongInt, t))
+			s.storeTo(a, s.checkedConv(s.rtlValue("_ReadWideChar", types.LongInt, f), types.LongInt, t))
 		case types.IsQWord(t): // Etappe 35
 			s.storeTo(a, s.rtlValue("_ReadQWord", types.QWord, f))
 		case types.Is64BitInt(t), types.IsLongWord(t): // LongWord: untere 32 Bit (Etappe 27)
-			s.storeTo(a, s.coerce(s.rtlValue("_ReadInt64", types.Int64, f), types.Int64, t))
+			s.storeTo(a, s.checkedConv(s.rtlValue("_ReadInt64", types.Int64, f), types.Int64, t))
 		default:
-			s.storeTo(a, s.coerce(s.rtlValue("_ReadInt", types.LongInt, f), types.LongInt, t))
+			s.storeTo(a, s.checkedConv(s.rtlValue("_ReadInt", types.LongInt, f), types.LongInt, t))
 		}
 	}
 	if ln {

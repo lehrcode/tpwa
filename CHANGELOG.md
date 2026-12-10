@@ -14,6 +14,25 @@ ausdrücklich genannt. Einzelheiten zu jeder Änderung stehen in
 
 Etappe 40: Ziel `win64` – Registervariablen und weitere
 Geschwindigkeitsoptimierungen.
+Etappe 41: Schalter `{$O}`, `{$D}` und `{$R}`.
+
+### Hinzugefügt
+
+- Bereichsprüfung mit `{$R+}`, `pascal build`/`run`/`check -rangecheck`
+  bzw. `compiler.Options.RangeChecks`: Array- und String-Indizes,
+  Zuweisungen, Parameter und Ergebnisse mit engerem Ordinaltyp, `Read`,
+  `Chr`, `Succ`/`Pred`/`Inc`/`Dec` auf Teilbereiche und Aufzählungen;
+  ein Verstoß ist Runtime error 201. Gilt für das ganze Programm (nicht
+  örtlich wie in TP), nicht für die Laufzeit.
+- `{$O-}` schaltet die Optimierung ab wie `-noopt`, `{$D-}` die
+  Zeilennummern wie `-nolines`. Ein Schalter, der einer Option der
+  Kommandozeile widerspricht oder sich nach dem Programmkopf ändert, ist
+  Error 917.
+
+### Geändert
+
+- `{$IFOPT O+}` und `{$IFOPT X+}` sind ohne Direktive wahr (bisher
+  falsch); `{$O+}` meint nicht mehr Overlay-Code.
 
 ### Geändert
 

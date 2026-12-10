@@ -86,3 +86,22 @@ func ExampleCompile_win64() {
 	fmt.Println(string(res.Exe[:2]), len(res.Wasm))
 	// Output: MZ 0
 }
+
+// Mit RangeChecks (wie {$R+} im Programm oder pascal run -rangecheck)
+// endet ein Index außerhalb der Grenzen mit Runtime error 201.
+func ExampleOptions_rangeChecks() {
+	src := fstest.MapFS{
+		"feld.pas": {Data: []byte("program Feld;\nvar A: array[1..3] of Integer; I: Integer;\nbegin\n  I := 4;\n  A[I] := 1\nend.\n")},
+	}
+	res, err := compiler.Compile(context.Background(), "feld.pas", compiler.Options{FS: src, RangeChecks: true})
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	code, err := runner.Run(context.Background(), res.Wasm, runner.Options{Stdout: os.Stdout})
+	fmt.Println(err)
+	fmt.Println("Exit-Code", code)
+	// Output:
+	// Runtime error 201 at feld.pas(5) in Feld
+	// Exit-Code 201
+}

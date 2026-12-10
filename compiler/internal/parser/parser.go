@@ -229,6 +229,7 @@ func (p *parser) program() *ast.Program {
 		}
 		p.expect(lexer.Semicolon)
 	}
+	p.lx.FreezeSwitches() // {$O}, {$D}, {$R} stehen fest (Etappe 41)
 	prog.Uses = p.uses()
 	prog.Block = p.block(false)
 	p.check(lexer.Dot) // nicht weiterlesen: Text danach wird ignoriert
@@ -242,6 +243,7 @@ func (p *parser) library() *ast.Program {
 	p.next() // library
 	prog.Name = p.ident()
 	p.expect(lexer.Semicolon)
+	p.lx.FreezeSwitches()
 	prog.Uses = p.uses()
 	prog.Block = p.block(true)
 	p.check(lexer.Dot) // nicht weiterlesen: Text danach wird ignoriert
