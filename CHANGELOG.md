@@ -14,8 +14,25 @@ ausdrücklich genannt. Einzelheiten zu jeder Änderung stehen in
 
 Etappe 43: Unit `Crt` – `TextMode`, `LastMode`, Schwarzweiß-Modi und
 `NO_COLOR`.
+Etappe 44: `ReadKey` und `KeyPressed` über `KEYBOARD_IN` und die
+Windows-Konsole.
 
 ### Hinzugefügt
+
+- Unit `Crt`: `ReadKey` liest einzelne Tasten ohne Enter und Echo,
+  `KeyPressed` kommt hinzu. Die Tasten kommen aus der Datei in der
+  Umgebungsvariablen `KEYBOARD_IN` (Bytes eines Terminals im Raw-Mode,
+  `$7F` → `#8`, `$00` → `#0#3`, UTF-8-Zeichen als Bytes nacheinander), unter
+  `win32`/`win64` sonst aus der Konsole mit Sondertasten wie TP (F1–F12,
+  Pfeile, Pos1 … mit Shift, Strg, Alt) oder aus stdin (Pipe, Datei).
+- `ReadKey` liefert ein ganzes Zeichen, wo das Ergebnis ein `WideChar` wird
+  (`W := ReadKey`, Wertparameter, Vergleich).
+- `pascal run` stellt die Tastatur über das Terminal im Raw-Mode bereit
+  (Strg+C beendet weiter mit Exit-Code 130); ohne Terminal lesen Tastatur
+  und stdin denselben Strom.
+- `runner.Options.Keyboard` und `runner.Keyboard`: Tastendrücke für ein
+  Programm, als `/.keyboard` mit `KEYBOARD_IN`.
+- Test-Harness: `name.keys` liefert die Tastendrücke eines Testprogramms.
 
 - Unit `Crt`: `TextMode(Mode)` setzt die Größe des Terminals über
   `ESC[8;Zeilen;Spaltent` (40/80 Spalten, 25 oder mit `Font8x8` 50 Zeilen),
@@ -29,6 +46,12 @@ Etappe 43: Unit `Crt` – `TextMode`, `LastMode`, Schwarzweiß-Modi und
 
 - Die Windows-Testläufe geben `name.env` an die `.exe` weiter und entfernen
   `NO_COLOR` aus der geerbten Umgebung.
+- **Inkompatibel:** `ReadKey` liest nicht mehr zeilenweise von stdin. Unter
+  `wasip1` braucht es `KEYBOARD_IN` (sonst Laufzeitfehler 1); `pascal run`
+  setzt sie selbst. Eigene Hosts stellen die Tastatur über
+  `runner.Options.Keyboard` oder eine Datei mit `KEYBOARD_IN` bereit.
+- `cmd/pascal` benutzt `golang.org/x/sys` direkt (Terminal unter Unix,
+  Konsole unter Windows).
 
 ## [0.12.0] - 2026-12-10
 

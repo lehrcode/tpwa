@@ -993,7 +993,7 @@ unscharf hoch; das Programm rechnet Schrift und Größen beim Start nach
 | Unit | Einbinden | Inhalt |
 | --- | --- | --- |
 | [System](#system) | immer da, ohne `uses` | Standardtypen, Ein- und Ausgabe, Dateien, Strings, Mathematik, Speicher, Programmablauf |
-| [Crt](#crt) | `uses Crt;` | Farben, Bildschirm löschen, `Delay`, `ReadKey` |
+| [Crt](#crt) | `uses Crt;` | Farben, Bildschirm löschen, `Delay`, `ReadKey`, `KeyPressed` |
 | [Dos](#dos) | `uses Dos;` | Datum und Uhrzeit, Dateiattribute, Suche, Pfade, Umgebung |
 | [Strings](#strings) | `uses Strings;` | Routinen für nullterminierte Strings (`PChar`) wie in TP 7 |
 | [WideStrUtils](#widestrutils) | `uses WideStrUtils;` | dasselbe für `PWideChar` (UTF-16), Namen mit `W` wie in Delphi |
@@ -1344,11 +1344,78 @@ gelesen, der Name wie bei `GetEnv` der Unit Dos.
 | `LowVideo` | Dunkle Schrift: löscht Bit 3 der Schriftfarbe. |
 | `NormVideo` | Zurück zu den Standardfarben des Terminals (`TextAttr` = `LightGray` auf `Black`). |
 | `Delay(MS: Word)` | Wartet `MS` Millisekunden; die Ausgabe wird vorher geschrieben. |
-| `ReadKey: Char` | Liefert eine Taste. **Abweichung:** Die Eingabe ist zeilenweise; `ReadKey` wartet, bis eine Zeile mit Enter abgeschlossen ist, liefert deren erstes Zeichen und verwirft den Rest samt Enter. Eine leere Zeile (nur Enter) ergibt `#13`, das Dateiende `#26`. So liest ein folgendes `ReadLn` eine neue Zeile, wie nach einem Tastendruck in TP. Die Eingabe erscheint auf dem Bildschirm; Sondertasten (Pfeile, F-Tasten) gibt es nicht. |
+| `ReadKey: Char` | Wartet auf eine Taste und liefert sie ohne Echo, ohne Enter (siehe [Tastatur](#tastatur)). Ein Zeichen mit mehreren UTF-8-Bytes kommt Byte für Byte, eine Sondertaste als `#0` und beim nächsten Aufruf ihr Scancode, wie in TP. Wird das Ergebnis ein `WideChar` (`W := ReadKey`, Wertparameter, Vergleich mit einem `WideChar` oder einem Literal wie `'ä'`), liefert `ReadKey` das ganze Zeichen. Die Ausgabe wird vorher geschrieben. |
+| `KeyPressed: Boolean` | `True`, wenn eine Taste bereitsteht, ohne sie zu verbrauchen; am Ende der Tastendrücke immer `True` (`ReadKey` liefert dann `#26`). Die Ausgabe wird vorher geschrieben, damit eine Schleife `repeat … until KeyPressed` den Bildschirm zeigt. |
 | `Sound(Hz: Word)`, `NoSound` | Ohne Wirkung. |
 
-**Nicht vorhanden:** `WhereX`, `WhereY`, `Window`, `KeyPressed`,
-`AssignCrt`. Ihre Verwendung ergibt Error 3 (Unknown identifier).
+**Nicht vorhanden:** `WhereX`, `WhereY`, `Window`, `AssignCrt`. Ihre
+Verwendung ergibt Error 3 (Unknown identifier).
+
+### Tastatur
+
+`ReadKey` und `KeyPressed` lesen Tasten, ohne dass Enter nötig ist; `Read`
+und `ReadLn` lesen weiter Zeilen von stdin, beides lässt sich mischen (Menü
+mit `ReadKey`, Eingaben mit `ReadLn`). Woher die Tasten kommen:
+
+- **`KEYBOARD_IN`:** Steht in dieser Umgebungsvariablen ein Pfad, liest Crt
+  die Tasten aus dieser Datei (unter allen Zielen; unter Windows ein nativer
+  Pfad). `pascal run` und `runner.Options.Keyboard` stellen sie als
+  `/.keyboard` bereit, im Terminal im Raw-Mode; der Playground über die
+  Tasten im Browser. Unter `wasip1` gibt es nur diesen Weg: Ohne
+  `KEYBOARD_IN` ergibt der erste Aufruf von `ReadKey` oder `KeyPressed`
+  Laufzeitfehler 1; lässt sich die Datei nicht öffnen, den Fehler des
+  Öffnens (2, 3 oder 5). Geöffnet wird erst beim ersten Aufruf, Programme
+  mit `Crt` ohne Tastatur laufen also überall.
+- **Konsole** (`win32`/`win64` ohne `KEYBOARD_IN`): die Tastenereignisse der
+  Konsole, mit Sondertasten wie in TP (Tabelle unten). Was vor einem
+  `ReadLn` getippt wurde, bleibt erhalten.
+- **Pipe oder Datei als stdin** (`win32`/`win64` ohne `KEYBOARD_IN` und ohne
+  Konsole, ebenso `pascal run` ohne Terminal): derselbe Strom wie `ReadLn`;
+  `ReadKey` nimmt das nächste Byte, `ReadLn` den Rest der Zeile.
+  `KeyPressed` ist `True`, wenn Daten anstehen oder die Pipe geschlossen ist.
+
+Die Tastatur-Datei enthält die Bytes, die ein Terminal im Raw-Mode sendet:
+je Taste ein Byte oder ein UTF-8-Zeichen. Escape-Sequenzen (Pfeile,
+Funktionstasten, Alt+Taste) versteht Crt nicht; `pascal run` lässt sie weg.
+Übersetzt wird nur, wo TP anders liefert:
+
+| Byte in der Datei | Taste | `ReadKey` |
+| --- | --- | --- |
+| `$20`..`$7E` | Zeichen | das Zeichen |
+| `$01`..`$1A` | Strg+A .. Strg+Z | `#1`..`#26` (Enter `#13`, Tab `#9`, Strg+H `#8`, Strg+J `#10`) |
+| `$1B` | Esc | `#27` |
+| `$1C`..`$1F` | Strg+\, Strg+], Strg+^, Strg+_ | `#28`..`#31` |
+| `$7F` | Rücktaste | `#8` |
+| `$00` | Strg+@ bzw. Strg+Leertaste | `#0`, dann `#3` |
+| UTF-8-Zeichen bis U+FFFF | Zeichen, z. B. `ä` | die UTF-8-Bytes nacheinander (`#195`, `#164`); als `WideChar` das Zeichen |
+| ungültiges UTF-8, Zeichen ab U+10000 | – | U+FFFD (`#239#191#189`) |
+| Dateiende | – | `#26` |
+
+Unter Windows an der Konsole kommen dazu die Sondertasten, als `#0` und dann
+der Scancode:
+
+| Taste | allein | Shift | Strg | Alt |
+| --- | --- | --- | --- | --- |
+| F1..F10 | 59..68 | 84..93 | 94..103 | 104..113 |
+| F11, F12 | 133, 134 | 135, 136 | 137, 138 | 139, 140 |
+| Pos1 | 71 | 71 | 119 | 151 |
+| Pfeil hoch | 72 | 72 | 141 | 152 |
+| Bild↑ | 73 | 73 | 132 | 153 |
+| Pfeil links | 75 | 75 | 115 | 155 |
+| Pfeil rechts | 77 | 77 | 116 | 157 |
+| Ende | 79 | 79 | 117 | 159 |
+| Pfeil runter | 80 | 80 | 145 | 160 |
+| Bild↓ | 81 | 81 | 118 | 161 |
+| Einfg | 82 | 82 | 146 | 162 |
+| Entf | 83 | 83 | 147 | 163 |
+| Tab | `#9` | 15 | 148 | – |
+
+Alt+Buchstabe liefert den Scancode der Taste (Alt+Q 16 … Alt+M 50, nach
+ihrer Lage auf der Tastatur), Alt+1 bis Alt+= 120..131, Strg+2 `#0#3`.
+Strg+Rücktaste ergibt `#127`, AltGr-Zeichen (`@`, `€`) das Zeichen, Alt+Ziffernblock
+das Zeichen beim Loslassen von Alt. Umschalttasten allein, Maus und Fokus
+zählen nicht. Strg+C beendet das Programm (unter `pascal run` mit Exit-Code 130,
+unter Windows durch Windows selbst); `ReadKey` sieht nie `#3` von Strg+C.
 
 ## Dos
 
@@ -1710,7 +1777,7 @@ stehen in `IOResult`.
 | Nummer | Bedeutung |
 | --- | --- |
 | 0 | `RunError` ohne Nummer |
-| 1 | Funktion nicht vorhanden: `Exec` unter `wasip1` |
+| 1 | Funktion nicht vorhanden: `Exec` unter `wasip1`, `ReadKey`/`KeyPressed` unter `wasip1` ohne `KEYBOARD_IN` |
 | 2 | Datei nicht gefunden |
 | 3 | Pfad nicht gefunden |
 | 4 | Zu viele offene Dateien |

@@ -28,6 +28,8 @@ var win64Skip = map[string]string{
 	"etappe15/umgebung":      "Windows bringt eigene Umgebungsvariablen mit",
 	"etappe17/extern":        "Test-Importe des Hosts (nur wasip1)",
 	"etappe42/exec":          "Exec gibt es unter win64; Runtime error 1 nur unter wasip1",
+	"etappe44/ohnetastatur":  "ohne KEYBOARD_IN liest Windows die Konsole bzw. stdin; Runtime error 1 nur unter wasip1",
+	"etappe44/ohnetaste":     "ohne KEYBOARD_IN liest Windows die Konsole bzw. stdin; Runtime error 1 nur unter wasip1",
 	"etappe42/diskfree":      "Laufwerke gibt es unter win64; -1 nur unter wasip1",
 	"etappe35/extern_qword":  "Test-Importe des Hosts (nur wasip1)",
 	"etappe20/gojsimport":    "Test-Importe des Hosts (nur wasip1)",
@@ -115,7 +117,7 @@ func testProgramsWin64(t *testing.T, noOpt bool) {
 			if a, err := fs.ReadFile(fsys, base+".args"); err == nil {
 				args = strings.Fields(string(a))
 			}
-			got, err := run(t, res.Exe, in, args, readEnv(fsys, base+".env"))
+			got, err := run(t, res.Exe, in, args, readEnv(fsys, base+".env"), readKeys(fsys, base))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -180,9 +182,15 @@ func exe64Runner(t *testing.T) runExe {
 	if exe64How == nil {
 		t.Skip("win64: " + exe64Why)
 	}
-	return func(t *testing.T, exe, stdin []byte, extra, env []string) (string, error) {
+	return func(t *testing.T, exe, stdin []byte, extra, env []string, keys []byte) (string, error) {
 		dir := filepath.Join(t.TempDir(), "work")
 		if err := os.Mkdir(dir, 0o755); err != nil {
+			return "", err
+		}
+		// Tastendrücke (name.keys) relativ zum Arbeitsverzeichnis, damit der
+		// Pfad unter Windows, WSL und Wine derselbe ist (Etappe 44)
+		env, err := withKeys(keys, dir, ".keyboard", env)
+		if err != nil {
 			return "", err
 		}
 		path := filepath.Join(filepath.Dir(dir), "prog.exe")
@@ -198,7 +206,7 @@ func exe64Runner(t *testing.T) runExe {
 		var out bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &out, &out
 		cmd.Stdin = bytes.NewReader(stdin)
-		err := cmd.Run()
+		err = cmd.Run()
 		code := 0
 		var ee *exec.ExitError
 		switch {
@@ -241,7 +249,7 @@ func TestNoLinesWin64(t *testing.T) {
 			if a, err := fs.ReadFile(fsys, base+".args"); err == nil {
 				args = strings.Fields(string(a))
 			}
-			got, err := run(t, res.Exe, in, args, readEnv(fsys, base+".env"))
+			got, err := run(t, res.Exe, in, args, readEnv(fsys, base+".env"), readKeys(fsys, base))
 			if err != nil {
 				t.Fatal(err)
 			}

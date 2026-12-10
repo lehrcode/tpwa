@@ -71,13 +71,13 @@ end.
   `^X` (`'Zeile'#10`, `#27'[34m'`), nicht roh; Bidi-Steuerzeichen, mit denen
   ein Editor Code anders anzeigen kann, als er übersetzt wird („Trojan
   Source“), lehnt der Compiler überall ab.
-- **Units:** `System`, `Crt` (Farben, `ClrScr`, `GotoXY`, `Delay`, `ReadKey`
-  zeilenweise), `Dos` (Datum und Uhrzeit in Ortszeit, Suche, Pfade,
+- **Units:** `System`, `Crt` (Farben, `ClrScr`, `GotoXY`, `TextMode`, `Delay`,
+  `ReadKey` und `KeyPressed` mit einzelnen Tasten), `Dos` (Datum und Uhrzeit in Ortszeit, Suche, Pfade,
   Umgebung, `TextRec`/`FileRec`), `Strings` (wie in TP 7) und
   `WideStrUtils` (dasselbe für `PWideChar`), unter `win32`/`win64` dazu `Windows`
   (Fenster, Nachrichten, Menüs). Alles
-  Nutzbare beschreibt [docs/language.md](docs/language.md); `WhereX`, `WhereY`,
-  `Window` und `KeyPressed` fehlen.
+  Nutzbare beschreibt [docs/language.md](docs/language.md); `WhereX`, `WhereY`
+  und `Window` fehlen.
 - **Ziel:** `wasip1` (WASI Preview 1; CLI mit wazero, `node:wasi`, …; der alte
   Name `wasi` gilt als Alias), `win32` und `win64`: eine `.exe` für Windows ohne
   Assembler und Linker, mit Aufrufen in DLLs (`stdcall`/`cdecl`), Rückrufen,

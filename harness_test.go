@@ -185,6 +185,10 @@ func (h harness) result(ctx context.Context, file, dir string) (got, kind string
 		args = append(args, strings.Fields(string(a))...)
 	}
 	env := readEnv(h.fsys, strings.TrimSuffix(file, ".pas")+".env")
+	env, err = keyboardFile(h.fsys, strings.TrimSuffix(file, ".pas"), dir, "/.keyboard", env)
+	if err != nil {
+		return "", "", fmt.Errorf("%s: %w", file, err)
+	}
 	var out bytes.Buffer
 	opts := runner.Options{
 		Args:    args,
@@ -466,6 +470,47 @@ func endLine(b *bytes.Buffer) {
 	if b.Len() > 0 && !bytes.HasSuffix(b.Bytes(), []byte("\n")) {
 		b.WriteByte('\n')
 	}
+}
+
+// keyboardFile legt name.keys (rohe Bytes der Tastendrücke, Etappe 44) als
+// .keyboard in das Verzeichnis dir des Testfalls und ergänzt env um
+// KEYBOARD_IN=guest, wenn env keinen Wert dafür hat. Ohne name.keys bleibt
+// env unverändert.
+func keyboardFile(fsys fs.FS, base, dir, guest string, env []string) ([]string, error) {
+	keys, err := fs.ReadFile(fsys, base+".keys")
+	if err != nil {
+		return env, nil
+	}
+	return withKeys(keys, dir, guest, env)
+}
+
+// withKeys schreibt keys als .keyboard nach dir und ergänzt env um
+// KEYBOARD_IN=guest (siehe keyboardFile); keys == nil ändert nichts.
+func withKeys(keys []byte, dir, guest string, env []string) ([]string, error) {
+	if keys == nil {
+		return env, nil
+	}
+	if dir == "" {
+		return nil, errors.New("Tastendrücke (.keys) ohne Verzeichnis für den Testfall")
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".keyboard"), keys, 0o644); err != nil {
+		return nil, err
+	}
+	for _, e := range env {
+		if strings.HasPrefix(e, "KEYBOARD_IN=") {
+			return env, nil
+		}
+	}
+	return append(env, "KEYBOARD_IN="+guest), nil
+}
+
+// readKeys liefert den Inhalt von name.keys oder nil.
+func readKeys(fsys fs.FS, base string) []byte {
+	keys, err := fs.ReadFile(fsys, base+".keys")
+	if err != nil {
+		return nil
+	}
+	return keys
 }
 
 // readEnv liest name.env: je Zeile NAME=WERT, Leerzeilen zählen nicht.

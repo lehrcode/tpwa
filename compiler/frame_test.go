@@ -26,7 +26,7 @@ import (
 // auch der Scheduler).
 func TestForceFrame(t *testing.T) {
 	var files []string
-	for _, dir := range []string{"etappe4", "etappe5", "etappe6", "etappe7", "etappe8", "etappe11", "etappe14", "etappe15", "etappe16", "etappe17", "etappe19", "etappe20", "etappe21", "etappe22", "etappe22a"} {
+	for _, dir := range []string{"etappe4", "etappe5", "etappe6", "etappe7", "etappe8", "etappe11", "etappe14", "etappe15", "etappe16", "etappe17", "etappe19", "etappe20", "etappe21", "etappe22", "etappe22a", "etappe44"} {
 		_ = filepath.WalkDir(filepath.Join("..", "testdata", dir), func(p string, d fs.DirEntry, err error) error {
 			if err == nil && strings.HasSuffix(p, ".pas") {
 				if _, err := os.Stat(strings.TrimSuffix(p, ".pas") + ".out"); err == nil {
@@ -63,6 +63,9 @@ func TestForceFrame(t *testing.T) {
 			if e, err := os.ReadFile(strings.TrimSuffix(file, ".pas") + ".env"); err == nil {
 				opts.Env = strings.Fields(string(e))
 			}
+			if k, err := os.ReadFile(strings.TrimSuffix(file, ".pas") + ".keys"); err == nil {
+				opts.Keyboard = keysReader{bytes.NewReader(k)}
+			}
 			code, err := runner.Run(context.Background(), res.Wasm, opts)
 			var rte *runner.RuntimeError
 			if (err != nil || code != 0) && out.Len() > 0 && !bytes.HasSuffix(out.Bytes(), []byte("\n")) {
@@ -82,6 +85,12 @@ func TestForceFrame(t *testing.T) {
 		})
 	}
 }
+
+// keysReader ist eine Tastatur aus name.keys: alle Tasten sind schon
+// gedrückt (Etappe 44).
+type keysReader struct{ *bytes.Reader }
+
+func (keysReader) Ready() bool { return true }
 
 // TestNoLines: Ohne Zeilentabelle nennen Laufzeitfehler nur die Nummer. Mit
 // Zeilentabelle steht nur der Dateiname ohne Verzeichnis im Modul.

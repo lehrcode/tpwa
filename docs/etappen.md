@@ -5398,3 +5398,271 @@ Windows-Konsolen-API.
 
 Ebenfalls nach Rückfrage: `TextMode` löscht wie TP den Bildschirm und setzt
 die Attribute zurück; `Mono` zählt wie `BW40`/`BW80` als Modus ohne Farbe.
+
+## Etappe 44: `ReadKey` und `KeyPressed` über `KEYBOARD_IN` und die Windows-Konsole ✅
+
+**Erledigt (Dec 10, 2026)** auf dem Branch `feature/full-crt`, nach Etappe 43.
+Alle Tests auf `wasip1`, `win32` und `win64` grün; die Konsole unter Windows
+über eine Pseudokonsole getestet, das Unix-Terminal von Hand unter WSL.
+
+**Umsetzung und Abweichungen vom Plan** (der Plan folgt darunter
+unverändert):
+
+- `rtl/crt.pas`: Quelle der Tasten (`KbdFile`, `KbdConsole`, `KbdInput`),
+  geöffnet in `OpenKbd`; Bytes über `KbdByte` (wasip1: `fd_read` mit
+  `fd_fdstat_set_flags`, lässt sich die Datei nicht umschalten, gilt sie
+  als immer bereit; Windows: `ReadFile`, `PeekNamedPipe`, `Read(Input, C)`),
+  Zeichen über `ByteKey`, Konsolenereignisse über `ConsoleKey` und
+  `SpecialScan`. Ausstehende Bytes in `OutBuf`, die von `KeyPressed`
+  gelesene Taste in `NextCP`/`NextScan` (die Konsole lässt sie im Puffer).
+- Compiler: `check.readKeyWide` in `compiler/internal/check/expr.go` neben
+  `wideLiteral` (Zuweisung, Wertparameter, Vergleiche; ein Literal mit einem
+  Zeichen außerhalb von ASCII gegenüber `ReadKey` macht den Vergleich zu
+  `WideChar`). Erkannt wird das `ReadKey` der eingebauten Unit `Crt`.
+  Getestet mit einem Go-Test (`check/readkey_test.go`) statt eines
+  Symbol-Golden-Tests: dessen Harness kennt keine Units.
+- `runner`: `Options.Keyboard` mit der Schnittstelle `Keyboard` (`Read`,
+  `Ready`), `KeyboardPath`; `keyboard.go` legt die Datei über die Wurzel
+  (`keyboardFS` um `sysfs.DirFS`, ohne `Dirs` eine leere Wurzel `emptyFS`)
+  und erfüllt `PollableFile` (`SetNonblock`, `EAGAIN`, `Poll`), sonst lehnt
+  wazero `fd_fdstat_set_flags` mit `NONBLOCK` ab.
+- **`pascal run` ohne `golang.org/x/term`:** `x/term.MakeRaw` schaltet auch
+  die Signale ab; Strg+C wirkte dann nach dem ersten `ReadKey` nicht mehr,
+  solange das Programm rechnet. Stattdessen `cmd/pascal/term_unix.go` mit
+  `golang.org/x/sys/unix` (schon Abhängigkeit von wazero): Raw-Mode wie
+  `cfmakeraw`, aber mit `ISIG` und `OPOST`. Strg+C bleibt so SIGINT für
+  den vorhandenen Handler, die Ausgabe braucht keine Umsetzung von `\n`.
+  Unter Windows (`term_windows.go`) gibt es keinen Raw-Mode: `pascal run`
+  liest die Tasten wie die Laufzeit mit `ReadConsoleInputW`, denn
+  `ReadConsoleW` ohne Zeilenmodus verschluckt Esc, und mit
+  `ENABLE_VIRTUAL_TERMINAL_INPUT` kämen Pfeile als Sequenzen. Zeichen ohne
+  Alt (AltGr zählt), Alt+Ziffernblock beim Loslassen, Surrogatpaare als ein
+  Zeichen.
+- Tasten liest `pascal run` byteweise (Unix) bzw. ereignisweise (Windows):
+  Vorausgetipptes bleibt im Terminal und geht an ein folgendes `ReadLn`.
+  Escape-Sequenzen erkennt `byteKey` an weiteren Bytes, die mit dem ESC
+  bereitstehen.
+- Harness unter Windows: die Tasten liegen als `.keyboard` im
+  Arbeitsverzeichnis, `KEYBOARD_IN=.keyboard` (relativ, gleich unter
+  Windows, WSL und Wine).
+- Tests: `testdata/etappe44/` (`tasten`, `breit`, `gemischt`,
+  `ohnetastatur`, `ohnetaste`, `fehltdatei`), `etappe8/readkey` und
+  `etappe8/zahlen` mit `.keys`, `testdata/windows/readkeypipe`,
+  `runner/keyboard_test.go`, `ExampleKeyboard`, `cmd/pascal/hostio_test.go`,
+  `console_windows_test.go` (`TestConsoleKeys`: Pseudokonsole mit
+  win32-input-mode für `win32` und `win64`; `TestPascalRunConsole`: `pascal
+  run` in der Pseudokonsole). Die Pseudokonsole braucht
+  `STARTF_USESTDHANDLES` mit leeren Handles, sonst erbt das Kind die
+  umgeleiteten Handles von `go test`.
+- Von Hand unter WSL mit `script`: Raw-Mode ohne Echo, Sequenzen verworfen,
+  `ReadLn` danach im Zeilenmodus, `KeyPressed`, Strg+C während einer
+  Rechenschleife mit `ESC[0m` und Exit-Code 130, Terminal danach wieder im
+  Zeilenmodus.
+
+**Plan:**
+
+
+`ReadKey` liest unter `wasip1` einzelne Tastendrücke ohne Enter, `KeyPressed`
+kommt hinzu. Die Tasten liefert der Host über eine eigene Datei, deren Pfad
+in der Umgebungsvariablen `KEYBOARD_IN` steht (z. B. `/.keyboard`); stdin
+bleibt für `Read`/`ReadLn`. So geht beides gemischt (Menü mit `ReadKey`,
+Eingaben mit `ReadLn`), und es braucht nur gewöhnliche WASI-Aufrufe
+(`path_open`, `fd_read`, `fd_fdstat_set_flags`), keine eigenen Importe.
+`pascal run` stellt die Datei über das Terminal im Raw-Mode bereit
+(`golang.org/x/term`, nach Rückfrage freigegeben), der Playground
+(eigenes Repository) über die Tastendrücke im Browser. Unter `win32` und
+`win64` liest Crt die Tasten direkt aus der Konsole (`ReadConsoleInputW`),
+mit Sondertasten wie TP; `KEYBOARD_IN` gilt dort ebenso und hat Vorrang.
+
+**Entscheidungen (Dec 10, 2026; Vorschläge markiert):**
+
+- **Format der Tastatur-Datei:** Bytes, wie sie ein Terminal im Raw-Mode
+  (xterm/VT) sendet, aber **nur Tasten mit einem Byte** sowie Zeichen, die
+  in UTF-8 mehrere Bytes brauchen. Tasten mit Escape-Sequenzen (Pfeile,
+  Funktionstasten, Pos1, Entf, Alt+Taste …) werden nicht unterstützt;
+  Vorschlag: der Host lässt sie weg (Sequenzen, die im selben Lesestück mit
+  `ESC` beginnen, werden verworfen; ein `ESC` allein ist die Taste Esc). Die
+  RTL zerlegt keine Sequenzen: Kommen doch welche an, liefert `ReadKey`
+  ihre Bytes einzeln (`#27`, `'['`, `'A'`).
+- **Übersetzung in TP-Codes in der RTL** (`rtl/crt.pas`), nur wo nötig:
+  `$7F` (Rücktaste) → `#8`; `$00` (Strg+@, Strg+Leertaste) → `#0`, beim
+  nächsten Aufruf `#3` (wie TP: Sondertaste mit Scancode 3). Alles andere
+  unverändert: druckbares ASCII, Strg+A..Z = `#1`..`#26`, Enter `#13`, Tab
+  `#9`, Esc `#27`, `$1C`..`$1F` = `#28`..`#31`, `$08` = `#8`, `$0A` = `#10`
+  (wie Strg+J in TP).
+- **UTF-8, nicht UTF-16:** Die Datei bleibt bei UTF-8 (Entscheidung
+  Dec 10, 2026): Terminals liefern UTF-8, Steuertasten bleiben ein Byte,
+  `name.keys` lässt sich einfach schreiben, und TPWA rechnet ohnehin
+  überall mit UTF-8. UTF-16 brächte keinen größeren Umfang, weil Zeichen ab
+  U+10000 in kein `WideChar` passen.
+- **Eine Taste ist ein Zeichen:** Die RTL liest eine Taste immer ganz und
+  merkt sie sich als Codepoint (`Word`, intern in `rtl/crt.pas`): ein
+  Steuerbyte bzw. ASCII-Zeichen, oder das erste Byte eines UTF-8-Zeichens
+  samt Folgebytes (gleich mitgelesen, blockierend). `ReadKey` gibt die
+  UTF-8-Bytes dieses Zeichens nacheinander aus (ein `Char` bekommt also
+  die Bytes wie beim Lesen eines Strings), `_ReadKeyW` den Codepoint selbst.
+  Auch `$00` ist so ein Zeichen, das zwei Bytes ausgibt (`#0`, dann `#3`).
+  Ungültige Bytes und Zeichen ab U+10000 ergeben U+FFFD (wie `Read(F, w)`),
+  das Dateiende `#26`.
+- **`ReadKey` mit `WideChar`:** Wird das Ergebnis von `ReadKey` zu einem
+  `WideChar` (Zuweisung, Wertparameter, Vergleich mit einem `WideChar`), ruft
+  der Compiler statt `ReadKey` die verborgene Funktion `_ReadKeyW: WideChar`
+  der Unit `Crt`; sie liest ein ganzes UTF-8-Zeichen. `W := ReadKey` liefert
+  so `'ä'` statt `'Ã'`. Umsetzung in `check` an denselben Stellen wie
+  `wideLiteral` (Char → WideChar), erkannt am Bezeichner `ReadKey` der Unit
+  `Crt` (eigene Erweiterung, nach Rückfrage; nach docs/abweichungen.md).
+  Für `$00` liefert `_ReadKeyW` `#0`, der Scancode `#3` folgt beim nächsten
+  Aufruf (über `ReadKey` oder `_ReadKeyW`). Der Ergebnistyp von `ReadKey`
+  bleibt `Char`, sonst ginge `C := ReadKey` mit `C: Char` nicht mehr.
+  TP-ANNAHME: Mischt ein Programm beides und stehen von einem Zeichen noch
+  Bytes aus, verwirft `_ReadKeyW` sie und liest die nächste Taste (außer dem
+  Scancode nach `#0`).
+- **Öffnen erst bei Bedarf:** Die Datei wird beim ersten `ReadKey` bzw.
+  `KeyPressed` geöffnet (nicht im Initialisierungsteil), damit Programme
+  mit `Crt` ohne Tastatur auf jedem WASI-Host laufen. Ohne `KEYBOARD_IN`
+  (fehlt oder leer) ist das Runtime error 1, dieselbe Nummer wie `Exec`
+  unter `wasip1` („Invalid function number“; entschieden Dec 10, 2026); lässt
+  sich die Datei nicht öffnen, der DOS-Fehler des Öffnens (2, 3, 5) als
+  Laufzeitfehler. Gemeldet wird die Zeile des Aufrufers. Der Zeilenmodus von
+  `ReadKey` über stdin (Etappe 8) entfällt unter `wasip1` (Abweichung,
+  CHANGELOG: inkompatibel).
+- **`KeyPressed`:** schreibt die Ausgabe (`Flush(Output)`, damit Schleifen
+  ohne `Delay` den Bildschirm zeigen), schaltet die Datei auf nicht
+  blockierend (`fd_fdstat_set_flags` mit `NONBLOCK`) und versucht, eine
+  Taste zu lesen: `EAGAIN` → `False`; ein Byte → das ganze Zeichen lesen und
+  merken, `True`; Dateiende → `True` (`ReadKey` liefert dann `#26`). Stehen
+  von einem Zeichen noch Bytes aus, ist `KeyPressed` ohne Lesen `True`. Nicht über `poll_oneoff`: wazero prüft
+  dabei für blockierende Dateien nur, ob stdin bereit ist. `ReadKey` schreibt
+  ebenso vorher die Ausgabe (`Flush(Output)`, entschieden Dec 10, 2026: die
+  Tastatur-Datei ist nicht stdin, ein `Write('Weiter? ')` davor bliebe sonst
+  im Puffer) und schaltet vor dem Lesen wieder auf blockierend (nur bei
+  Wechsel).
+- **`pascal run`:** `runner.Options.Keyboard` (Schnittstelle mit
+  blockierendem Lesen und „Taste da?“); der Runner legt die Datei als
+  `/.keyboard` über das Wurzelverzeichnis (eigenes `experimental/sys.FS`
+  um `sysfs.DirFS`, die Datei erscheint in keinem Verzeichnis, eigenes
+  `sys.File` mit `SetNonblock` und `EAGAIN`) und setzt
+  `KEYBOARD_IN=/.keyboard`, wenn `Env` keinen Wert dafür hat.
+  `cmd/pascal` (einzige Stelle mit `golang.org/x/term`): ein Leser für
+  `os.Stdin`; ist stdin ein Terminal, schaltet der erste Tastaturzugriff in
+  den Raw-Mode, das nächste Lesen von stdin zurück in den Zeilenmodus, das
+  Programmende (auch Laufzeitfehler und Abbruch) immer zurück. Im Raw-Mode
+  wird `\n` der Ausgabe zu `\r\n` (Unix, `OPOST` aus) und Sequenzen
+  werden wie oben verworfen. Strg+C (`$03`) beendet `pascal run` auch im
+  Raw-Mode wie bisher (`ESC[0m`, Exit-Code 130; entschieden Dec 10, 2026);
+  `ReadKey` sieht unter `pascal run` also nie `#3` (Abweichung). Ist stdin kein Terminal (Pipe,
+  Datei), lesen Tastatur und stdin denselben Strom: `ReadKey` nimmt das
+  nächste Byte, `ReadLn` die nächste Zeile.
+- **`win32`/`win64` gleich in dieser Etappe** (entschieden Dec 10, 2026),
+  gleicher Code in `rtl/crt.pas` unter `{$IFDEF MSWINDOWS}` mit eigenen
+  `external`-Deklarationen (`GetStdHandle`, `GetConsoleMode`,
+  `PeekConsoleInputW`, `ReadConsoleInputW`, `PeekNamedPipe`, `CreateFileW`).
+  Codepoint, ausstehende Bytes und Scancode nach `#0` laufen über denselben
+  Puffer wie unter `wasip1`, ebenso `_ReadKeyW`. Woher die Tasten kommen,
+  in dieser Reihenfolge:
+  1. `KEYBOARD_IN` gesetzt: aus dieser Datei (nativer Pfad), Format und
+     Übersetzung wie oben; Fehler beim Öffnen wie oben (Runtime error 2, 3,
+     5). `KeyPressed`: bei einer Pipe über `PeekNamedPipe`, bei einer Datei
+     immer `True` (Daten oder Dateiende). Vor allem für Tests und
+     Automatisierung (Vorschlag, angenommen Dec 10, 2026).
+  2. stdin ist eine Konsole (`GetConsoleMode` gelingt): Tastenereignisse
+     über `ReadConsoleInputW` (blockierend) und `PeekConsoleInputW`
+     (`KeyPressed`). Die Konsole teilt einen Eingabepuffer zwischen
+     Tastenereignissen und `ReadFile` mit Zeilenbearbeitung: Was vor einem
+     `ReadLn` getippt wurde, bleibt erhalten, ohne Umschalten des Modus.
+  3. sonst (Pipe, Datei): derselbe Strom wie stdin wie bei `pascal run`
+     ohne Terminal: `ReadKey` nimmt das nächste Byte aus dem Puffer von
+     `Input`, `ReadLn` die nächste Zeile; Übersetzung wie oben.
+     `KeyPressed`: Bytes im Puffer von `Input`, sonst `PeekNamedPipe`
+     (Daten oder geschlossene Pipe → `True`), bei einer Datei `True`. Ein
+     GUI-Programm ohne stdin bekommt `#26`.
+
+  Der Zeilenmodus von `ReadKey` (Etappe 8) entfällt auch unter Windows
+  (CHANGELOG: inkompatibel). `ReadKey` und `KeyPressed` schreiben vorher die
+  Ausgabe (`Flush(Output)`).
+- **Übersetzung der Konsolen-Ereignisse** (nur Fall 2):
+  - Nur `KEY_EVENT` mit `bKeyDown` zählt, `wRepeatCount`-mal. Loslassen,
+    Umschalttasten allein (Shift, Strg, Alt, Feststell-, Num- und
+    Rollen-Taste), Maus, Fokus, Menü und Fenstergröße verwirft `KeyPressed`
+    aus dem Puffer (`ReadConsoleInputW`), damit sie sich nicht stauen.
+  - Zeichen (`UnicodeChar` ≠ 0, nicht Alt ohne Strg): Codepoint wie oben;
+    keine Übersetzung `$7F` → `#8` (Windows liefert für die Rücktaste schon
+    `#8`, Strg+Rücktaste ergibt `#127` wie in TP). Surrogate ergeben U+FFFD
+    wie Zeichen ab U+10000 in der Datei. AltGr (Strg+Alt) ergibt das
+    Zeichen; Alt+Ziffernblock liefert sein Zeichen beim Loslassen von Alt.
+  - Sondertasten: `#0`, dann der Scancode, wie TP. Grundlage ist
+    `wVirtualScanCode` (Scancode der Taste, wie ihn das BIOS liefert): F1–F10
+    59–68, Pos1 71, Pfeil hoch 72, Bild↑ 73, Pfeil links 75, Pfeil rechts
+    77, Ende 79, Pfeil runter 80, Bild↓ 81, Einfg 82, Entf 83, Shift+Tab 15,
+    Alt+Buchstabe der Scancode der Taste (Alt+Q 16 … Alt+M 50, physische
+    Lage wie bei TP mit `KEYB`). Mit Umschalttasten nach Tabelle:
+    Shift+F1–F10 84–93, Strg+F1–F10 94–103, Alt+F1–F10 104–113, Alt+1 bis
+    Alt+= 120–131, Strg+Pfeil links/rechts 115/116, Strg+Ende 117,
+    Strg+Bild↓ 118, Strg+Pos1 119, Strg+Bild↑ 132; Strg+@ (Strg+2) `#0#3`
+    wie oben.
+  - F11/F12 werden geliefert (entschieden Dec 10, 2026), mit den Codes von
+    `INT 16h` Funktion 10h: F11/F12 133/134, Shift 135/136, Strg 137/138,
+    Alt 139/140. TP-ANNAHME: Ebenso die übrigen erweiterten Codes dieser
+    Funktion (Strg+Pfeil hoch/runter 141/145, Strg+Einfg/Entf 146/147,
+    Strg+Tab 148, Alt+Pos1 151, Alt+Pfeil hoch 152, Alt+Bild↑ 153, Alt+Pfeil
+    links/rechts 155/157, Alt+Ende 159, Alt+Pfeil runter 160, Alt+Bild↓ 161,
+    Alt+Einfg/Entf 162/163). TP 6.0 liest mit Funktion 0 und bekäme sie
+    nicht. Graue Tasten liefern immer `#0`, nicht `#$E0` wie Funktion 10h.
+  - Strg+C beendet das Programm weiter, wie bei `pascal run`
+    (entschieden Dec 10, 2026): `ENABLE_PROCESSED_INPUT` bleibt an, `ReadKey`
+    sieht nie `#3`, `CheckBreak` bleibt ohne Wirkung. Abweichung zu
+    `pascal run`: Windows beendet den Prozess selbst, ohne `ESC[0m`, ohne
+    Exit-Prozeduren, Exit-Code `$C000013A`. Ein eigener Handler
+    (`SetConsoleCtrlHandler`) läuft in einem anderen Thread, dort schlägt
+    die Stapelprüfung im Prolog fälschlich an (202, `{$S-}` schaltet sie nicht
+    ab); das bleibt einer späteren Etappe.
+- **Plattformunterschied:** Unter Windows gibt es über die Konsole
+  Sondertasten (Pfeile, F-Tasten, Alt+Taste), unter `wasip1` und mit
+  `KEYBOARD_IN` nicht (Escape-Sequenzen werden verworfen); nach
+  docs/abweichungen.md.
+
+**Tests (zuerst):**
+
+- Harness: `name.keys` (rohe Bytes) wird als `/.keyboard` ins Wurzelverzeichnis
+  des Testfalls gelegt, `KEYBOARD_IN=/.keyboard` gesetzt. Die Windows-Läufe
+  (`TestProgramsWin32`/`TestProgramsWin64`, auch unter Wine) setzen
+  `KEYBOARD_IN` auf den Pfad von `name.keys`; dieselben Programme laufen so
+  auf allen drei Zielen. Ausnahme: fehlendes `KEYBOARD_IN` (Runtime error 1)
+  gibt es nur unter `wasip1` (`win32Skip`/`win64Skip`), Windows liest dann
+  stdin.
+- `testdata/windows/`: `ReadKey` und `KeyPressed` ohne `KEYBOARD_IN` mit
+  Pipe als stdin (Bytes nacheinander, gemischt mit `ReadLn`, Dateiende).
+- Konsole: Go-Test nur unter Windows (nicht Wine) mit Pseudokonsole
+  (`CreatePseudoConsole`/`CreateProcessW` über `syscall`, nur Testcode),
+  Eingabe im win32-input-mode (`ESC[vk;sc;uc;kd;cs;rc_`) mit Scancode und
+  Umschalttasten: Zeichen, Umlaut, AltGr, Sondertasten mit und ohne
+  Umschalttasten, F11/F12, `wRepeatCount`, `KeyPressed` ohne Verbrauch,
+  `ReadKey` gemischt mit `ReadLn`. Zuerst ein kurzer Versuch, ob die
+  Pseudokonsole diese Folgen als Tastenereignisse weitergibt; sonst
+  Konsole nur von Hand unter Windows Terminal und conhost.
+- `testdata/etappe44/`: Buchstaben, Strg+A/C/Z, Enter, Tab, Esc, `$7F` → `#8`,
+  `$00` → `#0#3` (auch über `WideChar`), Umlaut und `€` als Bytes in `Char`
+  und als `WideChar`, `Char` und `WideChar` gemischt (Rest verworfen),
+  ungültiges UTF-8 und Zeichen ab U+10000 → `#$FFFD`, Dateiende → `#26`; `ReadKey` gemischt mit
+  `ReadLn` (stdin aus `.in`); `KeyPressed` bis zum Dateiende; `WideChar` als
+  Wertparameter und im Vergleich; fehlendes `KEYBOARD_IN` → Runtime error 1,
+  fehlende Datei → Runtime error 2.
+- `etappe8/readkey` und `etappe8/zahlen` bekommen eine `.keys`.
+- Typprüfung: Symbol-Golden-Test für `W := ReadKey` (Aufruf von `_ReadKeyW`).
+- `runner`: Tastatur aus einem Puffer (blockierend, `EAGAIN`, Dateiende,
+  `/.keyboard` nicht im Verzeichnis, `KEYBOARD_IN` aus `Env` hat Vorrang),
+  `Example`. `cmd/pascal`: Pipe als Tastatur und stdin; Raw-Mode von Hand
+  unter Windows Terminal, conhost und einem Unix-Terminal.
+
+**Doku:** docs/language.md (Crt: `ReadKey`, `KeyPressed`, `KEYBOARD_IN`,
+Tabelle der Codes samt Sondertasten unter Windows, `WideChar`;
+Laufzeitfehler 1/2), docs/abweichungen.md (Sondertasten nur unter Windows,
+Strg+C unter Windows), `runner`-Doku, README (`pascal run`), Kopfkommentar
+von `rtl/crt.pas`, PLAN.md, CHANGELOG.
+
+**Nicht enthalten:** Sondertasten mit Escape-Sequenzen unter `wasip1` und
+in `KEYBOARD_IN` (Pfeile, Funktionstasten, Alt+Taste), Strg+C/Strg+Break
+unter Windows über einen eigenen Handler (`CheckBreak`), Änderungen
+am Playground (eigenes Repository; braucht danach eine TPWA-Version mit
+dieser Etappe; `fd_read`/`EAGAIN` für die Tastatur-Datei, bei `EAGAIN` kurz an
+den Browser abgeben, damit Tastendrücke ankommen).

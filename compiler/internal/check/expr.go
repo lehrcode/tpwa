@@ -73,6 +73,51 @@ func (c *checker) wideLiteral(x TypeAndValue, e ast.Expr) TypeAndValue {
 	return c.record(e, TypeAndValue{Mode: Constant, Type: types.WideChar, Val: types.IntVal(int64(r))})
 }
 
+// readKeyCall liefert den Aufruf, wenn e ReadKey der eingebauten Unit Crt
+// aufruft (ReadKey, ReadKey(), Crt.ReadKey), sonst nil.
+func (c *checker) readKeyCall(e ast.Expr) *Call {
+	var key ast.Expr
+	switch e := e.(type) {
+	case *ast.Ident:
+		key = e
+	case *ast.CallExpr:
+		if len(e.Args) == 0 {
+			key = e
+		}
+	case *ast.SelectorExpr:
+		key = e.Sel
+	}
+	if key == nil {
+		return nil
+	}
+	call := c.info.Calls[key]
+	if call == nil || call.Kind != CallProc || call.Proc == nil || call.Method != nil {
+		return nil
+	}
+	st := c.units["crt"]
+	if st == nil || !st.info.RTL || st.info.Intf == nil || st.info.Intf.Syms["readkey"] != types.Symbol(call.Proc) {
+		return nil
+	}
+	return call
+}
+
+// readKeyWide ersetzt einen Aufruf von ReadKey der Unit Crt durch
+// _ReadKeyW, wenn sein Ergebnis zu einem WideChar wird (Zuweisung,
+// Wertparameter, Vergleich; Etappe 44): W := ReadKey liest so ein ganzes
+// UTF-8-Zeichen statt eines Bytes. Sonst bleibt x unverändert.
+func (c *checker) readKeyWide(x TypeAndValue, e ast.Expr) TypeAndValue {
+	call := c.readKeyCall(e)
+	if call == nil {
+		return x
+	}
+	w, ok := c.units["crt"].info.Intf.Syms["_readkeyw"].(*types.Proc)
+	if !ok || !w.IsFunc || !isWide(w.Sig.Result) {
+		return x
+	}
+	call.Proc = w
+	return c.record(e, TypeAndValue{Mode: Value, Type: w.Sig.Result})
+}
+
 // compatible meldet die Typverträglichkeit für Operatoren (TP: "compatible").
 func compatible(a, b types.Type) bool {
 	if a == b {
@@ -118,6 +163,7 @@ func pointersCompatible(a, b types.Type) bool {
 func (c *checker) assignable(dst types.Type, x TypeAndValue, e ast.Expr) {
 	if isWide(dst) {
 		x = c.wideLiteral(x, e)
+		x = c.readKeyWide(x, e)
 	}
 	if !c.isAssignable(dst, x) {
 		c.fail(e.Pos(), source.ErrTypeMismatch, "")
@@ -1099,8 +1145,19 @@ func (c *checker) binary(e *ast.BinaryExpr) TypeAndValue {
 		// WideChar; verglichen wird dann ordinal (docs/etappen.md, Etappe 14).
 		if isWide(x.Type) {
 			y = c.wideLiteral(y, e.Y)
+			y = c.readKeyWide(y, e.Y)
 		} else if isWide(y.Type) {
 			x = c.wideLiteral(x, e.X)
+			x = c.readKeyWide(x, e.X)
+		} else if c.readKeyCall(e.X) != nil {
+			// ReadKey = 'ä': das Literal wird WideChar, ReadKey dann auch
+			if y = c.wideLiteral(y, e.Y); isWide(y.Type) {
+				x = c.readKeyWide(x, e.X)
+			}
+		} else if c.readKeyCall(e.Y) != nil {
+			if x = c.wideLiteral(x, e.X); isWide(x.Type) {
+				y = c.readKeyWide(y, e.Y)
+			}
 		}
 		both = x.Mode == Constant && y.Mode == Constant
 		pcharPair := charPtrPair(x.Type, y.Type)

@@ -33,6 +33,8 @@ var win32Skip = map[string]string{
 	"etappe15/umgebung":      "Windows bringt eigene Umgebungsvariablen mit",
 	"etappe17/extern":        "Test-Importe des Hosts (nur wasip1)",
 	"etappe42/exec":          "Exec gibt es unter win32; Runtime error 1 nur unter wasip1",
+	"etappe44/ohnetastatur":  "ohne KEYBOARD_IN liest Windows die Konsole bzw. stdin; Runtime error 1 nur unter wasip1",
+	"etappe44/ohnetaste":     "ohne KEYBOARD_IN liest Windows die Konsole bzw. stdin; Runtime error 1 nur unter wasip1",
 	"etappe42/diskfree":      "Laufwerke gibt es unter win32; -1 nur unter wasip1",
 	"etappe35/extern_qword":  "Test-Importe des Hosts (nur wasip1)",
 	"etappe20/gojsimport":    "Test-Importe des Hosts (nur wasip1)",
@@ -84,7 +86,7 @@ func testProgramsWin32(t *testing.T, noOpt bool) {
 			if a, err := fs.ReadFile(fsys, base+".args"); err == nil {
 				args = strings.Fields(string(a))
 			}
-			got, err := run(t, res.Exe, in, args, readEnv(fsys, base+".env"))
+			got, err := run(t, res.Exe, in, args, readEnv(fsys, base+".env"), readKeys(fsys, base))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -167,7 +169,7 @@ func TestResourcesWASI(t *testing.T) {
 	}
 }
 
-type runExe func(t *testing.T, exe, stdin []byte, args, env []string) (string, error)
+type runExe func(t *testing.T, exe, stdin []byte, args, env []string, keys []byte) (string, error)
 
 // exeEnv ist die Umgebung einer Test-.exe: die geerbte ohne NO_COLOR (sonst
 // fehlen der Unit Crt die Farben, Etappe 43), dazu die festen Einträge und
@@ -237,10 +239,16 @@ func exeRunner(t *testing.T) runExe {
 	if exeHow == nil {
 		t.Skip("win32: " + exeWhy)
 	}
-	return func(t *testing.T, exe, stdin []byte, extra, env []string) (string, error) {
+	return func(t *testing.T, exe, stdin []byte, extra, env []string, keys []byte) (string, error) {
 		// die .exe liegt nicht im Arbeitsverzeichnis des Programms
 		dir := filepath.Join(t.TempDir(), "work")
 		if err := os.Mkdir(dir, 0o755); err != nil {
+			return "", err
+		}
+		// Tastendrücke (name.keys) relativ zum Arbeitsverzeichnis, damit der
+		// Pfad unter Windows, WSL und Wine derselbe ist (Etappe 44)
+		env, err := withKeys(keys, dir, ".keyboard", env)
+		if err != nil {
 			return "", err
 		}
 		path := filepath.Join(filepath.Dir(dir), "prog.exe")
@@ -258,7 +266,7 @@ func exeRunner(t *testing.T) runExe {
 		var out bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &out, &out
 		cmd.Stdin = bytes.NewReader(stdin)
-		err := cmd.Run()
+		err = cmd.Run()
 		code := 0
 		var ee *exec.ExitError
 		switch {

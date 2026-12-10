@@ -11,6 +11,7 @@ import (
 
 	"github.com/tetratelabs/wazero"
 	"github.com/tetratelabs/wazero/api"
+	"github.com/tetratelabs/wazero/experimental/sysfs"
 	"github.com/tetratelabs/wazero/imports/wasi_snapshot_preview1"
 	"github.com/tetratelabs/wazero/sys"
 )
@@ -21,7 +22,8 @@ type Options struct {
 	// (ParamStr(0)), die übrigen Einträge sind ParamStr(1) bis ParamStr(ParamCount).
 	// Ist Args leer, heißt das Programm "program".
 	Args []string
-	// Stdin liefert die Eingabe, zeilenweise; das Terminal bleibt im Zeilenmodus.
+	// Stdin liefert die Eingabe für Read/ReadLn. Tasten für ReadKey und
+	// KeyPressed kommen über Keyboard.
 	// nil bedeutet leere Eingabe.
 	Stdin io.Reader
 	// Stdout und Stderr nehmen die Ausgaben auf; nil verwirft sie.
@@ -45,6 +47,12 @@ type Options struct {
 	// wasi_snapshot_preview1 ist reserviert. Fehlt ein Import des
 	// Programms, liefert Run vor dem Start einen Fehler.
 	Imports map[string]map[string]any
+	// Keyboard liefert die Tastendrücke für ReadKey und KeyPressed der Unit
+	// Crt (Etappe 44). Der Runner legt sie als Datei KeyboardPath in die
+	// Wurzel "/" (auch ohne Dirs) und setzt KEYBOARD_IN=/.keyboard, wenn Env
+	// KEYBOARD_IN nicht schon enthält. nil: keine Tastatur; ReadKey bricht
+	// dann ohne KEYBOARD_IN mit Runtime error 1 ab.
+	Keyboard Keyboard
 
 	// walltime ersetzt die Uhr (nur für Tests im Paket).
 	walltime sys.Walltime
@@ -139,6 +147,21 @@ func Run(ctx context.Context, wasm []byte, opts Options) (exitCode int, err erro
 	return errorExit(ctx, mod, wasm, rte)
 }
 
+// isRoot meldet, ob guest die Wurzel "/" bezeichnet.
+func isRoot(guest string) bool {
+	return guest == "/" || guest == "" || guest == "."
+}
+
+// rootDir liefert das Hostverzeichnis der Wurzel aus dirs ("" ohne).
+func rootDir(dirs map[string]string) string {
+	for guest, host := range dirs {
+		if isRoot(guest) {
+			return host
+		}
+	}
+	return ""
+}
+
 // newModuleConfig baut die wazero-Modulkonfiguration aus opts (gemeinsam für
 // Run und Load).
 func newModuleConfig(opts Options) wazero.ModuleConfig {
@@ -147,7 +170,14 @@ func newModuleConfig(opts Options) wazero.ModuleConfig {
 		args = []string{"program"}
 	}
 	fsCfg := wazero.NewFSConfig()
+	if opts.Keyboard != nil {
+		// Die Wurzel zuerst: die Laufzeit erreicht Dateien über fd 3.
+		fsCfg = fsCfg.(sysfs.FSConfig).WithSysFSMount(rootWithKeyboard(rootDir(opts.Dirs), opts.Keyboard), "/")
+	}
 	for guest, host := range opts.Dirs {
+		if opts.Keyboard != nil && isRoot(guest) {
+			continue
+		}
 		fsCfg = fsCfg.WithDirMount(host, guest)
 	}
 	cfg := wazero.NewModuleConfig().
@@ -161,8 +191,12 @@ func newModuleConfig(opts Options) wazero.ModuleConfig {
 	} else {
 		cfg = cfg.WithSysWalltime()
 	}
+	keyboardEnv := opts.Keyboard != nil
 	for _, kv := range opts.Env {
 		k, v, _ := strings.Cut(kv, "=")
+		if k == "KEYBOARD_IN" {
+			keyboardEnv = false
+		}
 		if k == "" {
 			// Leerer Name, z. B. die versteckten cmd.exe-Variablen "=C:"
 			// (devblogs.microsoft.com/oldnewthing/20100506-00/?p=14133/):
@@ -171,6 +205,9 @@ func newModuleConfig(opts Options) wazero.ModuleConfig {
 			continue
 		}
 		cfg = cfg.WithEnv(k, v)
+	}
+	if keyboardEnv {
+		cfg = cfg.WithEnv("KEYBOARD_IN", KeyboardPath)
 	}
 	if opts.Stdin != nil {
 		cfg = cfg.WithStdin(opts.Stdin)

@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
+	"strings"
 	"testing/fstest"
 
 	"github.com/lehrcode/tpwa/compiler"
@@ -191,3 +193,40 @@ func ExampleEncodeF64() {
 	// 1000000000000
 	// 1.5
 }
+
+// Liefert ReadKey die Tasten aus einem festen Text: jede Taste ein Byte bzw.
+// ein UTF-8-Zeichen, am Ende #26.
+func ExampleKeyboard() {
+	src := fstest.MapFS{"taste.pas": {Data: []byte(`program Taste;
+uses Crt;
+var
+  W: WideChar;
+begin
+  Write('Weiter? ');
+  if UpCase(ReadKey) = 'J' then
+    WriteLn('ja');
+  W := ReadKey;
+  WriteLn(Ord(W), ' ', Ord(ReadKey))
+end.
+`)}}
+	res, err := compiler.Compile(context.Background(), "taste.pas", compiler.Options{FS: src})
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	_, err = runner.Run(context.Background(), res.Wasm, runner.Options{
+		Stdout:   os.Stdout,
+		Keyboard: fixedKeys{strings.NewReader("jü")},
+	})
+	if err != nil {
+		fmt.Println(err)
+	}
+	// Output:
+	// Weiter? ja
+	// 252 26
+}
+
+// fixedKeys ist eine Tastatur, auf der alle Tasten schon gedrückt sind.
+type fixedKeys struct{ io.Reader }
+
+func (fixedKeys) Ready() bool { return true }

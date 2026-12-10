@@ -20,6 +20,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/lehrcode/tpwa/compiler"
@@ -28,13 +29,17 @@ import (
 
 func main() {
 	// Strg+C: Farben zurücksetzen (ESC[0m), damit keine Farbe im Terminal
-	// hängen bleibt, und beenden. Das Terminal bleibt im Zeilenmodus; ein
-	// Programm, das gerade auf eine Eingabezeile wartet, wird so sofort beendet.
+	// hängen bleibt, und beenden. Ein Programm, das gerade auf eine
+	// Eingabezeile wartet, wird so sofort beendet; der Raw-Mode der Tastatur
+	// lässt Strg+C ein Signal (hostio.go) und endet hier.
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, os.Interrupt)
 	isServe := len(os.Args) > 1 && os.Args[1] == "serve"
 	go func() {
 		<-sig
+		if h := activeIO.Load(); h != nil && h.term != nil {
+			h.term.Restore()
+		}
 		if !isServe { // serve schreibt nur JSON-Zeilen nach stdout
 			fmt.Fprint(os.Stdout, resetColors)
 		}
@@ -42,6 +47,10 @@ func main() {
 	}()
 	os.Exit(run(context.Background(), os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 }
+
+// activeIO ist die Ein- und Ausgabe des laufenden Programms, damit der
+// Signal-Handler den Raw-Mode beenden kann.
+var activeIO atomic.Pointer[hostIO]
 
 // resetColors setzt die ANSI-Attribute zurück und beginnt eine neue Zeile.
 const resetColors = "\x1b[0m\n"
@@ -178,15 +187,23 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		fmt.Fprintf(stderr, "pascal: %s ist eine Bibliothek; mit pascal build übersetzen\n", mainFile)
 		return 1
 	}
+	hio := newHostIO(stdin)
+	activeIO.Store(hio)
+	defer func() {
+		hio.restore()
+		activeIO.Store(nil)
+	}()
 	progArgs := append([]string{strings.TrimSuffix(filepath.Base(mainFile), filepath.Ext(mainFile))}, fl.Args()[1:]...)
 	code, err := runner.Run(ctx, res.Wasm, runner.Options{
-		Args:   progArgs,
-		Stdin:  stdin,
-		Stdout: stdout,
-		Stderr: stderr,
-		Dirs:   map[string]string{"/": "."},
-		Env:    programEnv(os.Environ(), time.Now()),
+		Args:     progArgs,
+		Stdin:    hio.stdin(),
+		Stdout:   stdout,
+		Stderr:   stderr,
+		Dirs:     map[string]string{"/": "."},
+		Env:      programEnv(os.Environ(), time.Now()),
+		Keyboard: hio,
 	})
+	hio.restore()
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		if code == 0 {

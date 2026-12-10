@@ -3,8 +3,10 @@
   Bildschirmsteuerung ueber ANSI-Sequenzen, ohne Schatten-Bildschirm und
   ohne Cursor-Verfolgung: Die Ausgabe geht als Text an das Terminal, Umbruch
   und Rollen uebernimmt das Terminal (PLAN.md). GotoXY setzt den Cursor per
-  ANSI; nicht enthalten sind WhereX, WhereY, Window und KeyPressed. Delay wartet
-  ueber poll_oneoff, ReadKey liest eine Zeile. TextMode setzt nur die Groesse
+  ANSI; nicht enthalten sind WhereX, WhereY und Window. Delay wartet
+  ueber poll_oneoff. ReadKey und KeyPressed lesen einzelne Tasten aus der
+  Datei in KEYBOARD_IN, unter Windows ohne KEYBOARD_IN aus der Konsole bzw.
+  aus stdin (Etappe 44). TextMode setzt nur die Groesse
   des Terminals (ESC[8;Zeilen;Spaltent); in BW40, BW80 und Mono sowie mit
   der Umgebungsvariablen NO_COLOR gibt es keine Farbsequenzen (Etappe 43). }
 unit Crt;
@@ -64,6 +66,10 @@ procedure Sound(Hz: Word);
 procedure NoSound;
 procedure Delay(MS: Word);
 function ReadKey: Char;
+function KeyPressed: Boolean;
+{ ReadKey, wenn das Ergebnis ein WideChar wird (der Compiler setzt es ein):
+  ein ganzes UTF-8-Zeichen statt eines Bytes (Etappe 44) }
+function _ReadKeyW: WideChar;
 
 implementation
 
@@ -200,20 +206,560 @@ begin
   _Sleep(MS)
 end;
 
-{ Zeilenmodus: wartet, bis eine Zeile mit Enter abgeschlossen ist, liefert
-  deren erstes Zeichen und verwirft den Rest samt Enter, damit ein folgendes
-  ReadLn eine neue Zeile liest. Eine leere Zeile ergibt #13, das Dateiende
-  #26. Sondertasten gibt es nicht. }
+{ ---------------------------------------------------- Tastatur (Etappe 44)
+
+  Eine Taste ist ein Zeichen (Codepoint) oder #0 mit einem Scancode wie in
+  TP. Woher die Tasten kommen:
+    KbdFile     Datei aus KEYBOARD_IN: Bytes wie von einem Terminal im
+                Raw-Mode, eine Taste je Byte bzw. UTF-8-Zeichen
+    KbdConsole  (Windows ohne KEYBOARD_IN) Tastenereignisse der Konsole
+    KbdInput    (Windows ohne KEYBOARD_IN und ohne Konsole) die Bytes von
+                stdin ueber Input, derselbe Strom wie ReadLn
+  ReadKey gibt die UTF-8-Bytes einer Taste nacheinander aus (OutBuf),
+  _ReadKeyW den Codepoint. KeyPressed merkt sich eine gelesene Taste in
+  NextCP/NextScan, ohne sie zu verbrauchen. }
+
+{$IFDEF MSWINDOWS}
+type
+  { INPUT_RECORD mit KEY_EVENT_RECORD (20 Byte) }
+  TInputRecord = record
+    EventType: Word;
+    Pad: Word;
+    KeyDown: LongInt;
+    RepeatCount: Word;
+    VirtualKey: Word;
+    ScanCode: Word;
+    UnicodeChar: Word;
+    ControlState: LongWord
+  end;
+
+function GetStdHandle(Kind: LongInt): Integer; external 'kernel32.dll' name 'GetStdHandle';
+function GetConsoleMode(Handle: Integer; Mode: Cardinal): LongInt; external 'kernel32.dll' name 'GetConsoleMode';
+function ReadFile(Handle: Integer; Buf: Cardinal; Len: LongWord; Done, Overlapped: Cardinal): LongInt; external 'kernel32.dll' name 'ReadFile';
+function GetFileType(Handle: Integer): LongInt; external 'kernel32.dll' name 'GetFileType';
+function PeekNamedPipe(Handle: Integer; Buf: Cardinal; Size: LongWord; Done, Avail, Left: Cardinal): LongInt;
+  external 'kernel32.dll' name 'PeekNamedPipe';
+function PeekConsoleInputW(Handle: Integer; Buf: Cardinal; Len: LongWord; Done: Cardinal): LongInt;
+  external 'kernel32.dll' name 'PeekConsoleInputW';
+function ReadConsoleInputW(Handle: Integer; Buf: Cardinal; Len: LongWord; Done: Cardinal): LongInt;
+  external 'kernel32.dll' name 'ReadConsoleInputW';
+{$ELSE}
+type
+  TIoVec = record
+    Buf, Len: Cardinal
+  end;
+
+function KbdFdRead(Fd: LongInt; Iovs, IovsLen, NRead: Cardinal): LongInt; external 'wasi_snapshot_preview1' name 'fd_read';
+function KbdSetFlags(Fd: LongInt; Flags: LongInt): LongInt; external 'wasi_snapshot_preview1' name 'fd_fdstat_set_flags';
+{$ENDIF}
+
+const
+  KbdNone = 0;
+  KbdFile = 1;
+  KbdConsole = 2;
+  KbdInput = 3;
+  NoData = -1;     { noch keine Taste (nur ohne Warten) }
+  EndOfData = -2;  { Ende der Tastendruecke }
+
+var
+  KbdKind: Byte;
+  KbdF: file;
+  KbdHandle: Integer;
+  KbdBlocking: Boolean;  { Datei steht auf blockierend }
+  KbdPollable: Boolean;  { Datei laesst sich auf nicht blockierend schalten }
+  KbdBack: Integer;      { zurueckgelegtes Byte, -1 = keins }
+  HasNext: Boolean;      { von KeyPressed gelesene Taste }
+  NextCP: Word;
+  NextScan: Byte;
+  RepCount: Integer;     { Wiederholungen der letzten Konsolentaste }
+  RepCP: Word;
+  RepScan: Byte;
+  OutBuf: array[1..4] of Char;  { noch auszugebende Bytes einer Taste }
+  OutPos, OutLen: Integer;
+  OutScan: Boolean;      { OutBuf haelt den Scancode nach #0 }
+
+{ Oeffnet beim ersten Bedarf die Quelle der Tasten. Ohne KEYBOARD_IN gibt es
+  unter wasip1 keine Tastatur: Runtime error 1 wie Exec; eine Datei, die
+  sich nicht oeffnen laesst, ergibt den Fehler des Oeffnens (2, 3, 5). }
+procedure OpenKbd;
+var
+  Path: string;
+  E: Integer;
+  Old: Byte;
+{$IFDEF MSWINDOWS}
+  M: LongWord;
+{$ENDIF}
+begin
+  if KbdKind <> KbdNone then
+    Exit;
+  Path := _GetEnv('KEYBOARD_IN');
+  if Path <> '' then
+  begin
+    Assign(KbdF, Path);
+    Old := FileMode;
+    FileMode := 0;
+    {$I-}
+    Reset(KbdF, 1);
+    {$I+}
+    FileMode := Old;
+    E := IOResult;
+    if E <> 0 then
+      RunError(E);
+    KbdHandle := _TFileRec(KbdF).Handle;
+    KbdKind := KbdFile;
+    Exit
+  end;
+{$IFDEF MSWINDOWS}
+  KbdHandle := GetStdHandle(-10);
+  if GetConsoleMode(KbdHandle, Cardinal(@M)) <> 0 then
+    KbdKind := KbdConsole
+  else
+    KbdKind := KbdInput
+{$ELSE}
+  RunError(1)
+{$ENDIF}
+end;
+
+{ Ein Byte der Tasten: 0..255, NoData (Block = False, nichts da) oder
+  EndOfData. }
+function KbdByte(Block: Boolean): Integer;
+var
+  B: Byte;
+{$IFDEF MSWINDOWS}
+  Done, Avail: LongWord;
+  C: Char;
+{$ELSE}
+  IoV: TIoVec;
+  N: Cardinal;
+  E: LongInt;
+  Flags: LongInt;
+{$ENDIF}
+begin
+  if KbdBack >= 0 then
+  begin
+    KbdByte := KbdBack;
+    KbdBack := -1;
+    Exit
+  end;
+{$IFDEF MSWINDOWS}
+  if KbdKind = KbdInput then
+  begin
+    { derselbe Strom wie ReadLn; ein GUI-Programm hat kein stdin }
+    if (KbdHandle = 0) or (KbdHandle = -1) then
+    begin
+      KbdByte := EndOfData;
+      Exit
+    end;
+    if not Block and (_TTextRec(Input).BufPos >= _TTextRec(Input).BufEnd) and
+      (GetFileType(KbdHandle) = 3) and
+      (PeekNamedPipe(KbdHandle, 0, 0, 0, Cardinal(@Avail), 0) <> 0) and (Avail = 0) then
+    begin
+      KbdByte := NoData;
+      Exit
+    end;
+    if Eof(Input) then
+      KbdByte := EndOfData
+    else
+    begin
+      Read(Input, C);
+      KbdByte := Ord(C)
+    end;
+    Exit
+  end;
+  { Datei aus KEYBOARD_IN: eine Pipe ohne Daten ist noch nicht bereit,
+    eine geschlossene Pipe oder eine Datei immer }
+  if not Block and (GetFileType(KbdHandle) = 3) and
+    (PeekNamedPipe(KbdHandle, 0, 0, 0, Cardinal(@Avail), 0) <> 0) and (Avail = 0) then
+  begin
+    KbdByte := NoData;
+    Exit
+  end;
+  if (ReadFile(KbdHandle, Cardinal(@B), 1, Cardinal(@Done), 0) = 0) or (Done = 0) then
+    KbdByte := EndOfData
+  else
+    KbdByte := B
+{$ELSE}
+  { Nicht blockierend ueber fd_fdstat_set_flags (poll_oneoff prueft in
+    wazero nur stdin); laesst sich die Datei nicht umschalten, gilt sie
+    als immer bereit. }
+  if not KbdPollable then
+    Block := True;
+  if KbdBlocking <> Block then
+  begin
+    if Block then
+      Flags := 0
+    else
+      Flags := 4;  { FDFLAGS_NONBLOCK }
+    if KbdSetFlags(KbdHandle, Flags) = 0 then
+      KbdBlocking := Block
+    else if not Block then
+    begin
+      KbdPollable := False;
+      Block := True
+    end
+  end;
+  IoV.Buf := Cardinal(@B);
+  IoV.Len := 1;
+  E := KbdFdRead(KbdHandle, Cardinal(@IoV), 1, Cardinal(@N));
+  if E = 6 then        { EAGAIN }
+    KbdByte := NoData
+  else if (E <> 0) or (N = 0) then
+    KbdByte := EndOfData
+  else
+    KbdByte := B
+{$ENDIF}
+end;
+
+{ Eine Taste aus den Bytes: $7F (Ruecktaste) wird #8, $00 wird #0 mit
+  Scancode 3 wie in TP; ein UTF-8-Zeichen wird ganz gelesen. Ungueltige
+  Bytes und Zeichen ab U+10000 ergeben U+FFFD, das Ende #26. }
+function ByteKey(Block: Boolean; var CP: Word; var Scan: Byte): Boolean;
+var
+  B, C, N, I: Integer;
+  V: LongInt;
+  Ok: Boolean;
+begin
+  B := KbdByte(Block);
+  ByteKey := B <> NoData;
+  Scan := 0;
+  if B = NoData then
+    Exit;
+  if B = EndOfData then
+    CP := 26
+  else if B = $7F then
+    CP := 8
+  else if B = 0 then
+  begin
+    CP := 0;
+    Scan := 3
+  end
+  else if B < $80 then
+    CP := B
+  else
+  begin
+    V := 0;
+    if (B >= $C2) and (B <= $DF) then
+    begin
+      N := 1;
+      V := B and $1F
+    end
+    else if (B >= $E0) and (B <= $EF) then
+    begin
+      N := 2;
+      V := B and $0F
+    end
+    else if (B >= $F0) and (B <= $F4) then
+    begin
+      N := 3;
+      V := B and $07
+    end
+    else
+      N := 0;
+    Ok := N > 0;
+    I := 0;
+    while Ok and (I < N) do
+    begin
+      C := KbdByte(True);
+      if (C >= 0) and (C and $C0 = $80) then
+      begin
+        V := (V shl 6) or (C and $3F);
+        Inc(I)
+      end
+      else
+      begin
+        if C >= 0 then
+          KbdBack := C;  { gehoert schon zur naechsten Taste }
+        Ok := False
+      end
+    end;
+    if not Ok or (V > $FFFF) or ((N = 2) and (V < $800)) or
+      ((V >= $D800) and (V <= $DFFF)) then
+      CP := $FFFD
+    else
+      CP := V
+  end
+end;
+
+{$IFDEF MSWINDOWS}
+{ Scancode einer Sondertaste wie TP (BIOS, INT 16h Funktion 10h fuer F11,
+  F12 und die erweiterten Codes mit Strg und Alt), 0 = keine. }
+function SpecialScan(S: Integer; Shift, Ctrl, Alt: Boolean): Byte;
+const
+  CtrlNav: array[71..83] of Byte = (119, 141, 132, 0, 115, 0, 116, 0, 117, 145, 118, 146, 147);
+  AltNav: array[71..83] of Byte = (151, 152, 153, 0, 155, 0, 157, 0, 159, 160, 161, 162, 163);
+begin
+  SpecialScan := 0;
+  case S of
+    59..68:  { F1..F10 }
+      if Alt then
+        SpecialScan := S + 45
+      else if Ctrl then
+        SpecialScan := S + 35
+      else if Shift then
+        SpecialScan := S + 25
+      else
+        SpecialScan := S;
+    87, 88:  { F11, F12 }
+      if Alt then
+        SpecialScan := S + 52
+      else if Ctrl then
+        SpecialScan := S + 50
+      else if Shift then
+        SpecialScan := S + 48
+      else
+        SpecialScan := S + 46;
+    71..73, 75, 77, 79..83:  { Pos1, Pfeile, Bild, Ende, Einfg, Entf }
+      if Ctrl then
+        SpecialScan := CtrlNav[S]
+      else if Alt then
+        SpecialScan := AltNav[S]
+      else
+        SpecialScan := S;
+    16..25, 30..38, 44..50:  { Alt+Buchstabe }
+      if Alt then
+        SpecialScan := S;
+    2..13:  { Alt+1 .. Alt+= }
+      if Alt then
+        SpecialScan := S + 118
+  end
+end;
+
+{ Uebersetzt ein Konsolenereignis in eine Taste; False fuer alles, was
+  keine Taste ist (Loslassen, Umschalttasten allein, Maus, Fokus ...). }
+function ConsoleKey(const R: TInputRecord; var CP: Word; var Scan: Byte): Boolean;
+var
+  Shift, Ctrl, Alt: Boolean;
+  U: Word;
+begin
+  ConsoleKey := False;
+  CP := 0;
+  Scan := 0;
+  if R.EventType <> 1 then  { KEY_EVENT }
+    Exit;
+  U := R.UnicodeChar;
+  if R.KeyDown = 0 then
+  begin
+    { Alt+Ziffernblock: das Zeichen kommt beim Loslassen von Alt }
+    if (R.VirtualKey = $12) and (U <> 0) then
+    begin
+      CP := U;
+      if (U >= $D800) and (U <= $DFFF) then
+        CP := $FFFD;
+      ConsoleKey := True
+    end;
+    Exit
+  end;
+  case R.VirtualKey of
+    $10, $11, $12, $14, $5B, $5C, $5D, $90, $91:
+      Exit  { Shift, Strg, Alt, Feststell-, Windows-, Menue-, Num-, Rollen-Taste }
+  end;
+  Shift := R.ControlState and $10 <> 0;
+  Ctrl := R.ControlState and $0C <> 0;
+  Alt := R.ControlState and $03 <> 0;
+  if R.VirtualKey = 9 then  { Tab }
+  begin
+    if Ctrl and not Alt then
+      Scan := 148
+    else if Shift and not Alt then
+      Scan := 15
+    else if not Alt then
+      CP := 9;
+    ConsoleKey := (Scan <> 0) or (CP <> 0);
+    Exit
+  end;
+  if (U <> 0) and not (Alt and not Ctrl) then
+  begin
+    CP := U;
+    if (U >= $D800) and (U <= $DFFF) then
+      CP := $FFFD;
+    ConsoleKey := True;
+    Exit
+  end;
+  if Ctrl and not Alt and (R.VirtualKey = $32) then  { Strg+2 = Strg+@ }
+    Scan := 3
+  else
+    Scan := SpecialScan(R.ScanCode, Shift, Ctrl, Alt);
+  ConsoleKey := Scan <> 0
+end;
+
+{ Eine Taste aus der Konsole; ohne Warten bleiben Ereignisse, die eine Taste
+  sind, im Puffer der Konsole (PeekConsoleInputW), alle anderen werden
+  verworfen, damit sie sich nicht stauen. }
+function ConKey(Block: Boolean; var CP: Word; var Scan: Byte): Boolean;
+var
+  R: TInputRecord;
+  N: LongWord;
+begin
+  ConKey := False;
+  repeat
+    if not Block then
+    begin
+      if (PeekConsoleInputW(KbdHandle, Cardinal(@R), 1, Cardinal(@N)) = 0) or (N = 0) then
+        Exit;
+      if ConsoleKey(R, CP, Scan) then
+      begin
+        ConKey := True;
+        Exit
+      end
+    end;
+    if (ReadConsoleInputW(KbdHandle, Cardinal(@R), 1, Cardinal(@N)) = 0) or (N = 0) then
+    begin
+      CP := 26;
+      Scan := 0;
+      ConKey := True;
+      Exit
+    end;
+    if Block and ConsoleKey(R, CP, Scan) then
+    begin
+      if (R.KeyDown <> 0) and (R.RepeatCount > 1) then
+      begin
+        RepCount := R.RepeatCount - 1;
+        RepCP := CP;
+        RepScan := Scan
+      end;
+      ConKey := True;
+      Exit
+    end
+  until False
+end;
+{$ENDIF}
+
+{ Naechste Taste; ohne Warten (Block = False) False, wenn keine da ist. }
+function FetchKey(Block: Boolean; var CP: Word; var Scan: Byte): Boolean;
+begin
+  if RepCount > 0 then
+  begin
+    CP := RepCP;
+    Scan := RepScan;
+    if Block then
+      Dec(RepCount);
+    FetchKey := True;
+    Exit
+  end;
+{$IFDEF MSWINDOWS}
+  if KbdKind = KbdConsole then
+  begin
+    FetchKey := ConKey(Block, CP, Scan);
+    Exit
+  end;
+{$ENDIF}
+  FetchKey := ByteKey(Block, CP, Scan)
+end;
+
+{ Naechste Taste, wartet; zuerst die von KeyPressed gemerkte. }
+procedure TakeKey(var CP: Word; var Scan: Byte);
+begin
+  if HasNext then
+  begin
+    CP := NextCP;
+    Scan := NextScan;
+    HasNext := False
+  end
+  else if not FetchKey(True, CP, Scan) then
+    CP := 26
+end;
+
+{ Liefert die naechste Taste als Byte: ein Zeichen mit mehreren UTF-8-Bytes
+  Byte fuer Byte, eine Sondertaste als #0 und beim naechsten Aufruf ihren
+  Scancode (wie TP). Die Ausgabe wird vorher geschrieben. }
 function ReadKey: Char;
 var
-  C: Char;
+  CP: Word;
+  Scan: Byte;
 begin
-  Read(C);
-  if C = #10 then
-    C := #13
-  else if C <> #26 then
-    ReadLn;
-  ReadKey := C
+  Flush(Output);
+  OpenKbd;
+  if OutPos <= OutLen then
+  begin
+    ReadKey := OutBuf[OutPos];
+    Inc(OutPos);
+    Exit
+  end;
+  TakeKey(CP, Scan);
+  OutScan := False;
+  OutPos := 2;
+  if Scan <> 0 then
+  begin
+    OutBuf[1] := #0;
+    OutBuf[2] := Chr(Scan);
+    OutLen := 2;
+    OutScan := True
+  end
+  else if CP < $80 then
+  begin
+    OutBuf[1] := Chr(CP);
+    OutLen := 1
+  end
+  else if CP < $800 then
+  begin
+    OutBuf[1] := Chr($C0 or (CP shr 6));
+    OutBuf[2] := Chr($80 or (CP and $3F));
+    OutLen := 2
+  end
+  else
+  begin
+    OutBuf[1] := Chr($E0 or (CP shr 12));
+    OutBuf[2] := Chr($80 or ((CP shr 6) and $3F));
+    OutBuf[3] := Chr($80 or (CP and $3F));
+    OutLen := 3
+  end;
+  ReadKey := OutBuf[1]
+end;
+
+{ Die naechste Taste als ganzes Zeichen. TP-ANNAHME: Stehen von einem
+  Zeichen noch Bytes aus (ReadKey mit Char davor), werden sie verworfen;
+  nur der Scancode nach #0 kommt noch. }
+function _ReadKeyW: WideChar;
+var
+  CP: Word;
+  Scan: Byte;
+begin
+  Flush(Output);
+  OpenKbd;
+  if OutPos <= OutLen then
+  begin
+    if OutScan then
+    begin
+      _ReadKeyW := WideChar(Ord(OutBuf[OutPos]));
+      OutPos := OutLen + 1;
+      Exit
+    end;
+    OutPos := OutLen + 1
+  end;
+  TakeKey(CP, Scan);
+  if Scan <> 0 then
+  begin
+    OutBuf[1] := Chr(Scan);
+    OutPos := 1;
+    OutLen := 1;
+    OutScan := True;
+    _ReadKeyW := #0
+  end
+  else
+    _ReadKeyW := WideChar(CP)
+end;
+
+{ True, wenn eine Taste bereitsteht (am Ende der Tastendruecke immer);
+  verbraucht sie nicht. Die Ausgabe wird vorher geschrieben. }
+function KeyPressed: Boolean;
+begin
+  Flush(Output);
+  OpenKbd;
+  if (OutPos <= OutLen) or HasNext then
+  begin
+    KeyPressed := True;
+    Exit
+  end;
+{$IFDEF MSWINDOWS}
+  if KbdKind = KbdConsole then
+  begin
+    { die Taste bleibt im Puffer der Konsole }
+    KeyPressed := FetchKey(False, NextCP, NextScan);
+    Exit
+  end;
+{$ENDIF}
+  HasNext := FetchKey(False, NextCP, NextScan);
+  KeyPressed := HasNext
 end;
 
 procedure Sound(Hz: Word);
@@ -231,6 +777,15 @@ begin
   DirectVideo := True;
   CheckSnow := False;
   LastMode := CO80;
+  KbdKind := KbdNone;
+  KbdBlocking := True;
+  KbdPollable := True;
+  KbdBack := -1;
+  HasNext := False;
+  RepCount := 0;
+  OutPos := 1;
+  OutLen := 0;
+  OutScan := False;
   NoColorEnv := _GetEnv('NO_COLOR') <> '';
   ColorOn := not NoColorEnv
 end.
