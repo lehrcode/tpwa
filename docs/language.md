@@ -1278,7 +1278,7 @@ DOS voraus. Ihre Verwendung ergibt Error 902 (Not supported by TPWA):
 Steuert den Bildschirm über ANSI-Sequenzen. Es gibt keinen Bildschirmspeicher,
 und das Programm kennt die Cursorposition nicht: Die Ausgabe läuft als Text
 durch, Umbruch und Rollen übernimmt das Terminal. Setzen lässt sich der
-Cursor mit `GotoXY`.
+Cursor mit `GotoXY`, die Größe des Terminals mit `TextMode`.
 
 ### Konstanten
 
@@ -1297,17 +1297,42 @@ Farben für `TextColor` und `TextBackground`:
 
 `Blink` (128) lässt die Schrift blinken: `TextColor(Red + Blink)`.
 
+Textmodi für `TextMode` und `LastMode`:
+
+| Name | Wert | Spalten × Zeilen | Farbe |
+| --- | --- | --- | --- |
+| `BW40` | 0 | 40 × 25 | nein |
+| `CO40`, `C40` | 1 | 40 × 25 | ja |
+| `BW80` | 2 | 80 × 25 | nein |
+| `CO80`, `C80` | 3 | 80 × 25 | ja |
+| `Mono` | 7 | 80 × 25 | nein |
+| `Font8x8` | 256 | dazu addiert: 50 statt 25 Zeilen | wie ohne |
+
+### Farben abschalten
+
+In den Modi ohne Farbe (`BW40`, `BW80`, `Mono`) schreiben `TextColor`,
+`TextBackground`, `HighVideo`, `LowVideo` und `NormVideo` keine
+Escape-Sequenzen für Farben (`ESC[…m`), auch keine für Helligkeit und
+Blinken; `TextAttr` ändert sich trotzdem wie gewohnt. Die Sequenzen für den
+Cursor, das Löschen und die Größe bleiben. Dasselbe gilt immer, wenn die
+Umgebungsvariable `NO_COLOR` gesetzt und nicht leer ist (siehe
+[no-color.org](https://no-color.org)); dann bleibt es auch nach
+`TextMode(CO80)` ohne Farben. `NO_COLOR` wird einmal beim Programmstart
+gelesen, der Name wie bei `GetEnv` der Unit Dos.
+
 ### Variablen
 
 | Name | Typ | Bedeutung |
 | --- | --- | --- |
 | `TextAttr` | `Byte` | Aktuelle Farben: Bits 0..3 Schrift, 4..6 Hintergrund, 7 Blinken. Startwert `LightGray` auf `Black`. Eine Zuweisung wirkt erst mit dem nächsten Aufruf von `TextColor`, `TextBackground`, `HighVideo` oder `LowVideo`. |
+| `LastMode` | `Word` | Der zuletzt mit `TextMode` gesetzte Modus, wie in TP. Startwert immer `CO80`, unabhängig von der Größe des Terminals. Den Modus vor einem Wechsel merkt sich das Programm selbst: `OrigMode := LastMode; TextMode(CO40); … TextMode(OrigMode)`. |
 | `CheckBreak`, `CheckEOF`, `DirectVideo`, `CheckSnow` | `Boolean` | vorhanden, aber ohne Wirkung |
 
 ### Prozeduren und Funktionen
 
 | Signatur | Beschreibung |
 | --- | --- |
+| `TextMode(Mode: Integer)` | Setzt die Größe des Terminals nach der Tabelle oben mit `ESC[8;Zeilen;Spaltent` (xterm), speichert `Mode` in `LastMode`, setzt die Attribute zurück (`TextAttr` = `LightGray` auf `Black`) und löscht den Bildschirm wie `ClrScr`. Der Modus bestimmt auch, ob es Farben gibt (siehe „Farben abschalten“). **Abweichung:** Ob das Terminal die Größe wirklich ändert, hängt vom Terminal ab, und das Programm erfährt es nicht; viele Terminals übergehen die Sequenz oder erlauben sie nur nach Einstellung. Andere Werte als die Konstanten oben gelten wie `CO80`; `Font8x8` ergibt auch mit 40 Spalten und `Mono` 50 Zeilen. |
 | `ClrScr` | Löscht den Bildschirm und setzt den Cursor nach links oben. |
 | `ClrEol` | Löscht von der Cursorposition bis zum Zeilenende. |
 | `GotoXY(X, Y: Byte)` | Setzt den Cursor auf Spalte `X`, Zeile `Y`; 1,1 ist links oben im sichtbaren Bereich des Terminals. Ist `X` oder `Y` kleiner als 1, bleibt der Cursor stehen. **Abweichung:** Ohne `Window` gilt immer der ganze Bildschirm, und eine Obergrenze (TP: 80×25) wird nicht geprüft, weil das Terminal größer sein kann. |
@@ -1317,13 +1342,13 @@ Farben für `TextColor` und `TextBackground`:
 | `TextBackground(Farbe: Byte)` | Setzt die Hintergrundfarbe (0..7). |
 | `HighVideo` | Helle Schrift: setzt Bit 3 der Schriftfarbe. |
 | `LowVideo` | Dunkle Schrift: löscht Bit 3 der Schriftfarbe. |
-| `NormVideo` | Zurück zu den Standardfarben des Terminals. |
+| `NormVideo` | Zurück zu den Standardfarben des Terminals (`TextAttr` = `LightGray` auf `Black`). |
 | `Delay(MS: Word)` | Wartet `MS` Millisekunden; die Ausgabe wird vorher geschrieben. |
 | `ReadKey: Char` | Liefert eine Taste. **Abweichung:** Die Eingabe ist zeilenweise; `ReadKey` wartet, bis eine Zeile mit Enter abgeschlossen ist, liefert deren erstes Zeichen und verwirft den Rest samt Enter. Eine leere Zeile (nur Enter) ergibt `#13`, das Dateiende `#26`. So liest ein folgendes `ReadLn` eine neue Zeile, wie nach einem Tastendruck in TP. Die Eingabe erscheint auf dem Bildschirm; Sondertasten (Pfeile, F-Tasten) gibt es nicht. |
 | `Sound(Hz: Word)`, `NoSound` | Ohne Wirkung. |
 
 **Nicht vorhanden:** `WhereX`, `WhereY`, `Window`, `KeyPressed`,
-`TextMode`, `AssignCrt`. Ihre Verwendung ergibt Error 3 (Unknown identifier).
+`AssignCrt`. Ihre Verwendung ergibt Error 3 (Unknown identifier).
 
 ## Dos
 

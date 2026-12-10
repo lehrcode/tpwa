@@ -4,7 +4,9 @@
   ohne Cursor-Verfolgung: Die Ausgabe geht als Text an das Terminal, Umbruch
   und Rollen uebernimmt das Terminal (PLAN.md). GotoXY setzt den Cursor per
   ANSI; nicht enthalten sind WhereX, WhereY, Window und KeyPressed. Delay wartet
-  ueber poll_oneoff, ReadKey liest eine Zeile. }
+  ueber poll_oneoff, ReadKey liest eine Zeile. TextMode setzt nur die Groesse
+  des Terminals (ESC[8;Zeilen;Spaltent); in BW40, BW80 und Mono sowie mit
+  der Umgebungsvariablen NO_COLOR gibt es keine Farbsequenzen (Etappe 43). }
 unit Crt;
 
 interface
@@ -29,13 +31,25 @@ const
   White = 15;
   Blink = 128;
 
+  { Textmodi fuer TextMode und LastMode }
+  BW40 = 0;       { 40x25 ohne Farbe }
+  CO40 = 1;       { 40x25 mit Farbe }
+  BW80 = 2;       { 80x25 ohne Farbe }
+  CO80 = 3;       { 80x25 mit Farbe }
+  Mono = 7;       { 80x25 ohne Farbe }
+  Font8x8 = 256;  { dazu addiert: 50 statt 25 Zeilen }
+  C40 = CO40;
+  C80 = CO80;
+
 var
   TextAttr: Byte;      { Bits 0..3 Vordergrund, 4..6 Hintergrund, 7 Blinken }
   CheckBreak: Boolean; { ohne Wirkung, wie DirectVideo und CheckSnow }
   CheckEOF: Boolean;
   DirectVideo: Boolean;
   CheckSnow: Boolean;
+  LastMode: Word;      { zuletzt mit TextMode gesetzter Modus, am Anfang CO80 }
 
+procedure TextMode(Mode: Integer);
 procedure ClrScr;
 procedure ClrEol;
 procedure InsLine;
@@ -59,12 +73,18 @@ const
   { CGA-Reihenfolge (Blau = 1, Rot = 4) auf ANSI-Reihenfolge (Rot = 1, Blau = 4) }
   AnsiColor: array[0..7] of Byte = (0, 4, 2, 6, 1, 5, 3, 7);
 
+var
+  NoColorEnv: Boolean; { NO_COLOR gesetzt und nicht leer }
+  ColorOn: Boolean;    { Farbsequenzen erlaubt: Modus mit Farbe, kein NO_COLOR }
+
 { Schreibt TextAttr als ANSI-Attribute: 30..37 bzw. 90..97 fuer den
   Vordergrund (8..15 hell), 40..47 fuer den Hintergrund, 5 fuer Blinken. }
 procedure ApplyAttr;
 var
   Fore: Integer;
 begin
+  if not ColorOn then
+    Exit;
   Fore := TextAttr and 15;
   if Fore >= 8 then
     Write(Esc, '[0;', 90 + AnsiColor[Fore - 8])
@@ -79,6 +99,38 @@ end;
 procedure ClrScr;
 begin
   Write(Esc, '[2J', Esc, '[H')
+end;
+
+{ Setzt die Groesse des Terminals mit ESC[8;Zeilen;Spaltent (xterm), dann
+  wie der Moduswechsel im BIOS: Attribute zurueck und Bildschirm loeschen.
+  Ob das Terminal die Groesse wirklich aendert, erfaehrt das Programm nicht.
+  TP-ANNAHME: Andere Werte von Lo(Mode) als BW40, CO40, BW80, CO80 und Mono
+  gelten wie CO80; Font8x8 ergibt immer 50 Zeilen, auch mit 40 Spalten und
+  mit Mono. }
+procedure TextMode(Mode: Integer);
+var
+  Cols, Rows: Integer;
+  Color: Boolean;
+begin
+  case Mode and $FF of
+    BW40: begin Cols := 40; Color := False end;
+    CO40: begin Cols := 40; Color := True end;
+    BW80, Mono: begin Cols := 80; Color := False end;
+  else
+    Cols := 80;
+    Color := True
+  end;
+  if Mode and Font8x8 <> 0 then
+    Rows := 50
+  else
+    Rows := 25;
+  Write(Esc, '[8;', Rows, ';', Cols, 't');
+  if ColorOn then
+    Write(Esc, '[0m');
+  TextAttr := NormAttr;
+  ColorOn := Color and not NoColorEnv;
+  LastMode := Word(Mode);
+  ClrScr
 end;
 
 procedure ClrEol;
@@ -137,7 +189,8 @@ end;
 procedure NormVideo;
 begin
   TextAttr := NormAttr;
-  Write(Esc, '[0m')
+  if ColorOn then
+    Write(Esc, '[0m')
 end;
 
 { Wartet MS Millisekunden; die Ausgabe wird vorher geleert. }
@@ -176,5 +229,8 @@ begin
   CheckBreak := True;
   CheckEOF := False;
   DirectVideo := True;
-  CheckSnow := False
+  CheckSnow := False;
+  LastMode := CO80;
+  NoColorEnv := _GetEnv('NO_COLOR') <> '';
+  ColorOn := not NoColorEnv
 end.

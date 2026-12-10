@@ -23,8 +23,8 @@ import (
 
 // win32Skip sind Testprogramme, die unter win32 noch nicht laufen, mit
 // dem Grund (Etappe 25: Dateien, Unit Dos, Argumente, Umgebung; Etappe 26:
-// Laufzeitfehlermeldungen). Programme mit .args, .env oder einem
-// Laufzeitfehler in der .out werden ohnehin übersprungen.
+// Laufzeitfehlermeldungen). Argumente (.args) und Umgebung (.env) bekommen
+// die Programme wie unter wasip1, die Umgebung zusätzlich zu der geerbten.
 var win32Skip = map[string]string{
 	"etappe6/verzeichnis":    pfade,
 	"etappe11/verzeichnisse": pfade,
@@ -84,7 +84,7 @@ func testProgramsWin32(t *testing.T, noOpt bool) {
 			if a, err := fs.ReadFile(fsys, base+".args"); err == nil {
 				args = strings.Fields(string(a))
 			}
-			got, err := run(t, res.Exe, in, args)
+			got, err := run(t, res.Exe, in, args, readEnv(fsys, base+".env"))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -167,7 +167,26 @@ func TestResourcesWASI(t *testing.T) {
 	}
 }
 
-type runExe func(t *testing.T, exe, stdin []byte, args []string) (string, error)
+type runExe func(t *testing.T, exe, stdin []byte, args, env []string) (string, error)
+
+// exeEnv ist die Umgebung einer Test-.exe: die geerbte ohne NO_COLOR (sonst
+// fehlen der Unit Crt die Farben, Etappe 43), dazu die festen Einträge und
+// env aus name.env. Über WSL kommen nur die in WSLENV genannten Variablen an.
+func exeEnv(env []string) []string {
+	var out []string
+	for _, e := range os.Environ() {
+		if name, _, _ := strings.Cut(e, "="); !strings.EqualFold(name, "NO_COLOR") && !strings.EqualFold(name, "WSLENV") {
+			out = append(out, e)
+		}
+	}
+	wsl := []string{"TPWA_NOMSGBOX"}
+	for _, e := range env {
+		name, _, _ := strings.Cut(e, "=")
+		wsl = append(wsl, name)
+	}
+	out = append(out, "WINEDEBUG=-all", "TPWA_NOMSGBOX=1", "WSLENV="+strings.Join(wsl, ":"))
+	return append(out, env...)
+}
 
 var (
 	exeOnce sync.Once
@@ -218,7 +237,7 @@ func exeRunner(t *testing.T) runExe {
 	if exeHow == nil {
 		t.Skip("win32: " + exeWhy)
 	}
-	return func(t *testing.T, exe, stdin []byte, extra []string) (string, error) {
+	return func(t *testing.T, exe, stdin []byte, extra, env []string) (string, error) {
 		// die .exe liegt nicht im Arbeitsverzeichnis des Programms
 		dir := filepath.Join(t.TempDir(), "work")
 		if err := os.Mkdir(dir, 0o755); err != nil {
@@ -235,7 +254,7 @@ func exeRunner(t *testing.T) runExe {
 		cmd.Dir = dir
 		// keine MessageBox bei Laufzeitfehlern in GUI-Programmen (über WSL
 		// weitergereicht mit WSLENV)
-		cmd.Env = append(os.Environ(), "WINEDEBUG=-all", "TPWA_NOMSGBOX=1", "WSLENV=TPWA_NOMSGBOX")
+		cmd.Env = exeEnv(env)
 		var out bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &out, &out
 		cmd.Stdin = bytes.NewReader(stdin)

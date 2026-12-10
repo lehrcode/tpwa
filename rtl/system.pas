@@ -113,7 +113,7 @@ const
 { Position des letzten Pfadtrenners ("/" oder "") in P, 0 ohne Trenner }
 function _LastSep(const P: string): Integer;
 function _EnvCount: Integer;
-function _EnvStr(I: LongInt): string;
+function _EnvStr(I: LongInt): string; function _GetEnv(const Name: string): string;
 function _FullPath(const Name: string): string;
 function _FileName(var F): string;
 function _FileStat(const Name: string; var Kind, Size: LongInt; var MTime: Real): Integer;
@@ -3366,7 +3366,7 @@ begin
   if (I < 1) or (I > EnvN) then
     Exit;
   Result := CStr(PCardinal(Ptr(0, EnvPtrs + Cardinal(I - 1) * EnvStride))^)
-end;
+end; {$I env.inc}
 
 { ------------------------------------------------- Dateiinfos fuer Dos }
 

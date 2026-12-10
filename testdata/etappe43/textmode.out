@@ -1,0 +1,13 @@
+0 1 2 3 7 256 1 3
+LastMode=3
+[8;25;40t[0m[2J[H LastMode=1 TextAttr=7
+[8;25;80t[0m[2J[H LastMode=2 TextAttr=7
+[8;50;40t[2J[H LastMode=256 TextAttr=7
+[8;50;80t[2J[H LastMode=259 TextAttr=7
+[8;25;80t[0m[2J[H LastMode=7 TextAttr=7
+[8;50;80t[2J[H LastMode=263 TextAttr=7
+[8;25;40t[2J[H LastMode=1 TextAttr=7
+[8;25;80t[0m[2J[H LastMode=3 TextAttr=7
+[8;25;80t[0m[2J[H LastMode=5 TextAttr=7
+[0;93;40mgelb[8;25;80t[0m[2J[H LastMode=3 TextAttr=7
+Ende

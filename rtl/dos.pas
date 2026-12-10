@@ -263,43 +263,11 @@ begin
   EnvStr := _EnvStr(Index)
 end;
 
-function UpperStr(const S: string): string;
-var
-  I: Integer;
-begin
-  Result := S;
-  for I := 1 to Length(Result) do
-    Result[I] := UpCase(Result[I])
-end;
-
-{ TP-ANNAHME: zuerst der exakte Name, dann ohne Ruecksicht auf Gross-/
-  Kleinschreibung (DOS speicherte die Namen gross). }
+{ Suche wie _GetEnv in system.pas: zuerst der exakte Name, dann ohne
+  Ruecksicht auf Gross-/Kleinschreibung. }
 function GetEnv(EnvVar: string): string;
-var
-  I, P: Integer;
-  S, Fallback: string;
-  Found: Boolean;
 begin
-  Fallback := '';
-  Found := False;
-  for I := 1 to _EnvCount do
-  begin
-    S := _EnvStr(I);
-    P := Pos('=', S);
-    if P = 0 then
-      P := Length(S) + 1;
-    if Copy(S, 1, P - 1) = EnvVar then
-    begin
-      GetEnv := Copy(S, P + 1, 255);
-      Exit
-    end;
-    if not Found and (UpperStr(Copy(S, 1, P - 1)) = UpperStr(EnvVar)) then
-    begin
-      Fallback := Copy(S, P + 1, 255);
-      Found := True
-    end
-  end;
-  GetEnv := Fallback
+  GetEnv := _GetEnv(EnvVar)
 end;
 
 { Lo = Haupt-, Hi = Nebenversion. Unter wasip1 fest 5.0, unter Windows die

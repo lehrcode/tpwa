@@ -12,6 +12,24 @@ ausdrücklich genannt. Einzelheiten zu jeder Änderung stehen in
 
 ## [Unreleased]
 
+Etappe 43: Unit `Crt` – `TextMode`, `LastMode`, Schwarzweiß-Modi und
+`NO_COLOR`.
+
+### Hinzugefügt
+
+- Unit `Crt`: `TextMode(Mode)` setzt die Größe des Terminals über
+  `ESC[8;Zeilen;Spaltent` (40/80 Spalten, 25 oder mit `Font8x8` 50 Zeilen),
+  setzt die Attribute zurück und löscht den Bildschirm; Konstanten `BW40`,
+  `CO40`, `BW80`, `CO80`, `Mono`, `Font8x8`, `C40`, `C80`; Variable
+  `LastMode` (Startwert `CO80`).
+- Unit `Crt`: keine Farbsequenzen in den Modi `BW40`, `BW80` und `Mono`
+  sowie mit der Umgebungsvariablen `NO_COLOR`.
+
+### Geändert
+
+- Die Windows-Testläufe geben `name.env` an die `.exe` weiter und entfernen
+  `NO_COLOR` aus der geerbten Umgebung.
+
 ## [0.12.0] - 2026-12-10
 
 Etappe 36: Ziel `win64` – Gerüst, Laufzeit für 64 Bit, Encoder, PE32+.

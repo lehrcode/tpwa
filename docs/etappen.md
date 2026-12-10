@@ -5281,3 +5281,120 @@ Windows 11: Werte für C: wie `System.IO.DriveInfo` (`AvailableFreeSpace`,
 Tests: `testdata/windows/diskfree` (Größe > 0, 0 ≤ frei ≤ Größe, Laufwerk 0
 wie das aktuelle aus `GetDir`, 27 und 255 → −1, `SizeOf` 8),
 `testdata/etappe42/diskfree` (nur `wasip1`: −1).
+
+## Etappe 43: Unit `Crt` – `TextMode`, `LastMode`, Schwarzweiß-Modi und `NO_COLOR` ✅
+
+**Erledigt (Dec 10, 2026)** auf dem Branch `feature/full-crt`. Baut auf
+`1355590` (Version 0.12.0) auf. Alle Tests auf `wasip1`, `win32` und
+`win64` grün.
+
+`TextMode` setzt die Größe des Terminals über eine ANSI-Sequenz; die
+Schwarzweiß-Modi und die Umgebungsvariable `NO_COLOR` schalten die
+Farbsequenzen ab. Alles in `rtl/crt.pas` (und eine Hilfsroutine in
+`rtl/system.pas`), ohne Änderung am Compiler, gleich für `wasip1`, `win32`
+und `win64`.
+
+**Entscheidungen (nach Rückfrage):**
+
+- **Konstanten wie TP 6.0** im Interface von `rtl/crt.pas`: `BW40 = 0`,
+  `CO40 = 1`, `BW80 = 2`, `CO80 = 3`, `Mono = 7`, `Font8x8 = 256`,
+  `C40 = CO40`, `C80 = CO80`.
+- **`procedure TextMode(Mode: Integer)`** wie TP. Spalten aus `Lo(Mode)`,
+  Zeilen aus dem Bit `Font8x8`:
+
+  | Modus | Spalten × Zeilen | Farbe |
+  | --- | --- | --- |
+  | `BW40` | 40 × 25 | nein |
+  | `CO40`, `C40` | 40 × 25 | ja |
+  | `BW80` | 80 × 25 | nein |
+  | `CO80`, `C80` | 80 × 25 | ja |
+  | `Mono` | 80 × 25 | nein |
+  | `… + Font8x8` | Zeilen 50 statt 25 | wie ohne |
+
+  TP-ANNAHME: Andere Werte von `Lo(Mode)` gelten wie `CO80`. `Font8x8`
+  wirkt auch bei 40 Spalten (40 × 50) und bei `Mono` (80 × 50; TP hatte auf
+  MDA/Hercules keinen 8×8-Zeichensatz).
+- **Ausgabe von `TextMode`:** `ESC[8;<Zeilen>;<Spalten>t` (xterm, Window
+  Manipulation). Danach wie der BIOS-Moduswechsel in TP: Attribute zurück
+  (`TextAttr := LightGray`; `ESC[0m` nur, wenn bisher Farben erlaubt waren),
+  Bildschirm löschen, Cursor nach links oben (`ESC[2J`, `ESC[H`). Die echte
+  Größe wird nicht gelesen und nicht geprüft: Terminals, die die Sequenz
+  nicht kennen oder nicht zulassen (je nach Terminal und Einstellung, etwa
+  bei maximiertem Fenster), behalten ihre Größe (Abweichung). Keine
+  Windows-Konsolen-API (`SetConsoleScreenBufferSize` wäre eine spätere
+  Option); die virtuelle Terminalverarbeitung ist unter Windows seit
+  Etappe 25 eingeschaltet.
+- **`LastMode: Word`**, Startwert immer `CO80`, unabhängig von der Größe des
+  Terminals; beim Programmstart wird nichts ausgegeben. TP speichert bei
+  jedem `TextMode(M)` den *neuen* Modus `M` in `LastMode` (`LastMode` ist der
+  zuletzt gesetzte Modus); den vorherigen merkt sich ein Programm vor dem
+  Wechsel selbst: `OrigMode := LastMode; TextMode(CO40); …
+  TextMode(OrigMode)`. So umgesetzt (nach Rückfrage).
+- **Farbe an oder aus:** intern `ColorOn` = `NO_COLOR` nicht gesetzt *und*
+  Modus mit Farbe (`CO40`, `CO80`, unbekannte Werte). Ohne Farbe schreiben
+  `TextColor`, `TextBackground`, `HighVideo`, `LowVideo` und `NormVideo`
+  keine SGR-Sequenz (`ESC[…m`), auch keine für Helligkeit oder Blinken
+  (TP-ANNAHME: so bleibt die Ausgabe auch in Dateien und Pipes sauber);
+  `TextAttr` ändert sich trotzdem wie gewohnt. `ClrScr`, `ClrEol`,
+  `InsLine`, `DelLine`, `GotoXY` und die Größe aus `TextMode` bleiben, sie
+  sind keine Farben. Beim Wechsel von Farbe zu Schwarzweiß setzt das
+  `ESC[0m` aus `TextMode` die Farben des Terminals zurück; nach dem Wechsel
+  zurück zu `CO80` schreibt die nächste Farbänderung wieder die
+  vollständigen Attribute.
+- **`NO_COLOR`** (no-color.org): gesetzt und nicht leer → nie Farben, auch
+  nicht nach `TextMode(CO80)`. Gelesen einmal im Initialisierungsteil der
+  Unit, aus der Umgebung des Programms (WASI `environ_get` bzw.
+  `GetEnvironmentStringsW`). Name wie bei `Dos.GetEnv`: zuerst exakt, dann
+  ohne Rücksicht auf Groß-/Kleinschreibung.
+- **Keine Dopplung:** Die Suche aus `Dos.GetEnv` wandert als
+  `_GetEnv(const Name: string): string` nach `rtl/system.pas` (Deklaration
+  auf einer vorhandenen Zeile im Interface, Rumpf per `{$I env.inc}` hinter
+  einer vorhandenen Zeile, damit sich die Zeilen von `system.pas` nicht
+  verschieben); `Dos.GetEnv` und `Crt` rufen sie.
+
+**Umsetzung:** `rtl/crt.pas`: Konstanten, `LastMode`, `TextMode`; intern
+`NoColorEnv` (einmal im Initialisierungsteil aus `_GetEnv('NO_COLOR')`) und
+`ColorOn`, abgefragt in `ApplyAttr` und `NormVideo`. `TextMode` schreibt
+`ESC[0m` nur, wenn vorher Farben an waren, damit beim Wechsel zu
+Schwarzweiß keine Farbe stehen bleibt. `_GetEnv(const Name: string):
+string` steht in `rtl/env.inc`, eingebunden hinter `_EnvStr` in
+`rtl/system.pas`; die Deklaration steht auf der Zeile von `_EnvStr` im
+Interface, die Zeilen von `system.pas` bleiben gleich. `Dos.GetEnv` ruft
+`_GetEnv`, `UpperStr` in `rtl/dos.pas` ist entfallen. Die VS-Code-Grammatik
+kennt `TextMode` und `LastMode`.
+
+Die Windows-Testläufe (`exeEnv` in `win32_test.go`, auch für `win64`)
+geben jetzt `name.env` an die `.exe` weiter (über WSL mit `WSLENV`) und
+entfernen `NO_COLOR` aus der geerbten Umgebung; bisher bekamen die
+Programme dort nur die Umgebung des Testprozesses. Geprüft auch mit
+`NO_COLOR=1` in der Shell.
+
+**Tests:** `testdata/etappe43/`
+
+- `textmode.pas`: Werte der Konstanten, `LastMode` = 3 am Start, die
+  Sequenzen für `CO80`, `CO40`, `BW80`, `BW40 + Font8x8`, `CO80 + Font8x8`,
+  `Mono`, `C40`/`C80` und einen unbekannten Modus, `LastMode` nach jedem
+  Wechsel, das Muster `OrigMode := LastMode … TextMode(OrigMode)`.
+- `schwarzweiss.pas`: nach `TextMode(BW80)` keine SGR-Sequenzen aus
+  `TextColor`, `TextBackground`, `HighVideo`, `LowVideo`, `NormVideo`;
+  `TextAttr` stimmt trotzdem; `GotoXY`/`ClrScr` weiter; nach
+  `TextMode(CO80)` wieder Farben.
+- `nocolor.pas` + `nocolor.env` (`NO_COLOR=1`): keine SGR-Sequenzen, auch
+  nicht nach `TextMode(CO80)`; die Größen-Sequenz bleibt.
+- `nocolorleer.pas` + `nocolorleer.env` (`NO_COLOR=`): Farben wie gewohnt.
+- Alle vier auf allen drei Zielen. Die bestehenden Crt-Tests bleiben
+  unverändert.
+
+**Doku:** docs/language.md (Crt: Konstanten, `LastMode`, `TextMode`,
+`NO_COLOR`; `TextMode` aus „Nicht vorhanden“ gestrichen),
+docs/abweichungen.md (Zeile Crt: `TextMode` nur Größe über ANSI, ohne
+Rückmeldung; Schwarzweiß und `NO_COLOR` ohne SGR), PLAN.md (Absatz
+„Weggelassen“), Kopfkommentar von `rtl/crt.pas`, CHANGELOG.
+
+**Nicht enthalten:** Lesen der Terminalgröße (`ESC[18t` bräuchte eine
+Antwort über die Eingabe im Raw-Mode), `Window`/`WindMin`/`WindMax`,
+`CheckSnow`/`DirectVideo` (bleiben ohne Wirkung), Größenänderung über die
+Windows-Konsolen-API.
+
+Ebenfalls nach Rückfrage: `TextMode` löscht wie TP den Bildschirm und setzt
+die Attribute zurück; `Mono` zählt wie `BW40`/`BW80` als Modus ohne Farbe.

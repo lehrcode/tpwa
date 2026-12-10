@@ -115,7 +115,7 @@ func testProgramsWin64(t *testing.T, noOpt bool) {
 			if a, err := fs.ReadFile(fsys, base+".args"); err == nil {
 				args = strings.Fields(string(a))
 			}
-			got, err := run(t, res.Exe, in, args)
+			got, err := run(t, res.Exe, in, args, readEnv(fsys, base+".env"))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -180,7 +180,7 @@ func exe64Runner(t *testing.T) runExe {
 	if exe64How == nil {
 		t.Skip("win64: " + exe64Why)
 	}
-	return func(t *testing.T, exe, stdin []byte, extra []string) (string, error) {
+	return func(t *testing.T, exe, stdin []byte, extra, env []string) (string, error) {
 		dir := filepath.Join(t.TempDir(), "work")
 		if err := os.Mkdir(dir, 0o755); err != nil {
 			return "", err
@@ -194,7 +194,7 @@ func exe64Runner(t *testing.T) runExe {
 		args := append(append(append([]string{}, exe64How...), path), extra...)
 		cmd := exec.CommandContext(ctx, args[0], args[1:]...)
 		cmd.Dir = dir
-		cmd.Env = append(os.Environ(), "WINEDEBUG=-all", "TPWA_NOMSGBOX=1", "WSLENV=TPWA_NOMSGBOX")
+		cmd.Env = exeEnv(env)
 		var out bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &out, &out
 		cmd.Stdin = bytes.NewReader(stdin)
@@ -241,7 +241,7 @@ func TestNoLinesWin64(t *testing.T) {
 			if a, err := fs.ReadFile(fsys, base+".args"); err == nil {
 				args = strings.Fields(string(a))
 			}
-			got, err := run(t, res.Exe, in, args)
+			got, err := run(t, res.Exe, in, args, readEnv(fsys, base+".env"))
 			if err != nil {
 				t.Fatal(err)
 			}
