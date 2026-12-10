@@ -993,8 +993,8 @@ unscharf hoch; das Programm rechnet Schrift und Größen beim Start nach
 | Unit | Einbinden | Inhalt |
 | --- | --- | --- |
 | [System](#system) | immer da, ohne `uses` | Standardtypen, Ein- und Ausgabe, Dateien, Strings, Mathematik, Speicher, Programmablauf |
-| [Crt](#crt) | `uses Crt;` | Farben, Bildschirm löschen, `Delay`, `ReadKey`, `KeyPressed` |
-| [Dos](#dos) | `uses Dos;` | Datum und Uhrzeit, Dateiattribute, Suche, Pfade, Umgebung |
+| [Crt](#crt) | `uses Crt;` | Farben, Cursor, Bildschirm löschen, `TextMode`, `Delay`, `ReadKey`, `KeyPressed` |
+| [Dos](#dos) | `uses Dos;` | Datum und Uhrzeit, Dateiattribute, Suche, Pfade, Umgebung, unter Windows Laufwerke und `Exec` |
 | [Strings](#strings) | `uses Strings;` | Routinen für nullterminierte Strings (`PChar`) wie in TP 7 |
 | [WideStrUtils](#widestrutils) | `uses WideStrUtils;` | dasselbe für `PWideChar` (UTF-16), Namen mit `W` wie in Delphi |
 | [Windows](#windows) | `uses Windows;` (nur `win32`/`win64`) | Windows-API für Fenster und Nachrichten, Menüs, Schriften, Dateien |
@@ -1359,10 +1359,9 @@ mit `ReadKey`, Eingaben mit `ReadLn`). Woher die Tasten kommen:
 
 - **`KEYBOARD_IN`:** Steht in dieser Umgebungsvariablen ein Pfad, liest Crt
   die Tasten aus dieser Datei (unter allen Zielen; unter Windows ein nativer
-  Pfad). `pascal run` und `runner.Options.Keyboard` stellen sie als
-  `/.keyboard` bereit, im Terminal im Raw-Mode; der Playground über die
-  Tasten im Browser. Unter `wasip1` gibt es nur diesen Weg: Ohne
-  `KEYBOARD_IN` ergibt der erste Aufruf von `ReadKey` oder `KeyPressed`
+  Pfad). `pascal run` (mit den Tasten des Terminals) und
+  `runner.Options.Keyboard` stellen sie als `/.keyboard` bereit. Unter
+  `wasip1` gibt es nur diesen Weg: Ohne `KEYBOARD_IN` ergibt der erste Aufruf von `ReadKey` oder `KeyPressed`
   Laufzeitfehler 1; lässt sich die Datei nicht öffnen, den Fehler des
   Öffnens (2, 3 oder 5). Geöffnet wird erst beim ersten Aufruf, Programme
   mit `Crt` ohne Tastatur laufen also überall.
@@ -1420,8 +1419,8 @@ unter Windows durch Windows selbst); `ReadKey` sieht nie `#3` von Strg+C.
 ## Dos
 
 Datum und Uhrzeit, Dateiattribute und Dateizeit, Verzeichnissuche, Pfade,
-Umgebungsvariablen und (unter Windows) Laufwerke und andere Programme. Fehler melden die Routinen in `DosError`, nicht über
-`IOResult`.
+Umgebungsvariablen und (unter Windows) Laufwerke und andere Programme. Fehler
+melden die Routinen in `DosError`, nicht über `IOResult`.
 
 ### Konstanten, Typen, Variablen
 

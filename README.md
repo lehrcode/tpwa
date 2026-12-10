@@ -72,8 +72,9 @@ end.
   ein Editor Code anders anzeigen kann, als er übersetzt wird („Trojan
   Source“), lehnt der Compiler überall ab.
 - **Units:** `System`, `Crt` (Farben, `ClrScr`, `GotoXY`, `TextMode`, `Delay`,
-  `ReadKey` und `KeyPressed` mit einzelnen Tasten), `Dos` (Datum und Uhrzeit in Ortszeit, Suche, Pfade,
-  Umgebung, `TextRec`/`FileRec`), `Strings` (wie in TP 7) und
+  `ReadKey` und `KeyPressed` mit einzelnen Tasten), `Dos` (Datum und Uhrzeit
+  in Ortszeit, Suche, Pfade, Umgebung, `TextRec`/`FileRec`, unter Windows
+  `Exec` und `DiskFree`), `Strings` (wie in TP 7) und
   `WideStrUtils` (dasselbe für `PWideChar`), unter `win32`/`win64` dazu `Windows`
   (Fenster, Nachrichten, Menüs). Alles
   Nutzbare beschreibt [docs/language.md](docs/language.md); `WhereX`, `WhereY`
@@ -92,7 +93,7 @@ end.
   Cursor der Unit `Crt` brauchen eine Konsole mit VT-Sequenzen (Windows 10
   oder neuer).
 - **Kleine Module:** Ins Modul kommt nur, was das Programm erreicht; „Hallo
-  Welt“ ist rund 2,7 KB groß, mit `uses Crt, Dos` rund 8 KB.
+  Welt“ ist rund 2,9 KB groß, mit `uses Crt, Dos` rund 7 KB.
 - **Robust für fremde Quelltexte:** einstellbare Grenzen für Quelltextmenge,
   Schachtelung, Tokens, statische Daten und Stack, Abbruch über `ctx`,
   geprüft mit Extremfällen und Fuzzing.
@@ -134,6 +135,11 @@ gelten für das ganze Programm; widerspricht einer der Kommandozeile, ist das Er
 `mittel.pas(15,5): Error 85: ";" expected` für ein fehlendes Semikolon in
 Zeile 14 oder `Runtime error 200 at mittel.pas(23) in Mittelwert`, wenn die
 Abfrage `Anzahl > 0` fehlte und durch 0 geteilt würde.
+
+`pascal run` reicht die Tasten des Terminals an `ReadKey` und `KeyPressed`
+weiter, ohne Enter und ohne Echo; `ReadLn` liest weiter ganze Zeilen. Ohne
+Terminal (Pipe, Datei) lesen beide denselben Strom. Strg+C beendet das
+Programm mit Exit-Code 130.
 
 Das Programm sieht das Arbeitsverzeichnis als Wurzel: Pfade werden darin
 aufgelöst (`\` gilt als `/`, `..` über die Wurzel hinaus ist ein Fehler).
@@ -189,10 +195,17 @@ code, err := runner.Run(ctx, res.Wasm, runner.Options{
 })
 ```
 
+Tastendrücke für `ReadKey` und `KeyPressed` liefert `runner.Options.Keyboard`
+(Schnittstelle `runner.Keyboard` mit `Read` und `Ready`); ohne sie endet der
+erste Aufruf mit Laufzeitfehler 1.
+
 Das Modul aus `compiler.Compile` läuft auch ohne `runner`, z. B. mit
-`node:wasi`. Nur Exit-Prozeduren nach einem
-Laufzeitfehler brauchen `runner`: Sie rufen nach dem Trap den Export `_exit`
-des Moduls.
+`node:wasi`. Zwei Dinge muss der Host dann selbst tun: `ReadKey` und
+`KeyPressed` brauchen eine Datei mit den Tastendrücken, deren Pfad in der
+Umgebungsvariablen `KEYBOARD_IN` steht
+([docs/language.md](docs/language.md#tastatur)), und Exit-Prozeduren laufen
+nach einem Laufzeitfehler nur, wenn der Host nach dem Trap den Export `_exit`
+des Moduls aufruft (das macht `runner`).
 
 ### Bibliotheken
 

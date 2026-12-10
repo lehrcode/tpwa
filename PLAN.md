@@ -20,7 +20,7 @@ Wir bauen in Go **Turbo Pascal WebAssembly** (kurz **TPWA**), einen Compiler, de
 
 **Weggelassen:** `Graph` (BGI), `Printer`, `Overlay`, `Turbo3`, `Graph3`, `inline(...)`, `external` ohne Modulname und `.OBJ`-Linking (`external 'modul'` gibt es seit Etappe 17), `interrupt`-Prozeduren, `absolute`, `Mem[]`, `Port[]`, `Intr`/`MsDos` und aus `Dos` alles außer Datum, Uhrzeit, `ParamStr`/`ParamCount` und (seit Etappe 15) den Routinen für Attribute, Dateizeit, Suche, Pfade und Umgebung sowie (seit Etappe 42) `DiskFree`, `DiskSize`, `Exec` und `DosExitCode` unter Windows und `SwapVectors` ohne Wirkung; die in TP 5.0 neuen `GetCBreak`, `SetCBreak`, `GetVerify` und `SetVerify` fehlen ebenfalls. `Sound`/`NoSound` werden zu Nicht-Operationen. Aus Crt entfallen WhereX, WhereY und Window (GotoXY nach Rückfrage nachgereicht, über ANSI; `TextMode` setzt seit Etappe 43 nur die Größe des Terminals über ANSI); ReadKey und KeyPressed lesen seit Etappe 44 einzelne Tasten aus einer Tastatur-Datei (`KEYBOARD_IN`) bzw. unter Windows aus der Konsole, Sondertasten nur dort. Es gibt keinen Schatten-Bildschirm und kein Cursor-Tracking. Die alte Windows-Konsole ohne ANSI-Unterstützung wird nicht unterstützt. Aus TP 6.0 fehlen (seit Etappe 22a als bewusste Abweichung) die Direktiven `far`, `near` und `assembler`, die `asm`-Anweisung (alle Error 902) und Turbo Vision.
 
-**Direktiven:** Unterstützt werden `{$I datei}` (auch `{$INCLUDE datei}` wie Delphi, seit Etappe 30), `{$I-}`/`{$I+}` mit `IOResult`, `{$V-}`/`{$V+}` (seit Etappe 22a), `{$APPTYPE CONSOLE|GUI}` (wie Delphi, seit Etappe 23), die Ressourcen-Direktiven `{$R datei}`/`{$RESOURCE datei}`, `{$ICON datei}` und `{$MANIFEST datei}` (nur `win32`, unter `wasip1` übergangen; seit Etappe 30) sowie `{$DEFINE}`, `{$UNDEF}`, `{$IFDEF}`, `{$IFNDEF}`, `{$IFOPT}`, `{$ELSE}` und `{$ENDIF}` (`{$UNDEF}` und `{$IFOPT}` seit Etappe 1, weil TP 4.0 sie kennt). `{$M stack}`, `{$M stack,heapmax}` (wie Free Pascal) und `{$M stack,heapmin,heapmax}` (wie TP) werden ganz ausgewertet (seit Etappe 32, siehe Größengrenzen). Die Schalter `{$O}` (Optimierung), `{$D}` (Zeilennummern) und `{$R}` (Bereichsprüfung) wirken seit Etappe 41 für das ganze Programm. Alle anderen werden ignoriert, auch `{$A-}` (TP 5.0; Records und Arrays sind immer natürlich ausgerichtet), aber für `{$IFOPT}` mitgeführt. Boolesche Ausdrücke werden immer mit Kurzschlussauswertung berechnet (entspricht `{$B-}`). Die vollständige Liste der Direktiven, Schalter und vordefinierten Symbole steht in [docs/language.md](docs/language.md#direktiven).
+**Direktiven:** Unterstützt werden `{$I datei}` (auch `{$INCLUDE datei}` wie Delphi, seit Etappe 30), `{$I-}`/`{$I+}` mit `IOResult`, `{$V-}`/`{$V+}` (seit Etappe 22a), `{$APPTYPE CONSOLE|GUI}` (wie Delphi, seit Etappe 23), die Ressourcen-Direktiven `{$R datei}`/`{$RESOURCE datei}`, `{$ICON datei}` und `{$MANIFEST datei}` (nur unter Windows, unter `wasip1` übergangen; seit Etappe 30) sowie `{$DEFINE}`, `{$UNDEF}`, `{$IFDEF}`, `{$IFNDEF}`, `{$IFOPT}`, `{$ELSE}` und `{$ENDIF}` (`{$UNDEF}` und `{$IFOPT}` seit Etappe 1, weil TP 4.0 sie kennt). `{$M stack}`, `{$M stack,heapmax}` (wie Free Pascal) und `{$M stack,heapmin,heapmax}` (wie TP) werden ganz ausgewertet (seit Etappe 32, siehe Größengrenzen). Die Schalter `{$O}` (Optimierung), `{$D}` (Zeilennummern) und `{$R}` (Bereichsprüfung) wirken seit Etappe 41 für das ganze Programm. Alle anderen werden ignoriert, auch `{$A-}` (TP 5.0; Records und Arrays sind immer natürlich ausgerichtet), aber für `{$IFOPT}` mitgeführt. Boolesche Ausdrücke werden immer mit Kurzschlussauswertung berechnet (entspricht `{$B-}`). Die vollständige Liste der Direktiven, Schalter und vordefinierten Symbole steht in [docs/language.md](docs/language.md#direktiven).
 
 **Reservierte Wörter:** die von TP 4.0, zusätzlich immer `object`, `constructor`, `destructor` und `inherited` für Objekte im Stil von TP 5.5/6.0 (seit Etappe 22); ihre Verwendung als Bezeichner ist ein Compilerfehler. `virtual`, `private` und `public` sind Standarddirektiven, `Self`, `Fail` und `TypeOf` vordefinierte Bezeichner. Alle anderen später eingeführten Schlüsselwörter (`asm`, `library`, `exports`) bleiben normale Bezeichner.
 
@@ -118,6 +118,8 @@ type Options struct {
     Defines      []string // wie {$DEFINE}
     StackSize    int      // 0 = {$M} oder 1 MB
     NoLines      bool     // ohne Zeilentabelle und Name Section
+    NoOptimize   bool     // ohne Optimierungen (seit Etappe 33)
+    RangeChecks  bool     // Bereichsprüfung wie {$R+} (seit Etappe 41)
     Limits       Limits   // Schutzgrenzen (0 = sichere Voreinstellungen)
 }
 
@@ -146,12 +148,21 @@ package runner // import "github.com/lehrcode/tpwa/runner"
 
 type Options struct {
     Args           []string
-    Stdin          io.Reader                 // zeilenweise; das Terminal bleibt im Zeilenmodus
+    Stdin          io.Reader                 // für Read/ReadLn
     Stdout, Stderr io.Writer
     Dirs           map[string]string         // Gastpfad → Hostverzeichnis für Dateizugriffe
     Env            []string                  // Umgebungsvariablen ("NAME=WERT")
     Imports        map[string]map[string]any // Host-Funktionen für external
+    Keyboard       Keyboard                  // Tastendrücke für ReadKey/KeyPressed (seit Etappe 44)
 }
+
+// Keyboard liefert Tastendrücke; das Programm liest sie aus KeyboardPath.
+type Keyboard interface {
+    Read(p []byte) (int, error)
+    Ready() bool
+}
+
+const KeyboardPath = "/.keyboard"
 
 // RuntimeError ist der Fehlertyp für Pascal-Laufzeitfehler (errors.As).
 type RuntimeError struct {
@@ -182,7 +193,7 @@ func Load(ctx context.Context, wasm []byte, opts Options) (*Library, error)
 **Repo-Struktur:**
 
 ```
-cmd/pascal/         CLI: pascal build | run | check | serve; nur über die öffentliche API
+cmd/pascal/         CLI: pascal build | run | check | serve; nur über die öffentliche API (für serve dazu internal/compilereq); Terminal und Tasten (hostio.go, term_*.go)
 compiler/           Öffentliche API: Compile, Check, Options, Result, Diagnostic, Limits
   internal/
     source/         Dateien, Positionen, {$I}-Includes, bedingte Kompilierung
@@ -201,8 +212,8 @@ compiler/           Öffentliche API: Compile, Check, Options, Result, Diagnosti
     obj/            Neutrales Objektmodell (Abschnitte, Symbole, Relocations, Importe)
     pe/             PE32/PE32+-Writer samt Ressourcen (.res/.ico/Manifest → .rsrc) und .pdata
 internal/           Hilfspakete für CLI/Server (`compilereq`) und Tests (`wasmtest`)
-rtl/                Laufzeit in Pascal: system.pas, crt.pas, dos.pas, strings.pas, widestrutils.pas, windows/ (windows.pas, *.inc für Windows); rtl.go exportiert rtl.FS (go:embed)
-runner/             Öffentliche API: Run, Load, Library, Options; wazero-Host, Dateisystem
+rtl/                Laufzeit in Pascal: system.pas, crt.pas, dos.pas, strings.pas, widestrutils.pas, *.inc, windows/ (windows.pas, *.inc für Windows); rtl.go exportiert rtl.FS (go:embed)
+runner/             Öffentliche API: Run, Load, Library, Options, Keyboard; wazero-Host, Dateisystem, Tastatur
 demos/              Beispielprogramme für win32 und win64 (fenster.pas, notepad.pas, tpwa.ico, tpwa.manifest)
 docs/               Referenz und Archiv (language.md, abweichungen.md, etappen.md)
 testdata/           Pascal-Testprogramme mit erwarteter Ausgabe (*.pas + *.out/*.err)
@@ -292,7 +303,7 @@ Eine Prozedur mit `goto` wird als Dispatch-Schleife übersetzt (`loop` + `br_tab
 - TP erlaubt `goto` nur innerhalb desselben Blocks, nicht-lokale Sprünge entfallen also.
 - Sprünge in eine `for`-Schleife hinein werden wie im Original nicht geprüft; das Verhalten ist dann undefiniert.
 
-**Eingabe, `Delay` und Programmende** sind gewöhnliche Aufrufe: `Read`/`ReadLn` lesen blockierend über `fd_read` (vorher wird `Output` geleert), `Delay` wartet über `poll_oneoff`, `Halt` endet über `proc_exit`. Das Terminal bleibt im normalen Zeilenmodus. Ein Host, der das Programm beim Warten anhalten will (etwa im Browser), macht das selbst, zum Beispiel mit JSPI um `fd_read` und `poll_oneoff`.
+**Eingabe, `Delay` und Programmende** sind gewöhnliche Aufrufe: `Read`/`ReadLn` lesen blockierend über `fd_read` (vorher wird `Output` geleert), `Delay` wartet über `poll_oneoff`, `Halt` endet über `proc_exit`. `ReadKey` und `KeyPressed` lesen die Datei aus `KEYBOARD_IN` mit `fd_read` (seit Etappe 44); `pascal run` schaltet ein Unix-Terminal dafür beim ersten Tastaturzugriff in den Raw-Mode und für `Read`/`ReadLn` wieder in den Zeilenmodus. Ein Host, der das Programm beim Warten anhalten will (etwa im Browser), macht das selbst, zum Beispiel mit JSPI um `fd_read` und `poll_oneoff`.
 
 *Bis Etappe 20* gab es einen Scheduler: Routinen, die einen Anhaltepunkt erreichten, wurden als Dispatch-Schleife mit allen Variablen im Frame übersetzt, wickelten sich beim Anhalten ab und wurden beim Fortsetzen neu durchlaufen. Er war für das Ziel `gojs` nötig und ist mit Etappe 21 entfallen (Einzelheiten in [docs/etappen.md](docs/etappen.md), Etappen 8 und 21).
 
@@ -578,7 +589,7 @@ ir.Module ──┼─► x86   (32 Bit) ──► obj.File ──► pe (PE32) 
 
 - **Eine Etappe nach der anderen.** Am Ende jeder Etappe: Tests grün, `go vet` sauber, `gofmt` angewendet, Commit mit aussagekräftiger Nachricht, kurzer Bericht (was geht, was fehlt, offene Fragen). Dann auf Freigabe warten.
 - **Tests zuerst denken.** Jede neue Sprachfunktion bekommt mindestens ein Pascal-Testprogramm in `testdata/` mit erwarteter Ausgabe. Golden-Files nur mit `-update` neu schreiben und die Diffs prüfen.
-- **Abhängigkeiten:** nur Go-Standardbibliothek im Paket `compiler`; wazero nur in `runner` und `cmd`. Nichts weiteres ohne Rückfrage.
+- **Abhängigkeiten:** nur Go-Standardbibliothek im Paket `compiler`; wazero nur in `runner` und `cmd`, `golang.org/x/sys` nur in `cmd/pascal` (seit Etappe 44). Nichts weiteres ohne Rückfrage.
 - **WASM-Tauglichkeit des Compilers:** kein `os/exec`, keine cgo-Abhängigkeiten, Dateizugriff im Compiler nur über ein `fs.FS`-artiges Interface, damit Quelltexte aus dem Speicher kommen können. Beide `GOOS=js`- und `GOOS=wasip1`-Builds in jedem Test-Lauf prüfen.
 - **Fehlermeldungen:** Format `datei.pas(zeile,spalte): Error NN: Text`, angelehnt an TP. Abbruch beim ersten Fehler.
 - **Codegenerator mit CFG und auslagerbaren Variablen:** IR immer als CFG (Dispatch-Schleife für `goto`); jede Variable muss sich wahlweise in den Frame auslagern lassen (Static Links, `@x`, `var`-Parameter; geprüft mit `TestForceFrame`). Bis Etappe 20 verlangte das auch der Scheduler.

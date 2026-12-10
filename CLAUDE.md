@@ -14,7 +14,7 @@ Symbole, Units, Compiler- und Laufzeitfehler); bei Änderungen an Standardroutin
   Commit, kurzer Bericht (was geht, was fehlt, offene Fragen) – dann auf Freigabe warten.
 - **Tests zuerst.** Jede neue Sprachfunktion bekommt ein Testprogramm in `testdata/` (`*.pas` + `*.out` bzw. `*.err`).
   Golden-Files nur mit `-update` neu schreiben und die Diffs prüfen.
-- **Abhängigkeiten:** Paket `compiler` nur Go-Standardbibliothek; wazero nur in `runner` und `cmd/pascal`. Sonst nichts ohne Rückfrage.
+- **Abhängigkeiten:** Paket `compiler` nur Go-Standardbibliothek; wazero nur in `runner` und `cmd/pascal`, `golang.org/x/sys` nur in `cmd/pascal`. Sonst nichts ohne Rückfrage.
 - **WASM-Tauglichkeit des Compilers:** kein `os/exec`, kein cgo, Dateizugriff nur über `fs.FS`.
   `GOOS=js GOARCH=wasm` und `GOOS=wasip1 GOARCH=wasm` müssen `./compiler/...` bauen (wird im Testlauf geprüft).
 - **Bibliotheksregeln:** kein globaler veränderlicher Zustand, kein `os.Exit`/`log.Fatal`, kein `os.Stdin`/`os.Stdout`
@@ -117,7 +117,7 @@ Parser-Golden-Tests: `compiler/internal/parser/testdata/*.pas` → `*.ast`, neu 
 Symbol-Golden-Tests der Typprüfung: `compiler/internal/check/testdata/*.pas` → `*.sym`, neu schreiben mit
 `go test ./compiler/internal/check -update`.
 
-## Pipeline (Stand Etappe 41)
+## Pipeline (Stand Etappe 44)
 
 `source` → `lexer` → `parser` (AST) → `check` (Typprüfung, `check.Info`) → `ir.Lower` (CFG; Rümpfe lazy über Arbeitsliste, nur erreichbare) → `analysis.Prune` (erreichbare Funktionen, Etappe 18) →
 `ir.PlacePos` (Stellennummern, mit `analysis.KeepsPos`; nicht bei `NoLines`; `div`/`mod` durch eine Konstante ≠ 0 bzw. ≠ −1 ohne Stelle, Etappe 40; unter win32 und win64 mit `PosOptions.HardwarePC`: `Line.ID`/`Block.PosID` für die Tabelle der Code-Adressen, Etappe 34) → `ir.Simplify` (Kontrollfluss; nicht bei `NoOptimize`, Etappe 33) →
@@ -159,6 +159,10 @@ Die unterste Schicht von `rtl/system.pas` (Konsole, Eingabe, Uhr, Argumente, War
 `_Clock`, `SysArgs`, `_Sleep`) sowie Dateien und Verzeichnisse laufen über WASI-Aufrufe (unter win32 über die
 Windows-API, gleiche `Sys…`-Routinen); Eingabe und `Delay`
 blockieren in `fd_read` bzw. `poll_oneoff`.
+Tastatur (Etappe 44): `ReadKey`/`KeyPressed` in `rtl/crt.pas` lesen die Datei aus `KEYBOARD_IN` (ohne sie unter `wasip1`
+Runtime error 1, unter Windows Konsole über `ReadConsoleInputW` bzw. stdin); `check.readKeyWide` setzt `_ReadKeyW` ein, wo das
+Ergebnis ein `WideChar` wird. `runner.Options.Keyboard` legt `/.keyboard` an (`runner/keyboard.go`), `pascal run` liest das
+Terminal (`cmd/pascal/hostio.go`, `term_*.go`); Harness `name.keys`, Pseudokonsole in `console_windows_test.go`.
 Umgebung: WASI `environ_get`; `runner.Options.Env`, Harness `name.env` (eigene `external`-Routinen bekommen ihre
 Test-Importe von `internal/wasmtest.Imports`). Die Unit Dos nimmt die Ortszeit aus `UTC_OFFSET_MIN` (Minuten, beim Start gelesen).
 

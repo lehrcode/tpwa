@@ -15,6 +15,10 @@ Pascal-Testprogramme für den Test-Harness (`harness_test.go` im Wurzelverzeichn
 - `name.args` (optional): weitere Kommandozeilenargumente (`ParamStr(1)` …).
 - `name.env` (optional): Umgebung des Programms, je Zeile `NAME=WERT`
   (ohne Datei ist sie leer).
+- `name.keys` (optional, Etappe 44): Tastendrücke für `ReadKey`/`KeyPressed`,
+  rohe Bytes wie in der Datei aus `KEYBOARD_IN`. Der Harness legt sie als
+  `.keyboard` in das Verzeichnis des Testfalls und setzt `KEYBOARD_IN` darauf,
+  wenn `name.env` die Variable nicht schon enthält.
 - `name.calls` (optional, Etappe 31): Aufrufliste für Bibliotheken (`library`),
   ausgeführt über `runner.Load` statt `runner.Run` (`print`, `exports`,
   `call <name> [arg…] [-> typ|$var]`, `write_i32`/`write_str`/`write_wstr`,
@@ -39,9 +43,10 @@ bzw. `TestProgramsWin32`, aber ohne Optimierungen (`NoOptimize`).
 
 `TestProgramsWin32` (`win32_test.go`) übersetzt alle Programme mit `*.out`
 für das Ziel `win32`, startet die `.exe` direkt (Windows, WSL) oder mit Wine
-und erwartet dieselbe `*.out` (mit `name.in` auf stdin); ohne beides wird er
-übersprungen. Ausgenommen sind Programme mit `.args`/`.env` oder einem
-Laufzeitfehler in der `*.out` und die Liste `win32Skip` (mit Grund).
+und erwartet dieselbe `*.out` (mit `name.in` auf stdin, `name.args` als
+Kommandozeile, `name.env` zusätzlich zur geerbten Umgebung ohne `NO_COLOR` und
+`name.keys` als Tastatur); ohne beides wird er übersprungen. Ausgenommen sind
+Bibliotheken und die Liste `win32Skip` (mit Grund).
 `TestCompileWin32` übersetzt dieselben Programme nur, auch ohne Windows.
 Programme unter `windows/` laufen unter `win32` und `win64` (DLL-Aufrufe,
 Pfade, GUI, Rückrufe, Konsole, Ressourcen; bis Etappe 37 `win32/`) und
@@ -52,7 +57,7 @@ endet, laufen nur unter diesem Ziel (überall in `testdata/`), die unter
 `TestProgramsWin64` und `TestProgramsWin64NoOpt` (`win64_test.go`, Etappe 37)
 übersetzen alle Programme mit `*.out` für `win64` (dazu die unter `win64/`)
 und starten sie direkt (Windows, WSL) oder mit Wine64, sonst werden sie
-übersprungen; Eingabe und Argumente wie unter `win32`, Ausnahmen in
+übersprungen; Eingabe, Argumente, Umgebung und Tasten wie unter `win32`, Ausnahmen in
 `win64Skip` (mit Grund). Weil `Integer` und `Cardinal` dort 64 Bit breit
 sind, hat eine `name.win64.out` Vorrang vor `name.out` (Ausgaben mit
 `SizeOf`, `MaxInt`, `High(Cardinal)`); Tests, die gerade 32-Bit-Überlauf
@@ -68,10 +73,14 @@ Mit dem Registry-Wert `AllocationPreference` = `0x100000` (Speicher von
 oben, unter `HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management`)
 lassen sich Adressen über 2 GB erzwingen, etwa für `etappe32/gross` und
 `windows/heapreserve_win32`, unter `win64` auch Heap-Adressen über 4 GB
-(`win64/adressen`; Code und Daten liegen seit Etappe 40 wie unter `win32` ab 0x400000). `name.args` geht dort als Kommandozeile
-an die `.exe`. Eine `*.err` unter `windows/` prüfen `TestErrorsWin32` und
+(`win64/adressen`; Code und Daten liegen seit Etappe 40 wie unter `win32` ab 0x400000). Eine `*.err` unter `windows/` prüfen `TestErrorsWin32` und
 `TestErrorsWin64` mit dem jeweiligen Ziel (Fehler in Ressourcen, Etappe 30;
 `-update` schreibt sie neu), `TestErrorsWin64` auch die unter `win64/`.
+
+`console_windows_test.go` (nur unter Windows, Etappe 44) tippt Tasten in eine
+Pseudokonsole: `TestConsoleKeys` prüft `ReadKey`/`KeyPressed` mit Sondertasten
+unter `win32` und `win64`, `TestPascalRunConsole` die Tastatur von
+`pascal run`.
 
 Fuzzing: `FuzzCompile` (in `compiler/fuzz_test.go`) nimmt alle Programme
 unter `testdata/` als Startkorpus und übersetzt veränderte Quelltexte mit den
