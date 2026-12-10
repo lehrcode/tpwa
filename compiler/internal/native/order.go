@@ -35,6 +35,17 @@ func OnlyMarks(b *ir.Block) bool {
 	return true
 }
 
+// Rare meldet, ob b selten durchlaufen wird (Etappe 40): Er endet mit einem
+// Abbruch (Trap, Unreachable), etwa nach einer Prüfung von IOResult oder
+// vor Halt.
+func Rare(b *ir.Block) bool {
+	switch b.Term.(type) {
+	case ir.Trap, ir.Unreachable:
+		return true
+	}
+	return false
+}
+
 // RotateLoops dreht Schleifen in der Reihenfolge order so, dass ein
 // Durchlauf nur einen Sprung kostet (Etappe 34): Liegt eine Schleife ab
 // ihrem Kopf zusammenhängend und endet sie mit dem Sprung zurück zum Kopf,
@@ -93,8 +104,9 @@ func RotateLoops(order []*ir.Block, loops map[*ir.Block]map[*ir.Block]bool, cold
 // möglichst ein noch nicht platzierter Nachfolger, damit der Sprung dorthin
 // entfällt (Etappe 33). Bei Branch zuerst einer, der in der Schleife bleibt
 // (größere Schleifentiefe: das Weiterzählen von for vor dem Ausgang), dann
-// einer, der nicht abbricht, dann Then. Blöcke, die nur abbrechen, kommen
-// ans Ende.
+// einer, der nicht abbricht, dann Then. Seltene Blöcke (Rare) kommen in der
+// Reihenfolge ihres ersten Auftretens als Nachfolger ans Ende (Etappe 40),
+// damit der Normalfall nach einer Prüfung durchfällt.
 func BlockOrder(fn *ir.Func, optimize bool) []*ir.Block {
 	reach := Reachable(fn)
 	var order []*ir.Block
@@ -116,6 +128,14 @@ func BlockOrder(fn *ir.Func, optimize bool) []*ir.Block {
 	depth := analysis.LoopDepth(fn)
 	placed := map[*ir.Block]bool{}
 	free := func(b *ir.Block) bool { return reach[b] && !placed[b] }
+	var rare []*ir.Block // seltene Blöcke in der Reihenfolge des Auftretens
+	seenRare := map[*ir.Block]bool{}
+	noteRare := func(c *ir.Block) {
+		if free(c) && Rare(c) && !cold(c) && !seenRare[c] {
+			seenRare[c] = true
+			rare = append(rare, c)
+		}
+	}
 	next := 0 // nächster Kandidat in IR-Reihenfolge
 	for b := fn.Entry; b != nil; {
 		placed[b] = true
@@ -123,25 +143,33 @@ func BlockOrder(fn *ir.Func, optimize bool) []*ir.Block {
 		var succ *ir.Block
 		switch t := b.Term.(type) {
 		case ir.Jump:
+			// auch zu einem seltenen Block: Der Sprung dorthin entfällt
 			if free(t.To) {
 				succ = t.To
 			}
 		case ir.Branch:
 			for _, c := range []*ir.Block{t.Then, t.Else} {
-				if free(c) && !cold(c) && (succ == nil || depth[c] > depth[succ]) {
+				if free(c) && !Rare(c) && (succ == nil || depth[c] > depth[succ]) {
 					succ = c
 				}
+				noteRare(c)
 			}
 		}
 		if succ == nil {
 			for ; next < len(fn.Blocks); next++ {
-				if c := fn.Blocks[next]; free(c) && !cold(c) {
+				if c := fn.Blocks[next]; free(c) && !Rare(c) {
 					succ = c
 					break
 				}
 			}
 		}
 		b = succ
+	}
+	for _, b := range rare {
+		if free(b) {
+			placed[b] = true
+			order = append(order, b)
+		}
 	}
 	for _, b := range fn.Blocks {
 		if free(b) {

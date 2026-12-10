@@ -4,6 +4,8 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"testing"
+
+	"github.com/lehrcode/tpwa/compiler/internal/ir"
 )
 
 func TestBufRelaxAndReserve(t *testing.T) {
@@ -67,6 +69,36 @@ func TestBufUnboundLabel(t *testing.T) {
 		b.Jmp(b.NewLabel())
 		if b.Finish() == nil {
 			t.Errorf("Relax=%v: offene Marke ohne Fehler", relax)
+		}
+	}
+}
+
+// Nach einer Prüfung mit Abbruch (IOResult) fällt der Normalfall durch; der
+// seltene Block steht am Ende, vor den Blöcken, die nur abbrechen (Etappe
+// 40).
+func TestBlockOrderRare(t *testing.T) {
+	fn := &ir.Func{Name: "f"}
+	v := fn.NewVar(&ir.Var{Name: "t", Scalar: true, VT: ir.I32, Mem: ir.MemI32, Param: -1})
+	entry, rare1, mid, rare2, work, abort, exit := fn.NewBlock(), fn.NewBlock(), fn.NewBlock(), fn.NewBlock(), fn.NewBlock(), fn.NewBlock(), fn.NewBlock()
+	fn.Entry = entry
+	entry.Term = ir.Branch{Cond: ir.Get{Var: v}, Then: rare1, Else: mid}
+	rare1.Instrs = []ir.Instr{ir.SetPos{ID: 1}}
+	rare1.Term = ir.Trap{CodeVar: v}
+	mid.Term = ir.Branch{Cond: ir.Get{Var: v}, Then: work, Else: rare2}
+	rare2.Instrs = []ir.Instr{ir.Call{}}
+	rare2.Term = ir.Unreachable{}
+	work.Term = ir.Branch{Cond: ir.Get{Var: v}, Then: abort, Else: exit}
+	abort.Instrs = []ir.Instr{ir.Line{}}
+	abort.Term = ir.Trap{Code: 201}
+	exit.Term = ir.Return{}
+	got := BlockOrder(fn, true)
+	want := []*ir.Block{entry, mid, work, exit, rare1, rare2, abort}
+	if len(got) != len(want) {
+		t.Fatalf("%d Blöcke, want %d", len(got), len(want))
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("Block %d: B%d, want B%d", i, got[i].ID, want[i].ID)
 		}
 	}
 }

@@ -21,6 +21,10 @@ const (
 	lLabel            // Code-Adresse einer Marke (prozeduraler Wert)
 	lReg              // r bzw. x
 	lMem              // Speicheroperand m mit Speichertyp mt, ohne Register
+	// lRVar ist eine Registervariable in r bzw. x (Etappe 40): nur lesen;
+	// wer den Wert verändern will, holt ihn mit toReg/toX in ein eigenes
+	// Register.
+	lRVar
 )
 
 type val struct {
@@ -97,6 +101,10 @@ func (g *gen) own(r Reg, v *val) {
 // release gibt Register und Slot eines verbrauchten Werts frei.
 func (g *gen) release(v *val) {
 	if v == nil {
+		return
+	}
+	if v.loc == lRVar {
+		v.loc = lConst // verbraucht; das Register gehört der Variable
 		return
 	}
 	if v.loc == lReg {
@@ -314,6 +322,8 @@ func (g *gen) loadInto(v *val, r Reg) {
 		}
 		a.MovRR64(r, v.r)
 		g.regs[v.r] = nil
+	case lRVar:
+		a.MovRR64(r, v.r)
 	case lMem:
 		g.loadMem(r, v.mt, v.m)
 		g.freeSlot(v)
@@ -323,9 +333,14 @@ func (g *gen) loadInto(v *val, r Reg) {
 	g.own(r, v)
 }
 
-// readReg liefert einen Ganzzahlwert in einem Register aus mask, das nur
-// gelesen wird.
-func (g *gen) readReg(v *val, mask regMask) Reg { return g.reg(v, mask) }
+// readReg liefert einen Ganzzahlwert in einem Register, das nur gelesen
+// wird: eine Registervariable direkt, sonst ein Register aus mask.
+func (g *gen) readReg(v *val, mask regMask) Reg {
+	if v.loc == lRVar {
+		return v.r
+	}
+	return g.reg(v, mask)
+}
 
 // fix bringt den Ganzzahlwert v genau in das Register r; ein anderer Wert
 // dort zieht in ein anderes Register um (oder wird ausgelagert).
@@ -387,13 +402,20 @@ func (g *gen) clobber(mask regMask, xs bool) {
 // der Aufrufer verändern darf.
 func (g *gen) toX(v *val) XReg {
 	v.src = nil
+	if v.loc == lRVar {
+		x := g.allocX()
+		g.a.SseRR(MOVAPD, uint8(x), uint8(v.x))
+		v.loc, v.x = lReg, x
+		g.ownX(x, v)
+		return x
+	}
 	return g.readX(v)
 }
 
 // readX bringt einen Gleitkommawert in ein SSE-Register, das nur gelesen
 // wird.
 func (g *gen) readX(v *val) XReg {
-	if v.loc == lReg {
+	if v.loc == lReg || v.loc == lRVar {
 		return v.x
 	}
 	was := v.pin
@@ -469,10 +491,16 @@ func (g *gen) fixX(v *val, x XReg) {
 		}
 		v.pin = was
 	}
-	if v.loc == lReg {
+	switch v.loc {
+	case lReg:
 		a.SseRR(MOVAPD, uint8(x), uint8(v.x))
 		g.xregs[v.x] = nil
 		v.x = x
+		g.ownX(x, v)
+		return
+	case lRVar:
+		a.SseRR(MOVAPD, uint8(x), uint8(v.x))
+		v.loc, v.x = lReg, x
 		g.ownX(x, v)
 		return
 	}

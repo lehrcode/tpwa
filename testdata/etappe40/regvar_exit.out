@@ -1,0 +1,3 @@
+K = 60
+Exit-Prozedur: Gezaehlt = 6, ExitCode 200
+Runtime error 200 at regvar_exit.pas(25) in RegvarExit

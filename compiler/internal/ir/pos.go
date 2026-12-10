@@ -58,6 +58,12 @@ type PosOptions struct {
 	// (Zusammenfluss verschiedener Stellen): Dort steht 0 in der Tabelle, und
 	// die Laufzeit nimmt die vorgemerkte.
 	HardwarePC bool
+	// InlineDiv64: Das Ziel dividiert auch mit 64 Bit im eigenen Code und
+	// findet die Stelle eines Abbruchs dort wie bei 32 Bit über die
+	// Code-Adresse (win64, Etappe 40). Ohne die Option läuft die
+	// 64-Bit-Division über eine Hilfsroutine, die die vorgemerkte Stelle
+	// braucht (win32).
+	InlineDiv64 bool
 }
 
 // PosCaller ist Block.PosID vor der ersten Markierung einer Routine: Es
@@ -85,7 +91,7 @@ func PlacePos(m *Module, keeps func(*Func) bool, opts PosOptions) {
 		}
 		fn.PosID = m.PosID(fn.Pos, fn)
 		if opts.Optimize {
-			placeOpt(m, fn, keeps, opts.HardwarePC)
+			placeOpt(m, fn, keeps, opts)
 		} else {
 			placeAll(m, fn)
 		}
@@ -216,11 +222,11 @@ func meetState(a, b posState) posState {
 }
 
 // placeOpt setzt die Stelle nur, wo sie gebraucht wird (siehe PlacePos).
-func placeOpt(m *Module, fn *Func, keeps func(*Func) bool, hw bool) {
+func placeOpt(m *Module, fn *Func, keeps func(*Func) bool, opts PosOptions) {
 	preds := predecessors(fn)
 	force := map[*Block]bool{} // am Ende des Blocks muss die Stelle stimmen
 	for {
-		in, out := placeFlow(fn, preds, force, keeps, hw)
+		in, out := placeFlow(fn, preds, force, keeps, opts)
 		// Bedarf bei widersprüchlicher Stelle: am Ende der Vorgänger setzen
 		added := false
 		for _, b := range fn.Blocks {
@@ -229,7 +235,7 @@ func placeOpt(m *Module, fn *Func, keeps func(*Func) bool, hw bool) {
 				continue
 			}
 			var conflict bool
-			placeBlock(b, s, force[b], keeps, hw, func(st posState) { conflict = true }, nil)
+			placeBlock(b, s, force[b], keeps, opts, func(st posState) { conflict = true }, nil)
 			if !conflict {
 				continue
 			}
@@ -246,7 +252,7 @@ func placeOpt(m *Module, fn *Func, keeps func(*Func) bool, hw bool) {
 			for _, b := range fn.Blocks {
 				if s, ok := in[b]; ok && s.known {
 					var outInstrs []Instr
-					placeBlock(b, s, force[b], keeps, hw, nil, func(in Instr) { outInstrs = append(outInstrs, in) })
+					placeBlock(b, s, force[b], keeps, opts, nil, func(in Instr) { outInstrs = append(outInstrs, in) })
 					b.Instrs = outInstrs
 				}
 			}
@@ -269,7 +275,7 @@ func (s setPosPending) String() string { return fmt.Sprintf("setpos %d:%d", s.po
 
 // placeFlow berechnet den Zustand am Anfang und Ende jedes erreichbaren
 // Blocks (Vorwärts-Datenfluss bis zum Fixpunkt).
-func placeFlow(fn *Func, preds map[*Block][]*Block, force map[*Block]bool, keeps func(*Func) bool, hw bool) (in, out map[*Block]posState) {
+func placeFlow(fn *Func, preds map[*Block][]*Block, force map[*Block]bool, keeps func(*Func) bool, opts PosOptions) (in, out map[*Block]posState) {
 	in, out = map[*Block]posState{}, map[*Block]posState{}
 	in[fn.Entry] = posState{w: want{kind: wantInherit}, ok: true, known: true}
 	for changed := true; changed; {
@@ -286,7 +292,7 @@ func placeFlow(fn *Func, preds map[*Block][]*Block, force map[*Block]bool, keeps
 			if !s.known {
 				continue
 			}
-			o := placeBlock(b, s, force[b], keeps, hw, nil, nil)
+			o := placeBlock(b, s, force[b], keeps, opts, nil, nil)
 			if o != out[b] {
 				out[b] = o
 				changed = true
@@ -299,8 +305,7 @@ func placeFlow(fn *Func, preds map[*Block][]*Block, force map[*Block]bool, keeps
 // placeBlock geht die Befehle von b ab dem Zustand s durch und liefert den
 // Zustand am Ende. conflict wird für einen Bedarf bei widersprüchlicher
 // Stelle aufgerufen, emit (falls gesetzt) bekommt die Befehle mit SetPos.
-// hw: PosOptions.HardwarePC.
-func placeBlock(b *Block, s posState, force bool, keeps func(*Func) bool, hw bool, conflict func(posState), emit func(Instr)) posState {
+func placeBlock(b *Block, s posState, force bool, keeps func(*Func) bool, opts PosOptions, conflict func(posState), emit func(Instr)) posState {
 	put := func(in Instr) {
 		if emit != nil {
 			emit(in)
@@ -332,7 +337,7 @@ func placeBlock(b *Block, s posState, force bool, keeps func(*Func) bool, hw boo
 		case SetPos, setPosPending:
 			continue // aus einem früheren Durchlauf (nicht erwartet)
 		}
-		n, clobber := posEffect(in, keeps, hw)
+		n, clobber := posEffect(in, keeps, opts)
 		need(n)
 		put(in)
 		if clobber {
@@ -340,7 +345,7 @@ func placeBlock(b *Block, s posState, force bool, keeps func(*Func) bool, hw boo
 		}
 	}
 	if br, ok := b.Term.(Branch); ok {
-		need(exprPosNeed(br.Cond, hw))
+		need(exprPosNeed(br.Cond, opts))
 	}
 	if force {
 		need(needAlways)
@@ -359,14 +364,14 @@ const (
 
 // posEffect meldet, ob in eine vorgemerkte Stelle braucht und ob sie danach
 // nicht mehr gilt (der Aufgerufene kann eine eigene vorgemerkt haben).
-func posEffect(in Instr, keeps func(*Func) bool, hw bool) (posNeed, bool) {
+func posEffect(in Instr, keeps func(*Func) bool, opts PosOptions) (posNeed, bool) {
 	switch in := in.(type) {
 	case Call:
 		// Auch eigene Routinen: Ein Stapelüberlauf beim Aufruf (WASM-
 		// Aufrufstapel, Guard-Page unter win32) meldet die Stelle des Aufrufs.
 		// Mit HardwarePC findet das Ziel sie über die Code-Adresse.
 		clobber := !in.Fn.RTL || !keeps(in.Fn)
-		if hw && !in.Fn.RTL {
+		if opts.HardwarePC && !in.Fn.RTL {
 			return needOnConflict, clobber
 		}
 		return needAlways, clobber
@@ -375,11 +380,11 @@ func posEffect(in Instr, keeps func(*Func) bool, hw bool) (posNeed, bool) {
 	case HostCall:
 		return needAlways, !in.Fn.Quiet
 	}
-	return instrPosNeed(in, hw), false
+	return instrPosNeed(in, opts), false
 }
 
 // instrPosNeed: Bedarf eines Befehls ohne Aufruf (siehe exprPosNeed).
-func instrPosNeed(in Instr, hw bool) posNeed {
+func instrPosNeed(in Instr, opts PosOptions) posNeed {
 	var es []Expr
 	switch in := in.(type) {
 	case Set:
@@ -400,9 +405,9 @@ func instrPosNeed(in Instr, hw bool) posNeed {
 	if !instrNeedsPos(in) {
 		return needNone
 	}
-	if hw {
+	if opts.HardwarePC {
 		for _, e := range es {
-			if needsRtPos(e) {
+			if needsRtPos(e, opts.InlineDiv64) {
 				return needAlways
 			}
 		}
@@ -414,36 +419,59 @@ func instrPosNeed(in Instr, hw bool) posNeed {
 // exprPosNeed ist der Bedarf der Auswertung von e: Abbrüche der Hardware
 // findet das Ziel mit HardwarePC über die Code-Adresse, ebenso die eigenen
 // Abbrüche, die der Codegenerator dafür erzeugt (Überlauf bei div, Fehler
-// 207 bei Gleitkomma → Ganzzahl); nur Int64-Division läuft über eine
-// Hilfsroutine, die die vorgemerkte Stelle braucht.
-func exprPosNeed(e Expr, hw bool) posNeed {
+// 207 bei Gleitkomma → Ganzzahl); nur Int64-Division läuft unter win32 über
+// eine Hilfsroutine, die die vorgemerkte Stelle braucht.
+func exprPosNeed(e Expr, opts PosOptions) posNeed {
 	switch {
 	case !exprNeedsPos(e):
 		return needNone
-	case hw && !needsRtPos(e):
+	case opts.HardwarePC && !needsRtPos(e, opts.InlineDiv64):
 		return needOnConflict
 	}
 	return needAlways
 }
 
 // needsRtPos meldet, ob e auch mit HardwarePC eine vorgemerkte Stelle
-// braucht (Int64-Division über eine Hilfsroutine).
-func needsRtPos(e Expr) bool {
+// braucht: Int64-Division über eine Hilfsroutine (ohne inlineDiv64), wenn
+// sie abbrechen kann.
+func needsRtPos(e Expr, inlineDiv64 bool) bool {
 	switch e := e.(type) {
 	case Load:
-		return needsRtPos(e.Addr)
+		return needsRtPos(e.Addr, inlineDiv64)
 	case Bin:
 		switch e.Op {
 		case DivL, RemL, DivUL, RemUL:
-			return true
+			if !inlineDiv64 && !safeDivisor(e.Op, e.Y) {
+				return true
+			}
 		}
-		return needsRtPos(e.X) || needsRtPos(e.Y)
+		return needsRtPos(e.X, inlineDiv64) || needsRtPos(e.Y, inlineDiv64)
 	case Un:
-		return needsRtPos(e.X)
+		return needsRtPos(e.X, inlineDiv64)
 	case SetCmp:
-		return needsRtPos(e.A) || needsRtPos(e.B)
+		return needsRtPos(e.A, inlineDiv64) || needsRtPos(e.B, inlineDiv64)
 	}
 	return false
+}
+
+// safeDivisor meldet, ob die Division op durch y nie abbricht (Etappe 40):
+// y ist eine Konstante ungleich 0, mit Vorzeichen zudem ungleich −1
+// (Low(…) div -1 läuft über).
+func safeDivisor(op Op, y Expr) bool {
+	var c int64
+	switch y := y.(type) {
+	case IntConst:
+		c = int64(y.V)
+	case Int64Const:
+		c = y.V
+	default:
+		return false
+	}
+	switch op {
+	case DivI, RemI, DivL, RemL:
+		return c != 0 && c != -1
+	}
+	return c != 0
 }
 
 // instrNeedsPos meldet, ob ein Befehl ohne Aufruf von der Hardware
@@ -476,7 +504,9 @@ func exprNeedsPos(e Expr) bool {
 	case Bin:
 		switch e.Op {
 		case DivI, RemI, DivU, RemU, DivL, RemL, DivUL, RemUL:
-			return true
+			if !safeDivisor(e.Op, e.Y) {
+				return true
+			}
 		}
 		return exprNeedsPos(e.X) || exprNeedsPos(e.Y)
 	case Un:

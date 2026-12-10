@@ -22,6 +22,12 @@ func (g *gen) instr(in ir.Instr) {
 	case ir.SetPos:
 		g.setPos(in.ID)
 	case ir.Set:
+		if r, ok := g.fr.reg[in.Var]; ok && (g.rmwReg(in, r) || g.leaReg(in, r)) {
+			return
+		}
+		if x, ok := g.fr.xreg[in.Var]; ok && g.rmwRegX(in, x) {
+			return
+		}
 		g.storeVar(in.Var, g.eval(in.Val))
 	case ir.Store:
 		if g.rmwStore(in) {

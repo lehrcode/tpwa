@@ -61,13 +61,14 @@ oder ein festes Dateiformat prüfen, rechnen mit `LongInt`.
 auch ohne Windows. `TestNoLinesWin64` (Etappe 39) übersetzt alle Programme,
 deren Ausgabe mit einem Laufzeitfehler mit Stelle endet, mit `-nolines` und
 erwartet dieselbe Ausgabe ohne „ at …“. `TestUnwindWin64` prüft die
-Unwind-Daten jeder Routine gegen ihren Prolog, `TestPCTableWin64` die
+Unwind-Daten jeder Routine gegen ihren Prolog (seit Etappe 40 auch mit
+gesicherten Registern ohne Frame-Register und Blättern ohne `sub rsp`), `TestPCTableWin64` die
 Tabelle der Code-Adressen wie `TestPCTable` unter `win32`.
 Mit dem Registry-Wert `AllocationPreference` = `0x100000` (Speicher von
 oben, unter `HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management`)
 lassen sich Adressen über 2 GB erzwingen, etwa für `etappe32/gross` und
 `windows/heapreserve_win32`, unter `win64` auch Heap-Adressen über 4 GB
-(`win64/adressen`; Code und Daten liegen dort immer darüber). `name.args` geht dort als Kommandozeile
+(`win64/adressen`; Code und Daten liegen seit Etappe 40 wie unter `win32` ab 0x400000). `name.args` geht dort als Kommandozeile
 an die `.exe`. Eine `*.err` unter `windows/` prüfen `TestErrorsWin32` und
 `TestErrorsWin64` mit dem jeweiligen Ziel (Fehler in Ressourcen, Etappe 30;
 `-update` schreibt sie neu), `TestErrorsWin64` auch die unter `win64/`.

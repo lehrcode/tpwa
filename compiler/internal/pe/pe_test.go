@@ -5,6 +5,7 @@ import (
 	stdpe "debug/pe"
 	"encoding/binary"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/lehrcode/tpwa/compiler/internal/obj"
@@ -236,5 +237,39 @@ func TestCheckPDataErrors(t *testing.T) {
 	pdata.Relocs[4].Target.Off = 16
 	if _, err := Write(f, Options{PE64: true}); err == nil {
 		t.Error("unsortiertes .pdata nicht abgelehnt")
+	}
+}
+
+// TestWritePE64Abs32 prüft die Basis 0x400000 von PE32+ (Etappe 40) und
+// absolute 32-Bit-Adressen im Code: Sie gehen nur, solange das Ziel unter
+// 2 GB liegt (disp32/imm32 werden mit Vorzeichen erweitert).
+func TestWritePE64Abs32(t *testing.T) {
+	if ImageBase64 != 0x400000 {
+		t.Fatalf("ImageBase64 = %#x, want 0x400000", ImageBase64)
+	}
+	f := mini64()
+	data, text := f.Sections[0], f.Sections[1]
+	// mov ecx, imm32 bekommt die Adresse von .data+4 (plus den alten Wert 3)
+	text.Relocs = append(text.Relocs, obj.Reloc{Off: 5, Kind: obj.Abs32, Target: obj.Ref{Sec: data, Off: 4}})
+	b, err := Write(f, Options{PE64: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := stdpe.NewFile(bytes.NewReader(b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tc, _ := p.Section(".text").Data()
+	if got, want := binary.LittleEndian.Uint32(tc[5:]), uint32(FirstSectionVA64+4+3); got != want {
+		t.Errorf("Abs32 = %#x, want %#x", got, want)
+	}
+
+	// Ziel über 2 GB: abgelehnt
+	f = mini64()
+	data, text = f.Sections[0], f.Sections[1]
+	data.BSS = 0x80000000
+	text.Relocs = append(text.Relocs, obj.Reloc{Off: 5, Kind: obj.Abs32, Target: obj.Ref{Sec: data, Off: 0x7FFFF000}})
+	if _, err := Write(f, Options{PE64: true}); err == nil || !strings.Contains(err.Error(), "über 2 GB") {
+		t.Errorf("Abs32 über 2 GB: err = %v", err)
 	}
 }

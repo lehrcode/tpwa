@@ -64,6 +64,18 @@ func RegCandidates(m *ir.Module, fn *ir.Func, exclude func(*ir.Var) bool, maxInt
 // Module.Globals). Nur Variablen mit einem Zugriff in einer Schleife oder
 // mindestens vier Zugriffen (Werteparameter sechs, minCount).
 func (r *Regs) Candidates(fn *ir.Func, exclude func(*ir.Var) bool, maxInt, maxFloat int) (ints, floats []*ir.Var) {
+	return r.candidates(fn, exclude, maxInt, maxFloat, false)
+}
+
+// CandidatesAll ist Candidates mit allen skalaren Ganzzahltypen (Speicher
+// mit 1, 2, 4 oder 8 Byte, Werte mit 32 oder 64 Bit; Zeiger, prozedurale
+// Werte) statt nur der mit 32 Bit (win64, Etappe 40). Single und Comp
+// bleiben ausgeschlossen.
+func (r *Regs) CandidatesAll(fn *ir.Func, exclude func(*ir.Var) bool, maxInt, maxFloat int) (ints, floats []*ir.Var) {
+	return r.candidates(fn, exclude, maxInt, maxFloat, true)
+}
+
+func (r *Regs) candidates(fn *ir.Func, exclude func(*ir.Var) bool, maxInt, maxFloat int, all bool) (ints, floats []*ir.Var) {
 	m := r.m
 	depth := LoopDepth(fn)
 	weight := map[*ir.Var]int{}
@@ -123,6 +135,8 @@ func (r *Regs) Candidates(fn *ir.Func, exclude func(*ir.Var) bool, maxInt, maxFl
 	})
 	for _, v := range cands {
 		switch {
+		case all && intMem(v) && len(ints) < maxInt:
+			ints = append(ints, v)
 		case v.VT == ir.I32 && v.Mem == ir.MemI32 && len(ints) < maxInt:
 			ints = append(ints, v)
 		case v.VT == ir.F64 && v.Mem == ir.MemF64 && len(floats) < maxFloat:
@@ -130,6 +144,21 @@ func (r *Regs) Candidates(fn *ir.Func, exclude func(*ir.Var) bool, maxInt, maxFl
 		}
 	}
 	return ints, floats
+}
+
+// intMem meldet, ob v ein ganzzahliger Wert in einem ganzzahligen
+// Speichertyp ist (CandidatesAll).
+func intMem(v *ir.Var) bool {
+	switch v.VT {
+	case ir.I32:
+		switch v.Mem {
+		case ir.MemI8, ir.MemU8, ir.MemI16, ir.MemU16, ir.MemI32:
+			return true
+		}
+	case ir.I64:
+		return v.Mem == ir.MemI64
+	}
+	return false
 }
 
 // minCount ist die Zahl der Zugriffe, ab der sich ein Register für eine

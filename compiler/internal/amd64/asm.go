@@ -39,7 +39,10 @@ var regNames = [...]string{
 func (r Reg) String() string { return regNames[r] }
 
 // Mem ist ein Speicheroperand: [Base+Disp], [Base+Index*Scale+Disp],
-// [Index*Scale+Disp] oder RIP-relativ [rip+Sym+Disp] / [rip+Label].
+// [Index*Scale+Disp] oder RIP-relativ [rip+Sym+Disp] / [rip+Label]. Mit
+// Abs ist Sym+Disp eine absolute 32-Bit-Adresse (Relocation Abs32, mit
+// Vorzeichen erweitert, Etappe 40): [Sym+Disp], [Base+Sym+Disp],
+// [Index*Scale+Sym+Disp] usw.
 type Mem struct {
 	Base     Reg
 	HasBase  bool
@@ -47,6 +50,7 @@ type Mem struct {
 	Scale    uint8 // 0 (kein Index), 1, 2, 4 oder 8
 	Disp     int32
 	Sym      string
+	Abs      bool
 	Label    Label
 	HasLabel bool
 }
@@ -197,11 +201,19 @@ func scaleBits(scale uint8) byte {
 func (a *Asm) modrm(reg uint8, m Mem, immBytes int32) int {
 	reg &= 7
 	if !m.HasBase {
-		if m.Scale != 0 {
-			// [index*s + disp32] über SIB mit mod=00, base=5
-			a.Emit(0x04|reg<<3, scaleBits(m.Scale)<<6|(byte(m.Index)&7)<<3|5)
+		if m.Scale != 0 || m.Abs {
+			// [index*s + disp32] über SIB mit mod=00, base=5 (ohne Index:
+			// index=4)
+			sib := byte(4<<3 | 5)
+			if m.Scale != 0 {
+				sib = scaleBits(m.Scale)<<6 | (byte(m.Index)&7)<<3 | 5
+			}
+			a.Emit(0x04|reg<<3, sib)
 			at := len(a.B)
 			a.Imm32(m.Disp)
+			if m.Abs {
+				a.AddReloc(at, Abs32, m.Sym)
+			}
 			return at
 		}
 		// RIP-relativ: mod=00, rm=101 -> [rip + disp32]
@@ -223,6 +235,8 @@ func (a *Asm) modrm(reg uint8, m Mem, immBytes int32) int {
 	base := byte(m.Base) & 7
 	var mod byte
 	switch {
+	case m.Abs:
+		mod = 2 // disp32 mit Relocation
 	case m.Disp == 0 && base != 5: // RBP (5) und R13 (13) brauchen disp8=0
 		mod = 0
 	case fitsInt8(m.Disp):
@@ -244,6 +258,9 @@ func (a *Asm) modrm(reg uint8, m Mem, immBytes int32) int {
 	case 2:
 		at := len(a.B)
 		a.Imm32(m.Disp)
+		if m.Abs {
+			a.AddReloc(at, Abs32, m.Sym)
+		}
 		return at
 	}
 	return -1
@@ -935,6 +952,7 @@ const (
 	ORPD      SSE = 0x6656
 	XORPD     SSE = 0x6657
 	MOVAPD    SSE = 0x6628 // xmm ← xmm/m128 (ganzes Register)
+	MOVAPDst  SSE = 0x6629 // m128 ← xmm (ausgerichtet)
 	MOVDQU    SSE = 0xF36F // xmm ← m128
 	MOVDQUst  SSE = 0xF37F // m128 ← xmm
 	PCMPEQB   SSE = 0x6674

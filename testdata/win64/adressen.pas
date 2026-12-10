@@ -1,8 +1,8 @@
 program Adressen64;
-{ Etappe 37: Adressen oberhalb von 4 GB (Image ab $140000000; der Heap
-  nur mit AllocationPreference, siehe testdata/README.md), Zeiger-
-  arithmetik in 64 Bit, grosser Heap, Arrays mit Index, Copy/Fill bis
-  64 Byte }
+{ Etappe 37: Adressen oberhalb von 4 GB (der Heap nur mit
+  AllocationPreference, siehe testdata/README.md; das Image liegt seit
+  Etappe 40 ab $400000, unter 2 GB), Zeigerarithmetik in 64 Bit, grosser
+  Heap, Arrays mit Index, Copy/Fill bis 64 Byte }
 type
   PRec = ^TRec;
   TRec = record
@@ -23,7 +23,7 @@ var
   Gross: Pointer;
   A, E: PChar;
 begin
-  WriteLn(Cardinal(@G) > $FFFFFFFF, ' ', Cardinal(@G) mod 4 = 0);
+  WriteLn(Cardinal(@G) < $80000000, ' ', Cardinal(@G) mod 4 = 0);
   for I := 0 to 99 do
     G[I] := I * I;
   K := 37;

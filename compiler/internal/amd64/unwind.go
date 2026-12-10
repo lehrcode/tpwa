@@ -13,10 +13,14 @@ import (
 // 4-Byte-ausgerichtete Struktur UNWIND_INFO in .rdata.
 
 const (
-	uwopPushNonvol = 0
-	uwopAllocLarge = 1
-	uwopAllocSmall = 2
-	uwopSetFPReg   = 3
+	uwopPushNonvol    = 0
+	uwopAllocLarge    = 1
+	uwopAllocSmall    = 2
+	uwopSetFPReg      = 3
+	uwopSaveNonvol    = 4
+	uwopSaveNonvolFar = 5
+	uwopSaveXMM128    = 8
+	uwopSaveXMM128Far = 9
 )
 
 // unwindCode beschreibt einen einzelnen Schritt im Prolog (Reihenfolge der
@@ -25,7 +29,7 @@ type unwindCode struct {
 	off  byte // Ende des Befehls relativ zum Funktionsanfang
 	op   byte
 	info byte
-	val  uint32 // bei uwopAllocLarge: Framegröße in Byte
+	val  uint32 // bei uwopAllocLarge: Framegröße; uwopSave…: Versatz
 }
 
 // funcUnwind hält die Marken einer Routine in .text und ihre Prolog-Schritte
@@ -37,6 +41,14 @@ type funcUnwind struct {
 	hasFrame   bool
 	p1, p2, p3 Label
 	frameBytes int32
+	// saves: mit mov gesicherte Register (Registervariablen, Etappe 40).
+	// Die Versätze von UWOP_SAVE_NONVOL/UWOP_SAVE_XMM128 zählen vorzeichenlos
+	// ab dem Frame der Routine; mit rbp als Frame-Register wäre das rbp
+	// selbst, die Plätze liegen aber darunter. Daher beschreiben die
+	// Unwind-Daten solche Routinen ohne Frame-Register: Bezug ist rsp nach
+	// sub rsp, n (im Rumpf fest), mov rbp, rsp braucht keinen Code (rbp
+	// stellt UWOP_PUSH_NONVOL wieder her).
+	saves []savedReg
 	// Gesicherte Register ohne Frame-Zeiger (z. B. Hilfsroutinen $memmove/$memset)
 	pushes []pushMark
 }
@@ -55,14 +67,14 @@ func (g *gen) encodeUnwind(u funcUnwind, rdata *obj.Section) int64 {
 	var frameReg byte
 
 	if u.hasFrame {
-		frameReg = byte(RBP)
 		o1 := g.a.Offset(u.p1) - begin
 		o2 := g.a.Offset(u.p2) - begin
 		o3 := g.a.Offset(u.p3) - begin
-		codes = append(codes,
-			unwindCode{off: byte(o1), op: uwopPushNonvol, info: byte(RBP)},
-			unwindCode{off: byte(o2), op: uwopSetFPReg, info: 0},
-		)
+		codes = append(codes, unwindCode{off: byte(o1), op: uwopPushNonvol, info: byte(RBP)})
+		if len(u.saves) == 0 {
+			frameReg = byte(RBP)
+			codes = append(codes, unwindCode{off: byte(o2), op: uwopSetFPReg, info: 0})
+		}
 		if u.frameBytes > 0 {
 			n := uint32(u.frameBytes)
 			switch {
@@ -75,6 +87,26 @@ func (g *gen) encodeUnwind(u funcUnwind, rdata *obj.Section) int64 {
 			}
 		}
 		prologEnd = o3
+		for _, s := range u.saves {
+			o := g.a.Offset(s.after) - begin
+			if o > 255 {
+				panic("amd64: Prolog länger als 255 Byte")
+			}
+			off := uint32(u.frameBytes + s.off) // ab rsp nach sub rsp
+			c := unwindCode{off: byte(o), val: off}
+			switch {
+			case s.isX && off/16 <= 0xFFFF:
+				c.op, c.info, c.val = uwopSaveXMM128, byte(s.x), off/16
+			case s.isX:
+				c.op, c.info = uwopSaveXMM128Far, byte(s.x)
+			case off/8 <= 0xFFFF:
+				c.op, c.info, c.val = uwopSaveNonvol, byte(s.r), off/8
+			default:
+				c.op, c.info = uwopSaveNonvolFar, byte(s.r)
+			}
+			codes = append(codes, c)
+			prologEnd = o
+		}
 	} else {
 		for _, pm := range u.pushes {
 			o := g.a.Offset(pm.after) - begin
@@ -89,12 +121,11 @@ func (g *gen) encodeUnwind(u funcUnwind, rdata *obj.Section) int64 {
 	for i := len(codes) - 1; i >= 0; i-- {
 		c := codes[i]
 		slots = append(slots, uint16(c.off)|uint16(c.op|c.info<<4)<<8)
-		if c.op == uwopAllocLarge {
-			if c.info == 0 {
-				slots = append(slots, uint16(c.val))
-			} else {
-				slots = append(slots, uint16(c.val), uint16(c.val>>16))
-			}
+		switch {
+		case c.op == uwopAllocLarge && c.info == 0, c.op == uwopSaveNonvol, c.op == uwopSaveXMM128:
+			slots = append(slots, uint16(c.val))
+		case c.op == uwopAllocLarge, c.op == uwopSaveNonvolFar, c.op == uwopSaveXMM128Far:
+			slots = append(slots, uint16(c.val), uint16(c.val>>16))
 		}
 	}
 	for len(rdata.Data)%4 != 0 {

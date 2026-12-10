@@ -348,7 +348,7 @@ festgelegt wurde, gilt weiter, soweit die Abschnitte oben oder
 | 37 | Ziel `win64`: vollständiger Codegenerator mit Optimierungen | 0.12.0 |
 | 38 | Ziel `win64`: Windows-Schicht der Laufzeit, DLLs, Rückrufe, Unit `Windows` | 0.12.0 |
 | 39 | Ziel `win64`: Laufzeitfehler, Exit-Prozeduren, Werkzeuge | 0.12.0 |
-| 40 | Ziel `win64`: Registervariablen und weitere Geschwindigkeitsoptimierungen | geplant |
+| 40 | Ziel `win64`: Registervariablen und weitere Geschwindigkeitsoptimierungen | unveröffentlicht |
 
 ### Etappen 23–26: Natives Ziel `win32` (x86-32, PE) ✅
 
@@ -500,7 +500,7 @@ ir.Module ──┼─► x86   (32 Bit) ──► obj.File ──► pe (PE32) 
 | 37 | `win64`: vollständiger Codegenerator mit den Optimierungen aus den Etappen 33 und 34 (erledigt, [docs/etappen.md](docs/etappen.md)) |
 | 38 | `win64`: Windows-Schicht der Laufzeit, DLLs, Rückrufe, Unit `Windows`, Ressourcen, Demos (erledigt, [docs/etappen.md](docs/etappen.md)) |
 | 39 | `win64`: Laufzeitfehler (Vectored Exception Handler, Unwind-Daten), Exit-Prozeduren, Werkzeuge (erledigt, [docs/etappen.md](docs/etappen.md)) |
-| 40 | `win64`: Registervariablen und weitere Geschwindigkeitsoptimierungen |
+| 40 | `win64`: Registervariablen und weitere Geschwindigkeitsoptimierungen (erledigt, [docs/etappen.md](docs/etappen.md)) |
 
 **Gemeinsame Entscheidungen (Vorschlag, Dec 8, 2026; vor Etappe 35 bestätigen):**
 
@@ -532,9 +532,13 @@ ir.Module ──┼─► x86   (32 Bit) ──► obj.File ──► pe (PE32) 
   Free Pascal unter Win64). Versteckte Parameter (Static Link, `Self`,
   Ergebnisadresse) sind normale erste Argumente. So taugt jede eigene
   Routine der obersten Ebene als Rückruf.
-- **Speicher und Adressen:** feste Basisadresse `0x140000000`, keine
-  `.reloc`, kein ASLR (`DYNAMICBASE` aus), `LARGE_ADDRESS_AWARE` an. Code
-  und Daten werden RIP-relativ angesprochen (`[rip+disp32]`); absolute
+- **Speicher und Adressen:** feste Basisadresse `0x400000` wie `win32`
+  (bis Etappe 39 `0x140000000`; seit Etappe 40 tiefer, damit globale
+  Arrays mit Index ohne `lea` gehen), keine `.reloc`, kein ASLR
+  (`DYNAMICBASE` aus), `LARGE_ADDRESS_AWARE` an. Code und Daten werden
+  RIP-relativ angesprochen (`[rip+disp32]`), Elemente globaler Arrays mit
+  Optimierung als `[idx*s+disp32]` mit absoluter 32-Bit-Adresse
+  (`obj.Abs32`), solange die Daten unter 2 GB enden; absolute
   64-Bit-Adressen stehen nur in Daten (VMTs, Funktionstabelle, Zeiger in
   typisierten Konstanten, `CodeRefs`) und werden beim Schreiben der `.exe`
   eingesetzt (`obj.Abs64`). Heap wie unter `win32` über `VirtualAlloc`
@@ -558,48 +562,13 @@ ir.Module ──┼─► x86   (32 Bit) ──► obj.File ──► pe (PE32) 
 - **Optimierungen von Anfang an** (Etappe 37): alles aus den Etappen 33
   und 34 (Stellen über Code-Adressen, Werte im Block, Schleifen rotieren,
   Division durch Konstanten) und zusätzlich ein Wertestapel mit 7
-  flüchtigen Ganzzahl-Registern und `xmm0`–`xmm5`; in Etappe 40
+  flüchtigen Ganzzahl-Registern und `xmm0`–`xmm5`; seit Etappe 40
   Registervariablen nach dem Verfahren aus Etappe 34 mit allen
-  gesicherten Registern. `-noopt` schaltet wie unter `win32` alles ab.
+  gesicherten Registern (`rbx`, `rsi`, `rdi`, `r12`–`r15`,
+  `xmm6`–`xmm15`). `-noopt` schaltet wie unter `win32` alles ab.
 - **Bibliotheken** (`library`) bleiben nur `wasip1` (Error 902 unter
   `win64` wie unter `win32`). Ziel `linux-amd64` (ELF) wäre später mit
   demselben `amd64`-Codegenerator möglich, ist aber nicht geplant.
-
-#### Etappe 40: `win64` – Registervariablen und weitere Geschwindigkeitsoptimierungen
-
-**Ziel:** Schleifen und kleine Routinen spürbar schneller, ohne
-aufwendige Registerzuteilung (keine Lebensdaueranalyse, keine Intervalle).
-
-- **Registervariablen** nach dem Verfahren aus Etappe 34
-  (`analysis.RegCandidates`, dieselben Kandidaten und Ausschlüsse, auch
-  globale Variablen, die nur im Hauptprogramm vorkommen), aber mit bis zu
-  7 Ganzzahl- oder Adressvariablen in `rbx`, `rsi`, `rdi`, `r12`–`r15`
-  (auch `Byte`/`Word`/`Boolean` erweitert im Register, `Int64`/`QWord`) und
-  bis zu 10 `Double`-Variablen in `xmm6`–`xmm15`. Gesichert werden nur die
-  benutzten Register (`push`/`movdqu` im Prolog, Unwind-Codes
-  `UWOP_PUSH_NONVOL`/`UWOP_SAVE_XMM128`). Werteparameter in Registern
-  werden im Prolog aus `rcx`/… übernommen.
-- **Muster mit Registervariablen:** `inc`/`add` direkt im Register,
-  Vergleich `cmp reg, imm` für Schleifenenden, Array-Zugriff
-  `[base+reg*s]` mit Index im Register.
-- **Routinen ohne Aufrufe** (Blätter) brauchen keinen Schattenbereich und
-  keinen Ausgabebereich; Frame und Stackprüfung bleiben (einfacher für
-  Unwind-Daten und Fehlerstellen).
-
-**Tests:** alle Tests unter `win64`, auch mit `-noopt`, gleiche Ausgabe;
-neue Fälle: Variable in Register und gleichzeitig Laufzeitfehler (Wert
-nach Exit-Prozedur), Rekursion mit Registervariablen (Sichern und
-Wiederherstellen), verschachtelte Routinen (Variable des Äußeren darf
-nicht ins Register), `var`-Parameter, `with`, `goto` aus Schleifen,
-`Double`-Akkumulator in `xmm6`, `Byte`-Zähler im Register. Codegenerator-
-Test: Unwind-Daten passen auch mit gesicherten `xmm`. Benchmarks aus
-`testdata/bench` (Etappe 33)
-unter `win32` und `win64` vor und nach der Etappe, Tabelle in
-docs/etappen.md.
-
-**Fertig, wenn:** alle Tests grün sind, die Schleifen-Benchmarks unter
-`win64` messbar schneller sind als nach Etappe 37 und als unter `win32`,
-und `size.golden` für `win64` nicht wächst.
 
 ## Arbeitsregeln für Claude Code
 

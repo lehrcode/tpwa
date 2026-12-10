@@ -26,7 +26,7 @@ type cacheState struct {
 // Ganzzahl mit 32 oder 64 Bit oder Double im vollen Speichertyp, im eigenen
 // Frame oder global, nicht über einen var-Parameter.
 func (g *gen) cacheable(v *ir.Var) bool {
-	if g.opts.NoOptimize || !v.Scalar || v.Storage == ir.Indirect || g.fr.forward[v] {
+	if g.opts.NoOptimize || !v.Scalar || v.Storage == ir.Indirect || g.fr.forward[v] || g.fr.isReg(v) {
 		return false
 	}
 	if v.Storage != ir.Global && v.Owner != g.fn {
@@ -114,7 +114,13 @@ func (g *gen) forgetReg(r Reg) { g.cache.g[r] = nil }
 // Vorgängers, wenn dieser schon übersetzt ist, sonst leer.
 func (g *gen) startCache(b *ir.Block, ends map[*ir.Block]cacheState, preds map[*ir.Block]int) {
 	g.cache = cacheState{}
-	if preds[b] != 1 || b == g.fn.Entry {
+	if b == g.fn.Entry {
+		if preds[b] == 0 {
+			g.cache = g.entryCache
+		}
+		return
+	}
+	if preds[b] != 1 {
 		return
 	}
 	for p, st := range ends {

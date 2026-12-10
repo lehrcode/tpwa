@@ -12,6 +12,23 @@ ausdrücklich genannt. Einzelheiten zu jeder Änderung stehen in
 
 ## [Unreleased]
 
+Etappe 40: Ziel `win64` – Registervariablen und weitere
+Geschwindigkeitsoptimierungen.
+
+### Geändert
+
+- `win64`: Registervariablen in `rbx`, `rsi`, `rdi`, `r12`–`r15` (alle
+  Ganzzahlbreiten, Zeiger) und `xmm6`–`xmm15` (`Double`), gesichert im
+  Frame mit passenden Unwind-Daten; Elemente globaler Arrays mit Index in
+  einem Befehl. `testdata/bench`: `bubble` 59 %, `sieb` 83 %, `strings`
+  5 % schneller, `fib` und `real` etwa gleich; `.text` rund 5 % kleiner.
+- `win64`: feste Basisadresse `0x400000` wie `win32` (bisher
+  `0x140000000`); Code und Daten liegen damit unter 4 GB.
+- Alle Ziele: `div`/`mod` durch eine Konstante (außer `-1` mit Vorzeichen)
+  merkt keine Fehlerstelle mehr vor. `win32`/`win64`: Abbrüche nach einer
+  Prüfung (`IOResult`, Bereich) stehen am Ende der Routine, der Normalfall
+  fällt durch.
+
 ## [0.12.0] - 2026-12-09
 
 Etappe 36: Ziel `win64` – Gerüst, Laufzeit für 64 Bit, Encoder, PE32+.

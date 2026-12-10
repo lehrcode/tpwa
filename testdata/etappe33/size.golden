@@ -1,9 +1,9 @@
-demos/notepad.pas 23825
+demos/notepad.pas 23830
 demos/fenster.pas 11872
 testdata/etappe14/ganzzahl16.pas 18972
 testdata/etappe17/int64.pas 26794
-testdata/etappe22/figuren.pas 16640
+testdata/etappe22/figuren.pas 16642
 testdata/etappe33/forkonst.pas 14275
-testdata/etappe33/index.pas 18914
+testdata/etappe33/index.pas 18916
 testdata/etappe33/mult.pas 13811
-testdata/etappe33/rmw.pas 15049
+testdata/etappe33/rmw.pas 15051

@@ -84,6 +84,8 @@ func Generate(m *ir.Module, opts Options) (f *obj.File, err error) {
 	endData := max(m.BSSBase+m.BSSSize, m.DataBase+int64(len(m.Data)))
 	g.stackLimitOff = alignUp(endData-m.DataBase, 8)
 	g.dataEnd = m.DataBase + g.stackLimitOff + 8
+	g.abs32 = !opts.NoOptimize && m.DataBase > 0 && g.dataEnd <= math.MaxInt32
+	g.sibIndex = !opts.NoOptimize
 	defer func() {
 		if r := recover(); r != nil {
 			e, ok := r.(*source.Error)
@@ -137,37 +139,43 @@ type gen struct {
 	opts          Options
 	stackLimitOff int64 // Offset der 8-Byte-Stackgrenze ab m.DataBase
 	dataEnd       int64 // Ende von .data samt BSS (absolute Adresse)
-	funcID        map[*ir.Func]int32
-	file          *obj.File
-	a             Asm
-	funcs         map[*ir.Func]Label
-	layouts       map[*ir.Func]*frame
-	thunks        map[*ir.Host]Label
-	thunkOrder    []*ir.Host
-	helpers       map[string]Label
-	helperUse     []string
-	imports       map[string]*obj.Import
-	pool          []byte // Konstanten in .rdata
-	poolIdx       map[string]int32
-	dataRefs      []dataRef
-	unwinds       []funcUnwind
-	pcMarks       []pcMark
-	ana           *analysis.Regs
+	// abs32: Adressen in .data passen in 32 Bit mit Vorzeichen (Basis
+	// 0x400000, Etappe 40) und dürfen absolut im Code stehen
+	abs32 bool
+	// sibIndex: Index mit Skala im Operanden (Etappe 40)
+	sibIndex   bool
+	funcID     map[*ir.Func]int32
+	file       *obj.File
+	a          Asm
+	funcs      map[*ir.Func]Label
+	layouts    map[*ir.Func]*frame
+	thunks     map[*ir.Host]Label
+	thunkOrder []*ir.Host
+	helpers    map[string]Label
+	helperUse  []string
+	imports    map[string]*obj.Import
+	pool       []byte // Konstanten in .rdata
+	poolIdx    map[string]int32
+	dataRefs   []dataRef
+	unwinds    []funcUnwind
+	pcMarks    []pcMark
+	ana        *analysis.Regs
 
 	// Funktion in Arbeit
-	fn        *ir.Func
-	fr        *frame
-	regs      [16]*val
-	xregs     [16]*val
-	slots     []int32
-	traps     map[trapKey]Label
-	trapOrder []trapKey
-	pending   map[*ir.Var]*val // weitergereichte Aufrufergebnisse
-	ret       Label
-	nextID    int
-	curPos    int
-	cache     cacheState
-	depth     map[*ir.Block]int
+	fn         *ir.Func
+	fr         *frame
+	regs       [16]*val
+	xregs      [16]*val
+	slots      []int32
+	traps      map[trapKey]Label
+	trapOrder  []trapKey
+	pending    map[*ir.Var]*val // weitergereichte Aufrufergebnisse
+	entryCache cacheState       // Parameterregister nach dem Prolog
+	ret        Label
+	nextID     int
+	curPos     int
+	cache      cacheState
+	depth      map[*ir.Block]int
 	// prefer ist das Register, das alloc zuerst nimmt, wenn es frei ist:
 	// beim Auswerten eines Arguments sein Argumentregister (Etappe 37)
 	prefer  Reg
@@ -205,8 +213,21 @@ type frame struct {
 	argOff   map[*ir.Var]int32 // Parameter (Heimplätze ab [rbp+16])
 	conv     []*ir.Var         // Single/Comp als Double übergeben: Prolog wandelt um
 	forward  map[*ir.Var]bool  // Aufrufergebnisse im Register
+	reg      map[*ir.Var]Reg   // Registervariablen (Etappe 40)
+	xreg     map[*ir.Var]XReg  // Double-Registervariablen (Etappe 40)
+	saves    []savedReg        // gesicherte Register, oben im Frame
 	size     int32             // Bytes unterhalb von rbp (wächst beim Auslagern)
 	outBytes int32             // fester Ausgabebereich ab [rsp+0]
+	leaf     bool              // Blatt ohne Ausgabebereich (Etappe 40)
+}
+
+// isReg meldet, ob v eine Registervariable ist.
+func (fr *frame) isReg(v *ir.Var) bool {
+	if _, ok := fr.reg[v]; ok {
+		return true
+	}
+	_, ok := fr.xreg[v]
+	return ok
 }
 
 func alignUp(v, a int64) int64 {
@@ -259,6 +280,27 @@ func (g *gen) layout(fn *ir.Func) *frame {
 	}
 	if !g.opts.NoOptimize && fn.Host == nil {
 		fr.forward = native.ForwardTemps(fn, true)
+		fr.reg, fr.xreg = g.regVars(fn, fr.forward)
+	}
+	// Plätze für die gesicherten Register oben im Frame (xmm auf 16 Byte
+	// ausgerichtet; rbp ist es)
+	for _, r := range intRegOrder {
+		for _, used := range fr.reg {
+			if used == r {
+				size += 8
+				fr.saves = append(fr.saves, savedReg{r: r, off: int32(-size)})
+				break
+			}
+		}
+	}
+	for x := firstXRegVar; x < firstXRegVar+maxXRegVars; x++ {
+		for _, used := range fr.xreg {
+			if used == x {
+				size = alignUp(size+16, 16)
+				fr.saves = append(fr.saves, savedReg{x: x, isX: true, off: int32(-size)})
+				break
+			}
+		}
 	}
 	vars := fn.Vars
 	if fn.Result != nil && fn.Result.Owner == nil && fn.Result.Storage != ir.Indirect {
@@ -277,6 +319,7 @@ func (g *gen) layout(fn *ir.Func) *frame {
 				fr.off[v] = fr.argOff[v]
 			}
 		case v.Storage == ir.Global, fr.forward[v]:
+		case fr.isReg(v):
 		default:
 			local(v)
 		}
@@ -284,20 +327,27 @@ func (g *gen) layout(fn *ir.Func) *frame {
 	fr.size = int32(alignUp(size, 8))
 	// Ausgabebereich: mindestens 32 Byte Schattenbereich (für Aufrufe,
 	// _ErrorTrap und die Hilfsroutinen), bei mehr als 4 Argumenten größer.
-	maxArgs := 4
+	maxArgs, calls := 4, false
 	for _, b := range fn.Blocks {
 		for _, in := range b.Instrs {
 			switch in := in.(type) {
 			case ir.Call:
-				maxArgs = max(maxArgs, len(in.Args))
+				maxArgs, calls = max(maxArgs, len(in.Args)), true
 			case ir.HostCall:
-				maxArgs = max(maxArgs, len(in.Args))
+				maxArgs, calls = max(maxArgs, len(in.Args)), true
 			case ir.CallIndirect:
-				maxArgs = max(maxArgs, len(in.Args))
+				maxArgs, calls = max(maxArgs, len(in.Args)), true
 			}
 		}
 	}
 	fr.outBytes = int32(alignUp(int64(maxArgs)*8, 16))
+	// Blätter (Etappe 40) brauchen keinen Ausgabebereich: $memmove/$memset
+	// benutzen den Stack nicht, und vor _ErrorTrap holt sich callTrap den
+	// Schattenbereich mit sub rsp,32 (kehrt nie zurück). Das geht nur mit
+	// rbp als Frame-Register, also ohne gesicherte Register (Option D).
+	if !g.opts.NoOptimize && !calls && len(fr.saves) == 0 && fn != g.m.Main {
+		fr.outBytes, fr.leaf = 0, true
+	}
 	return fr
 }
 
@@ -375,6 +425,20 @@ func (g *gen) dataAddr(c int64) (Mem, bool) {
 
 func (g *gen) globalMem(v *ir.Var) Mem { return RipSym(dataSym, int32(v.Offset-g.m.DataBase)) }
 
+// absMem liefert zu einem RIP-relativen Operanden in .data denselben
+// Operanden mit absoluter 32-Bit-Adresse (Etappe 40), wenn das Programm
+// unter 2 GB liegt (gen.abs32) und die Adresse dorthin passt.
+func (g *gen) absMem(m Mem) (Mem, bool) {
+	if !g.abs32 || m.HasBase || m.HasLabel || m.Scale != 0 || m.Abs || m.Sym != dataSym {
+		return m, false
+	}
+	if a := g.m.DataBase + int64(m.Disp); a < 0 || a > math.MaxInt32 {
+		return m, false
+	}
+	m.Abs = true
+	return m, true
+}
+
 var argRegs = [4]Reg{RCX, RDX, R8, R9}
 
 // ---------------------------------------------------------------------------
@@ -408,6 +472,7 @@ func (g *gen) function(fn *ir.Func) {
 	a.Bind(p2)
 	subRes := a.Reserve(7)
 	a.Bind(p3)
+	g.saveRegs()
 
 	// Stackprüfung nach sub rsp (der Frame ist noch unbenutzt); das
 	// Hauptprogramm setzt die Grenze.
@@ -428,9 +493,22 @@ func (g *gen) function(fn *ir.Func) {
 	// Registerparameter 0..3 in ihre Heimplätze [rbp+16..40]; die Breite
 	// liest jeder Zugriff aus dem Speichertyp (obere Bits sind nach der
 	// Windows-x64-Konvention undefiniert und werden nie gelesen).
+	// Mit Optimierung weiß der Eintrittsblock danach, dass das Register
+	// noch den Wert des Parameters hält (Werte im Block, Etappe 40).
+	g.entryCache = cacheState{}
 	for i := 0; i < len(fn.Params) && i < 4; i++ {
 		p := fn.Params[i]
+		if g.fr.isReg(p) {
+			continue // loadRegVars
+		}
 		dst := At(RBP, g.fr.argOff[p])
+		if g.cacheable(p) && wireVT(fn, p) == p.VT {
+			if p.VT == ir.F64 {
+				g.entryCache.x[i] = p
+			} else {
+				g.entryCache.g[argRegs[i]] = p
+			}
+		}
 		switch wireVT(fn, p) {
 		case ir.F64:
 			a.SseRM(MOVSDst, uint8(i), dst)
@@ -439,6 +517,10 @@ func (g *gen) function(fn *ir.Func) {
 		default:
 			a.Store64(dst, argRegs[i])
 		}
+	}
+	g.loadRegVars()
+	if len(g.fr.conv) > 0 {
+		g.entryCache = cacheState{} // die Umwandlung braucht Register
 	}
 	for _, v := range g.fr.conv {
 		x := g.memVal(ir.F64, At(RBP, g.fr.argOff[v]), ir.MemF64)
@@ -461,7 +543,20 @@ func (g *gen) function(fn *ir.Func) {
 	if !g.opts.NoOptimize {
 		g.depth = analysis.LoopDepth(fn)
 	}
+	// Return-Blöcke, zu denen jeder Vorgänger direkt zurückkehrt
+	// (returnSet), entfallen
+	direct := map[*ir.Block]int{}
+	for _, b := range fn.Blocks {
+		if j, ok := b.Term.(ir.Jump); ok {
+			if _, d := g.returnSet(b, preds); d {
+				direct[j.To]++
+			}
+		}
+	}
 	for _, b := range native.BlockOrder(fn, !g.opts.NoOptimize) {
+		if direct[b] == preds[b] && b != fn.Entry {
+			continue
+		}
 		if l, ok := g.sharedTrap(b); ok {
 			labels[b] = l
 			continue
@@ -474,7 +569,12 @@ func (g *gen) function(fn *ir.Func) {
 		g.startCache(b, ends, preds)
 		g.curPos = b.PosID
 		g.markPC(b.PosID)
-		for _, in := range b.Instrs {
+		instrs := b.Instrs
+		ret, direct := g.returnSet(b, preds)
+		if direct {
+			instrs = instrs[:len(instrs)-1]
+		}
+		for _, in := range instrs {
 			g.instr(in)
 			g.checkFree(in)
 		}
@@ -482,7 +582,14 @@ func (g *gen) function(fn *ir.Func) {
 		if i+1 < len(order) {
 			next = order[i+1]
 		}
-		g.term(b.Term, labels, next)
+		if direct {
+			g.setReturn(ret)
+			if next != nil {
+				a.Jmp(g.ret)
+			}
+		} else {
+			g.term(b.Term, labels, next)
+		}
 		ends[b] = g.cache
 		if len(g.pending) > 0 {
 			panic(fmt.Sprintf("amd64: weitergereichtes Ergebnis in %s nicht gelesen", fn.Name))
@@ -492,6 +599,7 @@ func (g *gen) function(fn *ir.Func) {
 
 	// Epilog (Windows-x64-erkennbar: lea rsp, [rbp+0]; pop rbp; ret)
 	a.Bind(g.ret)
+	g.restoreRegs()
 	a.Lea(RSP, At(RBP, 0))
 	a.PopR(RBP)
 	a.Ret()
@@ -521,7 +629,10 @@ func (g *gen) function(fn *ir.Func) {
 	frameBytes := int32(alignUp(int64(g.fr.size)+int64(g.fr.outBytes), 16))
 	longSub := binary.LittleEndian.AppendUint32([]byte{0x48, 0x81, 0xEC}, uint32(frameBytes))
 	shortSub := longSub
-	if frameBytes <= 127 {
+	switch {
+	case frameBytes == 0:
+		shortSub = []byte{} // Blatt ohne Locals: kein sub rsp
+	case frameBytes <= 127:
 		shortSub = []byte{0x48, 0x83, 0xEC, byte(frameBytes)}
 	}
 	a.FillReserve(subRes, longSub, shortSub)
@@ -553,6 +664,7 @@ func (g *gen) function(fn *ir.Func) {
 		p2:         p2,
 		p3:         p3,
 		frameBytes: frameBytes,
+		saves:      g.fr.saves,
 	})
 }
 
@@ -614,6 +726,9 @@ func (g *gen) exitWith(code int) {
 
 // callTrap ruft _ErrorTrap mit der Fehlernummer in ecx; es kehrt nie zurück.
 func (g *gen) callTrap() {
+	if g.fr.leaf {
+		g.a.AluRI64(SUB, RSP, 32) // Schattenbereich für _ErrorTrap
+	}
 	if g.m.ErrorTrap != nil {
 		g.a.Call(g.funcs[g.m.ErrorTrap])
 	} else {
@@ -670,6 +785,48 @@ func (g *gen) term(t ir.Term, labels map[*ir.Block]Label, next *ir.Block) {
 
 // returnValue lädt das Ergebnis nach rax bzw. xmm0; an der Grenze Single
 // als F32 und Comp als Int64.
+// returnSet erkennt einen Block, der mit Ergebnis := Wert endet und danach
+// nur noch zurückkehrt (Return oder Sprung zu einem Block, der nur Return
+// enthält und mehrere Vorgänger hat; Etappe 40). Dann rechnet setReturn den
+// Wert direkt in rax bzw. xmm0, ohne ihn zu speichern und wieder zu laden:
+// Nach dem Rücksprung liest niemand mehr den Platz des Ergebnisses.
+func (g *gen) returnSet(b *ir.Block, preds map[*ir.Block]int) (ir.Set, bool) {
+	r := g.fn.Result
+	if g.opts.NoOptimize || r == nil || len(b.Instrs) == 0 || !r.Scalar || r.Storage == ir.Indirect ||
+		g.fr.isReg(r) || g.fr.forward[r] {
+		return ir.Set{}, false
+	}
+	switch {
+	case r.VT == ir.I64 && r.Mem == ir.MemI64, r.VT == ir.I32 && r.Mem == ir.MemI32, r.VT == ir.F64 && r.Mem == ir.MemF64:
+	default:
+		return ir.Set{}, false // kürzen bzw. umwandeln wie beim Speichern
+	}
+	set, ok := b.Instrs[len(b.Instrs)-1].(ir.Set)
+	if !ok || set.Var != r {
+		return ir.Set{}, false
+	}
+	switch t := b.Term.(type) {
+	case ir.Return:
+		return set, true
+	case ir.Jump:
+		_, isRet := t.To.Term.(ir.Return)
+		return set, isRet && preds[t.To] > 1 && native.OnlyMarks(t.To)
+	}
+	return ir.Set{}, false
+}
+
+// setReturn rechnet den Wert von set als Ergebnis in rax bzw. xmm0.
+func (g *gen) setReturn(set ir.Set) {
+	v := g.eval(set.Val)
+	if isFloat(v.vt) {
+		g.fixX(v, XMM0)
+	} else {
+		g.fix(v, RAX)
+	}
+	g.release(v)
+	g.checkFree(set)
+}
+
 func (g *gen) returnValue(r *ir.Var) {
 	a := &g.a
 	if boundary(g.fn) && r.Mem == ir.MemComp {
@@ -702,6 +859,9 @@ func (g *gen) returnValue(r *ir.Var) {
 // das Ziel ihrer Adresse) und den Wert, der dafür ein Register belegt (oder
 // nil); der Aufrufer gibt ihn nach dem Zugriff frei.
 func (g *gen) varRef(v *ir.Var) (Mem, *val) {
+	if v.Storage == ir.Global && g.fr.isReg(v) || v.Owner != nil && g.layouts[v.Owner].isReg(v) {
+		panic("amd64: Registervariable " + v.Name + " im Speicher")
+	}
 	if v.Storage == ir.Global {
 		return g.globalMem(v), nil
 	}
@@ -750,6 +910,9 @@ func (g *gen) frameBase(target *ir.Func, r Reg) {
 
 // getVar liest eine skalare Variable.
 func (g *gen) getVar(v *ir.Var) *val {
+	if g.fr.isReg(v) {
+		return g.rvarVal(v)
+	}
 	if g.cacheable(v) {
 		if c := g.cached(v); c != nil {
 			return c
@@ -778,10 +941,16 @@ func (g *gen) getVar(v *ir.Var) *val {
 // wird verbraucht.
 func (g *gen) loadVia(vt ir.ValType, mt ir.MemType, m Mem, base *val) *val {
 	base.src = nil
-	if isFloat(vt) {
+	if isFloat(vt) || base.loc == lRVar {
+		// über eine Registervariable: in ein eigenes Register laden
 		v := g.memVal(vt, m, mt)
 		pin(base)
-		g.toX(v)
+		if isFloat(vt) {
+			g.toX(v)
+		} else {
+			g.toReg(v, maskAll)
+			loaded(v, mt)
+		}
 		unpin(base)
 		g.release(base)
 		return v
@@ -794,6 +963,10 @@ func (g *gen) loadVia(vt ir.ValType, mt ir.MemType, m Mem, base *val) *val {
 
 // storeVar weist der Variable den Wert v zu und verbraucht ihn.
 func (g *gen) storeVar(dst *ir.Var, v *val) {
+	if g.fr.isReg(dst) {
+		g.moveTo(dst, v)
+		return
+	}
 	g.forget(dst)
 	if dst.Storage == ir.Indirect {
 		g.forgetAliased() // Schreiben über die Adresse eines var-Parameters

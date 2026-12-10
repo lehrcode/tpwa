@@ -92,8 +92,17 @@ func TestPlacePosStraight(t *testing.T) {
 			return []Instr{line(2), HostCall{Fn: &Host{}}, unsafeStore(p)}
 		}, keepsAll, []int{2, 2}},
 		{"Division", func(p *Var, own *Func) []Instr {
-			return []Instr{line(2), Set{Var: p, Val: Bin{Op: DivI, X: Get{Var: p}, Y: IntConst{V: 3}}}}
+			return []Instr{line(2), Set{Var: p, Val: Bin{Op: DivI, X: Get{Var: p}, Y: Get{Var: p}}}}
 		}, keepsAll, []int{2}},
+		{"Division durch eine Konstante", func(p *Var, own *Func) []Instr {
+			return []Instr{line(2), Set{Var: p, Val: Bin{Op: DivI, X: Get{Var: p}, Y: IntConst{V: 3}}},
+				line(3), Set{Var: p, Val: Bin{Op: RemL, X: Get{Var: p}, Y: Int64Const{V: 100000}}},
+				line(4), Set{Var: p, Val: Bin{Op: DivUL, X: Get{Var: p}, Y: Int64Const{V: -1}}}}
+		}, keepsAll, nil},
+		{"Division durch -1 und 0", func(p *Var, own *Func) []Instr {
+			return []Instr{line(2), Set{Var: p, Val: Bin{Op: DivI, X: Get{Var: p}, Y: IntConst{V: -1}}},
+				line(3), Set{Var: p, Val: Bin{Op: RemU, X: Get{Var: p}, Y: IntConst{V: 0}}}}
+		}, keepsAll, []int{2, 3}},
 		{"Zugriff auf eine Variable mit festem Versatz", func(p *Var, own *Func) []Instr {
 			return []Instr{line(2), Store{Addr: Bin{Op: AddI, X: Addr{Var: p}, Y: IntConst{V: 4}}, Mem: MemI32, Val: IntConst{V: 1}}}
 		}, keepsAll, nil},
@@ -239,5 +248,39 @@ func TestPlacePosIDs(t *testing.T) {
 	}
 	if got := strings.Join(lines, " "); got != "f:1 f:5 f:6" {
 		t.Errorf("Stellen %s", got)
+	}
+}
+
+// Mit HardwarePC braucht die 64-Bit-Division eine vorgemerkte Stelle nur
+// ohne InlineDiv64 (Hilfsroutine unter win32) und nur, wenn sie abbrechen
+// kann (Etappe 40).
+func TestPlacePosDiv64(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		inline bool
+		y      Expr
+		want   []int
+	}{
+		{"win32 Variable", false, Get{}, []int{2}},
+		{"win32 Konstante", false, Int64Const{V: 7}, nil},
+		{"win32 -1", false, Int64Const{V: -1}, []int{2}},
+		{"win64 Variable", true, Get{}, nil},
+		{"win64 -1", true, Int64Const{V: -1}, nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f, p := newTestFunc("f")
+			y := tt.y
+			if g, ok := y.(Get); ok && g.Var == nil {
+				y = Get{Var: p}
+			}
+			f.Entry = f.NewBlock()
+			f.Entry.Instrs = []Instr{line(2), Set{Var: p, Val: Bin{Op: DivL, X: Get{Var: p}, Y: y}}}
+			f.Entry.Term = Return{}
+			m := &Module{Funcs: []*Func{f}}
+			PlacePos(m, keepsAll, PosOptions{Optimize: true, HardwarePC: true, InlineDiv64: tt.inline})
+			if got := setPosLines(m, f.Entry); !equalInts(got, tt.want) {
+				t.Errorf("SetPos in Zeilen %v, want %v\n%s", got, tt.want, f)
+			}
+		})
 	}
 }

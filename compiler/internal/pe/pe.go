@@ -1,6 +1,6 @@
 // Package pe schreibt aus einem obj.File eine PE32- oder PE32+-Datei für
 // Windows (Ziele win32/win64, Etappen 23, 30, 36): feste Basisadresse
-// 0x400000 (PE32) bzw. 0x140000000 (PE32+) ohne .reloc, die Abschnitte in
+// 0x400000 (PE32 und seit Etappe 40 auch PE32+) ohne .reloc, die Abschnitte in
 // der Reihenfolge des obj.File ab ImageBase + 0x1000, dahinter .idata mit
 // den Importen und, falls es Ressourcen gibt (Etappe 30), zuletzt .rsrc.
 // Ein Abschnitt .pdata im obj.File wird im Verzeichnis EXCEPTION eingetragen
@@ -17,8 +17,11 @@ import (
 
 // Feste Werte des Layouts.
 const (
-	ImageBase    = 0x400000
-	ImageBase64  = 0x140000000
+	ImageBase = 0x400000
+	// ImageBase64 ist die Basis bei PE32+ (win64): bis Etappe 39
+	// 0x140000000, seit Etappe 40 wie PE32, damit Adressen in .data in ein
+	// vorzeichenerweitertes disp32 passen (globale Arrays mit Index).
+	ImageBase64  = 0x400000
 	SectionAlign = 0x1000
 	FileAlign    = 0x200
 	// FirstSectionVA ist die Adresse des ersten Abschnitts (PE32); dort
@@ -146,6 +149,10 @@ func Write(f *obj.File, opts Options) ([]byte, error) {
 			switch r.Kind {
 			case obj.Abs32:
 				old := int64(int32(binary.LittleEndian.Uint32(data[at:])))
+				if v := target + old; opts.PE64 && (v < 0 || v > 0x7FFFFFFF) {
+					// PE32+: der Prozessor erweitert disp32/imm32 mit Vorzeichen
+					return nil, fmt.Errorf("pe: absolute 32-Bit-Adresse %#x über 2 GB", v)
+				}
 				binary.LittleEndian.PutUint32(data[at:], uint32(target+old))
 			case obj.Rel32:
 				old := int64(int32(binary.LittleEndian.Uint32(data[at:])))

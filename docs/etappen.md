@@ -4850,3 +4850,155 @@ dieselben wie in `win32Skip` und hängen nicht am Codegenerator: native
 Pfade statt des virtuellen Wurzelverzeichnisses (3), `ParamStr(0)` als
 voller Pfad, Umgebungsvariablen von Windows, Test-Importe des Hosts (3)
 und das Zielsymbol `WASIP1`.
+
+### Etappe 40: `win64` – Registervariablen und weitere Geschwindigkeitsoptimierungen ✅
+
+**Erledigt (Dec 10, 2026).** Baut auf `f68913d` (0.12.0) auf. Alle Tests
+auf `wasip1`, `win32` und `win64` grün, auch mit `-noopt`; Ausgaben und
+Fehlerstellen unverändert. `bubble` und `sieb` sind unter `win64` um 59 %
+bzw. 83 % schneller, `fib` nur um 4 % (Ziel 20 % nicht erreicht, siehe
+unten); kein Benchmark langsamer, `.text` von `notepad.exe` unter `win64`
+4,7 % kleiner.
+
+- **Teil 1, Registervariablen (`amd64/regvar.go`):** bis zu sieben
+  Ganzzahl-, Zeiger- und prozedurale Variablen in `rbx`, `rsi`, `rdi`,
+  `r12`–`r15`, bis zu zehn `Double` in `xmm6`–`xmm15`; Auswahl mit
+  `analysis.Regs.CandidatesAll` (wie `Candidates`, aber alle skalaren
+  Ganzzahltypen mit 1, 2, 4 und 8 Byte; `Byte`/`ShortInt`/`Word`/…
+  erweitert im Register, nach jedem Schreiben neu erweitert; nicht
+  `Single`/`Comp`), ohne weitergereichte Aufrufergebnisse. Im Wertestapel
+  ist eine Registervariable der Ort `lRVar` (nur lesen: `readReg`/`readX`
+  geben das Register selbst, `toReg`/`toX` kopieren). Muster: `inc`/`dec`/
+  `add`/`sub`/`and`/`or`/`xor`/`imul` direkt im Register (`rmwReg`,
+  `rmwRegX` mit `addsd` … auch `x := e + x`), `x := y ± c` als `lea`
+  (`leaReg`), `imul r, x, imm` bzw. `lea r, [x+x*2]` aus einer
+  Registervariable (`mulConstFrom`), `movsxd`/`mov r32` aus dem Register,
+  Index im Register als `[base+reg*s+disp]`, `cmp reg, imm`. „Werte im
+  Block“ (`cache.go`) lässt Registervariablen aus (immer gültig).
+  Übernahme im Prolog: Parameter 0–3 aus `rcx`/`rdx`/`r8`/`r9` bzw.
+  `xmm0`–`xmm3` (ihr Heimplatz bleibt unbeschrieben), weitere von ihrem
+  Platz auf dem Stapel, im Hauptprogramm globale Variablen aus ihrem
+  Platz.
+- **Sichern ohne `push`:** `mov [rbp-k], r` bzw. `movapd [rbp-k], xmm`
+  direkt nach `sub rsp, n`, oben im Frame (vor Stackprüfung und Proben,
+  damit der Prolog der Unwind-Daten zusammenhängt); der Epilog lädt sie vor
+  `lea rsp, [rbp+0]` zurück. **Abweichend vom Plan:** Die Versätze von
+  `UWOP_SAVE_NONVOL`/`UWOP_SAVE_XMM128` sind vorzeichenlos und zählen vom
+  Establisher Frame, mit `rbp` als Frame-Register (Versatz 0) also ab
+  `rbp` aufwärts; Plätze unter `rbp` lassen sich so nicht beschreiben.
+  Routinen mit Sicherungen haben deshalb **kein Frame-Register**
+  (`UWOP_SET_FPREG` entfällt), die Versätze zählen ab `rsp` nach
+  `sub rsp, n` (Frame plus Platz); ohne Sicherungen bleibt alles wie in
+  Etappe 39. Die Stellen über Code-Adressen und `FaultPos` brauchen nur
+  `rbp`, nicht die Unwind-Daten. `movapd` statt `movaps` (der Encoder hat
+  nur die Form mit `66`, ein Byte länger). `TestUnwindWin64` prüft die
+  neuen Codes und Prologe mit allen 17 Sicherungen (`regs.pas`).
+- **Teil 2, Stellen bei Division (`ir.PlacePos`, alle Ziele):**
+  `safeDivisor`: Konstante ≠ 0, mit Vorzeichen auch ≠ −1, braucht keine
+  Stelle (`exprNeedsPos`, `needsRtPos`). Neue Option
+  `PosOptions.InlineDiv64` (`compiler.go`: nur `win64`): `DivL`/`RemL`/
+  `DivUL`/`RemUL` wie die 32-Bit-Division. Unter `bubble` fällt
+  `mov dword [_RtPos], 2` vor `Seed mod 100000` weg.
+- **Teil 3, seltene Blöcke (`native.BlockOrder`, `win32` und `win64`):**
+  `native.Rare` (Abschluss `Trap` oder `Unreachable`); ein seltener
+  Nachfolger eines `Branch` wird nie Durchfallweg, seltene Blöcke kommen in
+  der Reihenfolge ihres ersten Auftretens vor die übrigen kalten Blöcke.
+  Folgt ein seltener Block auf einen `Jump`, bleibt er dahinter. Die
+  Erweiterung von `ForwardTemps` entfällt: Der seltene Block liest den
+  Temp schon aus dem Register („Werte im Block“), nur das Speichern bleibt;
+  ohne Umbau ging es nicht. Unter `win32` wird `.text` dadurch um 2–5
+  Byte größer (lange `jcc` zu den Blöcken am Ende), messbar ist nichts.
+- **Teil 4, Basis 0x400000 (`pe.ImageBase64`):** Mit Optimierung und
+  wenn die Daten unter 2 GB enden (`abs32`), werden Elemente globaler
+  Arrays als `[idx*s+A+disp]` bzw. `[base+idx*s+A+disp]` adressiert
+  (`Mem.Abs`, SIB ohne Basis, `obj.Abs32`); Skalare bleiben RIP-relativ.
+  Darüber bleibt es beim `lea` (`TestWin64HugeData`: zwei Arrays mit je
+  1,6 GB). `pe.Write` lehnt unter PE32+ ein `Abs32` außerhalb
+  0..0x7FFFFFFF ab (`TestWritePE64Abs32`). Mit `-noopt` gibt es keine
+  SIB-Indizes (direkte Übersetzung). Geprüft unter Windows 11 (nativ und
+  WSL); Windows 7, Wine64 und Debugger nicht.
+- **Teil 5, Blätter:** Routinen ohne `Call`/`HostCall`/`CallIndirect` und
+  ohne gesicherte Register haben keinen Ausgabebereich; ohne Locals
+  entfällt `sub rsp` ganz. Vor `_ErrorTrap` (Abbruch, Stapelüberlauf)
+  holt sich ein Blatt mit `sub rsp, 32` den Schattenbereich (kehrt nie
+  zurück). **Einschränkung:** Mit Sicherungen gibt es kein
+  Frame-Register, die Abwicklung rechnet dann ab `rsp`, und `sub rsp` im
+  Rumpf würde sie verfälschen; solche Blätter behalten den Bereich.
+  Messbar ist nichts (nur weniger Stapel).
+- **Weiteres:** Lädt ein Ausdruck über eine Registervariable als Basis,
+  bleibt das Laden faul (Operand `[reg+…]`); ein Index über eine Basis,
+  die schon einen Index hat (`A[I] + J*3`), wird erst mit `lea`
+  ausgerechnet (`flattenMem`, Fehler aus dem Stresstest). Endet ein Block
+  mit `Ergebnis := Wert` und kehrt danach zurück (direkt oder über einen
+  Block nur mit `Return`), rechnet `setReturn` den Wert gleich in `rax`/
+  `xmm0` und springt zum Epilog, ohne Speichern und Neuladen; ein
+  Return-Block, den so kein Vorgänger mehr erreicht, entfällt. Der
+  Eintrittsblock weiß, dass `rcx`/`rdx`/`r8`/`r9`/`xmm0`–`xmm3` nach dem
+  Ablegen noch die Parameter halten (`entryCache`).
+- **Stresstest:** Mit allen geeigneten Variablen als Kandidaten (ohne
+  Mindestzahl) liefen alle `win64`-Programme, `TestUnwindWin64`,
+  `TestPCTableWin64`, `TestNoLinesWin64` und `TestErrorsWin64` durch.
+- **Tests:** `testdata/etappe40` (alle Ziele): `regvar_exit` (Abbruch in
+  einer Schleife mit Registervariablen, globale Variable der
+  Exit-Prozedur bleibt im Speicher), `regvar_rekursion` (alle sieben
+  Ganzzahlregister und `xmm6`–`xmm15`, Rekursion), `regvar_typen`
+  (`Byte` über 255, `ShortInt`/`SmallInt` negativ, `Word`-Überlauf,
+  `Boolean`, `Double`-Summe, Zeiger, mehr als 7 bzw. 10 Kandidaten),
+  `regvar_zugriff` (verschachtelte Routine, `var`-Parameter, `@`, `with`,
+  `goto` aus Schleifen), `regvar_halt`, `div_konst` (durch 1, −1, 7,
+  100000 mit `Int64`, `LongInt`, `LongWord`, `QWord`, danach durch eine
+  Variable 0 → 200 an der Zeile), `div_low_m1` (`Low(Int64) div -1` →
+  207 an der Zeile), `ausgabe_fehler` (`WriteLn` in einer Schleife mit
+  `{$I+}`, geschlossene Datei → 103), `arrays` (Untergrenzen 0, 1, −5,
+  Elemente 1, 2, 4, 8, 12 Byte, Index im Register und im Speicher, Array
+  am Ende der Daten). `windows/fensterproz_register` (Fensterprozedur und
+  Schleife mit `SendMessageW`, Registervariablen auf beiden Seiten),
+  `windows/ausnahme_register` (Ausnahme in `RtlMoveMemory` sechs Frames
+  mit Sicherungen tief, Abwicklung bis zum Filter). Erwartete Ausgaben mit
+  dem Compiler an `f68913d` erzeugt (`wasip1`, Windows-Tests unter `win32`
+  und `win64`) und verglichen. `TestPlacePos` mit Division durch
+  Konstanten, `TestPlacePosDiv64`, `TestBlockOrderRare`.
+  `size.golden` beider Ziele neu.
+
+**Messung** (bestes von 11–15 Läufen, Ryzen 7 3800X, Windows 11 nativ,
+Sekunden mit rund 6 ms Start; jede Zeile `win64` außer der letzten
+Gruppe):
+
+| Stand | bubble | fib | real | sieb | strings |
+| --- | --- | --- | --- | --- | --- |
+| `f68913d` | 0,115 | 0,024 | 0,077 | 0,300 | 0,470 |
+| + Teil 2 (Stellen) | 0,115 | 0,024 | 0,077 | 0,300 | 0,470 |
+| + Teil 3 (seltene Blöcke) | 0,115 | 0,024 | 0,077 | 0,300 | 0,470 |
+| + Teil 1 (Registervariablen) | 0,070 | 0,026 | 0,080 | 0,075 | 0,490 |
+| + Teil 4 (Basis, SIB) | 0,050 | 0,024 | 0,078 | 0,052 | 0,463 |
+| + faules Laden, `imul`/`lea` aus Registern | 0,048 | 0,023 | 0,077 | 0,052 | 0,462 |
+| + Teil 5 (Blätter) | 0,048 | 0,024 | 0,078 | 0,052 | 0,470 |
+| + Ergebnis direkt, Parameter im Cache | 0,048 | 0,023 | 0,077 | 0,051 | 0,462 |
+| Vergleich am Ende: `f68913d` | 0,117 | 0,025 | 0,078 | 0,302 | 0,486 |
+| Vergleich am Ende: Etappe 40 | 0,048 | 0,024 | 0,078 | 0,052 | 0,464 |
+| `-nolines`: `f68913d` → Etappe 40 | 0,114 → 0,048 | 0,025 → 0,024 | 0,078 → 0,078 | 0,304 → 0,052 | 0,491 → 0,473 |
+| `-noopt`: `f68913d` → Etappe 40 | 0,186 → 0,125 | 0,028 → 0,028 | 0,081 → 0,080 | 0,304 → 0,309 | 0,540 → 0,536 |
+| `win32`: `f68913d` → Etappe 40 | 0,057 → 0,057 | 0,028 → 0,028 | 0,080 → 0,080 | 0,062 → 0,063 | 1,307 → 1,313 |
+
+Teil 1 allein war bei `fib`, `real` und `strings` 1–4 % langsamer (Sichern
+und Laden je Aufruf, Kopien aus den Registervariablen); Teil 4 und der
+Feinschliff haben das ausgeglichen. Ohne SIB-Indizes (nur Teil 1) lag
+`bubble` bei 0,064 s. Unter `-noopt` gewinnt `bubble` durch Teil 2
+(keine Stelle vor `mod 100000`); `sieb` mit `-noopt` und `win32` liegen
+im Rauschen (±2 %).
+
+`.text` unter `win64` (`testdata/win64/size.golden`): `notepad` 27866 →
+26553, `fenster` 13922 → 13167, `ganzzahl16` 22383 → 21132, `int64`
+30229 → 28703, `figuren` 20181 → 18949, `forkonst` 16892 → 15606,
+`index` 22791 → 20660, `mult` 16028 → 15092, `rmw` 17860 → 16383. Unter
+`win32` 2–5 Byte mehr bei `notepad`, `figuren`, `index`, `rmw` (Teil 3).
+
+**Nicht erreicht:** `fib` unter `win64` nur 4 % schneller (`Fib(37)` ohne
+Start: 170 → 164 ms), nicht 20 %. `Fib` ist durch Aufruf und Rücksprung
+begrenzt (rund 8 Takte je Aufruf). `N` hat vier Zugriffe und bleibt im
+Speicher; mit `N` in `rbx` (Mindestzahl vier für Parameter) waren es
+174 ms, weil `rbx` je Aufruf gesichert und geladen wird. Ausrichtung der
+Routinen auf 16 Byte und `add rax, [m]` statt `mov`/`add` brachten
+nichts bzw. waren langsamer (168 ms). Mehr bringt erst eine Zuteilung
+über Lebensdauern oder das Einbetten kleiner Routinen (nicht in dieser
+Etappe).

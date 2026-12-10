@@ -461,7 +461,7 @@ func TestLowerWin64(t *testing.T) {
 				t.Fatal(err)
 			}
 			analysis.Prune(m)
-			ir.PlacePos(m, analysis.KeepsPos(m), ir.PosOptions{Optimize: true, HardwarePC: true})
+			ir.PlacePos(m, analysis.KeepsPos(m), ir.PosOptions{Optimize: true, HardwarePC: true, InlineDiv64: true})
 			for _, f := range m.Funcs {
 				ir.Simplify(f)
 			}

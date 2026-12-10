@@ -1,0 +1,6 @@
+I = 1, S = 1
+I = 2, S = 3
+I = 3, S = 6
+I = 4, S = 10
+I = 5, S = 15
+Runtime error 103 at ausgabe_fehler.pas(21) in AusgabeFehler

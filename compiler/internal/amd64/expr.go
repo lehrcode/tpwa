@@ -29,7 +29,9 @@ func (g *gen) eval(e ir.Expr) *val {
 		return g.addrOf(e.Var)
 	case ir.Load:
 		m, base := g.addrMem(e.Addr, e.Off)
-		if base == nil {
+		if base == nil || base.loc == lRVar {
+			// ohne eigenes Register (auch über Registervariablen, die sich
+			// in einem Ausdruck nicht ändern): erst der Verbraucher lädt
 			return g.memVal(e.VT(), m, e.Mem)
 		}
 		return g.loadVia(e.VT(), e.Mem, m, base)
@@ -164,8 +166,38 @@ func (g *gen) evalNoLea(e ir.Expr) *val {
 // die Basis addiert.
 func (g *gen) scaledAddr(baseExpr, ie ir.Expr, s int32, off int64) (Mem, *val) {
 	m, base := g.addrMem(baseExpr, off)
+	if m.Scale != 0 || m.Abs {
+		// die Basis hat selbst schon einen Index oder eine absolute Adresse
+		// (etwa A + I*2 + J*3): erst ausrechnen
+		m, base = g.flattenMem(m, base)
+	}
 	pin(base)
 	iv := g.eval(ie)
+	unpin(base)
+	// Index mit Skala im Operanden (Etappe 40), wenn höchstens ein eigenes
+	// Register übrig bleibt: [index*s+A] mit absoluter Adresse,
+	// [rbp+index*s+d] oder [base+index*s+d] mit einer Registervariable
+	if (s == 1 || s == 2 || s == 4 || s == 8) && iv.vt == ir.I64 && g.sibIndex {
+		am, abs := g.absMem(m)
+		switch {
+		case base == nil && (abs || m.HasBase):
+			if abs {
+				m = am
+			}
+			ir := g.readReg(iv, maskAll)
+			return m.WithIndex(ir, uint8(s)), iv
+		case base != nil && (base.loc == lRVar || iv.loc == lRVar):
+			pin(base)
+			ir := g.readReg(iv, maskAll)
+			unpin(base)
+			m = m.WithIndex(ir, uint8(s))
+			if iv.loc == lRVar {
+				return m, base
+			}
+			return m, iv
+		}
+	}
+	pin(base)
 	r := g.toReg(iv, maskAll)
 	unpin(base)
 	wide := iv.vt == ir.I64
@@ -184,6 +216,11 @@ func (g *gen) scaledAddr(baseExpr, ie ir.Expr, s int32, off int64) (Mem, *val) {
 		g.a.AluRR64(ADD, r, m.Base)
 		return At(r, m.Disp), iv
 	}
+	if am, ok := g.absMem(m); ok {
+		// absolute Adresse im Operanden (Etappe 40)
+		am.Base, am.HasBase = r, true
+		return am, iv
+	}
 	// RIP-relativ (globale Variable): Adresse ohne Versatz mit lea holen
 	pin(iv)
 	t := g.alloc(maskAll)
@@ -193,6 +230,23 @@ func (g *gen) scaledAddr(baseExpr, ie ir.Expr, s int32, off int64) (Mem, *val) {
 	g.a.Lea(t, m)
 	g.a.AluRR64(ADD, r, t)
 	return At(r, disp), iv
+}
+
+// flattenMem rechnet die Adresse von m mit lea in ein eigenes Register
+// (das von base, wenn es eines hat) und liefert [r+0].
+func (g *gen) flattenMem(m Mem, base *val) (Mem, *val) {
+	if base != nil && base.loc == lReg {
+		base.src = nil
+		base.hi0, base.pos = false, false
+		g.a.Lea(base.r, m)
+		return At(base.r, 0), base
+	}
+	pin(base)
+	t := g.regVal(g.alloc(maskAll), ir.I64)
+	unpin(base)
+	g.a.Lea(t.r, m)
+	g.release(base)
+	return At(t.r, 0), t
 }
 
 // scaledIndex erkennt i*s mit konstantem s ≠ 0 (32 Bit mit Vorzeichen) als
@@ -246,11 +300,21 @@ func indexOffset(e ir.Expr) (ir.Expr, int64) {
 // leaVal berechnet eine Adresse base + i*s wie addrMem (Etappe 33).
 func (g *gen) leaVal(e ir.Expr) *val {
 	m, v := g.addrMem(e, 0)
-	v.src = nil
-	if m.Disp != 0 {
-		g.a.Lea(v.r, m)
+	if v != nil && v.loc == lReg {
+		v.src = nil
+		v.hi0, v.pos = false, false
+		if m.Disp != 0 || m.Scale != 0 || m.Abs || !m.HasBase || m.Base != v.r {
+			g.a.Lea(v.r, m)
+		}
+		return v
 	}
-	return v
+	// kein eigenes Register (Registervariable, Adresse ohne Register)
+	pin(v)
+	t := g.regVal(g.alloc(maskAll), ir.I64)
+	unpin(v)
+	g.a.Lea(t.r, m)
+	g.release(v)
+	return t
 }
 
 // ---------------------------------------------------------------------------
@@ -436,6 +500,15 @@ func (g *gen) binInt(op ir.Op, x, y *val) *val {
 	if commutative(op) && x.loc == lConst && y.loc != lConst {
 		x, y = y, x
 	}
+	if narrowOp(op) == ir.MulI && x.loc == lRVar && y.loc == lConst && (!w || fits32(y.c)) && !g.opts.NoOptimize {
+		// imul r, x, imm statt Kopie und imul (Registervariable x)
+		r := g.alloc(maskAll)
+		g.mulConstFrom(r, x.r, int32(y.c), w)
+		res := g.regVal(r, x.vt)
+		g.release(x)
+		g.release(y)
+		return res
+	}
 	pin(y)
 	r := g.toReg(x, maskAll)
 	pin(x)
@@ -511,6 +584,33 @@ func (g *gen) mulConst(r Reg, k int32, w bool) bool {
 		return true
 	}
 	return false
+}
+
+// mulConstFrom multipliziert src (bleibt unverändert) mit k nach r:
+// lea bei 3, 5, 9, Kopie und mulConst bei 0 und ±2^n, sonst imul r, src, k.
+func (g *gen) mulConstFrom(r, src Reg, k int32, w bool) {
+	switch {
+	case k == 3 || k == 5 || k == 9:
+		g.a.Lea(r, At(src, 0).WithIndex(src, uint8(k-1)))
+		return
+	case k == 0:
+		g.a.AluRR32(XOR, r, r)
+		return
+	}
+	u := uint32(k)
+	if k < 0 {
+		u = uint32(-k)
+	}
+	if u&(u-1) == 0 {
+		// ±2^n: Kopie und Schieben (mulConst lehnt Sonderfälle ab)
+		g.movRR(w, r, src)
+		if g.mulConst(r, k, w) {
+			return
+		}
+		g.imulRRI(w, r, r, k)
+		return
+	}
+	g.imulRRI(w, r, src, k)
 }
 
 // cmpI bereitet den Vergleich x ? y vor: Die Operanden stehen danach fest
@@ -752,6 +852,19 @@ func (g *gen) unary(op ir.Op, x *val) *val {
 			a.Movsxd(r, x.m)
 			g.freeSlot(x)
 			x.loc, x.r, x.vt = lReg, r, ir.I64
+			g.own(r, x)
+			return x
+		}
+		if x.loc == lRVar {
+			// aus der Registervariable in ein eigenes Register erweitern
+			r := g.alloc(maskAll)
+			if op == ir.ExtS64 {
+				a.MovsxdRR(r, x.r)
+			} else {
+				a.MovRR32(r, x.r)
+			}
+			x.loc, x.r, x.vt = lReg, r, ir.I64
+			x.hi0, x.pos = false, false
 			g.own(r, x)
 			return x
 		}
