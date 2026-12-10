@@ -136,18 +136,25 @@ test('stellt Einrückung nach vollständigem Entfernen exakt wieder her', () => 
   for (const rel of ['demos/fenster.pas', 'demos/notepad.pas', 'rtl/crt.pas', 'testdata/etappe22/geom.pas', 'testdata/etappe31/mathe.pas']) {
     const src = fs.readFileSync(path.join(repoRoot, rel), 'utf8');
     const tokens = tokenize(src);
-    const commentContLines = new Set();
+    const lines = src.split(/\r\n|\r|\n/);
+    // Folgezeilen eines mehrzeiligen Kommentars rücken so weit aus wie seine
+    // erste Zeile: Der Formatierer verschiebt den Kommentar als Ganzes.
+    const commentIndent = new Map();
     for (const tok of tokens) {
       if (tok.kind === 'comment' && tok.endLine > tok.line) {
+        const indent = lines[tok.line].match(/^[ \t]*/)[0];
         for (let ln = tok.line + 1; ln <= tok.endLine; ln++) {
-          commentContLines.add(ln);
+          commentIndent.set(ln, indent);
         }
       }
     }
     const eol = src.includes('\r\n') ? '\r\n' : '\n';
-    const scrambled = src
-      .split(/\r\n|\r|\n/)
-      .map((line, idx) => (commentContLines.has(idx) ? line : line.replace(/^[ \t]+/, '')))
+    const scrambled = lines
+      .map((line, idx) => {
+        const indent = commentIndent.get(idx);
+        if (indent === undefined) return line.replace(/^[ \t]+/, '');
+        return line.startsWith(indent) ? line.slice(indent.length) : line;
+      })
       .join(eol);
     assert.equal(formatPascal(scrambled), src, `${rel} nach Entfernen der Einrückung`);
   }
