@@ -18,7 +18,7 @@ Wir bauen in Go **Turbo Pascal WebAssembly** (kurz **TPWA**), einen Compiler, de
 - Optimiert wird nur maßvoll: Routinen, die das Programm nicht erreicht, kommen nicht ins Modul (Etappe 18); `ir.Simplify` und die nativen Backends optimieren seit den Etappen 33, 34 und 40 (abschaltbar mit `-noopt` bzw. `{$O-}`, Etappe 41). Konstante Ausdrücke werden nur dort ausgewertet, wo die Sprache es verlangt.
 - Laufzeitfehler beenden das Programm mit `Runtime error NNN at datei.pas(zeile) in Prozedur`, also mit Quelltextposition statt Adresse (siehe Abschnitt Laufzeitfehler mit Zeilennummern).
 
-**Weggelassen:** `Graph` (BGI), `Printer`, `Overlay`, `Turbo3`, `Graph3`, `inline(...)`, `external` ohne Modulname und `.OBJ`-Linking (`external 'modul'` gibt es seit Etappe 17), `interrupt`-Prozeduren, `absolute`, `Mem[]`, `Port[]`, `Intr`/`MsDos` und aus `Dos` alles außer Datum, Uhrzeit, `ParamStr`/`ParamCount` und (seit Etappe 15) den Routinen für Attribute, Dateizeit, Suche, Pfade und Umgebung; die in TP 5.0 neuen `GetCBreak`, `SetCBreak`, `GetVerify`, `SetVerify` und `SwapVectors` fehlen ebenfalls. `Sound`/`NoSound` werden zu Nicht-Operationen. Aus Crt entfallen WhereX, WhereY, Window und KeyPressed (GotoXY nach Rückfrage nachgereicht, über ANSI); ReadKey arbeitet nur im Zeilenmodus. Es gibt keinen Schatten-Bildschirm, kein Cursor-Tracking und kein Raw-Mode-Terminal. Die alte Windows-Konsole ohne ANSI-Unterstützung wird nicht unterstützt. Aus TP 6.0 fehlen (seit Etappe 22a als bewusste Abweichung) die Direktiven `far`, `near` und `assembler`, die `asm`-Anweisung (alle Error 902) und Turbo Vision.
+**Weggelassen:** `Graph` (BGI), `Printer`, `Overlay`, `Turbo3`, `Graph3`, `inline(...)`, `external` ohne Modulname und `.OBJ`-Linking (`external 'modul'` gibt es seit Etappe 17), `interrupt`-Prozeduren, `absolute`, `Mem[]`, `Port[]`, `Intr`/`MsDos` und aus `Dos` alles außer Datum, Uhrzeit, `ParamStr`/`ParamCount` und (seit Etappe 15) den Routinen für Attribute, Dateizeit, Suche, Pfade und Umgebung sowie (seit Etappe 42) `Exec` und `DosExitCode` unter Windows und `SwapVectors` ohne Wirkung; die in TP 5.0 neuen `GetCBreak`, `SetCBreak`, `GetVerify` und `SetVerify` fehlen ebenfalls. `Sound`/`NoSound` werden zu Nicht-Operationen. Aus Crt entfallen WhereX, WhereY, Window und KeyPressed (GotoXY nach Rückfrage nachgereicht, über ANSI); ReadKey arbeitet nur im Zeilenmodus. Es gibt keinen Schatten-Bildschirm, kein Cursor-Tracking und kein Raw-Mode-Terminal. Die alte Windows-Konsole ohne ANSI-Unterstützung wird nicht unterstützt. Aus TP 6.0 fehlen (seit Etappe 22a als bewusste Abweichung) die Direktiven `far`, `near` und `assembler`, die `asm`-Anweisung (alle Error 902) und Turbo Vision.
 
 **Direktiven:** Unterstützt werden `{$I datei}` (auch `{$INCLUDE datei}` wie Delphi, seit Etappe 30), `{$I-}`/`{$I+}` mit `IOResult`, `{$V-}`/`{$V+}` (seit Etappe 22a), `{$APPTYPE CONSOLE|GUI}` (wie Delphi, seit Etappe 23), die Ressourcen-Direktiven `{$R datei}`/`{$RESOURCE datei}`, `{$ICON datei}` und `{$MANIFEST datei}` (nur `win32`, unter `wasip1` übergangen; seit Etappe 30) sowie `{$DEFINE}`, `{$UNDEF}`, `{$IFDEF}`, `{$IFNDEF}`, `{$IFOPT}`, `{$ELSE}` und `{$ENDIF}` (`{$UNDEF}` und `{$IFOPT}` seit Etappe 1, weil TP 4.0 sie kennt). `{$M stack}`, `{$M stack,heapmax}` (wie Free Pascal) und `{$M stack,heapmin,heapmax}` (wie TP) werden ganz ausgewertet (seit Etappe 32, siehe Größengrenzen). Die Schalter `{$O}` (Optimierung), `{$D}` (Zeilennummern) und `{$R}` (Bereichsprüfung) wirken seit Etappe 41 für das ganze Programm. Alle anderen werden ignoriert, auch `{$A-}` (TP 5.0; Records und Arrays sind immer natürlich ausgerichtet), aber für `{$IFOPT}` mitgeführt. Boolesche Ausdrücke werden immer mit Kurzschlussauswertung berechnet (entspricht `{$B-}`). Die vollständige Liste der Direktiven, Schalter und vordefinierten Symbole steht in [docs/language.md](docs/language.md#direktiven).
 
@@ -298,7 +298,7 @@ Eine Prozedur mit `goto` wird als Dispatch-Schleife übersetzt (`loop` + `br_tab
 
 ## Etappen mit Akzeptanzkriterien
 
-Zweiundvierzig Etappen (0 bis 41). Jede endet mit grünen Tests und einem Commit; die nächste beginnt erst danach. Nach jeder Etappe kurz berichten und auf Freigabe warten.
+Dreiundvierzig Etappen (0 bis 42). Jede endet mit grünen Tests und einem Commit; die nächste beginnt erst danach. Nach jeder Etappe kurz berichten und auf Freigabe warten.
 
 Erledigte Etappen stehen mit allen Entscheidungen, Umsetzungsnotizen und Tests in
 [docs/etappen.md](docs/etappen.md); hier bleibt nur die Übersicht. Was dort
@@ -350,6 +350,7 @@ festgelegt wurde, gilt weiter, soweit die Abschnitte oben oder
 | 39 | Ziel `win64`: Laufzeitfehler, Exit-Prozeduren, Werkzeuge | 0.12.0 |
 | 40 | Ziel `win64`: Registervariablen und weitere Geschwindigkeitsoptimierungen | unveröffentlicht |
 | 41 | Schalter `{$O}` (Optimierung), `{$D}` (Zeilennummern) und `{$R}` (Bereichsprüfung) | unveröffentlicht |
+| 42 | Unit `Dos`: `Exec`, `DosExitCode`, `SwapVectors`, `DosVersion` unter Windows | unveröffentlicht |
 
 ### Etappen 23–26: Natives Ziel `win32` (x86-32, PE) ✅
 

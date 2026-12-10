@@ -15,8 +15,14 @@ ausdrücklich genannt. Einzelheiten zu jeder Änderung stehen in
 Etappe 40: Ziel `win64` – Registervariablen und weitere
 Geschwindigkeitsoptimierungen.
 Etappe 41: Schalter `{$O}`, `{$D}` und `{$R}`.
+Etappe 42: Unit `Dos` – `Exec`, `DosExitCode`, `SwapVectors`, `DosVersion`.
 
 ### Hinzugefügt
+
+- Unit `Dos`: `Exec(Path, CmdLine)` startet unter `win32` und `win64` ein
+  Programm und wartet auf sein Ende (`CreateProcessW`); `DosExitCode`
+  liefert dessen Exit-Code als `LongInt` mit allen 32 Bit. Unter `wasip1`
+  ist `Exec` Laufzeitfehler 1. `SwapVectors` gibt es ohne Wirkung.
 
 - Bereichsprüfung mit `{$R+}`, `pascal build`/`run`/`check -rangechecks`
   bzw. `compiler.Options.RangeChecks`: Array- und String-Indizes,
@@ -33,6 +39,8 @@ Etappe 41: Schalter `{$O}`, `{$D}` und `{$R}`.
 
 ### Geändert
 
+- Unit `Dos`: `DosVersion` liefert unter `win32` und `win64` die Version
+  von Windows (6.1 = Windows 7, 10.0 = Windows 10 und 11) statt 5.0.
 - `Random(N)` mit einem `Int64` oder `QWord` (unter `win64` auch mit
   `Integer`) liefert ein `Int64` und deckt Bereiche bis `High(Int64)` ab;
   bisher wurde `N` auf 32 Bit gekürzt (`Random(4294967296)` war immer 0).

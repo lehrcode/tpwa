@@ -1327,8 +1327,8 @@ Farben für `TextColor` und `TextBackground`:
 
 ## Dos
 
-Datum und Uhrzeit, Dateiattribute und Dateizeit, Verzeichnissuche, Pfade und
-Umgebungsvariablen. Fehler melden die Routinen in `DosError`, nicht über
+Datum und Uhrzeit, Dateiattribute und Dateizeit, Verzeichnissuche, Pfade,
+Umgebungsvariablen und (unter Windows) andere Programme starten. Fehler melden die Routinen in `DosError`, nicht über
 `IOResult`.
 
 ### Konstanten, Typen, Variablen
@@ -1339,7 +1339,7 @@ Umgebungsvariablen. Fehler melden die Routinen in `DosError`, nicht über
 | `PathStr`, `DirStr`, `NameStr`, `ExtStr` | **Abweichung:** alle `string` mit 255 Bytes (TP: 79, 67, 8, 4), damit lange Namen ganz bleiben. |
 | `DateTime = record Year, Month, Day, Hour, Min, Sec: Word end` | Zerlegte Zeit für `PackTime`/`UnpackTime`. |
 | `SearchRec = record Fill; Attr: Byte; Time, Size: LongInt; Name: string end` | Ergebnis von `FindFirst`/`FindNext`; `Fill` ist intern. **Abweichung:** `Name` mit 255 Bytes (TP: 12). |
-| `DosError: Integer` | Fehler der letzten Routine: 0 ok, 2 Datei fehlt, 3 Pfad fehlt, 6 Datei nicht geöffnet, 18 keine weiteren Dateien. |
+| `DosError: Integer` | Fehler der letzten Routine: 0 ok, 2 Datei fehlt, 3 Pfad fehlt, 5 Zugriff verweigert, 6 Datei nicht geöffnet, 8 zu wenig Speicher, 11 kein Programm (`Exec`), 18 keine weiteren Dateien. |
 | `fmClosed = $D7B0`, `fmInput = $D7B1`, `fmOutput = $D7B2`, `fmInOut = $D7B3` | Zustand einer Datei in `FileRec.Mode` bzw. `TextRec.Mode`. |
 | `FileRec = record Handle, Mode, RecSize, Access: LongInt; Name: string end` | Aufbau einer typisierten oder untypisierten Dateivariable: `FileRec(F).Name`. `Access` ist die Zugriffsart aus `FileMode`. |
 | `TextRec = record Handle, Mode, BufPos, BufEnd: LongInt; Name: string; BufSize: LongInt; BufPtr: ^TextBuf; Buffer: TextBuf end` | Aufbau einer Textdatei: `TextRec(F).Mode = fmInput`. `BufPtr` zeigt auf `Buffer` oder den Puffer aus `SetTextBuf`. **Abweichung:** `Name` ist ein `string`, `TextBuf` hat 256 Byte, Treiberzeiger (`OpenFunc` usw.) und `UserData` gibt es nicht. |
@@ -1403,15 +1403,48 @@ end.
 | `GetEnv(EnvVar: string): string` | Wert der Umgebungsvariable; zuerst der exakte Name, dann ohne Rücksicht auf Groß-/Kleinschreibung. Fehlt sie: `''`. |
 | `EnvCount: Integer` | Anzahl der Umgebungsvariablen. |
 | `EnvStr(Index: Integer): string` | `'NAME=WERT'` der `Index`-ten Variable (ab 1), außerhalb `''`. |
-| `DosVersion: Word` | Immer 5: `Lo(DosVersion)` = 5, `Hi(DosVersion)` = 0. |
+| `DosVersion: Word` | `Lo(DosVersion)` ist die Haupt-, `Hi(DosVersion)` die Nebenversion. Unter `wasip1` immer 5.0. **Abweichung:** Unter Windows die Version von Windows (6.1 = Windows 7, 10.0 = Windows 10 und 11), unabhängig vom Manifest. |
 
 Woher die Umgebung kommt: `pascal run` gibt die Umgebung des Rechners weiter,
 `runner.Options.Env` genau die angegebenen Variablen. Unter `win32` ist es
 die Umgebung des Prozesses beim ersten Zugriff (ohne die Einträge mit `=`
 am Anfang, die Windows für Laufwerke anlegt).
 
-Alle anderen Routinen der Unit Dos (z. B. `Exec`, `SetDate`, `SetFAttr`,
-`DiskFree`, `GetCBreak`, `SetVerify`, `SwapVectors`) gibt es nicht.
+### Programme starten
+
+| Signatur | Beschreibung |
+| --- | --- |
+| `Exec(Path: PathStr; CmdLine: string)` | Startet das Programm `Path` mit den Argumenten `CmdLine` und wartet auf sein Ende. `DosError` ist 0 oder die Fehlernummer (2 Datei fehlt, 3 Pfad fehlt, 5 Zugriff verweigert, 8 zu wenig Speicher, 11 kein Programm). Nur unter `win32`/`win64`; unter `wasip1` Laufzeitfehler 1. |
+| `DosExitCode: LongInt` | Exit-Code des letzten Programms aus `Exec`, 0 vor dem ersten Aufruf und nach einem Fehler. **Abweichung:** alle 32 Bit (TP: `Word` mit dem Grund des Endes im oberen Byte). |
+| `SwapVectors` | Ohne Wirkung; in TP vor und nach `Exec` nötig, hier nur, damit solche Programme sich übersetzen lassen. |
+
+```pascal
+uses Dos;
+begin
+  SwapVectors;
+  Exec(GetEnv('COMSPEC'), '/C dir *.pas');
+  SwapVectors;
+  if DosError <> 0 then
+    WriteLn('Fehler ', DosError)
+  else
+    WriteLn('Exit-Code ', DosExitCode)
+end.
+```
+
+- Wie in TP wird `Path` nicht über `PATH` gesucht und braucht die Endung
+  (`.exe`); ein relativer Pfad gilt ab dem aktuellen Verzeichnis. Für
+  Befehle der Shell startet man `GetEnv('COMSPEC')` mit `/C`.
+- Das Programm bekommt die Kommandozeile `"Path" CmdLine` und erbt die
+  Umgebung, das aktuelle Verzeichnis und die Standardkanäle: Es schreibt in
+  dieselbe Konsole bzw. dieselbe Umleitung. Die Ausgabe des eigenen
+  Programms ist vorher schon geschrieben (die Standardkanäle sind
+  ungepuffert); eigene Textdateien sollte man vor `Exec` schließen.
+- Unter `wasip1` gibt es keine Prozesse: `Exec` lässt sich übersetzen, damit
+  derselbe Quelltext für alle Ziele baut, ein Aufruf endet aber mit
+  Laufzeitfehler 1, wie `os/exec` in Go unter `wasip1`.
+
+Alle anderen Routinen der Unit Dos (z. B. `Keep`, `SetDate`, `SetFAttr`,
+`DiskFree`, `GetCBreak`, `SetVerify`) gibt es nicht.
 
 ## Strings
 
@@ -1642,6 +1675,7 @@ stehen in `IOResult`.
 | Nummer | Bedeutung |
 | --- | --- |
 | 0 | `RunError` ohne Nummer |
+| 1 | Funktion nicht vorhanden: `Exec` unter `wasip1` |
 | 2 | Datei nicht gefunden |
 | 3 | Pfad nicht gefunden |
 | 4 | Zu viele offene Dateien |

@@ -72,6 +72,9 @@ function GetEnv(EnvVar: string): string;
 function EnvCount: Integer;
 function EnvStr(Index: Integer): string;
 function DosVersion: Word;
+procedure Exec(Path: PathStr; CmdLine: string);
+function DosExitCode: LongInt;
+procedure SwapVectors;
 procedure PackTime(var T: DateTime; var P: LongInt);
 procedure UnpackTime(P: LongInt; var T: DateTime);
 
@@ -79,6 +82,45 @@ implementation
 
 var
   OffsetMin: LongInt;   { Versatz der Ortszeit zu UTC in Minuten }
+  ChildCode: LongInt;   { Exit-Code des letzten Programms aus Exec }
+
+{$IFDEF MSWINDOWS}
+{ Windows-API fuer Exec und DosVersion (Etappe 42). Die Signaturen passen an
+  der Grenze zu denen in system.pas und windows.pas (sonst Error 910). }
+type
+  TStartupInfoW = record
+    cb: LongWord;
+    lpReserved, lpDesktop, lpTitle: Cardinal;
+    dwX, dwY, dwXSize, dwYSize, dwXCountChars, dwYCountChars,
+      dwFillAttribute, dwFlags: LongWord;
+    wShowWindow, cbReserved2: Word;
+    lpReserved2, hStdInput, hStdOutput, hStdError: Cardinal
+  end;
+  TProcessInformation = record
+    hProcess, hThread: Cardinal;
+    dwProcessId, dwThreadId: LongWord
+  end;
+  TOSVersionInfoW = record
+    dwOSVersionInfoSize, dwMajorVersion, dwMinorVersion, dwBuildNumber,
+      dwPlatformId: LongWord;
+    szCSDVersion: array[0..127] of WideChar
+  end;
+  TRtlGetVersion = function(var Info: TOSVersionInfoW): LongInt; stdcall;
+
+function CreateProcessW(App, Cmd: PWideChar; ProcAttr, ThreadAttr: Cardinal;
+  Inherit: LongBool; Flags: LongWord; Env, Dir: Cardinal; var Startup: TStartupInfoW;
+  var Info: TProcessInformation): LongBool; stdcall; external 'kernel32.dll' name 'CreateProcessW';
+function WaitForSingleObject(Handle: Cardinal; MS: LongWord): LongWord; stdcall;
+  external 'kernel32.dll' name 'WaitForSingleObject';
+function GetExitCodeProcess(Process: Cardinal; var Code: LongWord): LongBool; stdcall;
+  external 'kernel32.dll' name 'GetExitCodeProcess';
+function CloseHandle(Handle: Cardinal): LongBool; stdcall; external 'kernel32.dll' name 'CloseHandle';
+function GetLastError: LongInt; stdcall; external 'kernel32.dll' name 'GetLastError';
+function GetModuleHandleW(Name: PWideChar): Cardinal; stdcall; external 'kernel32.dll' name 'GetModuleHandleW';
+function GetProcAddress(Module: Cardinal; Name: PChar): Cardinal; stdcall;
+  external 'kernel32.dll' name 'GetProcAddress';
+function GetVersion: LongWord; stdcall; external 'kernel32.dll' name 'GetVersion';
+{$ENDIF}
 
 { ----------------------------------------------------------- Zeit }
 
@@ -255,9 +297,111 @@ begin
   GetEnv := Fallback
 end;
 
+{ Lo = Haupt-, Hi = Nebenversion. Unter wasip1 fest 5.0, unter Windows die
+  Version von Windows ueber RtlGetVersion (ntdll.dll), das anders als
+  GetVersion nicht vom Manifest abhaengt (ohne passendes Manifest meldet
+  GetVersion ab Windows 8 immer 6.2); fehlt es, gilt GetVersion. Windows 7
+  ist 6.1, Windows 10 und 11 sind 10.0. }
 function DosVersion: Word;
+{$IFDEF MSWINDOWS}
+var
+  Name: array[0..15] of WideChar;
+  F: TRtlGetVersion;
+  Info: TOSVersionInfoW;
+  V: LongWord;
 begin
-  DosVersion := 5   { Lo = 5 (Hauptversion), Hi = 0 }
+  F := TRtlGetVersion(Ptr(0, GetProcAddress(GetModuleHandleW(StringToWideChar('ntdll.dll', Name, 16)),
+    'RtlGetVersion')));
+  if @F <> nil then
+  begin
+    FillChar(Info, SizeOf(Info), 0);
+    Info.dwOSVersionInfoSize := SizeOf(Info);
+    if F(Info) = 0 then
+    begin
+      DosVersion := (Info.dwMajorVersion and $FF) or ((Info.dwMinorVersion and $FF) shl 8);
+      Exit
+    end
+  end;
+  V := GetVersion;
+  DosVersion := V and $FFFF
+end;
+{$ELSE}
+begin
+  DosVersion := 5
+end;
+{$ENDIF}
+
+{ ---------------------------------------------------------- Programme }
+
+{ TP-ANNAHME: Wie TP wird Path nicht ueber PATH gesucht und braucht die
+  Endung; ein relativer Pfad gilt ab dem aktuellen Verzeichnis. Das Kind
+  bekommt die Kommandozeile '"Path" CmdLine', erbt Handles, Umgebung und
+  Verzeichnis und schreibt also in dieselbe Konsole bzw. Umleitung.
+  DosError ist die Fehlernummer von Windows (deren kleine Nummern sind die
+  von DOS: 2 Datei, 3 Pfad, 5 Zugriff, 8 Speicher); kein Programm
+  (ERROR_BAD_EXE_FORMAT 193, ERROR_EXE_MACHINE_TYPE_MISMATCH 216) ist wie in
+  TP 11. Unter wasip1 gibt es keine Prozesse: Runtime error 1 (Invalid
+  function number), wie os/exec in Go. }
+procedure Exec(Path: PathStr; CmdLine: string);
+{$IFDEF MSWINDOWS}
+var
+  App: array[0..259] of WideChar;
+  Cmd: array[0..779] of WideChar;
+  N: Integer;
+  Startup: TStartupInfoW;
+  Info: TProcessInformation;
+  Code: LongWord;
+
+  procedure Add(const S: string);
+  begin
+    StringToWideChar(S, @Cmd[N], High(Cmd) + 1 - N);
+    while Cmd[N] <> #0 do
+      Inc(N)
+  end;
+
+begin
+  ChildCode := 0;
+  StringToWideChar(Path, App, High(App) + 1);
+  N := 0;
+  Add('"');
+  Add(Path);
+  Add('" ');
+  Add(CmdLine);
+  FillChar(Startup, SizeOf(Startup), 0);
+  Startup.cb := SizeOf(Startup);
+  FillChar(Info, SizeOf(Info), 0);
+  if not CreateProcessW(App, Cmd, 0, 0, True, 0, 0, 0, Startup, Info) then
+  begin
+    DosError := GetLastError;
+    if (DosError = 193) or (DosError = 216) then
+      DosError := 11;
+    Exit
+  end;
+  DosError := 0;
+  WaitForSingleObject(Info.hProcess, $FFFFFFFF);
+  Code := 0;
+  if GetExitCodeProcess(Info.hProcess, Code) then
+    ChildCode := LongInt(Code);
+  CloseHandle(Info.hThread);
+  CloseHandle(Info.hProcess)
+end;
+{$ELSE}
+begin
+  RunError(1)
+end;
+{$ENDIF}
+
+{ Exit-Code des letzten Programms aus Exec mit allen 32 Bit (TP: Word mit
+  dem Grund des Endes im oberen Byte, den es unter Windows nicht gibt) }
+function DosExitCode: LongInt;
+begin
+  DosExitCode := ChildCode
+end;
+
+{ In TP tauschte SwapVectors die Interruptvektoren vor und nach Exec; hier
+  ohne Wirkung, damit solche Programme sich uebersetzen lassen. }
+procedure SwapVectors;
+begin
 end;
 
 { --------------------------------------------------------- Pfade }
@@ -515,6 +659,7 @@ var
 
 begin
   DosError := 0;
+  ChildCode := 0;
 {$IFDEF MSWINDOWS}
   OffsetMin := _TzOffsetMin
 {$ELSE}

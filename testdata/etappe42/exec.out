@@ -1,0 +1,3 @@
+DosVersion 5.0
+DosExitCode 0
+Runtime error 1 at exec.pas(12) in ExecWasi

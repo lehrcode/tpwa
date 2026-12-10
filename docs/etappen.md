@@ -5204,3 +5204,63 @@ CHANGELOG.
 Dateien erzeugen wie `-noopt`/`-nolines`/`-rangechecks`, jeder
 Widerspruch zur Kommandozeile mit Error 917 an der Direktive endet und
 ohne `{$R+}` nichts anders übersetzt wird als vorher.
+
+## Etappe 42: Unit `Dos` – `Exec`, `DosExitCode`, `SwapVectors`, `DosVersion` ✅
+
+**Erledigt (Dec 10, 2026).** Baut auf `2fb9f51` auf. Alle Tests auf
+`wasip1`, `win32` und `win64` grün.
+
+**Entscheidungen (nach Rückfrage):**
+
+- `procedure Exec(Path: PathStr; CmdLine: string)` wie TP: startet `Path`
+  und wartet auf das Ende. Wie TP keine Suche über `PATH`, die Endung
+  gehört zum Namen, ein relativer Pfad gilt ab dem aktuellen Verzeichnis.
+- Unter `win32` und `win64` über `CreateProcessW` mit der Kommandozeile
+  `"Path" CmdLine` (UTF-8 → UTF-16); das Kind erbt Handles, Umgebung und
+  aktuelles Verzeichnis, schreibt also in dieselbe Konsole bzw. Umleitung.
+  Danach `WaitForSingleObject` und `GetExitCodeProcess` (alles ab
+  Windows 2000).
+- `DosError` ist die Fehlernummer von Windows; deren kleine Nummern sind
+  die von DOS (2 Datei, 3 Pfad, 5 Zugriff, 8 Speicher).
+  `ERROR_BAD_EXE_FORMAT` (193) und `ERROR_EXE_MACHINE_TYPE_MISMATCH` (216)
+  werden wie in TP 11.
+- `function DosExitCode: LongInt` mit allen 32 Bit des Exit-Codes (TP:
+  `Word`, im oberen Byte der Grund des Endes, den es unter Windows nicht
+  gibt). 0 vor dem ersten `Exec` und nach einem Fehler.
+- Unter `wasip1` lässt sich `Exec` übersetzen (derselbe Quelltext für alle
+  Ziele), ein Aufruf ist aber Runtime error 1 („Invalid function number“,
+  die Nummer von TP für eine fehlende DOS-Funktion; in Go endet `os/exec`
+  unter `wasip1` mit `ENOSYS`). Gemeldet wird die Zeile des Aufrufers, weil
+  die Laufzeit die Stelle nicht pflegt.
+- `SwapVectors` ohne Wirkung, weil TP-Programme `Exec` fast immer zwischen
+  zwei `SwapVectors` aufrufen.
+- `DosVersion` liefert unter Windows die Version von Windows (`Lo` = Haupt-,
+  `Hi` = Nebenversion; 6.1 = Windows 7, 10.0 = Windows 10 und 11) statt fest
+  5.0; unter `wasip1` bleibt 5.0.
+
+**Umsetzung:** alles in `rtl/dos.pas`, die Windows-Aufrufe unter
+`{$IFDEF MSWINDOWS}` als eigene `external`-Deklarationen
+(`CreateProcessW`, `WaitForSingleObject`, `GetExitCodeProcess`,
+`CloseHandle`, `GetLastError`, `GetModuleHandleW`, `GetProcAddress`,
+`GetVersion`). Ihre Signaturen passen an der Grenze zu denen in
+`system.pas` und `windows.pas`, sonst wäre ein Programm mit `uses Dos,
+Windows` Error 910. `TStartupInfoW` und `TProcessInformation` mit
+`Cardinal` für Zeiger und Handles haben durch die natürliche Ausrichtung
+die Größen des SDK (68/104 bzw. 16/24 Byte). `DosVersion` holt
+`RtlGetVersion` aus `ntdll.dll` über `GetProcAddress`, weil `GetVersion`
+ohne passendes Manifest ab Windows 8 immer 6.2 meldet; fehlt die Funktion,
+gilt `GetVersion`. Gemessen unter Windows 11: `DosVersion` 10.0,
+`GetVersion` 6.2.
+
+**Tests:** `testdata/windows/exec` (beide Windows-Ziele): Das Programm
+startet sich selbst (`ParamStr(0)`) als Kind, das eine Zeile schreibt und
+mit `Halt(N)` endet; `DosExitCode` mit 0, 3, 70000 und −2 (alle 32 Bit),
+`CmdLine` mit Leerzeichen und Anführungszeichen, `SwapVectors`, fehlende
+Datei (2), fehlender Pfad (3), eine Textdatei als `.exe` (11).
+`testdata/windows/dosversion`: Hauptversion ab 5, nicht 5.0.
+`testdata/etappe42/exec` (nur `wasip1`, in `win32Skip`/`win64Skip`):
+`DosVersion` 5.0, `DosExitCode` 0, `SwapVectors`, `Exec` → Runtime error 1.
+
+**Doku:** docs/language.md (Abschnitt „Programme starten“ in der Unit Dos,
+`DosError`, `DosVersion`, Laufzeitfehler 1), docs/abweichungen.md, PLAN.md,
+CHANGELOG.

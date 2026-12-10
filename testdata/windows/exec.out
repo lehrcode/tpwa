@@ -1,0 +1,14 @@
+vorher: DosExitCode 0
+Kind: 2 Argumente, Halt(0)
+DosError 0, DosExitCode 0
+Kind: 2 Argumente, Halt(3)
+DosError 0, DosExitCode 3
+Kind: 2 Argumente, Halt(70000)
+DosError 0, DosExitCode 70000
+Kind: 2 Argumente, Halt(-2)
+DosError 0, DosExitCode -2
+Kind: 2 Argumente, Halt(5)
+DosError 0, DosExitCode 5
+fehlt: DosError 2, DosExitCode 0
+Pfad fehlt: DosError 3
+kein Programm: DosError 11
