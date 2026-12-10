@@ -18,7 +18,7 @@ Etappe 41: Schalter `{$O}`, `{$D}` und `{$R}`.
 
 ### Hinzugefügt
 
-- Bereichsprüfung mit `{$R+}`, `pascal build`/`run`/`check -rangecheck`
+- Bereichsprüfung mit `{$R+}`, `pascal build`/`run`/`check -rangechecks`
   bzw. `compiler.Options.RangeChecks`: Array- und String-Indizes,
   Zuweisungen, Parameter und Ergebnisse mit engerem Ordinaltyp, `Read`,
   `Chr`, `Succ`/`Pred`/`Inc`/`Dec` auf Teilbereiche und Aufzählungen;

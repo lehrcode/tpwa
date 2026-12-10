@@ -57,9 +57,9 @@ func TestCLI(t *testing.T) {
 		{[]string{"run", "-I", dir, "-D", "X", "-noopt", prog}, 0, ""},
 		// Etappe 41: Schalter gegen Optionen
 		{[]string{"build", "-noopt", "-o", filepath.Join(dir, "o.wasm"), optOn}, 1, "o.pas(1,1): Error 917: Switch conflict ({$O+} contradicts -noopt)"},
-		{[]string{"check", "-rangecheck", rangeOff}, 1, "Error 917: Switch conflict ({$R-} contradicts -rangecheck)"},
+		{[]string{"check", "-rangechecks", rangeOff}, 1, "Error 917: Switch conflict ({$R-} contradicts -rangechecks)"},
 		{[]string{"check", rangeOff}, 0, ""},
-		{[]string{"run", "-rangecheck", index}, 201, "Runtime error 201 at index.pas(1) in I"},
+		{[]string{"run", "-rangechecks", index}, 201, "Runtime error 201 at index.pas(1) in I"},
 		{[]string{"run", index}, 0, ""},
 	}
 	for _, tt := range tests {

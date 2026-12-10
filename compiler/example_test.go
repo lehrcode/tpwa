@@ -87,7 +87,7 @@ func ExampleCompile_win64() {
 	// Output: MZ 0
 }
 
-// Mit RangeChecks (wie {$R+} im Programm oder pascal run -rangecheck)
+// Mit RangeChecks (wie {$R+} im Programm oder pascal run -rangechecks)
 // endet ein Index außerhalb der Grenzen mit Runtime error 201.
 func ExampleOptions_rangeChecks() {
 	src := fstest.MapFS{

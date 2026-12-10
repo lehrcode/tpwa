@@ -8,7 +8,7 @@ import (
 	"github.com/lehrcode/tpwa/compiler/internal/types"
 )
 
-// Bereichsprüfung ({$R+} bzw. -rangecheck, Etappe 41): für das ganze
+// Bereichsprüfung ({$R+} bzw. -rangechecks, Etappe 41): für das ganze
 // Programm und seine Units, nicht für die Laufzeit (Func.RTL). Geprüft
 // werden Array- und String-Indizes sowie Zuweisungen von Ordinalwerten an
 // Variablen, Parameter und Ergebnisse, deren Typ den Wert nicht fassen muss

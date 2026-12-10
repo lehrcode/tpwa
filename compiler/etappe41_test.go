@@ -40,11 +40,11 @@ func TestSwitchConflict(t *testing.T) {
 			Options{NoOptimize: true}, "u.pas(2,1): Error 917: Switch conflict ({$O+} contradicts -noopt)"},
 		{"nolines D+", map[string]string{"p.pas": "program P;\n{$D+}\nbegin end.\n"},
 			Options{NoLines: true}, "p.pas(2,1): Error 917: Switch conflict ({$D+} contradicts -nolines)"},
-		{"rangecheck R-", map[string]string{"p.pas": "program P;\n{$S+,R-}\nbegin end.\n"},
-			Options{RangeChecks: true}, "p.pas(2,1): Error 917: Switch conflict ({$R-} contradicts -rangecheck)"},
-		{"rangecheck R- in Unit", map[string]string{"p.pas": "program P;\nuses U;\nbegin end.\n",
+		{"rangechecks R-", map[string]string{"p.pas": "program P;\n{$S+,R-}\nbegin end.\n"},
+			Options{RangeChecks: true}, "p.pas(2,1): Error 917: Switch conflict ({$R-} contradicts -rangechecks)"},
+		{"rangechecks R- in Unit", map[string]string{"p.pas": "program P;\nuses U;\nbegin end.\n",
 			"u.pas": strings.Replace(unit, "%s", "{$R-}", 1)},
-			Options{RangeChecks: true}, "u.pas(2,1): Error 917: Switch conflict ({$R-} contradicts -rangecheck)"},
+			Options{RangeChecks: true}, "u.pas(2,1): Error 917: Switch conflict ({$R-} contradicts -rangechecks)"},
 		{"gleichlautend", map[string]string{"p.pas": "{$O-,D-,R+}\nprogram P;\nuses U;\nbegin end.\n",
 			"u.pas": strings.Replace(unit, "%s", "{$O-,D-,R+}", 1)},
 			Options{NoOptimize: true, NoLines: true, RangeChecks: true}, ""},
@@ -99,7 +99,7 @@ func TestSwitchIfOpt(t *testing.T) {
 }
 
 // TestSwitchSameAsOption prüft, dass {$O-}, {$D-} und {$R+} dieselben
-// Dateien erzeugen wie -noopt, -nolines und -rangecheck (alle Ziele).
+// Dateien erzeugen wie -noopt, -nolines und -rangechecks (alle Ziele).
 func TestSwitchSameAsOption(t *testing.T) {
 	const prog = `program P;
 type

@@ -27,7 +27,7 @@ type Options struct {
 	NoLines bool
 	// NoOptimize: keine Optimierungen im Lowering (Etappe 33, -noopt).
 	NoOptimize bool
-	// RangeChecks: Bereichsprüfung wie {$R+} (Etappe 41, -rangecheck) im
+	// RangeChecks: Bereichsprüfung wie {$R+} (Etappe 41, -rangechecks) im
 	// Programm und seinen Units, nicht in der Laufzeit.
 	RangeChecks bool
 	// Windows: Ziel win32 oder win64 (Etappen 25, 36). Importe kommen aus

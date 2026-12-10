@@ -82,7 +82,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		out               string
 		stack             int
 		noLines, noOpt    bool
-		rangeCheck        bool
+		rangeChecks       bool
 	)
 	fl.Var(&includes, "I", "Suchpfad für Units und {$I} (mehrfach möglich)")
 	fl.Var(&defines, "D", "Symbol wie {$DEFINE} setzen (mehrfach möglich)")
@@ -95,7 +95,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		fl.BoolVar(&noLines, "nolines", false, "ohne Zeilentabelle und Name Section (wie {$D-})")
 		fl.BoolVar(&noOpt, "noopt", false, "ohne Optimierungen, zur Fehlersuche im Compiler (wie {$O-})")
 	}
-	fl.BoolVar(&rangeCheck, "rangecheck", false, "mit Bereichsprüfung, Runtime error 201 (wie {$R+})")
+	fl.BoolVar(&rangeChecks, "rangechecks", false, "mit Bereichsprüfung, Runtime error 201 (wie {$R+})")
 	if err := fl.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
@@ -117,7 +117,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		}
 	}
 
-	opts := compiler.Options{Defines: defines, StackSize: stack, NoLines: noLines, NoOptimize: noOpt, RangeChecks: rangeCheck}
+	opts := compiler.Options{Defines: defines, StackSize: stack, NoLines: noLines, NoOptimize: noOpt, RangeChecks: rangeChecks}
 	switch target {
 	case "wasip1", "wasi":
 		opts.Target = compiler.TargetWASIP1

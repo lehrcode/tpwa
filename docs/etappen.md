@@ -5009,7 +5009,7 @@ Etappe).
 Tests auf `wasip1`, `win32` und `win64` grün, auch mit `-noopt`; ohne
 `{$R+}` sind alle Dateien byte-gleich (`size.golden` unverändert,
 `TestRangeChecksOff`), `{$O-}`/`{$D-}`/`{$R+}` erzeugen auf allen drei
-Zielen dieselben Dateien wie `-noopt`/`-nolines`/`-rangecheck`
+Zielen dieselben Dateien wie `-noopt`/`-nolines`/`-rangechecks`
 (`TestSwitchSameAsOption`).
 
 **Umgesetzt:**
@@ -5034,7 +5034,7 @@ Zielen dieselben Dateien wie `-noopt`/`-nolines`/`-rangecheck`
   `Trap` 201 über `fnState.check`; die Stelle setzt `ir.PlacePos`. Nicht in
   Routinen der Laufzeit (`Func.RTL`). Konstanten prüft weiter `check`
   (Error 76).
-- **CLI:** `-rangecheck` für `build`, `run` und `check`; die Hilfe zu
+- **CLI:** `-rangechecks` für `build`, `run` und `check`; die Hilfe zu
   `-noopt`/`-nolines` nennt die Schalter. `pascal serve` ohne neue Felder.
 
 **Tests:** `testdata/etappe41` – je Art ein Programm, das mit 201 an der
@@ -5051,7 +5051,7 @@ Wechsel), `TestSwitchIfOpt` (`{$IFOPT}` sieht die Optionen in Programm
 und Unit), `TestSwitchSameAsOption`, `TestRangeChecksOff`;
 `ExampleOptions_rangeChecks`; CLI-Fälle in `TestCLI`.
 
-Mit `-rangecheck` enden elf bestehende Testprogramme mit 201, alle an
+Mit `-rangechecks` enden elf bestehende Testprogramme mit 201, alle an
 gewollten Überläufen (`B := B + 1` bei 255, `LongInt := 3000000000`,
 `Int64 := QWord 10 − 20`, `Bs[I] := I * 30` in ein `Byte`-Array).
 
@@ -5061,9 +5061,9 @@ Ausgaben mit und ohne Prüfung):
 | Ziel | bubble | fib | real | sieb | strings |
 | --- | --- | --- | --- | --- | --- |
 | `win32` | 0,052 | 0,023 | 0,076 | 0,059 | 1,312 |
-| `win32 -rangecheck` | 0,083 | 0,023 | 0,076 | 0,074 | 1,306 |
+| `win32 -rangechecks` | 0,083 | 0,023 | 0,076 | 0,074 | 1,306 |
 | `win64` | 0,045 | 0,020 | 0,075 | 0,048 | 0,469 |
-| `win64 -rangecheck` | 0,065 | 0,020 | 0,075 | 0,061 | 0,463 |
+| `win64 -rangechecks` | 0,065 | 0,020 | 0,075 | 0,061 | 0,463 |
 
 `bubble` und `sieb` prüfen in der inneren Schleife jeden Index; `fib`,
 `real` und `strings` haben keine Prüfung im heißen Pfad.
@@ -5079,7 +5079,7 @@ werden nicht herausgezogen (etwa `for I := 1 to 10` über
 **Ziel:** Optimierung und Zeilennummern lassen sich im Quelltext
 abschalten, so wie heute mit `-noopt` und `-nolines`; die
 Bereichsprüfung lässt sich im Quelltext (`{$R+}`) und auf der
-Kommandozeile (`-rangecheck`) einschalten. Ein Schalter, der der
+Kommandozeile (`-rangechecks`) einschalten. Ein Schalter, der der
 Kommandozeile widerspricht, ist ein Compilerfehler.
 
 **Entscheidungen (Dec 10, 2026):**
@@ -5096,7 +5096,7 @@ Kommandozeile widerspricht, ist ein Compilerfehler.
   in `{$IFOPT}`.
 - **`{$R+}`/`{$R-}` ist die Bereichsprüfung** wie in TP (Vorgabe `R-`,
   bestehende Programme ändern sich nicht); `{$R+}` wirkt wie die neue
-  Option `-rangecheck` (`Options.RangeChecks`). Ein Verstoß ist Runtime
+  Option `-rangechecks` (`Options.RangeChecks`). Ein Verstoß ist Runtime
   error 201 an der Stelle. **Anders als TP** gilt der Schalter nicht
   örtlich (`{$R-}` … `{$R+}` um einzelne Anweisungen), sondern wie `{$O}`
   und `{$D}` für das ganze Programm.
@@ -5110,20 +5110,20 @@ Kommandozeile widerspricht, ist ein Compilerfehler.
   gilt für das Programm und seine Units, nicht für die Laufzeit
   (`rtl/*.pas`, `Func.RTL`), die wie in TP ohne Prüfung übersetzt ist.
 - **Widerspruch zur Kommandozeile:** Mit `-noopt` ist `{$O+}` ein Fehler,
-  mit `-nolines` `{$D+}`, mit `-rangecheck` `{$R-}` (Error 917 an der
+  mit `-nolines` `{$D+}`, mit `-rangechecks` `{$R-}` (Error 917 an der
   Direktive, in der Hauptdatei und in Units; auch in einer Schalterliste
   wie `{$O+,F+}` alter Overlay-Units oder `{$R-,S-}` vieler
   Bibliotheks-Units). Der gleichlautende Schalter (`{$O-}` mit `-noopt`,
-  `{$R+}` mit `-rangecheck`) ist erlaubt. Grundregel für spätere
+  `{$R+}` mit `-rangechecks`) ist erlaubt. Grundregel für spätere
   Schalter: Eine Direktive, die einer Option der Kommandozeile
   widerspricht, ist ein Fehler.
-- **Keine Optionen `-opt`/`-lines`/`-norangecheck`:** Die Optionen gibt es
+- **Keine Optionen `-opt`/`-lines`/`-norangechecks`:** Die Optionen gibt es
   nur für die Richtung weg von der Vorgabe; `NoOptimize`/`NoLines` bleiben
   `bool`, neu ist `RangeChecks bool`. Ohne Option entscheidet der
   Quelltext.
 - **`{$IFOPT}`:** Die Vorgaben bekommen `O+` und `X+` (`O` und `X`
   fehlen heute in `defaultSwitches`, `{$IFOPT X+}` ist deshalb falsch).
-  `-noopt`/`-nolines`/`-rangecheck` setzen `O-`/`D-`/`R+` schon zu Beginn
+  `-noopt`/`-nolines`/`-rangechecks` setzen `O-`/`D-`/`R+` schon zu Beginn
   jeder Datei, sodass `{$IFOPT}` die tatsächliche Einstellung sieht.
 - **`{$X-}`** wird wie bisher hingenommen und hat keine Wirkung
   (Funktionsaufrufe als Anweisung bleiben erlaubt, docs/abweichungen.md);
@@ -5164,7 +5164,7 @@ alle drei Ziele sie ohne eigenen Code bekommen; mit Registervariablen ist
 das meist ein `cmp` gegen eine Konstante (vorzeichenlos für `0..n`).
 Error 917 (`ErrSwitchConflict`, neu in `source`): Text etwa „{$O+}
 contradicts -noopt“ bzw. „switch must not change after the program
-heading“. CLI: `pascal build`/`run`/`check -rangecheck`.
+heading“. CLI: `pascal build`/`run`/`check -rangechecks`.
 
 **Tests** (`testdata/etappe41`, alle Ziele): `{$O-}` und `{$D-}` mit einem
 Laufzeitfehler (Ausgabe ohne „ at …“ bei `{$D-}`, gleiche Ausgabe wie mit
@@ -5175,22 +5175,22 @@ eines, das mit `{$R+}` ohne Fehler durchläuft und dieselbe Ausgabe hat wie
 ohne; `{$IFOPT O+}`/`{$IFOPT D+}`/`{$IFOPT R+}`/`{$IFOPT X+}` mit und ohne
 Optionen, `{$X-}` ohne Wirkung, Schalterliste `{$O-,D-,R+}`, späterer
 Wechsel → 917. Widersprüche mit Optionen in einem Go-Test (`-noopt` mit
-`{$O+}` in Programm und Unit, `-nolines` mit `{$D+}`, `-rangecheck` mit
+`{$O+}` in Programm und Unit, `-nolines` mit `{$D+}`, `-rangechecks` mit
 `{$R-}`, gleichlautende Schalter ohne Fehler); ein Vergleichstest, dass
-`{$O-}`/`{$D-}`/`{$R+}` byte-gleich zu `-noopt`/`-nolines`/`-rangecheck`
+`{$O-}`/`{$D-}`/`{$R+}` byte-gleich zu `-noopt`/`-nolines`/`-rangechecks`
 übersetzen (alle drei Ziele). Ohne `{$R+}` bleiben alle Dateien
 byte-gleich (`size.golden` unverändert). Benchmarks aus `testdata/bench`
-mit `-rangecheck` messen (nur zur Information, Tabelle in
+mit `-rangechecks` messen (nur zur Information, Tabelle in
 docs/etappen.md). CLI: Fehlermeldung bei `pascal build -noopt` mit
 `{$O+}`.
 
 **Doku:** docs/abweichungen.md (Zeile „Laufzeitprüfungen“: `{$R+}` wirkt
 jetzt, für das ganze Programm; Zeile „Bedingte Übersetzung“: welche
 Schalter wirken; Umdeutung von `$O`; Error 917), README (Optionen),
-`pascal`-Hilfe zu `-noopt`/`-nolines`/`-rangecheck`, CLAUDE.md,
+`pascal`-Hilfe zu `-noopt`/`-nolines`/`-rangechecks`, CLAUDE.md,
 CHANGELOG.
 
 **Fertig, wenn:** alle Tests grün sind, `{$O-}`/`{$D-}`/`{$R+}` dieselben
-Dateien erzeugen wie `-noopt`/`-nolines`/`-rangecheck`, jeder
+Dateien erzeugen wie `-noopt`/`-nolines`/`-rangechecks`, jeder
 Widerspruch zur Kommandozeile mit Error 917 an der Direktive endet und
 ohne `{$R+}` nichts anders übersetzt wird als vorher.

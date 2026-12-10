@@ -78,7 +78,7 @@ Standardroutinen oder `rtl/*.pas` mitpflegen. `docs/objekte.md` beschreibt die O
   `{$MANIFEST}` (nur win32), `{$INCLUDE}` und `HInstance` (Etappe 30), Bibliotheken mit `library` und `exports`
   (nur wasip1, WASI-Reactor mit `_initialize`, `runner.Load`/`Library`, Etappe 31), `QWord`, `case` mit `Int64`/`QWord`,
   `MSWINDOWS` und zeigergroße Typen der Unit `Windows` (Etappe 35), Schalter `{$O-}`/`{$D-}`/`{$R+}` für das ganze Programm
-  (Etappe 41, wie `-noopt`/`-nolines`/`-rangecheck`; Stand der Hauptdatei nach dem Programmkopf, `lexer.Force`/`FreezeSwitches`,
+  (Etappe 41, wie `-noopt`/`-nolines`/`-rangechecks`; Stand der Hauptdatei nach dem Programmkopf, `lexer.Force`/`FreezeSwitches`,
   Widerspruch zur Option oder späterer Wechsel = Error 917; Bereichsprüfung mit Runtime error 201 in `ir/lower_range.go`, nicht für `Func.RTL`). `{$V-}` (lockere String-`var`-Parameter) und `SetTextBuf` wirken seit Etappe 22a;
   `TextRec`/`FileRec` der Unit Dos sind die Laufzeit-Records `_TTextRec`/`_TFileRec` aus dem Interface von `rtl/system.pas`.
 - **Objekte (Etappe 22, TP 5.5):** `types.Object`/`types.Method`, Methoden stehen in keinem Scope (`Proc.Method`,

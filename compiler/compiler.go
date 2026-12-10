@@ -430,7 +430,7 @@ func forceSwitches(lx *lexer.Lexer, opts Options) {
 		lx.Force('D', false, "-nolines")
 	}
 	if opts.RangeChecks {
-		lx.Force('R', true, "-rangecheck")
+		lx.Force('R', true, "-rangechecks")
 	}
 }
 
