@@ -1328,7 +1328,7 @@ Farben für `TextColor` und `TextBackground`:
 ## Dos
 
 Datum und Uhrzeit, Dateiattribute und Dateizeit, Verzeichnissuche, Pfade,
-Umgebungsvariablen und (unter Windows) andere Programme starten. Fehler melden die Routinen in `DosError`, nicht über
+Umgebungsvariablen und (unter Windows) Laufwerke und andere Programme. Fehler melden die Routinen in `DosError`, nicht über
 `IOResult`.
 
 ### Konstanten, Typen, Variablen
@@ -1410,6 +1410,16 @@ Woher die Umgebung kommt: `pascal run` gibt die Umgebung des Rechners weiter,
 die Umgebung des Prozesses beim ersten Zugriff (ohne die Einträge mit `=`
 am Anfang, die Windows für Laufwerke anlegt).
 
+### Laufwerke
+
+| Signatur | Beschreibung |
+| --- | --- |
+| `DiskFree(Drive: Byte): Int64` | Freier Platz auf dem Laufwerk in Byte, den das Programm nutzen kann (bei Kontingenten weniger als insgesamt frei). `Drive` 0 = aktuelles Laufwerk, 1 = A:, 2 = B:, 3 = C: …; gibt es das Laufwerk nicht oder hat es keinen Datenträger: −1. |
+| `DiskSize(Drive: Byte): Int64` | Größe des Laufwerks in Byte, sonst wie `DiskFree`. |
+
+**Abweichung:** Ergebnis `Int64` (TP: `LongInt`, also höchstens 2 GB). Unter
+`wasip1` gibt es keine Laufwerke; beide liefern dort immer −1.
+
 ### Programme starten
 
 | Signatur | Beschreibung |
@@ -1444,7 +1454,7 @@ end.
   Laufzeitfehler 1, wie `os/exec` in Go unter `wasip1`.
 
 Alle anderen Routinen der Unit Dos (z. B. `Keep`, `SetDate`, `SetFAttr`,
-`DiskFree`, `GetCBreak`, `SetVerify`) gibt es nicht.
+`GetCBreak`, `SetVerify`) gibt es nicht.
 
 ## Strings
 

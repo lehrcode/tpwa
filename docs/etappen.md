@@ -5205,7 +5205,7 @@ Dateien erzeugen wie `-noopt`/`-nolines`/`-rangechecks`, jeder
 Widerspruch zur Kommandozeile mit Error 917 an der Direktive endet und
 ohne `{$R+}` nichts anders übersetzt wird als vorher.
 
-## Etappe 42: Unit `Dos` – `Exec`, `DosExitCode`, `SwapVectors`, `DosVersion` ✅
+## Etappe 42: Unit `Dos` – `Exec`, `DosExitCode`, `SwapVectors`, `DiskFree`, `DiskSize`, `DosVersion` ✅
 
 **Erledigt (Dec 10, 2026).** Baut auf `2fb9f51` auf. Alle Tests auf
 `wasip1`, `win32` und `win64` grün.
@@ -5264,3 +5264,20 @@ Datei (2), fehlender Pfad (3), eine Textdatei als `.exe` (11).
 **Doku:** docs/language.md (Abschnitt „Programme starten“ in der Unit Dos,
 `DosError`, `DosVersion`, Laufzeitfehler 1), docs/abweichungen.md, PLAN.md,
 CHANGELOG.
+
+**Nachtrag (nach Freigabe, auf demselben Branch):** `DiskFree(Drive: Byte):
+Int64` und `DiskSize(Drive: Byte): Int64` wie in TP, aber mit `Int64` statt
+`LongInt` (nach Rückfrage, wie Delphi und Free Pascal). `Drive` 0 =
+aktuelles Laufwerk (`GetDiskFreeSpaceExW` mit `nil`), 1..26 = `A:\`..`Z:\`,
+alles andere und ein Laufwerk, das Windows nicht kennt oder ohne
+Datenträger, −1. `DiskFree` ist der Platz, der dem Programm zur Verfügung
+steht (bei Kontingenten weniger als insgesamt frei, `// TP-ANNAHME`, wie
+`DiskFree` in Delphi). `SetErrorMode(SEM_FAILCRITICALERRORS)` um den
+Aufruf, damit ein leeres Wechsellaufwerk keine Rückfrage von Windows
+auslöst. Unter `wasip1` gibt es keine Laufwerke (WASI Preview 1 kennt kein
+`statvfs`): immer −1, wie TP für ein ungültiges Laufwerk. Gemessen unter
+Windows 11: Werte für C: wie `System.IO.DriveInfo` (`AvailableFreeSpace`,
+`TotalSize`), ein nicht belegtes Q: −1.
+Tests: `testdata/windows/diskfree` (Größe > 0, 0 ≤ frei ≤ Größe, Laufwerk 0
+wie das aktuelle aus `GetDir`, 27 und 255 → −1, `SizeOf` 8),
+`testdata/etappe42/diskfree` (nur `wasip1`: −1).

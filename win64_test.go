@@ -28,6 +28,7 @@ var win64Skip = map[string]string{
 	"etappe15/umgebung":      "Windows bringt eigene Umgebungsvariablen mit",
 	"etappe17/extern":        "Test-Importe des Hosts (nur wasip1)",
 	"etappe42/exec":          "Exec gibt es unter win64; Runtime error 1 nur unter wasip1",
+	"etappe42/diskfree":      "Laufwerke gibt es unter win64; -1 nur unter wasip1",
 	"etappe35/extern_qword":  "Test-Importe des Hosts (nur wasip1)",
 	"etappe20/gojsimport":    "Test-Importe des Hosts (nur wasip1)",
 	"etappe20/zielsymbol":    "Zielsymbol WASIP1",

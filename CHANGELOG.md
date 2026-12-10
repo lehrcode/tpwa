@@ -15,7 +15,8 @@ ausdrücklich genannt. Einzelheiten zu jeder Änderung stehen in
 Etappe 40: Ziel `win64` – Registervariablen und weitere
 Geschwindigkeitsoptimierungen.
 Etappe 41: Schalter `{$O}`, `{$D}` und `{$R}`.
-Etappe 42: Unit `Dos` – `Exec`, `DosExitCode`, `SwapVectors`, `DosVersion`.
+Etappe 42: Unit `Dos` – `Exec`, `DosExitCode`, `SwapVectors`, `DiskFree`,
+`DiskSize`, `DosVersion`.
 
 ### Hinzugefügt
 
@@ -23,6 +24,9 @@ Etappe 42: Unit `Dos` – `Exec`, `DosExitCode`, `SwapVectors`, `DosVersion`.
   Programm und wartet auf sein Ende (`CreateProcessW`); `DosExitCode`
   liefert dessen Exit-Code als `LongInt` mit allen 32 Bit. Unter `wasip1`
   ist `Exec` Laufzeitfehler 1. `SwapVectors` gibt es ohne Wirkung.
+- Unit `Dos`: `DiskFree(Drive)` und `DiskSize(Drive)` wie in TP (0 =
+  aktuelles Laufwerk, 1 = A: …, −1 für ein Laufwerk, das es nicht gibt), mit
+  Ergebnis `Int64`; unter `wasip1` immer −1.
 
 - Bereichsprüfung mit `{$R+}`, `pascal build`/`run`/`check -rangechecks`
   bzw. `compiler.Options.RangeChecks`: Array- und String-Indizes,

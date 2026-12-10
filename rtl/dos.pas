@@ -72,6 +72,8 @@ function GetEnv(EnvVar: string): string;
 function EnvCount: Integer;
 function EnvStr(Index: Integer): string;
 function DosVersion: Word;
+function DiskFree(Drive: Byte): Int64;
+function DiskSize(Drive: Byte): Int64;
 procedure Exec(Path: PathStr; CmdLine: string);
 function DosExitCode: LongInt;
 procedure SwapVectors;
@@ -120,6 +122,9 @@ function GetModuleHandleW(Name: PWideChar): Cardinal; stdcall; external 'kernel3
 function GetProcAddress(Module: Cardinal; Name: PChar): Cardinal; stdcall;
   external 'kernel32.dll' name 'GetProcAddress';
 function GetVersion: LongWord; stdcall; external 'kernel32.dll' name 'GetVersion';
+function GetDiskFreeSpaceExW(Dir: PWideChar; var Avail, Total, Free: QWord): LongBool; stdcall;
+  external 'kernel32.dll' name 'GetDiskFreeSpaceExW';
+function SetErrorMode(Mode: LongWord): LongWord; stdcall; external 'kernel32.dll' name 'SetErrorMode';
 {$ENDIF}
 
 { ----------------------------------------------------------- Zeit }
@@ -330,6 +335,60 @@ begin
   DosVersion := 5
 end;
 {$ENDIF}
+
+{ ---------------------------------------------------------- Laufwerke }
+
+{ Freier Platz (Total = False) bzw. Groesse (True) des Laufwerks Drive
+  (0 = aktuelles, 1 = A, 2 = B, 3 = C …) in Byte, -1 wie in TP, wenn es das
+  Laufwerk nicht gibt. TP-ANNAHME: frei ist, was dem Programm zur Verfuegung
+  steht (bei Kontingenten weniger als insgesamt frei, wie DiskFree in
+  Delphi). SetErrorMode unterdrueckt die Rueckfrage von Windows bei einem
+  Laufwerk ohne Datentraeger. Unter wasip1 gibt es keine Laufwerke: -1. }
+function DiskSpace(Drive: Byte; Total: Boolean): Int64;
+{$IFDEF MSWINDOWS}
+var
+  Root: array[0..3] of WideChar;
+  P: PWideChar;
+  Avail, Size, Free: QWord;
+  Mode: LongWord;
+  Ok: Boolean;
+begin
+  DiskSpace := -1;
+  if Drive > 26 then
+    Exit;
+  P := nil;
+  if Drive > 0 then
+  begin
+    Root[0] := WideChar(Ord('A') + Drive - 1);
+    Root[1] := ':';
+    Root[2] := '\';
+    Root[3] := #0;
+    P := Root
+  end;
+  Mode := SetErrorMode(1);   { SEM_FAILCRITICALERRORS }
+  Ok := GetDiskFreeSpaceExW(P, Avail, Size, Free);
+  SetErrorMode(Mode);
+  if Ok then
+    if Total then
+      DiskSpace := Int64(Size)
+    else
+      DiskSpace := Int64(Avail)
+end;
+{$ELSE}
+begin
+  DiskSpace := -1
+end;
+{$ENDIF}
+
+function DiskFree(Drive: Byte): Int64;
+begin
+  DiskFree := DiskSpace(Drive, False)
+end;
+
+function DiskSize(Drive: Byte): Int64;
+begin
+  DiskSize := DiskSpace(Drive, True)
+end;
 
 { ---------------------------------------------------------- Programme }
 
