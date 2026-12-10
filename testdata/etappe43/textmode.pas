@@ -6,7 +6,7 @@ uses Crt;
 var
   OrigMode: Word;
 
-procedure Modus(M: Integer);
+procedure Modus(M: Word);
 begin
   TextMode(M);
   WriteLn(' LastMode=', LastMode, ' TextAttr=', TextAttr)

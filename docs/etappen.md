@@ -5299,7 +5299,7 @@ und `win64`.
 - **Konstanten wie TP 6.0** im Interface von `rtl/crt.pas`: `BW40 = 0`,
   `CO40 = 1`, `BW80 = 2`, `CO80 = 3`, `Mono = 7`, `Font8x8 = 256`,
   `C40 = CO40`, `C80 = CO80`.
-- **`procedure TextMode(Mode: Integer)`** wie TP. Spalten aus `Lo(Mode)`,
+- **`procedure TextMode(Mode: Word)`** (zunächst `Integer`, auf Wunsch geändert, passend zu `LastMode`). Spalten aus `Lo(Mode)`,
   Zeilen aus dem Bit `Font8x8`:
 
   | Modus | Spalten × Zeilen | Farbe |

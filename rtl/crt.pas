@@ -51,7 +51,7 @@ var
   CheckSnow: Boolean;
   LastMode: Word;      { zuletzt mit TextMode gesetzter Modus, am Anfang CO80 }
 
-procedure TextMode(Mode: Integer);
+procedure TextMode(Mode: Word);
 procedure ClrScr;
 procedure ClrEol;
 procedure InsLine;
@@ -113,7 +113,7 @@ end;
   TP-ANNAHME: Andere Werte von Lo(Mode) als BW40, CO40, BW80, CO80 und Mono
   gelten wie CO80; Font8x8 ergibt immer 50 Zeilen, auch mit 40 Spalten und
   mit Mono. }
-procedure TextMode(Mode: Integer);
+procedure TextMode(Mode: Word);
 var
   Cols, Rows: Integer;
   Color: Boolean;
@@ -135,7 +135,7 @@ begin
     Write(Esc, '[0m');
   TextAttr := NormAttr;
   ColorOn := Color and not NoColorEnv;
-  LastMode := Word(Mode);
+  LastMode := Mode;
   ClrScr
 end;
 
