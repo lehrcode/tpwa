@@ -12,6 +12,8 @@ ausdrücklich genannt. Einzelheiten zu jeder Änderung stehen in
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-10
+
 Etappe 43: Unit `Crt` – `TextMode`, `LastMode`, Schwarzweiß-Modi und
 `NO_COLOR`.
 Etappe 44: `ReadKey` und `KeyPressed` über `KEYBOARD_IN` und die
@@ -33,7 +35,6 @@ Windows-Konsole.
 - `runner.Options.Keyboard` und `runner.Keyboard`: Tastendrücke für ein
   Programm, als `/.keyboard` mit `KEYBOARD_IN`.
 - Test-Harness: `name.keys` liefert die Tastendrücke eines Testprogramms.
-
 - Unit `Crt`: `TextMode(Mode)` setzt die Größe des Terminals über
   `ESC[8;Zeilen;Spaltent` (40/80 Spalten, 25 oder mit `Font8x8` 50 Zeilen),
   setzt die Attribute zurück und löscht den Bildschirm; Konstanten `BW40`,
@@ -689,7 +690,8 @@ Erste Version: Etappen 0 bis 13.
 - Dokumentation: README, Referenz der Units (`docs/units.md`), Abweichungen
   von TP (`docs/abweichungen.md`), MIT-Lizenz.
 
-[Unreleased]: https://github.com/lehrcode/tpwa/compare/v0.12.0...HEAD
+[Unreleased]: https://github.com/lehrcode/tpwa/compare/v0.13.0...HEAD
+[0.13.0]: https://github.com/lehrcode/tpwa/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/lehrcode/tpwa/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/lehrcode/tpwa/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/lehrcode/tpwa/compare/v0.9.0...v0.10.0
