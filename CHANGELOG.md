@@ -12,75 +12,18 @@ ausdrücklich genannt. Einzelheiten zu jeder Änderung stehen in
 
 ## [Unreleased]
 
-Etappe 40: Ziel `win64` – Registervariablen und weitere
-Geschwindigkeitsoptimierungen.
-Etappe 41: Schalter `{$O}`, `{$D}` und `{$R}`.
-Etappe 42: Unit `Dos` – `Exec`, `DosExitCode`, `SwapVectors`, `DiskFree`,
-`DiskSize`, `DosVersion`.
-
-### Hinzugefügt
-
-- Unit `Dos`: `Exec(Path, CmdLine)` startet unter `win32` und `win64` ein
-  Programm und wartet auf sein Ende (`CreateProcessW`); `DosExitCode`
-  liefert dessen Exit-Code als `LongInt` mit allen 32 Bit. Unter `wasip1`
-  ist `Exec` Laufzeitfehler 1. `SwapVectors` gibt es ohne Wirkung.
-- Unit `Dos`: `DiskFree(Drive)` und `DiskSize(Drive)` wie in TP (0 =
-  aktuelles Laufwerk, 1 = A: …, −1 für ein Laufwerk, das es nicht gibt), mit
-  Ergebnis `Int64`; unter `wasip1` immer −1.
-
-- Bereichsprüfung mit `{$R+}`, `pascal build`/`run`/`check -rangechecks`
-  bzw. `compiler.Options.RangeChecks`: Array- und String-Indizes,
-  Zuweisungen, Parameter und Ergebnisse mit engerem Ordinaltyp, `Read`,
-  `Chr`, `Succ`/`Pred`/`Inc`/`Dec` auf Teilbereiche und Aufzählungen;
-  ein Verstoß ist Runtime error 201. Gilt für das ganze Programm (nicht
-  örtlich wie in TP), nicht für die Laufzeit.
-- `pascal serve -rangechecks` erzwingt die Bereichsprüfung für jede
-  Anfrage; ein `{$R-}` in einer Anfrage ist dann Error 917.
-- `{$O-}` schaltet die Optimierung ab wie `-noopt`, `{$D-}` die
-  Zeilennummern wie `-nolines`. Ein Schalter, der einer Option der
-  Kommandozeile widerspricht oder sich nach dem Programmkopf ändert, ist
-  Error 917.
-
-### Geändert
-
-- Unit `Dos`: `DosVersion` liefert unter `win32` und `win64` die Version
-  von Windows (6.1 = Windows 7, 10.0 = Windows 10 und 11) statt 5.0.
-- `Random(N)` mit einem `Int64` oder `QWord` (unter `win64` auch mit
-  `Integer`) liefert ein `Int64` und deckt Bereiche bis `High(Int64)` ab;
-  bisher wurde `N` auf 32 Bit gekürzt (`Random(4294967296)` war immer 0).
-  Bis `High(LongInt)` bleibt die Folge gleich.
-- `ExitCode` und der Parameter von `Halt` sind `LongInt` (bisher
-  `Integer`, unter `win64` also 64 Bit, bzw. jede Ganzzahl), `RunError`
-  nimmt wie in TP und Delphi ein `Byte` (bisher `Word`): `RunError(256)`
-  und `Halt(2147483648)` sind Error 76; mit `{$R+}` prüft die Laufzeit
-  das Argument (201).
-- `{$IFOPT O+}` und `{$IFOPT X+}` sind ohne Direktive wahr (bisher
-  falsch); `{$O+}` meint nicht mehr Overlay-Code.
-- Dokumentation: `docs/units.md`, `docs/objekte.md` und
-  `docs/bibliotheken.md` sind in [docs/language.md](docs/language.md)
-  aufgegangen, jetzt mit allen Direktiven und Schaltern, den vordefinierten
-  Symbolen je Ziel und der vollständigen Liste der Compiler- und
-  Laufzeitfehler; Größen unter `win64` berichtigt. `docs/abweichungen.md`
-  verweist dorthin statt die Einzelheiten zu wiederholen.
-- `win64`: Registervariablen in `rbx`, `rsi`, `rdi`, `r12`–`r15` (alle
-  Ganzzahlbreiten, Zeiger) und `xmm6`–`xmm15` (`Double`), gesichert im
-  Frame mit passenden Unwind-Daten; Elemente globaler Arrays mit Index in
-  einem Befehl. `testdata/bench`: `bubble` 59 %, `sieb` 83 %, `strings`
-  5 % schneller, `fib` und `real` etwa gleich; `.text` rund 5 % kleiner.
-- `win64`: feste Basisadresse `0x400000` wie `win32` (bisher
-  `0x140000000`); Code und Daten liegen damit unter 4 GB.
-- Alle Ziele: `div`/`mod` durch eine Konstante (außer `-1` mit Vorzeichen)
-  merkt keine Fehlerstelle mehr vor. `win32`/`win64`: Abbrüche nach einer
-  Prüfung (`IOResult`, Bereich) stehen am Ende der Routine, der Normalfall
-  fällt durch.
-
-## [0.12.0] - 2026-12-09
+## [0.12.0] - 2026-12-10
 
 Etappe 36: Ziel `win64` – Gerüst, Laufzeit für 64 Bit, Encoder, PE32+.
 Etappe 37: Ziel `win64` – vollständiger Codegenerator mit Optimierungen.
 Etappe 38: Ziel `win64` – Windows-Schicht der Laufzeit, DLLs, Rückrufe,
 Unit `Windows`, Demos.
 Etappe 39: Ziel `win64` – Laufzeitfehler, Ausnahmen der CPU, Werkzeuge.
+Etappe 40: Ziel `win64` – Registervariablen und weitere
+Geschwindigkeitsoptimierungen.
+Etappe 41: Schalter `{$O}`, `{$D}` und `{$R}`.
+Etappe 42: Unit `Dos` – `Exec`, `DosExitCode`, `SwapVectors`, `DiskFree`,
+`DiskSize`, `DosVersion`.
 
 ### Hinzugefügt
 
@@ -95,13 +38,56 @@ Etappe 39: Ziel `win64` – Laufzeitfehler, Ausnahmen der CPU, Werkzeuge.
   Bibliotheken (`library`) bleiben `wasip1` vorbehalten.
 - Codegenerator `win64` mit Wertestapel in Registern, Argumenten direkt in
   den Argumentregistern, Gleitkomma mit SSE2, `Copy`/`Fill` bis 64 Byte
-  inline und den Optimierungen von `win32` außer Registervariablen
-  (`testdata/bench` schon schneller als `win32`, `.text` rund 15 % größer).
+  inline, Registervariablen in `rbx`, `rsi`, `rdi`, `r12`–`r15` (alle
+  Ganzzahlbreiten, Zeiger) und `xmm6`–`xmm15` (`Double`) und den übrigen
+  Optimierungen von `win32`; Elemente globaler Arrays mit Index in einem
+  Befehl. `testdata/bench` gegenüber der ersten Fassung ohne
+  Registervariablen: `bubble` 59 %, `sieb` 83 %, `strings` 5 % schneller,
+  `.text` rund 5 % kleiner.
 - Unter `win64` lässt sich eine ganzzahlige Konstante mit 4 Byte in einen
   Zeiger umwandeln (`Pointer($12345678)`, wie Delphi).
+- Bereichsprüfung mit `{$R+}`, `pascal build`/`run`/`check -rangechecks`
+  bzw. `compiler.Options.RangeChecks`: Array- und String-Indizes,
+  Zuweisungen, Parameter und Ergebnisse mit engerem Ordinaltyp, `Read`,
+  `Chr`, `Succ`/`Pred`/`Inc`/`Dec` auf Teilbereiche und Aufzählungen;
+  ein Verstoß ist Runtime error 201. Gilt für das ganze Programm (nicht
+  örtlich wie in TP), nicht für die Laufzeit.
+- `pascal serve -rangechecks` erzwingt die Bereichsprüfung für jede
+  Anfrage; ein `{$R-}` in einer Anfrage ist dann Error 917.
+- `{$O-}` schaltet die Optimierung ab wie `-noopt`, `{$D-}` die
+  Zeilennummern wie `-nolines`. Ein Schalter, der einer Option der
+  Kommandozeile widerspricht oder sich nach dem Programmkopf ändert, ist
+  Error 917.
+- Unit `Dos`: `Exec(Path, CmdLine)` startet unter `win32` und `win64` ein
+  Programm und wartet auf sein Ende (`CreateProcessW`); `DosExitCode`
+  liefert dessen Exit-Code als `LongInt` mit allen 32 Bit. Unter `wasip1`
+  ist `Exec` Laufzeitfehler 1. `SwapVectors` gibt es ohne Wirkung.
+- Unit `Dos`: `DiskFree(Drive)` und `DiskSize(Drive)` wie in TP (0 =
+  aktuelles Laufwerk, 1 = A: …, −1 für ein Laufwerk, das es nicht gibt), mit
+  Ergebnis `Int64`; unter `wasip1` immer −1.
+- Dokumentation: [docs/language.md](docs/language.md) fasst `docs/units.md`,
+  `docs/objekte.md` und `docs/bibliotheken.md` zusammen, jetzt mit allen
+  Direktiven und Schaltern, den vordefinierten Symbolen je Ziel und der
+  vollständigen Liste der Compiler- und Laufzeitfehler.
 
 ### Geändert
 
+- **Inkompatibel:** `RunError` nimmt wie in TP und Delphi ein `Byte`
+  (bisher `Word`), `Halt` ein `LongInt` (bisher jede Ganzzahl), und
+  `ExitCode` ist `LongInt` (bisher `Integer`, unter `win64` also 64 Bit):
+  `RunError(256)` und `Halt(2147483648)` sind Error 76; mit `{$R+}` prüft
+  die Laufzeit das Argument (201).
+- **Inkompatibel:** `{$IFOPT O+}` und `{$IFOPT X+}` sind ohne Direktive wahr
+  (bisher falsch); `{$O+}` meint nicht mehr Overlay-Code, sondern die
+  Optimierung.
+- **Inkompatibel:** `win64`: feste Basisadresse `0x400000` wie `win32`
+  (bisher `0x140000000`); Code und Daten liegen damit unter 4 GB.
+- `Random(N)` mit einem `Int64` oder `QWord` (unter `win64` auch mit
+  `Integer`) liefert ein `Int64` und deckt Bereiche bis `High(Int64)` ab;
+  bisher wurde `N` auf 32 Bit gekürzt (`Random(4294967296)` war immer 0).
+  Bis `High(LongInt)` bleibt die Folge gleich.
+- Unit `Dos`: `DosVersion` liefert unter `win32` und `win64` die Version
+  von Windows (6.1 = Windows 7, 10.0 = Windows 10 und 11) statt 5.0.
 - Windows (`win32` und `win64`): Ausgaben in eine echte Konsole gehen über
   `WriteConsoleW` (UTF-16) statt `WriteFile`; unabhängig von der Codepage,
   unter Windows 7 ohne doppelte Ausgabe. Dateien und Pipes unverändert.
@@ -114,12 +100,23 @@ Etappe 39: Ziel `win64` – Laufzeitfehler, Ausnahmen der CPU, Werkzeuge.
   bzw. Vista, sonst wie bisher; rund 0,6 KB mehr Code).
 - `Trunc`/`Round` mit 64-Bit-`Integer` schneiden ab und brechen außerhalb
   des Bereichs mit Runtime error 207 ab.
+- Alle Ziele: `div`/`mod` durch eine Konstante (außer `-1` mit Vorzeichen)
+  merkt keine Fehlerstelle mehr vor. `win32`/`win64`: Abbrüche nach einer
+  Prüfung (`IOResult`, Bereich) stehen am Ende der Routine, der Normalfall
+  fällt durch.
+- Dokumentation: `docs/units.md`, `docs/objekte.md` und
+  `docs/bibliotheken.md` entfallen (siehe `docs/language.md`); Größen unter
+  `win64` berichtigt. `docs/abweichungen.md` verweist auf die Referenz,
+  statt die Einzelheiten zu wiederholen.
 
 ### Behoben
 
 - Unit `Windows`: `INVALID_HANDLE_VALUE` ist `THandle(-1)` (bisher
   `$FFFFFFFF`, als `LongInt` −1).
 - `demos/notepad.pas` übergab Zeiger als `LongInt` an `SendMessageW`.
+- VS-Code-Extension: Der Test des Formatierers las noch
+  `rtl/win32/windows.pas`; `Exec`, `DosExitCode`, `SwapVectors`,
+  `DiskFree` und `DiskSize` werden hervorgehoben.
 
 ## [0.11.0] - 2026-12-09
 

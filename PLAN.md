@@ -348,9 +348,9 @@ festgelegt wurde, gilt weiter, soweit die Abschnitte oben oder
 | 37 | Ziel `win64`: vollständiger Codegenerator mit Optimierungen | 0.12.0 |
 | 38 | Ziel `win64`: Windows-Schicht der Laufzeit, DLLs, Rückrufe, Unit `Windows` | 0.12.0 |
 | 39 | Ziel `win64`: Laufzeitfehler, Exit-Prozeduren, Werkzeuge | 0.12.0 |
-| 40 | Ziel `win64`: Registervariablen und weitere Geschwindigkeitsoptimierungen | unveröffentlicht |
-| 41 | Schalter `{$O}` (Optimierung), `{$D}` (Zeilennummern) und `{$R}` (Bereichsprüfung) | unveröffentlicht |
-| 42 | Unit `Dos`: `Exec`, `DosExitCode`, `SwapVectors`, `DiskFree`, `DiskSize`, `DosVersion` unter Windows | unveröffentlicht |
+| 40 | Ziel `win64`: Registervariablen und weitere Geschwindigkeitsoptimierungen | 0.12.0 |
+| 41 | Schalter `{$O}` (Optimierung), `{$D}` (Zeilennummern) und `{$R}` (Bereichsprüfung) | 0.12.0 |
+| 42 | Unit `Dos`: `Exec`, `DosExitCode`, `SwapVectors`, `DiskFree`, `DiskSize`, `DosVersion` unter Windows | 0.12.0 |
 
 ### Etappen 23–26: Natives Ziel `win32` (x86-32, PE) ✅
 
