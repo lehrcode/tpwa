@@ -39,10 +39,11 @@ end.
   typisierten Konstanten und prozeduralen Typen (`type TFunc = function(X:
   Real): Real`, Funktionsparameter, Tabellen von Routinen); Exit-Prozeduren
   über `ExitProc`, auch nach Laufzeitfehlern, und `RunError`. `Comp` ist wie
-  in TP eine 64-Bit-Ganzzahl im Speicher. `Integer` hat 32 Bit, `Word` und
-  `SmallInt` 16 Bit wie in TP. Nicht dabei sind `asm`, `far`/`near` und
-  Turbo Vision.
-- **Objekte** ([docs/objekte.md](docs/objekte.md)): `object`-Typen mit
+  in TP eine 64-Bit-Ganzzahl im Speicher. `Integer` hat 32 Bit (unter `win64`
+  64 Bit), `Word` und `SmallInt` 16 Bit wie in TP. Bereichsprüfung mit
+  `{$R+}`, E/A-Prüfung mit `{$I-}`/`IOResult`. Nicht dabei sind `asm`,
+  `far`/`near` und Turbo Vision.
+- **Objekte** ([docs/language.md](docs/language.md#objekte)): `object`-Typen mit
   Vererbung, statischen und virtuellen Methoden, Konstruktoren und
   Destruktoren, `inherited`, `private`, `Fail`, `New(P, Init(…))`,
   `Dispose(P, Done)` und `TypeOf`; dazu `public` aus TP 7.
@@ -51,7 +52,7 @@ end.
   initialisierte Variablen (`var A: Integer = 5;`), `Int64`,
   Host-Funktionen über `external 'modul'` (aus Go mit
   `runner.Options.Imports`), Bibliotheken mit `library` und `exports` als
-  WASI-Reactor ([docs/bibliotheken.md](docs/bibliotheken.md), nur `wasip1`),
+  WASI-Reactor (nur `wasip1`),
   `Result`, `Break`/`Continue`, `Low`/`High`,
   `const`-Parameter, `for … in`, Funktionen mit Record- oder
   Array-Ergebnis, `SmallInt`, `WideChar`, `LongWord` (32 Bit ohne
@@ -75,7 +76,7 @@ end.
   Umgebung, `TextRec`/`FileRec`), `Strings` (wie in TP 7) und
   `WideStrUtils` (dasselbe für `PWideChar`), unter `win32`/`win64` dazu `Windows`
   (Fenster, Nachrichten, Menüs). Alles
-  Nutzbare beschreibt [docs/units.md](docs/units.md); `WhereX`, `WhereY`,
+  Nutzbare beschreibt [docs/language.md](docs/language.md); `WhereX`, `WhereY`,
   `Window` und `KeyPressed` fehlen.
 - **Ziel:** `wasip1` (WASI Preview 1; CLI mit wazero, `node:wasi`, …; der alte
   Name `wasi` gilt als Alias), `win32` und `win64`: eine `.exe` für Windows ohne
@@ -197,7 +198,7 @@ des Moduls.
 
 Mit `library` und `exports` entsteht für das Ziel `wasip1` ein WASI-Reactor,
 dessen Routinen ein Host einzeln aufrufen kann (Einzelheiten in
-[docs/bibliotheken.md](docs/bibliotheken.md)):
+[docs/language.md](docs/language.md#bibliotheken-library-und-exports)):
 
 ```pascal
 library Mathe;
@@ -351,9 +352,7 @@ mit Speichergrenze und automatischem Neustart betreiben.
 
 | Datei | Inhalt |
 | --- | --- |
-| [docs/units.md](docs/units.md) | Referenz der Units System, Crt, Dos, Strings, WideStrUtils und Windows: Typen, Routinen, Laufzeitfehler |
-| [docs/objekte.md](docs/objekte.md) | Objekte: Vererbung, virtuelle Methoden, Konstruktoren, `New`/`Dispose`, Layout |
-| [docs/bibliotheken.md](docs/bibliotheken.md) | Bibliotheken (`library`/`exports`) als WASI-Reactor, Verwendung in Go und anderen Hosts |
+| [docs/language.md](docs/language.md) | Referenz für Programmierer: Typen, Objekte, externe Routinen, Bibliotheken, Direktiven und Schalter, vordefinierte Symbole, die Units System, Crt, Dos, Strings, WideStrUtils und Windows, alle Compiler- und Laufzeitfehler |
 | [docs/abweichungen.md](docs/abweichungen.md) | Wo und warum TPWA von Turbo Pascal 6.0 abweicht, nach Themen |
 | [CHANGELOG.md](CHANGELOG.md) | Änderungen je Version |
 | [PLAN.md](PLAN.md) | Sprachumfang, Erweiterungen, Typabbildung, Speichermodell, Architektur, offene Etappen |

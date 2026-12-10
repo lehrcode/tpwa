@@ -35,9 +35,12 @@ Etappe 41: Schalter `{$O}`, `{$D}` und `{$R}`.
 
 - `{$IFOPT O+}` und `{$IFOPT X+}` sind ohne Direktive wahr (bisher
   falsch); `{$O+}` meint nicht mehr Overlay-Code.
-
-### Geändert
-
+- Dokumentation: `docs/units.md`, `docs/objekte.md` und
+  `docs/bibliotheken.md` sind in [docs/language.md](docs/language.md)
+  aufgegangen, jetzt mit allen Direktiven und Schaltern, den vordefinierten
+  Symbolen je Ziel und der vollständigen Liste der Compiler- und
+  Laufzeitfehler; Größen unter `win64` berichtigt. `docs/abweichungen.md`
+  verweist dorthin statt die Einzelheiten zu wiederholen.
 - `win64`: Registervariablen in `rbx`, `rsi`, `rdi`, `r12`–`r15` (alle
   Ganzzahlbreiten, Zeiger) und `xmm6`–`xmm15` (`Double`), gesichert im
   Frame mit passenden Unwind-Daten; Elemente globaler Arrays mit Index in
@@ -191,7 +194,7 @@ vorzeichenlosen Adressen, `{$M}`-Heapgrenze und weitere Verbesserungen.
   in der Unit `Windows`.
 - Bibliotheken mit `library` und `exports` (BP 7 / Delphi, Etappe 31, nur
   Ziel `wasip1`): erzeugt einen WASI-Reactor mit `_initialize` statt `_start`
-  ([docs/bibliotheken.md](docs/bibliotheken.md)). Unterstützt qualifizierte
+  ([docs/bibliotheken.md](docs/language.md#bibliotheken-library-und-exports)). Unterstützt qualifizierte
   Namen (`[UnitName.]Routine [name 'exportname']`), Mehrfachexport,
   Re-Export von `external`-Routinen und alle einfachen Typen an der Grenze
   (inkl. `Single`, `Comp`, `LongWord`, `LongBool`, `PWideChar`, `var`- und
@@ -359,7 +362,7 @@ Turbo Pascal 6.0.
 - Error 902 statt eines Folgefehlers für `far`, `near`, `assembler` und die
   `asm`-Anweisung (bewusst nicht unterstützt).
 
-- Objekte wie in Turbo Pascal 5.5 ([docs/objekte.md](docs/objekte.md)):
+- Objekte wie in Turbo Pascal 5.5 ([docs/objekte.md](docs/language.md#objekte)):
   `object`-Typen mit Einfachvererbung, statischen und virtuellen Methoden,
   Konstruktoren und Destruktoren, `Self`, `New(P, Init(…))`,
   `P := New(PTyp, Init(…))`, `Dispose(P, Done)` mit polymorpher Größe,

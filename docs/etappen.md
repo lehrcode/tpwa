@@ -2020,7 +2020,7 @@ virtuellen Methoden, Konstruktoren und polymorphem `Dispose` unverändert
 läuft; die Zusätze aus TP 6.0 und 7 funktionieren; alle bisherigen Tests sind grün.
 
 - *Erledigt (Nov 30, 2026).* Umsetzung wie geplant, Referenz in
-  [objekte.md](objekte.md).
+  [objekte.md](language.md#objekte).
   - `types`: `Object` (Vorfahr, Felder samt geerbten als Präfix, eigene
     Methoden, `Virtuals` als VMT-Slots, `VMTOffset`, `Module` für
     `private`), `Method`; `Proc.Method` und `Proc.Self`; `Field.Private`.
@@ -3280,7 +3280,7 @@ wasmtime …) aufrufen kann. Unter `win32` gibt es keine `.dll` mit Exporten
     `compiler/etappe31_test.go` (Erreichbarkeit, `TargetWin32`, `ForceFrame`),
     `runner/library_test.go`, `runner/example_test.go` (`ExampleLoad`,
     `ExampleExitError`, `ExampleEncodeF64`), `TestCLILibrary` in `cmd/pascal`.
-  - **Doku:** neues [docs/bibliotheken.md](bibliotheken.md), `PLAN.md`,
+  - **Doku:** neues [docs/bibliotheken.md](language.md#bibliotheken-library-und-exports), `PLAN.md`,
     `README.md`, `docs/abweichungen.md`, `testdata/README.md`, `CLAUDE.md`,
     `CHANGELOG.md`.
 

@@ -5,9 +5,8 @@ Modul `github.com/lehrcode/tpwa`, CLI `pascal` (`build` | `run` | `check` | `ser
 
 **Verbindlich ist [PLAN.md](PLAN.md).** Diese Datei fasst nur die Arbeitsregeln und die Typabbildung zusammen;
 bei Widerspruch gilt PLAN.md. Abweichungen von TP 6.0 stehen in `docs/abweichungen.md` (nach Themen, ohne Verlauf).
-`docs/units.md` ist die Referenz der Units System, Crt, Dos, Strings, WideStrUtils und Windows für Programmierer; bei Änderungen an
-Standardroutinen oder `rtl/*.pas` mitpflegen. `docs/objekte.md` beschreibt die Objekte (Etappe 22),
-`docs/bibliotheken.md` die Bibliotheken (`library`/`exports`, Etappe 31).
+`docs/language.md` ist die Referenz für Programmierer (Typen, Objekte, `external`, Bibliotheken, Direktiven, vordefinierte
+Symbole, Units, Compiler- und Laufzeitfehler); bei Änderungen an Standardroutinen, `rtl/*.pas`, Direktiven oder Fehlernummern mitpflegen.
 
 ## Arbeitsregeln
 
@@ -50,7 +49,7 @@ Standardroutinen oder `rtl/*.pas` mitpflegen. `docs/objekte.md` beschreibt die O
 | Comp | `f64` (Real-Typ) | 8 Byte als `i64`: Speichern rundet zur geraden, außerhalb `$8000000000000000`; Comp-Variablen liegen immer im Speicher |
 | Single | `f32` | 4 Byte |
 | Zeiger, `nil` | `i32` (`i64` in `Layout64`) | 4 Byte (8 Byte in `Layout64`), Adressen sind vorzeichenlos (Cast nach `Int64` mit Zero-Extension, `readOnly` mit `LtU`/`GeU`) |
-| Prozedurale Typen | `i32` | 4 Byte: Index in die Funktionstabelle (win32: Code-Adresse), 0 = `nil`; Aufruf mit `call_indirect` |
+| Prozedurale Typen | `i32` | 4 Byte (8 Byte in `Layout64`): Index in die Funktionstabelle (Windows: Code-Adresse), 0 = `nil`; Aufruf mit `call_indirect` |
 | `string[n]`/`string` | Adresse | immer 256 Byte (Längenbyte + 255 Bytes UTF-8), beim Zuweisen auf `n` gekürzt |
 | `set of T` | Adresse | immer 32 Byte, Operationen mit `v128` |
 | Records, Arrays | Adresse | natürliche Ausrichtung, Varianten als Union |
