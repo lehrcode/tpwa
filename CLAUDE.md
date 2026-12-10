@@ -127,7 +127,7 @@ Symbol-Golden-Tests der Typprüfung: `compiler/internal/check/testdata/*.pas` �
 Laufzeit in Pascal; `crt.pas`, `dos.pas`, `strings.pas`, `widestrutils.pas` und (Windows-Ziele) `windows/windows.pas` liegen daneben und werden per `uses` gefunden (nach Programmverzeichnis und `-I`). Routinen mit `_` am Anfang ruft der Compiler direkt auf; WASI erreicht die Laufzeit über
 eigene `external`-Deklarationen am Anfang des Implementation-Teils (Etappe 17). Echte Intrinsics
 bleiben nur `_MemGrow`, `_MemSize`, `_HeapBase` und `_RunError`. Neue Laufzeitroutinen ohne Verschieben der Zeilen von
-`system.pas` per `{$I}` auf einer vorhandenen Zeile (`rtl/qword.inc`, `rtl/windows/pcpos.inc`).
+`system.pas` per `{$I}` auf einer vorhandenen Zeile (`rtl/qword.inc`, `rtl/random.inc`, `rtl/windows/pcpos.inc`).
 `external`: Aufrufe als `ir.HostCall`, Importe in Reihenfolge der ersten Verwendung; in der Funktionstabelle steht
 der Import selbst, mit Single/Comp an der Grenze eine Hüllfunktion. Host-Funktionen in Go: `runner.Options.Imports`
 (Adapter per Reflection, Speicher über `runner.Memory`). Laufzeitroutinen (`Func.RTL`) pflegen die Fehlerstelle nicht.

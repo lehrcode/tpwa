@@ -2981,7 +2981,7 @@ end;
 function _RandomReal: Real;
 begin
   _RandomReal := NextRandom
-end;
+end; {$I random.inc}
 
 procedure _Randomize;
 var

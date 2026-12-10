@@ -383,6 +383,9 @@ func (s *fnState) builtin(at ast.Node, b *types.Builtin, args []ast.Expr) Expr {
 		if len(args) == 0 {
 			return s.rtlValue("_RandomReal", types.Real)
 		}
+		if types.Is64BitInt(s.typeOf(args[0])) {
+			return s.rtlValue("_Random64", types.Int64, s.checkedValue(args[0], types.Int64))
+		}
 		return s.coerce(s.rtlValue("_Random", types.LongInt, arg(0)), types.LongInt, s.l.m.Layout.Integer)
 
 	// ------------------------------------------------------------ Heap

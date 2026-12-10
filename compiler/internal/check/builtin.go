@@ -292,7 +292,12 @@ func (c *checker) builtin(id *ast.Ident, b *types.Builtin, args []ast.Expr, rpar
 	case BRandom:
 		count(0, 1)
 		if len(args) == 1 {
-			c.intExpr(args[0])
+			x := c.intExpr(args[0])
+			if types.Is64BitInt(x.Type) {
+				// Random(Range: Int64): Int64 wie Delphi
+				c.assignable(types.Int64, x, args[0])
+				return val(types.Int64)
+			}
 			return val(c.layout.Integer)
 		}
 		return val(types.Real)

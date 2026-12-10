@@ -141,8 +141,8 @@ Betriebssystems), `LongInt`/`LongWord` nehmen. Bei `external`-Routinen
 entspricht C-`int` `LongInt`, `unsigned`/`DWORD` `LongWord`,
 `INT_PTR`/`SSIZE_T` `Integer` und `UINT_PTR`/`SIZE_T` `Cardinal`; ein als
 `Integer` deklariertes Ergebnis einer C-Funktion mit `int` ist unter
-`win64` falsch. `Length`, `Pos`, `IOResult`, `ParamCount`, `Random(n)`,
-`Trunc`, `Round` und `P - Q` liefern `Integer`, `SizeOf`, `Ofs`,
+`win64` falsch. `Length`, `Pos`, `IOResult`, `ParamCount`, `Random(n)` (mit
+`Int64`), `Trunc`, `Round` und `P - Q` liefern `Integer`, `SizeOf`, `Ofs`,
 `MemAvail` und `MaxAvail` `Cardinal`. `MaxInt` ist `High(Integer)`.
 `$FFFFFFFF` ist neben `Cardinal` 4294967295, sonst −1.
 
@@ -1168,8 +1168,8 @@ Mit einer `Char`-Laufvariable läuft `for c in s` weiter über die Bytes.
 | `Trunc(X): Integer` | Abschneiden Richtung 0: `Trunc(-2.7)` = −2. |
 | `Round(X): Integer` | Runden, halbe Werte von 0 weg: `Round(2.5)` = 3, `Round(-2.5)` = −3. Zu große Werte ergeben Laufzeitfehler 207. |
 | `Pi: Real` | Die Kreiszahl. |
-| `Random: Real` | Zufallszahl mit 0 ≤ x < 1. |
-| `Random(N): Integer` | Zufallszahl 0..N−1 (0, wenn N ≤ 0). |
+| `Random: Real` | Zufallszahl mit 0 ≤ x < 1 (2³² verschiedene Werte, wie TP). |
+| `Random(N): Integer` | Zufallszahl 0..N−1 (0, wenn N ≤ 0). Ist `N` ein `Int64` oder `QWord` (unter `win64` auch ein `Integer`), ist das Ergebnis ein `Int64` und `N` darf bis `High(Int64)` gehen, wie `Random(Int64)` in Delphi; über `High(LongInt)` setzt die Laufzeit dann zwei Schritte des Generators zu einer 64-Bit-Zahl zusammen. Bis `High(LongInt)` ist die Folge dieselbe wie mit 32 Bit. Ein `LongWord` über `High(LongInt)` gilt als negativ und ergibt 0. |
 | `Randomize` | Setzt `RandSeed` aus der Uhr, damit jeder Lauf andere Zufallszahlen liefert. |
 
 ### Ordinalwerte

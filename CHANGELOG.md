@@ -33,6 +33,10 @@ Etappe 41: Schalter `{$O}`, `{$D}` und `{$R}`.
 
 ### Geändert
 
+- `Random(N)` mit einem `Int64` oder `QWord` (unter `win64` auch mit
+  `Integer`) liefert ein `Int64` und deckt Bereiche bis `High(Int64)` ab;
+  bisher wurde `N` auf 32 Bit gekürzt (`Random(4294967296)` war immer 0).
+  Bis `High(LongInt)` bleibt die Folge gleich.
 - `ExitCode` und der Parameter von `Halt` sind `LongInt` (bisher
   `Integer`, unter `win64` also 64 Bit, bzw. jede Ganzzahl), `RunError`
   nimmt wie in TP und Delphi ein `Byte` (bisher `Word`): `RunError(256)`
