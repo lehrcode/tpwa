@@ -306,7 +306,7 @@ func (s *fnState) builtin(at ast.Node, b *types.Builtin, args []ast.Expr) Expr {
 	case check.BHalt:
 		var code Expr = IntConst{V: 0}
 		if len(args) == 1 {
-			code = arg(0)
+			code = s.checkedValue(args[0], types.LongInt)
 		}
 		s.callRtl("_Halt", nil, code)
 		s.terminate(Unreachable{})
@@ -361,12 +361,12 @@ func (s *fnState) builtin(at ast.Node, b *types.Builtin, args []ast.Expr) Expr {
 		s.terminate(Trap{CodeVar: code, Pos: s.at, KeepPos: s.rtl})
 		return nil
 	case check.BRunErrorTP:
-		// Bit 16 kennzeichnet die Nummer als gesetzt, damit auch
-		// RunError(0) kein „echter“ WASM-Trap (Nummer 0) ist; der Host
-		// nimmt nur die unteren 16 Bit.
+		// RunError(Code: Byte): Bit 16 kennzeichnet die Nummer als gesetzt,
+		// damit auch RunError(0) kein „echter“ WASM-Trap (Nummer 0) ist;
+		// der Host nimmt nur die unteren 16 Bit.
 		var n Expr = IntConst{V: 0}
 		if len(args) == 1 {
-			n = Bin{Op: AndI, X: arg(0), Y: IntConst{V: 0xFFFF}}
+			n = s.checkedValue(args[0], types.Byte)
 		}
 		code := s.temp(types.LongInt)
 		s.emit(Set{Var: code, Val: Bin{Op: OrI, X: n, Y: IntConst{V: 0x10000}}})

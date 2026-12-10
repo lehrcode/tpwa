@@ -33,6 +33,11 @@ Etappe 41: Schalter `{$O}`, `{$D}` und `{$R}`.
 
 ### Geändert
 
+- `ExitCode` und der Parameter von `Halt` sind `LongInt` (bisher
+  `Integer`, unter `win64` also 64 Bit, bzw. jede Ganzzahl), `RunError`
+  nimmt wie in TP und Delphi ein `Byte` (bisher `Word`): `RunError(256)`
+  und `Halt(2147483648)` sind Error 76; mit `{$R+}` prüft die Laufzeit
+  das Argument (201).
 - `{$IFOPT O+}` und `{$IFOPT X+}` sind ohne Direktive wahr (bisher
   falsch); `{$O+}` meint nicht mehr Overlay-Code.
 - Dokumentation: `docs/units.md`, `docs/objekte.md` und

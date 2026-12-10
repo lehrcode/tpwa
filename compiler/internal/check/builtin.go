@@ -59,9 +59,11 @@ func (c *checker) builtin(id *ast.Ident, b *types.Builtin, args []ast.Expr, rpar
 
 	// ---------------------------------------------------------------- Ablauf
 	case BHalt:
+		// Halt(Code: LongInt) wie Delphi (TP: Word; DOS gab ohnehin nur
+		// das untere Byte weiter), passend zu ExitProcess und proc_exit
 		count(0, 1)
 		if len(args) == 1 {
-			c.intExpr(args[0])
+			c.assignable(types.LongInt, c.intExpr(args[0]), args[0])
 		}
 		return none
 	case BExit:
@@ -498,7 +500,7 @@ func (c *checker) builtin(id *ast.Ident, b *types.Builtin, args []ast.Expr, rpar
 	case BRunErrorTP:
 		count(0, 1)
 		if len(args) == 1 {
-			c.assignable(types.Word, c.intExpr(args[0]), args[0])
+			c.assignable(types.Byte, c.intExpr(args[0]), args[0]) // wie TP und Delphi
 		}
 		return none
 

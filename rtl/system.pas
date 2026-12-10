@@ -65,7 +65,7 @@ var
   Input, Output: Text;
   RandSeed: LongInt;
   FileMode: Byte;
-  ExitCode: Integer;
+  ExitCode: LongInt;
   { Exit-Prozeduren (TP 4.0): Am Programmende, nach Halt und nach einem
     Laufzeitfehler ruft die Laufzeit ExitProc, bis es nil bleibt; vor jedem
     Aufruf wird ExitProc nil. ErrorAddr ist nach einem Laufzeitfehler nicht

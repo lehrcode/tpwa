@@ -1024,7 +1024,7 @@ für Programme gedacht.
 | `Output` | `Text` | Standardausgabe; `Write`/`WriteLn` ohne Datei schreiben hierhin |
 | `RandSeed` | `LongInt` | Startwert des Zufallsgenerators; ein fester Wert ergibt immer dieselbe Folge |
 | `FileMode` | `Byte` | Zugriffsart für `Reset` typisierter und untypisierter Dateien: 0 nur lesen, 1 nur schreiben, 2 lesen und schreiben (Standard) |
-| `ExitCode` | `Integer` | Exit-Code des Programms; setzt `Halt(n)` bzw. ein Laufzeitfehler (die Fehlernummer). Eine Exit-Prozedur darf ihn ändern; im Hauptprogramm gesetzt zählt er nicht, weil das Programmende wie `Halt(0)` wirkt |
+| `ExitCode` | `LongInt` | Exit-Code des Programms (**Abweichung:** TP `Integer` mit 16 Bit); setzt `Halt(n)` bzw. ein Laufzeitfehler (die Fehlernummer). Eine Exit-Prozedur darf ihn ändern; im Hauptprogramm gesetzt zählt er nicht, weil das Programmende wie `Halt(0)` wirkt |
 | `ExitProc` | `Pointer` | Kette der Exit-Prozeduren (siehe Programmablauf), anfangs `nil` |
 | `ErrorAddr` | `Pointer` | In einer Exit-Prozedur: nach einem Laufzeitfehler nicht `nil` (**Abweichung:** die Zeilennummer statt einer Adresse), sonst `nil`. Auf `nil` gesetzt, unterbleibt die Meldung „Runtime error …“ |
 | `HInstance` | `Cardinal` | Nur `win32`/`win64` (wie Delphi): Handle des Programms (`GetModuleHandleW(nil)`), etwa für `LoadIconW(HInstance, 'MAINICON')` und die anderen Ressourcen-Routinen der Unit `Windows` |
@@ -1222,8 +1222,8 @@ jedes Schreiben über einen Zeiger in ein `PChar`-Literal (siehe unten).
 
 | Signatur | Beschreibung |
 | --- | --- |
-| `Halt[(Code: Word)]` | Beendet das Programm: setzt `ExitCode` auf `Code` (Standard 0), ruft die Exit-Prozeduren, schreibt `Output` und gibt `ExitCode` als Exit-Code zurück. |
-| `RunError[(Code: Word)]` | Beendet das Programm mit Laufzeitfehler `Code` (Standard 0) an der Stelle des Aufrufs. |
+| `Halt[(Code: LongInt)]` | Beendet das Programm: setzt `ExitCode` auf `Code` (Standard 0), ruft die Exit-Prozeduren, schreibt `Output` und gibt `ExitCode` als Exit-Code zurück. **Abweichung:** TP nimmt ein `Word` (wie Delphi `Integer`). Windows reicht alle 32 Bit an den Aufrufer weiter, eine Shell unter Unix nur das untere Byte (0..255), wie DOS. |
+| `RunError[(Code: Byte)]` | Beendet das Programm mit Laufzeitfehler `Code` (Standard 0) an der Stelle des Aufrufs. |
 | `Exit[(Wert)]` | Verlässt die aktuelle Prozedur oder Funktion; im Hauptprogramm endet das Programm. In Funktionen setzt `Exit(Wert)` vorher das Ergebnis wie `Result := Wert` (Delphi 2009); sonst ist ein Wert ein Fehler. |
 | `Break` | Verlässt die innerste Schleife (Erweiterung aus TP 7). |
 | `Continue` | Springt zum nächsten Durchlauf der innersten Schleife (Erweiterung aus TP 7). |
@@ -1662,4 +1662,4 @@ stehen in `IOResult`.
 | 210 | Virtueller Methodenaufruf auf einem Objekt, dessen Konstruktor nie lief (immer geprüft) |
 | 216 | Zugriff über `nil` oder außerhalb des Speichers, Schreiben in ein `PChar`-Literal, Aufruf über eine ungültige Prozedurvariable; unter Windows auch Zugriffsverletzungen |
 
-`RunError(N)` beendet das Programm mit jeder anderen Nummer.
+`RunError(N)` beendet das Programm mit jeder anderen Nummer von 0 bis 255.
