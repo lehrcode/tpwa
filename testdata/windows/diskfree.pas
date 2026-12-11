@@ -1,5 +1,7 @@
 { DiskFree und DiskSize wie in TP: Laufwerk 0 = aktuelles, 1 = A, 2 = B,
-  3 = C …; ein ungueltiges Laufwerk ergibt -1. Ergebnis Int64. }
+  3 = C …; ein ungueltiges Laufwerk ergibt -1. Ergebnis Int64.
+  Das Testverzeichnis liegt nicht immer auf einem Laufwerk (aus WSL:
+  \\wsl.localhost\...), deshalb der Vergleich auf dem Systemlaufwerk. }
 program DiskFreeTest;
 
 uses Dos;
@@ -14,6 +16,8 @@ begin
   Groesse := DiskSize(0);
   WriteLn('Groesse > 0: ', Groesse > 0);
   WriteLn('0 <= Frei <= Groesse: ', (Frei >= 0) and (Frei <= Groesse));
+  ChDir(GetEnv('SystemDrive') + '\');
+  Groesse := DiskSize(0);
   GetDir(0, S);
   D := Ord(UpCase(S[1])) - Ord('A') + 1;
   WriteLn('aktuelles Laufwerk wie 0: ', DiskSize(D) = Groesse);

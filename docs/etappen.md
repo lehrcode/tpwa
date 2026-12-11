@@ -5672,7 +5672,10 @@ den Browser abgeben, damit Tastendrücke ankommen).
 **Erledigt (Dec 11, 2026).** Baut auf `a312fa5` auf. Alle Tests auf
 `wasip1`, `win32` und `win64` grün, auch mit `-noopt`, bis auf
 `windows/diskfree`: Dieser Test schlug auf dem Entwicklungsrechner (WSL)
-schon an `a312fa5` fehl (`DiskFree(0)`, aktuelles Laufwerk).
+schon an `a312fa5` fehl. Nachtrag: Es war ein Fehler des Tests, nicht von
+`DiskFree`. Aus WSL liegt sein Verzeichnis unter `\\wsl.localhost\…` und damit
+auf keinem Laufwerk; er wechselt jetzt vor dem Vergleich auf das
+Systemlaufwerk.
 
 **Umsetzung und Abweichungen vom Plan** (der Plan folgt darunter
 unverändert):
