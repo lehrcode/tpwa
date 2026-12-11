@@ -344,8 +344,11 @@ func placeBlock(b *Block, s posState, force bool, keeps func(*Func) bool, opts P
 			s.ok = false
 		}
 	}
-	if br, ok := b.Term.(Branch); ok {
-		need(exprPosNeed(br.Cond, opts))
+	switch t := b.Term.(type) {
+	case Branch:
+		need(exprPosNeed(t.Cond, opts))
+	case Switch:
+		need(exprPosNeed(t.Sel, opts))
 	}
 	if force {
 		need(needAlways)

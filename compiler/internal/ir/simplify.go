@@ -3,7 +3,8 @@ package ir
 // Simplify räumt den Kontrollfluss einer Routine auf (Etappe 33):
 //
 //   - Branch mit konstanter Bedingung oder gleichem Ziel in beiden Zweigen
-//     wird Jump (Letzteres nur, wenn die Bedingung nicht abbrechen kann);
+//     und Switch mit lauter gleichen Zielen werden Jump (bei gleichen Zielen
+//     nur, wenn die Bedingung nicht abbrechen kann);
 //   - Sprünge auf leere Blöcke (nur Markierungen Line, Abschluss Jump) gehen
 //     direkt ans Ziel; Zyklen aus leeren Blöcken bleiben stehen;
 //   - ein Block mit genau einem Vorgänger, der unbedingt zu ihm springt,
@@ -33,8 +34,21 @@ func Simplify(fn *Func) {
 	removeUnreachable(fn)
 }
 
-// foldBranch macht aus einem Branch mit feststehendem Ziel einen Jump.
+// foldBranch macht aus einem Branch oder Switch mit feststehendem Ziel
+// einen Jump.
 func foldBranch(b *Block) bool {
+	if sw, ok := b.Term.(Switch); ok {
+		for _, t := range sw.Targets {
+			if t != sw.Default {
+				return false
+			}
+		}
+		if exprNeedsPos(sw.Sel) {
+			return false
+		}
+		b.Term = Jump{To: sw.Default}
+		return true
+	}
 	br, ok := b.Term.(Branch)
 	if !ok {
 		return false
@@ -99,6 +113,26 @@ func threadJumps(fn *Func) bool {
 			then, els := final(t.Then), final(t.Else)
 			if then != t.Then || els != t.Else {
 				t.Then, t.Else = then, els
+				b.Term = t
+				changed = true
+			}
+		case Switch:
+			threaded := false
+			to := map[*Block]*Block{}
+			thread := func(x *Block) *Block {
+				f, ok := to[x]
+				if !ok {
+					f = final(x)
+					to[x] = f
+				}
+				threaded = threaded || f != x
+				return f
+			}
+			for i, x := range t.Targets {
+				t.Targets[i] = thread(x)
+			}
+			t.Default = thread(t.Default)
+			if threaded {
 				b.Term = t
 				changed = true
 			}

@@ -209,6 +209,22 @@ end.
   `s = 'ä'` ergibt `'Ã'` (das erste UTF-8-Byte). Die Zeichen eines Strings
   liefern `UTF8Next` und `for w in s do` (siehe [Pascal Strings](#pascal-strings)).
 
+### Auswahl mit `case`
+
+Als Selektor geht jeder Ordinaltyp, auch `Int64` und `QWord`. Trifft eine
+Marke mehrfach zu, gilt der erste Zweig. Leere Bereiche (`9..5`) sind
+erlaubt und treffen nie zu. Marken außerhalb des Selektortyps sind bei
+`LongWord` und `QWord` Error 76; sonst werden sie auf 32 Bit gekürzt, so
+dass `$FFFFFFFF` bei `LongInt` den Wert −1 trifft und `300` bei `Byte` nie.
+
+Ab vier Marken, die dicht beieinander liegen, übersetzt TPWA `case` mit
+einer Sprungtabelle: Der passende Zweig ist dann unabhängig von der Zahl
+der Marken gleich schnell erreicht. Ein Bereich `a..b` zählt als eine
+Marke. Tabellen haben höchstens 4096 Einträge, höchstens 64 je Marke, und
+mindestens jeder vierte muss belegt sein; sonst vergleicht das Programm
+die Marken der Reihe nach, häufige gehören dann nach vorn. Die Bedeutung
+ist in beiden Fällen gleich.
+
 ### Prozedurale Typen
 
 Wie in TP kann eine Variable eine Prozedur oder Funktion aufnehmen:

@@ -117,7 +117,7 @@ Parser-Golden-Tests: `compiler/internal/parser/testdata/*.pas` → `*.ast`, neu 
 Symbol-Golden-Tests der Typprüfung: `compiler/internal/check/testdata/*.pas` → `*.sym`, neu schreiben mit
 `go test ./compiler/internal/check -update`.
 
-## Pipeline (Stand Etappe 44)
+## Pipeline (Stand Etappe 45)
 
 `source` → `lexer` → `parser` (AST) → `check` (Typprüfung, `check.Info`) → `ir.Lower` (CFG; Rümpfe lazy über Arbeitsliste, nur erreichbare) → `analysis.Prune` (erreichbare Funktionen, Etappe 18) →
 `ir.PlacePos` (Stellennummern, mit `analysis.KeepsPos`; nicht bei `NoLines`; `div`/`mod` durch eine Konstante ≠ 0 bzw. ≠ −1 ohne Stelle, Etappe 40; unter win32 und win64 mit `PosOptions.HardwarePC`: `Line.ID`/`Block.PosID` für die Tabelle der Code-Adressen, Etappe 34) → `ir.Simplify` (Kontrollfluss; nicht bei `NoOptimize`, Etappe 33) →
@@ -163,6 +163,9 @@ Tastatur (Etappe 44): `ReadKey`/`KeyPressed` in `rtl/crt.pas` lesen die Datei au
 Runtime error 1, unter Windows Konsole über `ReadConsoleInputW` bzw. stdin); `check.readKeyWide` setzt `_ReadKeyW` ein, wo das
 Ergebnis ein `WideChar` wird. `runner.Options.Keyboard` legt `/.keyboard` an (`runner/keyboard.go`), `pascal run` liest das
 Terminal (`cmd/pascal/hostio.go`, `term_*.go`); Harness `name.keys`, Pseudokonsole in `console_windows_test.go`.
+`case` (Etappe 45): ab vier dicht liegenden Marken (Schwellen `switchMinLabels` … in `ir/lower.go`, unabhängig von `-noopt`)
+IR-Abschluss `ir.Switch` statt der Vergleichskette; WASM `br_table` (`codegen/structure.go` `switchTable`: alle Vorwärtsziele bekommen einen `block`),
+`x86/switch.go`/`amd64/switch.go` mit Sprungtabellen in `.rdata` (`gen.pool`, nach `Finish` von `fillTables` gefüllt; `win64` absolut nur mit `gen.absTables`, sonst `lea`).
 Umgebung: WASI `environ_get`; `runner.Options.Env`, Harness `name.env` (eigene `external`-Routinen bekommen ihre
 Test-Importe von `internal/wasmtest.Imports`). Die Unit Dos nimmt die Ortszeit aus `UTC_OFFSET_MIN` (Minuten, beim Start gelesen).
 

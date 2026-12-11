@@ -72,6 +72,8 @@ func (c *TempCounts) Term(t ir.Term) {
 	switch t := t.(type) {
 	case ir.Branch:
 		c.Expr(t.Cond)
+	case ir.Switch:
+		c.Expr(t.Sel)
 	case ir.Trap:
 		if t.CodeVar != nil {
 			c.Reads[t.CodeVar]++

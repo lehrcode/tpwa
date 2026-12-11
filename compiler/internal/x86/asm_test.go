@@ -122,6 +122,8 @@ func TestEncode(t *testing.T) {
 		{"push dword ptr [ebp-12]", func(a *Asm) { a.PushM(At(EBP, -12)) }, "ff75f4"},
 		{"push dword ptr [0x401000]", func(a *Asm) { a.PushM(Abs(0x401000)) }, "ff3500104000"},
 		{"call dword ptr [ebp+8]", func(a *Asm) { a.CallM(At(EBP, 8)) }, "ff5508"},
+		{"jmp dword ptr [ecx*4+0x401000]", func(a *Asm) { a.JmpM(Abs(0x401000).WithIndex(ECX, 4)) }, "ff248d00104000"},
+		{"jmp dword ptr [edi*4+0x401000]", func(a *Asm) { a.JmpM(Abs(0x401000).WithIndex(EDI, 4)) }, "ff24bd00104000"},
 		{"jmp edx", func(a *Asm) { a.JmpR(EDX) }, "ffe2"},
 		{"nop dword ptr [eax+eax*1+0] (disp8 0, Intel-Empfehlung)", func(a *Asm) { a.Nop5() }, "0f1f440000"},
 		{"movsd xmm0, xmm1", func(a *Asm) { a.SseRR(MOVSD, 0, 1) }, "f20f10c1"},

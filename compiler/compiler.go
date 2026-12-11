@@ -332,6 +332,9 @@ func compile(ctx context.Context, mainFile string, opts Options, emit bool) (res
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	if opts.inspect != nil {
+		defer opts.inspect(m)
+	}
 	if opts.Target == TargetWin32 {
 		return compileWin32(m, lx.AppType(), opts, resources)
 	}
@@ -339,9 +342,6 @@ func compile(ctx context.Context, mainFile string, opts Options, emit bool) (res
 		return compileWin64(m, lx.AppType(), opts, resources)
 	}
 	wasm := codegen.Generate(m, codegen.Options{ForceFrame: opts.forceFrame, NoLines: opts.NoLines})
-	if opts.inspect != nil {
-		opts.inspect(m)
-	}
 	return &Result{Wasm: wasm, Library: prog.Library}, nil
 }
 

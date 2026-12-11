@@ -522,6 +522,9 @@ func (a *Asm) JmpSym(sym string) { a.byte1(0xFF); a.modrm(4, SymAt(sym, 0)) }
 // CallM ist call dword [m].
 func (a *Asm) CallM(m Mem) { a.byte1(0xFF); a.modrm(2, m) }
 
+// JmpM ist jmp dword [m].
+func (a *Asm) JmpM(m Mem) { a.byte1(0xFF); a.modrm(4, m) }
+
 // JmpR ist jmp r.
 func (a *Asm) JmpR(r Reg) { a.byte1(0xFF); a.modrmReg(4, byte(r)) }
 

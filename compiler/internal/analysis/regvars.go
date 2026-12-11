@@ -234,6 +234,8 @@ func visitVars(b *ir.Block, f func(v *ir.Var, addr bool)) {
 	switch t := b.Term.(type) {
 	case ir.Branch:
 		expr(t.Cond)
+	case ir.Switch:
+		expr(t.Sel)
 	case ir.Trap:
 		write(t.CodeVar)
 	}

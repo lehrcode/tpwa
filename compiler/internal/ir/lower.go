@@ -1462,6 +1462,133 @@ func (s *fnState) forIn(st *ast.ForInStmt) {
 	s.cur = exit
 }
 
+// Schwellen für case mit Sprungtabelle (Etappe 45). Eine Marke ist ein
+// Wert oder ein Bereich a..b: Beide kosten in der Vergleichskette höchstens
+// zwei Vergleiche, erst ab switchMinLabels lohnt der indirekte Sprung. Die
+// Tabelle darf höchstens switchMaxSpan Einträge haben, davon mindestens
+// jeden switchDensity-ten belegt, und höchstens switchPerLabel je Marke:
+// Sonst ergäben vier breite Bereiche (wenige Vergleiche) eine Tabelle mit
+// Tausenden Einträgen.
+const (
+	switchMinLabels = 4
+	switchMaxSpan   = 4096
+	switchDensity   = 4
+	switchPerLabel  = 64
+)
+
+// caseRange ist eine Marke lo..hi des Zweigs arm einer case-Anweisung. key
+// und keyHi sind lo und hi so umgerechnet, dass der Vergleich ohne
+// Vorzeichen die Ordnung des Selektortyps ergibt.
+type caseRange struct {
+	arm        int
+	lo         int64
+	key, keyHi uint64
+}
+
+// switchPlan ist die Sprungtabelle einer case-Anweisung: je Wert ab lo der
+// Zweig, -1 für keinen (else).
+type switchPlan struct {
+	lo   int64
+	arms []int
+}
+
+// caseLabels sammelt die Marken von st, gekürzt auf die Breite des
+// Selektors wie in der Vergleichskette; leere Bereiche entfallen.
+func (s *fnState) caseLabels(st *ast.CaseStmt, xt types.Type, label func(ast.Expr) int64) []caseRange {
+	norm := func(v int64) (int64, uint64) {
+		const sign = 1 << 63
+		switch {
+		case types.IsQWord(xt):
+			return v, uint64(v)
+		case types.Is64BitInt(xt):
+			return v, uint64(v) ^ sign
+		case types.IsLongWord(xt):
+			return int64(int32(v)), uint64(uint32(v))
+		}
+		v = int64(int32(v))
+		return v, uint64(v) ^ sign
+	}
+	var out []caseRange
+	for i, arm := range st.Arms {
+		for _, lb := range arm.Labels {
+			r := caseRange{arm: i}
+			r.lo, r.key = norm(label(lb.Lo))
+			r.keyHi = r.key
+			if lb.Hi != nil {
+				_, r.keyHi = norm(label(lb.Hi))
+			}
+			if r.key <= r.keyHi {
+				out = append(out, r)
+			}
+		}
+	}
+	return out
+}
+
+// planSwitch entscheidet, ob die Marken eine Sprungtabelle bekommen, und
+// legt sie an; bei mehrfach belegten Werten gilt der erste Zweig.
+func planSwitch(ls []caseRange) (switchPlan, bool) {
+	if len(ls) < switchMinLabels {
+		return switchPlan{}, false
+	}
+	lo, hi, first := ls[0].key, ls[0].keyHi, ls[0].lo
+	for _, r := range ls[1:] {
+		if r.key < lo {
+			lo, first = r.key, r.lo
+		}
+		hi = max(hi, r.keyHi)
+	}
+	// hi-lo statt der Spanne hi-lo+1, die bei 0..High(QWord) überliefe
+	if hi-lo >= switchMaxSpan {
+		return switchPlan{}, false
+	}
+	p := switchPlan{lo: first, arms: make([]int, hi-lo+1)}
+	if len(p.arms) > switchPerLabel*len(ls) {
+		return switchPlan{}, false
+	}
+	for i := range p.arms {
+		p.arms[i] = -1
+	}
+	n := 0 // belegte Werte
+	for _, r := range ls {
+		for k := r.key - lo; k <= r.keyHi-lo; k++ {
+			if p.arms[k] < 0 {
+				p.arms[k] = r.arm
+				n++
+			}
+		}
+	}
+	return p, len(p.arms) <= switchDensity*n
+}
+
+// caseSwitch übersetzt case mit dem Selektor sel über die Sprungtabelle p.
+func (s *fnState) caseSwitch(st *ast.CaseStmt, sel Expr, p switchPlan) {
+	bodies := make([]*Block, len(st.Arms))
+	for i := range bodies {
+		bodies[i] = s.fn.NewBlock()
+	}
+	def, join := s.fn.NewBlock(), s.fn.NewBlock()
+	sw := Switch{Sel: sel, Lo: p.lo, Targets: make([]*Block, len(p.arms)), Default: def}
+	for i, arm := range p.arms {
+		sw.Targets[i] = def
+		if arm >= 0 {
+			sw.Targets[i] = bodies[arm]
+		}
+	}
+	s.terminate(sw)
+	for i, arm := range st.Arms {
+		s.cur = bodies[i]
+		s.stmt(arm.Body)
+		s.jump(join)
+	}
+	s.cur = def
+	for _, e := range st.Else {
+		s.stmt(e)
+	}
+	s.jump(join)
+	s.cur = join
+}
+
 func (s *fnState) caseStmt(st *ast.CaseStmt) {
 	xt := s.typeOf(st.X)
 	is64 := types.Is64BitInt(xt)
@@ -1469,8 +1596,6 @@ func (s *fnState) caseStmt(st *ast.CaseStmt) {
 	if is64 {
 		selType = xt
 	}
-	sel := s.temp(selType)
-	s.emit(Set{Var: sel, Val: s.expr(st.X)})
 	eq, ge, le := EqI, GeI, LeI
 	switch {
 	case types.IsQWord(xt):
@@ -1493,6 +1618,20 @@ func (s *fnState) caseStmt(st *ast.CaseStmt) {
 		}
 		return s.l.info.Types[e].Val.Int
 	}
+	if p, ok := planSwitch(s.caseLabels(st, xt, label)); ok {
+		// mit 32 Bit rechnet der Abschluss den Selektor selbst aus, einmal;
+		// unter WASM liest br_table einen mit 64 Bit zweimal
+		x := s.expr(st.X)
+		if is64 {
+			sel := s.temp(selType)
+			s.emit(Set{Var: sel, Val: x})
+			x = Get{Var: sel}
+		}
+		s.caseSwitch(st, x, p)
+		return
+	}
+	sel := s.temp(selType)
+	s.emit(Set{Var: sel, Val: s.expr(st.X)})
 	join := s.fn.NewBlock()
 	for _, arm := range st.Arms {
 		var test Expr

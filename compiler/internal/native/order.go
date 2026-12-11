@@ -104,7 +104,9 @@ func RotateLoops(order []*ir.Block, loops map[*ir.Block]map[*ir.Block]bool, cold
 // möglichst ein noch nicht platzierter Nachfolger, damit der Sprung dorthin
 // entfällt (Etappe 33). Bei Branch zuerst einer, der in der Schleife bleibt
 // (größere Schleifentiefe: das Weiterzählen von for vor dem Ausgang), dann
-// einer, der nicht abbricht, dann Then. Seltene Blöcke (Rare) kommen in der
+// einer, der nicht abbricht, dann Then. Nach Switch (Etappe 45) fällt nichts
+// durch; es folgt ein Ziel, das in der Schleife bleibt, sonst das erste in
+// IR-Reihenfolge (Quelltext). Seltene Blöcke (Rare) kommen in der
 // Reihenfolge ihres ersten Auftretens als Nachfolger ans Ende (Etappe 40),
 // damit der Normalfall nach einer Prüfung durchfällt.
 func BlockOrder(fn *ir.Func, optimize bool) []*ir.Block {
@@ -136,6 +138,10 @@ func BlockOrder(fn *ir.Func, optimize bool) []*ir.Block {
 			rare = append(rare, c)
 		}
 	}
+	index := map[*ir.Block]int{} // Stelle in fn.Blocks
+	for i, b := range fn.Blocks {
+		index[b] = i
+	}
 	next := 0 // nächster Kandidat in IR-Reihenfolge
 	for b := fn.Entry; b != nil; {
 		placed[b] = true
@@ -149,6 +155,15 @@ func BlockOrder(fn *ir.Func, optimize bool) []*ir.Block {
 			}
 		case ir.Branch:
 			for _, c := range []*ir.Block{t.Then, t.Else} {
+				if free(c) && !Rare(c) && (succ == nil || depth[c] > depth[succ]) {
+					succ = c
+				}
+				noteRare(c)
+			}
+		case ir.Switch:
+			succs := b.Succs()
+			slices.SortFunc(succs, func(x, y *ir.Block) int { return cmp.Compare(index[x], index[y]) })
+			for _, c := range succs {
 				if free(c) && !Rare(c) && (succ == nil || depth[c] > depth[succ]) {
 					succ = c
 				}

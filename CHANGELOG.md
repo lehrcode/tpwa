@@ -12,6 +12,16 @@ ausdrücklich genannt. Einzelheiten zu jeder Änderung stehen in
 
 ## [Unreleased]
 
+Etappe 45: `case` mit Sprungtabellen.
+
+### Geändert
+
+- `case` mit vier und mehr dicht liegenden Marken springt auf allen Zielen
+  über eine Sprungtabelle (`br_table` bzw. eine Tabelle in `.rdata`), statt
+  die Marken nacheinander zu vergleichen. An der Bedeutung ändert sich
+  nichts. Ein Interpreter mit 40 Befehlen läuft unter `win32` und `win64`
+  je nach Programm 1,7- bis 3,8-mal so schnell.
+
 ## [0.13.0] - 2026-12-10
 
 Etappe 43: Unit `Crt` – `TextMode`, `LastMode`, Schwarzweiß-Modi und

@@ -85,6 +85,7 @@ func Generate(m *ir.Module, opts Options) (f *obj.File, err error) {
 	g.stackLimitOff = alignUp(endData-m.DataBase, 8)
 	g.dataEnd = m.DataBase + g.stackLimitOff + 8
 	g.abs32 = !opts.NoOptimize && m.DataBase > 0 && g.dataEnd <= math.MaxInt32
+	g.absTables = g.abs32 && g.dataEnd <= math.MaxInt32-tableReserve
 	g.sibIndex = !opts.NoOptimize
 	defer func() {
 		if r := recover(); r != nil {
@@ -142,6 +143,9 @@ type gen struct {
 	// abs32: Adressen in .data passen in 32 Bit mit Vorzeichen (Basis
 	// 0x400000, Etappe 40) und dürfen absolut im Code stehen
 	abs32 bool
+	// absTables: auch .rdata hinter .data liegt sicher unter 2 GB, die
+	// Sprungtabellen dürfen absolut angesprochen werden (Etappe 45)
+	absTables bool
 	// sibIndex: Index mit Skala im Operanden (Etappe 40)
 	sibIndex   bool
 	funcID     map[*ir.Func]int32
@@ -159,6 +163,7 @@ type gen struct {
 	dataRefs   []dataRef
 	unwinds    []funcUnwind
 	pcMarks    []pcMark
+	jumpTables []jumpTable
 	ana        *analysis.Regs
 
 	// Funktion in Arbeit
@@ -756,6 +761,8 @@ func (g *gen) term(t ir.Term, labels map[*ir.Block]Label, next *ir.Block) {
 		// folgt keines der Ziele, springt der bedingte Sprung in die
 		// Schleife (Etappe 34), der unbedingte hinaus
 		g.branch(t.Cond, labels[t.Then], labels[t.Else], t.Then == next, t.Else == next, g.depth[t.Else] > g.depth[t.Then])
+	case ir.Switch:
+		g.switchTo(t, labels)
 	case ir.Return:
 		if r := g.fn.Result; r != nil && r.Scalar {
 			g.returnValue(r)
@@ -1138,6 +1145,7 @@ func (g *gen) link() *obj.File {
 	data.BSS = g.stackLimitOff + 8 - int64(len(m.Data))
 	text := &obj.Section{Name: ".text", Data: g.a.B, Exec: true}
 	rdata := &obj.Section{Name: ".rdata", Data: g.pool}
+	g.fillTables(text, rdata)
 	if !g.opts.NoLines {
 		g.names(data, text, rdata)
 	}

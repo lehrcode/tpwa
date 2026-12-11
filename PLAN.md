@@ -86,6 +86,8 @@ Bewusst nicht aufgenommen: offene Array-Parameter (`array of T`) und Standardwer
 
 Gemeinsames Frontend mit drei Backends: Quelltext → Lexer → Parser → AST → Typprüfung → IR als Kontrollflussgraph → Erreichbarkeitsanalyse → WASM-Codegenerator + Binär-Encoder (`.wasm`, `wasip1`), x86-Codegenerator (`win32`) oder AMD64-Codegenerator (`win64`) jeweils mit `obj` + PE-Writer (PE32 bzw. PE32+ mit `.pdata`, `.exe`). Die Laufzeitbibliothek ist zum größten Teil in Pascal geschrieben und wird wie eine normale Unit mitübersetzt.
 
+Blöcke der IR enden mit `Jump`, `Branch`, `Switch` (seit Etappe 45: `case` mit Sprungtabelle, unter `wasip1` als `br_table`, unter Windows als Tabelle von Code-Adressen in `.rdata`), `Return`, `Trap` oder `Unreachable`.
+
 **Ziel-ABI `wasip1` (seit Etappe 20):**
 
 - WASI Preview 1 (`fd_write`, `fd_read`, `poll_oneoff`, `clock_time_get`, `path_open` usw.), wie `GOOS=wasip1`. Läuft in wazero, wasmtime und Node. Der alte Name `wasi` wird als Alias weiter angenommen (CLI `-target wasi`, `"target": "wasi"` bei `serve`, `compiler.TargetWASI` in der Go-API).
@@ -309,7 +311,7 @@ Eine Prozedur mit `goto` wird als Dispatch-Schleife übersetzt (`loop` + `br_tab
 
 ## Etappen mit Akzeptanzkriterien
 
-Fünfundvierzig Etappen (0 bis 44). Jede endet mit grünen Tests und einem Commit; die nächste beginnt erst danach. Nach jeder Etappe kurz berichten und auf Freigabe warten.
+Siebenundvierzig Etappen (0 bis 46). Jede endet mit grünen Tests und einem Commit; die nächste beginnt erst danach. Nach jeder Etappe kurz berichten und auf Freigabe warten.
 
 Erledigte Etappen stehen mit allen Entscheidungen, Umsetzungsnotizen und Tests in
 [docs/etappen.md](docs/etappen.md); hier bleibt nur die Übersicht. Was dort
@@ -364,6 +366,8 @@ festgelegt wurde, gilt weiter, soweit die Abschnitte oben oder
 | 42 | Unit `Dos`: `Exec`, `DosExitCode`, `SwapVectors`, `DiskFree`, `DiskSize`, `DosVersion` unter Windows | 0.12.0 |
 | 43 | Unit `Crt`: `TextMode`, `LastMode`, Schwarzweiß-Modi und `NO_COLOR` | 0.13.0 |
 | 44 | Unit `Crt`: `ReadKey` und `KeyPressed` über eine Tastatur-Datei (`KEYBOARD_IN`), Raw-Mode in `pascal run`, Konsolen-API unter Windows | 0.13.0 |
+| 45 | `case` mit Sprungtabellen (`br_table`, Sprungtabelle in `.rdata`) | unveröffentlicht |
+| 46 | DLLs mit `library` unter `win32`/`win64`, `{$E}`/`{$EXTENSION}` | geplant |
 
 ### Etappen 23–26: Natives Ziel `win32` (x86-32, PE) ✅
 
@@ -584,6 +588,214 @@ ir.Module ──┼─► x86   (32 Bit) ──► obj.File ──► pe (PE32) 
 - **Bibliotheken** (`library`) bleiben nur `wasip1` (Error 902 unter
   `win64` wie unter `win32`). Ziel `linux-amd64` (ELF) wäre später mit
   demselben `amd64`-Codegenerator möglich, ist aber nicht geplant.
+
+### Etappe 46: DLLs mit `library` unter `win32`/`win64`, `{$E}`/`{$EXTENSION}`
+
+**Ziel:** `library` und `exports` erzeugen unter `win32` und `win64` eine
+`.dll`, die jedes Windows-Programm laden kann (statisch über die
+Importtabelle oder mit `LoadLibraryW`/`GetProcAddress`), auch eine
+TPWA-`.exe` über `external`. Dazu die Direktive `{$E}`/`{$EXTENSION}` wie
+in Delphi für die Endung der Ausgabedatei. Baut auf Etappe 45 auf.
+
+**Ausgangslage** (`a312fa5`): `library` ist unter `win32`/`win64`
+Error 902 (`compiler.go`), `index` in `exports` überall 902. `pe` schreibt
+keine Relocations (feste Basis `0x400000`). Die Laufzeit richtet sich beim
+Start für den ganzen Prozess ein (`SetUnhandledExceptionFilter`,
+Codepage und VT-Modus der Konsole, `HInstance := GetModuleHandleW(nil)`,
+unter `win64` `SetThreadStackGuarantee`), und die Stapelgrenze ist eine
+globale Variable, die der Prolog des Hauptprogramms aus seinem eigenen
+Frame setzt.
+
+**Entscheidungen (nach Rückfrage, Dec 11, 2026):**
+
+- **Laufzeitfehler** in der DLL beenden den Host wie bei einer `.exe`
+  (Meldung, Exit-Prozeduren, `ExitProcess`). TPWA hat keine Ausnahmen,
+  die man an den Aufrufer zurückgeben könnte. `Halt` in einer exportierten
+  Routine ebenso.
+- **Threads:** Die Laufzeit bleibt nicht threadsicher; das wird nur
+  dokumentiert (Aufrufe in die DLL nicht gleichzeitig aus mehreren
+  Threads). Keine Sperre in den Hüllen.
+- **Jede Routine ist exportierbar.** An der Grenze gilt `stdcall` als
+  Vorgabe (wie bei `external`), `cdecl`, wenn die Routine so deklariert
+  ist. Die Hülle (unten) übersetzt in die interne Konvention.
+- **`index`** für Ordinal-Exporte kommt dazu (unter `wasip1` ohne Wirkung).
+- **`{$E}`/`{$EXTENSION}`** wie in Delphi.
+
+#### 1. Sprache
+
+- `library` unter `win32`/`win64` erlaubt; Ausgabe `.dll`
+  (`compiler.Result.Exe` enthält die PE-Datei, `Result.Library` ist
+  `true`; neu `Result.Extension`, siehe 6).
+- **`exports`-Einträge:** `[UnitName.]Routine [index N] [name 'x']` (beide
+  Reihenfolgen wie in BP 7/Delphi). `N` ist eine Konstante 1..65535;
+  doppelte Ordinalzahlen: Error 916. Einträge ohne `index` bekommen in der
+  Reihenfolge ihres Auftretens die kleinsten freien Nummern ab 1. Jeder
+  Export ist über Namen und Ordinalzahl erreichbar. `resident` wird
+  ignoriert (wie Delphi). Unter `wasip1` ist `index` erlaubt und ohne
+  Wirkung.
+- Die Regel „Exportnamen mit `_` am Anfang sind reserviert“ (916) gilt nur
+  unter `wasip1`; unter Windows ist ein Exportname nur eindeutig und nicht
+  leer.
+- **Typen an der Grenze** wie bei `external` unter dem Ziel (909). Anders
+  als unter WASM teilen DLL und Host den Adressraum: Zeiger, `PChar`,
+  `var`-Parameter und strukturierte `const`-Parameter gehen als Adresse.
+  Speicher aus dem Heap der DLL gibt nur die DLL frei (Doku).
+- **Hauptblock:** läuft beim Laden (`DLL_PROCESS_ATTACH`) nach den
+  Initialisierungsteilen der Units. Steht danach `ExitCode ≠ 0` (auch über
+  `Halt(n)` im Hauptblock oder in einer Initialisierung), liefert `DllMain`
+  `False`, und das Laden scheitert (wie in Delphi); Exit-Prozeduren laufen
+  vorher. Ein Laufzeitfehler beim Laden beendet den Host wie sonst.
+- `{$APPTYPE}` und `{$ICON}` sind in einer Bibliothek ohne Wirkung;
+  `{$MANIFEST}` legt das Manifest unter `RT_MANIFEST` mit ID 2
+  (`ISOLATIONAWARE_MANIFEST_RESOURCE_ID`) statt 1 ab. `{$R}` wie bisher.
+
+#### 2. PE-Datei (`pe`, `obj`)
+
+- **Relocations:** `pe.Write` erzeugt `.reloc` aus allen `obj.Abs32`
+  (`IMAGE_REL_BASED_HIGHLOW`) und `obj.Abs64` (`DIR64`), seitenweise
+  gruppiert, und trägt das Verzeichnis `IMAGE_DIRECTORY_ENTRY_BASERELOC`
+  ein. Für `.exe` bleibt es vorerst bei fester Basis ohne `.reloc`
+  (ASLR wäre damit später nur noch ein Schalter).
+- **DLL-Kopf:** `IMAGE_FILE_DLL`, Wunschbasis `0x10000000` (`win32`) bzw.
+  `0x180000000` (`win64`), `DllCharacteristics` ohne `DYNAMICBASE`
+  (die Wunschbasis gilt, wenn frei, sonst verschiebt Windows), Einsprung
+  `DllMain`.
+- **Export-Verzeichnis** (`IMAGE_DIRECTORY_ENTRY_EXPORT`, in `.rdata`):
+  DLL-Name, Ordinalbasis = kleinste Nummer, Adresstabelle (Lücken 0),
+  Namenstabelle byteweise aufsteigend sortiert (der Loader sucht binär),
+  Ordinaltabelle. Ein weitergereichtes `external` wird ein **Forwarder**
+  (Eintrag zeigt auf den String `"KERNEL32.GetTickCount"` im
+  Export-Verzeichnis), ohne eigenen Code und ohne Import.
+- **`win64` ohne absolute 32-Bit-Adressen im Code:** Eine DLL liegt unter
+  64-Bit-Windows meist über 4 GB. Für Bibliotheken ist `Mem.Abs`
+  (`[idx*s+A]`, Etappe 40) aus, und Sprungtabellen nehmen die Form mit
+  `lea` (Etappe 45); `pe.Write` lehnt `Abs32` in einer PE32+-DLL ab.
+  Unter `win32` bleiben absolute Adressen (mit `HIGHLOW`-Relocations).
+
+#### 3. `DllMain` und die Laufzeit als Gast
+
+- Der Compiler erzeugt `DllMain(hinstDLL, fdwReason, lpvReserved):
+  LongBool` mit `stdcall` als Einsprung:
+  - `DLL_PROCESS_ATTACH`: `HInstance := hinstDLL`, `IsLibrary := True`,
+    `DisableThreadLibraryCalls`, Stapelgrenze aus dem TEB (unten),
+    Initialisierung der System-Unit im Bibliotheksmodus, der Units und
+    des Hauptblocks; Ergebnis `ExitCode = 0`.
+  - `DLL_PROCESS_DETACH`: Exit-Prozeduren, Dateien leeren. Bei
+    `lpvReserved <> nil` (Prozess endet) dasselbe, aber ohne Freigaben.
+  - andere Gründe: `True`.
+- **System-Unit im Bibliotheksmodus** (`IsLibrary`, neue Variable wie in
+  Delphi, unter `wasip1` in Bibliotheken ebenfalls `True`):
+  - kein `SetUnhandledExceptionFilter` (gehört dem Host). Der Vectored
+    Exception Handler bleibt; er nimmt wie heute nur Ausnahmen mit
+    `ExceptionAddress` im eigenen `.text` (unter Windows 2000 gibt es ihn
+    nicht; Hardware-Fehler in der DLL sind dort Sache des Hosts, Doku).
+  - Codepage und VT-Modus der Konsole nicht umstellen;
+    `SetThreadStackGuarantee` nicht aufrufen (fremder Thread).
+  - Meldung eines Laufzeitfehlers über die Konsole, wenn der Host eine hat
+    (`GetStdHandle` gültig), sonst `MessageBoxW`.
+  - Heap: ohne `{$M}` 16 MB Reserve statt 256 MB (`win32`) bzw. 4 GB
+    (`win64`), damit mehrere Bibliotheken im Adressraum eines
+    32-Bit-Hosts Platz haben; `{$M}` wirkt wie bei Programmen.
+- **`HInstance`** ist die DLL, `ParamStr(0)` weiter das Programm des Hosts
+  (wie Delphi).
+
+#### 4. Hülle je Export
+
+Für jede exportierte Routine erzeugt der Codegenerator eine Hülle; die
+Exporttabelle zeigt auf sie:
+
+- **Stapelgrenze aus dem TEB** des aufrufenden Threads:
+  `DeallocationStack` (`fs:[0xE0C]` bzw. `gs:[0x1478]`) plus Reserve wie
+  `stackMargin`; der alte Wert der globalen Grenze wird gesichert und beim
+  Rücksprung wiederhergestellt (Rückrufe in die DLL aus derselben DLL
+  heraus bleiben richtig). `GetCurrentThreadStackLimits` gibt es erst ab
+  Windows 8.
+- **Gleitkomma-Steuerung:** `MXCSR` sichern und auf die TPWA-Vorgabe
+  (`$1F80`) setzen, unter `win32` zusätzlich das Steuerwort der x87-Einheit
+  (für `Int64`/`Comp` ↔ `Double`); beim Rücksprung wiederherstellen.
+  Manche Hosts schalten Gleitkomma-Ausnahmen scharf.
+- **Konvention:** von `stdcall` bzw. `cdecl` in die interne Konvention
+  (unter `win32` Parameter umlegen, `Single`/`Comp` wie bei Rückrufen,
+  `Boolean` normalisieren wie in Etappe 29; Ergebnis zurück, `ret n` bzw.
+  `ret`). Unter `win64` gibt es nur die Windows-Konvention; die Hülle macht
+  dort nur Stapelgrenze, `MXCSR` und `Boolean`.
+- Die Hüllen sind Routinen der Laufzeit für die Stellen (`PosID` 0), mit
+  Unwind-Daten unter `win64`; ein Fehler in der Hülle selbst ist nicht
+  möglich.
+
+#### 5. `{$E}` / `{$EXTENSION}`
+
+- `{$E ext}` bzw. `{$EXTENSION ext}` legt die Endung der Ausgabedatei fest
+  (z. B. `{$E cpl}` für ein Systemsteuerungsmodul, `{$E ocx}`). Mit oder
+  ohne Punkt; Anführungszeichen wie bei `{$R}`. Nur im Hauptprogramm bzw.
+  in der Hauptdatei der Bibliothek wirksam, in Units ohne Wirkung; die
+  letzte Angabe gilt.
+- `{$E+}`/`{$E-}` bleiben der Schalter aus TP (8087-Emulation, ohne
+  Wirkung), wie `{$R+}`/`{$R-}` neben `{$R datei}`.
+- Ungültig (leer, Pfadtrenner, `..`, Zeichen, die Windows in Dateinamen
+  nicht erlaubt): Error 14 („Invalid file name“).
+- Wirkung: `compiler.Result.Extension` (`.wasm`, `.exe`, `.dll` oder der
+  Wert aus `{$E}`); `pascal build` nimmt sie für den Namen ohne `-o`, `-o`
+  hat Vorrang. `pascal serve` liefert sie im neuen Feld `"extension"`.
+  Unter allen Zielen erlaubt (auch `wasip1`).
+- CLI: `-o name.dll` ohne `-target` ergibt `win32` (wie `.exe`).
+
+#### Nicht in dieser Etappe
+
+Sperre für Aufrufe aus mehreren Threads, Rückgabe von Laufzeitfehlern an
+den Aufrufer, exportierte Variablen, Export nur über Ordinalzahl
+(`name ''`), ASLR für `.exe`, `DllProc` aus Delphi
+(`DLL_THREAD_ATTACH` an das Programm weiterreichen).
+
+#### Tests
+
+- Alle bisherigen Tests auf allen Zielen grün, auch mit `-noopt`;
+  `.exe`-Dateien byte-gleich zu Etappe 45 (keine `.reloc`).
+- `pe`: `.reloc` (Seitengruppen, Füllung auf 4 Byte, `HIGHLOW`/`DIR64`),
+  Export-Verzeichnis (Sortierung, Lücken, Forwarder), DLL-Kopf; `Abs32` in
+  PE32+-DLL wird abgelehnt.
+- `check`: `index` (Bereich, doppelt → 916, ohne `index` aufgefüllt),
+  `name` und `index` in beiden Reihenfolgen, Exportnamen mit `_` unter
+  Windows erlaubt, unter `wasip1` 916; `{$E}`-Formen und Error 14.
+- `testdata/windows/dll` (je `win32` und `win64`; Ausführung wie die
+  übrigen Windows-Tests):
+  - `mathe.pas` (Bibliothek mit `Integer`, `Int64`, `Double`, `Single`,
+    `Boolean`, `PChar`, `var`-Parameter, `cdecl`-Routine, Export über
+    `index`, Forwarder auf `kernel32.GetTickCount`, Hauptblock mit
+    Ausgabe, Exit-Prozedur mit Ausgabe beim Entladen).
+  - `host_statisch.pas` (`external 'mathe.dll'`), `host_dynamisch.pas`
+    (`LoadLibraryW`, `GetProcAddress` über Namen und Ordinalzahl,
+    prozedurale Typen mit `stdcall`/`cdecl`, `FreeLibrary`).
+  - **Verschieben:** Ein Host reserviert vor `LoadLibraryW` die
+    Wunschbasis der DLL mit `VirtualAlloc`; Ergebnisse gleich.
+  - **Laden scheitert:** Bibliothek mit `Halt(3)` im Hauptblock →
+    `LoadLibraryW` liefert 0, Exit-Prozeduren liefen.
+  - **Laufzeitfehler:** Division durch 0 und Zugriffsverletzung in einer
+    exportierten Routine → Meldung mit Datei/Zeile der Bibliothek,
+    Exit-Code des Hosts 200 bzw. 216.
+  - **Fremder Thread:** Host ruft eine rekursive Routine der DLL aus einem
+    mit `CreateThread` erzeugten Thread mit kleinem Stack auf → 202 an
+    der Deklaration, nicht vorher und nicht gar nicht.
+  - **Gleitkomma:** Host schaltet über `MXCSR`/`fldcw` Ausnahmen scharf,
+    Routine der DLL rechnet mit Überlauf und Ungenauigkeit → kein Abbruch,
+    danach hat der Host seine Einstellung zurück.
+  - `win64` zusätzlich aus einem Go-Test über `syscall.NewLazyDLL`
+    (Aufrufe, `Double`, Ordinalzahl), nur unter Windows.
+  - Eine `.cpl`-Datei über `{$E cpl}` (nur Dateiname prüfen).
+- `pascal serve`: Feld `"extension"`; CLI: `-o x.dll`.
+
+#### Doku
+
+`docs/language.md` (Abschnitt Bibliotheken: Windows-DLLs, Typen an der
+Grenze je Ziel, `index`, `DllMain`, Hauptblock und `ExitCode`,
+Laufzeitfehler beenden den Host, nicht threadsicher, Heap; `{$E}`),
+`docs/abweichungen.md`, README (CLI), PLAN.md „Architektur“
+(`.reloc`, Exporte), CLAUDE.md, CHANGELOG.
+
+**Fertig, wenn:** dieselbe Bibliothek unter `win32` und `win64` als DLL
+übersetzt, aus TPWA-Programmen statisch und dynamisch geladen werden kann
+(auch verschoben), alle oben genannten Fälle das beschriebene Verhalten
+zeigen, `{$E}` wirkt und alle Tests auf allen Zielen grün sind.
 
 ## Arbeitsregeln für Claude Code
 

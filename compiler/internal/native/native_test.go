@@ -102,3 +102,46 @@ func TestBlockOrderRare(t *testing.T) {
 		}
 	}
 }
+
+// Nach Switch folgt ein Ziel, das in der Schleife bleibt, sonst das erste
+// in IR-Reihenfolge; seltene Ziele kommen ans Ende (Etappe 45).
+func TestBlockOrderSwitch(t *testing.T) {
+	fn := &ir.Func{Name: "f"}
+	v := fn.NewVar(&ir.Var{Name: "t", Scalar: true, VT: ir.I32, Mem: ir.MemI32, Param: -1})
+	head, leave, rare, a, b, exit := fn.NewBlock(), fn.NewBlock(), fn.NewBlock(), fn.NewBlock(), fn.NewBlock(), fn.NewBlock()
+	fn.Entry = head
+	// Tabelle in der Reihenfolge der Werte, nicht des Quelltexts
+	head.Term = ir.Switch{Sel: ir.Get{Var: v}, Targets: []*ir.Block{rare, leave, b, a}, Default: rare}
+	leave.Term = ir.Jump{To: exit}
+	rare.Instrs = []ir.Instr{ir.Call{}}
+	rare.Term = ir.Unreachable{}
+	a.Instrs = []ir.Instr{ir.Call{}}
+	a.Term = ir.Jump{To: head}
+	b.Instrs = []ir.Instr{ir.Call{}}
+	b.Term = ir.Jump{To: head}
+	exit.Term = ir.Return{}
+	got := BlockOrder(fn, true)
+	want := []*ir.Block{head, a, leave, exit, b, rare}
+	if len(got) != len(want) {
+		t.Fatalf("%d Blöcke, want %d", len(got), len(want))
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("Block %d: B%d, want B%d", i, got[i].ID, want[i].ID)
+		}
+	}
+}
+
+// Ein Aufrufergebnis, das nur der Selektor liest, wird weitergereicht.
+func TestForwardTempsSwitch(t *testing.T) {
+	fn := &ir.Func{Name: "f"}
+	v := fn.NewVar(&ir.Var{Name: "t", Scalar: true, Temp: true, VT: ir.I32, Mem: ir.MemI32, Param: -1, Owner: fn})
+	fn.Entry = fn.NewBlock()
+	exit := fn.NewBlock()
+	exit.Term = ir.Return{}
+	fn.Entry.Instrs = []ir.Instr{ir.Call{Dst: v}}
+	fn.Entry.Term = ir.Switch{Sel: ir.Get{Var: v}, Targets: []*ir.Block{exit}, Default: exit}
+	if !ForwardTemps(fn, false)[v] {
+		t.Error("Ergebnis nicht weitergereicht")
+	}
+}

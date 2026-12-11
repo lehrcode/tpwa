@@ -162,6 +162,17 @@ func (c *Code) Index(op byte, i uint32) {
 	c.B = AppendU32(c.B, i)
 }
 
+// BrTable hängt br_table mit den Sprungtiefen targets und der Tiefe def für
+// alle anderen Werte an.
+func (c *Code) BrTable(targets []uint32, def uint32) {
+	c.B = append(c.B, OpBrTable)
+	c.B = AppendU32(c.B, uint32(len(targets)))
+	for _, t := range targets {
+		c.B = AppendU32(c.B, t)
+	}
+	c.B = AppendU32(c.B, def)
+}
+
 // Block hängt block/loop/if mit Blocktyp an.
 func (c *Code) Block(op byte, blockType byte) { c.B = append(c.B, op, blockType) }
 

@@ -1,7 +1,7 @@
-demos/notepad.pas 23830
+demos/notepad.pas 23707
 demos/fenster.pas 11872
-testdata/etappe14/ganzzahl16.pas 18972
-testdata/etappe17/int64.pas 26794
+testdata/etappe14/ganzzahl16.pas 18933
+testdata/etappe17/int64.pas 26755
 testdata/etappe22/figuren.pas 16642
 testdata/etappe33/forkonst.pas 14275
 testdata/etappe33/index.pas 18916

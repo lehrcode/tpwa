@@ -47,12 +47,11 @@ func (fg *funcGen) dispatch() {
 		c.Block(wasm.OpBlock, wasm.BlockEmpty)
 	}
 	c.Index(wasm.OpLocalGet, fg.st)
-	c.B = append(c.B, wasm.OpBrTable)
-	c.B = wasm.AppendU32(c.B, uint32(n))
-	for i := 0; i < n; i++ {
-		c.B = wasm.AppendU32(c.B, uint32(i))
+	depths := make([]uint32, n)
+	for i := range depths {
+		depths[i] = uint32(i)
 	}
-	c.B = wasm.AppendU32(c.B, uint32(n-1))
+	c.BrTable(depths, uint32(n-1))
 
 	for k, seg := range segs {
 		c.Op(wasm.OpEnd) // schließt Block k; dahinter steht Segment k
@@ -86,6 +85,19 @@ func (fg *funcGen) segment(b *ir.Block, first map[*ir.Block]int) {
 		fg.goSeg(first[t.Else], 1)
 		c.Op(wasm.OpEnd)
 		c.Op(wasm.OpUnreachable)
+	case ir.Switch:
+		// je Ziel ein kleiner Block, hinter dem der Sprung zum Segment steht
+		succs := b.Succs()
+		idx := map[*ir.Block]uint32{}
+		for i, s := range succs {
+			idx[s] = uint32(i)
+			c.Block(wasm.OpBlock, wasm.BlockEmpty)
+		}
+		fg.switchTable(t, func(to *ir.Block) uint32 { return idx[to] })
+		for i, s := range succs {
+			c.Op(wasm.OpEnd)
+			fg.goSeg(first[s], uint32(len(succs)-1-i))
+		}
 	case ir.Return:
 		fg.ret()
 	case ir.Trap:

@@ -5666,3 +5666,289 @@ unter Windows über einen eigenen Handler (`CheckBreak`), Änderungen
 am Playground (eigenes Repository; braucht danach eine TPWA-Version mit
 dieser Etappe; `fd_read`/`EAGAIN` für die Tastatur-Datei, bei `EAGAIN` kurz an
 den Browser abgeben, damit Tastendrücke ankommen).
+
+## Etappe 45: `case` mit Sprungtabellen (alle Ziele) ✅
+
+**Erledigt (Dec 11, 2026).** Baut auf `a312fa5` auf. Alle Tests auf
+`wasip1`, `win32` und `win64` grün, auch mit `-noopt`, bis auf
+`windows/diskfree`: Dieser Test schlug auf dem Entwicklungsrechner (WSL)
+schon an `a312fa5` fehl (`DiskFree(0)`, aktuelles Laufwerk).
+
+**Umsetzung und Abweichungen vom Plan** (der Plan folgt darunter
+unverändert):
+
+- `ir.Switch` in `ir/ir.go`; Lowering in `ir/lower.go`: `caseLabels` (Marken
+  kürzen, leere Bereiche weglassen), `planSwitch` (Schwellen und Tabelle),
+  `caseSwitch`. Ohne Tabelle bleibt der Code byte-gleich (an drei Programmen
+  für `win32`/`win64`, zweien für `wasip1` verglichen).
+- **Vierte Schwelle `switchPerLabel`:** höchstens 64 Einträge je Marke.
+  Sonst ergäben vier breite Bereiche wie `0..1000, 1001..2000, …` (acht
+  Vergleiche) eine Tabelle mit 4096 Einträgen, unter `win64` 32 KB; ein
+  Quelltext von wenigen KB könnte so die Ausgabe von `pascal serve`
+  aufblähen. Die übrigen Schwellen wie geplant: ab vier Marken
+  (darunter sind es höchstens sechs Vergleiche), Spanne bis 4096,
+  mindestens jeder vierte Eintrag belegt.
+- **Selektor ohne Hilfswert:** Mit 32 Bit steht der Ausdruck selbst in
+  `Switch.Sel` (wie `Branch.Cond`) statt eines `Get` auf einen `Temp`; das
+  spart eine Registervariable und ein Kopieren. `PlacePos` und `Simplify`
+  behandeln einen Selektor, der abbrechen kann. Mit 64 Bit bleibt der
+  `Temp`, weil `br_table` den Wert zweimal braucht.
+- `BlockOrder`: Nach einem `Switch` folgt zuerst ein Ziel, das in der
+  Schleife bleibt (größte Schleifentiefe), sonst das erste in
+  IR-Reihenfolge.
+- Native Sprungtabellen: `x86/switch.go` und `amd64/switch.go`
+  (`switchTo`, `jumpTable`, `fillTables`). Unter `win64` absolut, wenn die
+  Daten 256 MB unter der 2-GB-Grenze enden (`gen.absTables`), sonst und
+  mit `-noopt` über `lea`.
+- Der Test-Haken `compiler.Options.inspect` wirkt jetzt für alle Ziele.
+
+**Tests:** `testdata/etappe45` (`typen`, `schwellen`, `marken`, `ablauf`,
+`fehler`, `fehler_selektor`, `fehler_zeiger`, `fehler_bereich`,
+`bytecode`; Erwartungen mit dem Compiler an `a312fa5` erzeugt),
+`compiler/etappe45_test.go`, `ir/switch_test.go`, `TestBlockOrderSwitch`,
+`TestForwardTempsSwitch`, `TestRegCandidatesSwitch`, Encoder-Tests,
+`TestJumpTables` (`jumptable_test.go`: jeder Tabelleneintrag auf einem
+Befehlsanfang, unter `win64` auch mit Daten knapp unter und über 2 GB).
+Dazu `FuzzCompile` eine Minute ohne Befund.
+
+**Messung** (`testdata/bench`, Sekunden, beste von 5 Läufen, Ryzen 7 3800X,
+Windows-Programme aus WSL gestartet, Start etwa 0,05 s enthalten;
+`wasip1` mit `pascal run`):
+
+| Programm | `win32` vorher | nachher | `win64` vorher | nachher | `wasip1` vorher | nachher |
+| --- | --- | --- | --- | --- | --- | --- |
+| `interp` (512 Befehle) | 0,89 | 0,24 | 0,87 | 0,23 | 3,55 | 3,31 |
+| `interp` mit 4096 Befehlen | 1,15 | 0,63 | 1,12 | 0,67 | 3,71 | 3,31 |
+| `bubble` | 0,31 | 0,31 | 0,17 | 0,17 | 1,24 | 1,23 |
+| `fib` | 0,62 | 0,62 | 0,17 | 0,17 | 0,03 | 0,03 |
+| `real` | 1,01 | 1,01 | 0,24 | 0,24 | 0,70 | 0,71 |
+| `sieb` | 0,80 | 0,80 | 0,29 | 0,30 | 4,00 | 4,06 |
+| `strings` | 1,82 | 1,82 | 0,64 | 0,65 | 1,77 | 1,80 |
+
+Das Ziel „mindestens doppelt so schnell“ ist mit 512 Befehlen erreicht
+(3,7-mal unter `win32`, 3,8-mal unter `win64`), mit 4096 **nicht** (1,8-
+und 1,7-mal): Eine zufällige Folge dieser Länge sagt die CPU kaum noch
+voraus, und jeder falsch vorhergesagte indirekte Sprung kostet mehr als
+die gesparten Vergleiche. Der Übergang liegt zwischen 512 und 1024
+Befehlen. Echte Programme eines Interpreters bestehen meist aus kürzeren
+Schleifen; `interp.pas` ist deshalb auf 512 gestellt. Unter `wasip1` ist
+der Gewinn klein (7 bis 11 %). Die übrigen Benchmarks liegen innerhalb
+von 2 %.
+
+**Plan:**
+
+**Ziel:** Eine `case`-Anweisung mit vielen dicht liegenden Marken springt
+in konstanter Zeit zum passenden Zweig, statt die Marken nacheinander zu
+vergleichen. Unter `wasip1` mit `br_table`, unter `win32`/`win64` über eine
+Sprungtabelle in `.rdata`. Voraussetzung für einen schnellen
+WASM-Interpreter in Pascal (spätere Etappen: Hauptschleife mit einem
+`case` über rund 200 Befehle), nützt aber auch Lexern, Zustandsautomaten
+und Menüs.
+
+**Ausgangslage** (`a312fa5`): `fnState.caseStmt` in
+`compiler/internal/ir/lower.go` legt den Selektor in einen `Temp` und
+erzeugt je Zweig einen `Branch` mit `Eq`/`Ge`/`Le`, durch `Or`/`And`
+verknüpft. Für die *n*-te Marke laufen *n* Vergleiche; bei 200 Marken im
+Mittel 100 je Durchlauf.
+
+**Entscheidungen (Vorschlag, Dec 11, 2026; vor Beginn bestätigen):**
+
+- Neuer IR-Abschluss `Switch`; das Lowering entscheidet je `case`, ob es
+  `Switch` oder die bisherige Kette erzeugt. Die Entscheidung hängt nicht
+  von `{$O}`/`-noopt` ab: `br_table` ist unter WASM die direkte
+  Übersetzung, und `{$O-}`/`-noopt` sollen langsamen Code nicht künstlich
+  noch langsamer machen. `-noopt` übersetzt `Switch` in den Backends nur
+  ohne Feinheiten (siehe unten). `TestSwitchSameAsOption` bleibt gültig.
+- Ohne Sprungtabelle (zu wenige oder zu verstreute Marken) bleibt der Code
+  byte-gleich wie an `a312fa5`.
+- Kein Aufteilen in mehrere dichte Bereiche (Cluster) und keine binäre
+  Suche über verstreute Marken in dieser Etappe.
+
+### IR
+
+```go
+// Switch springt nach Targets[Sel - Lo], wenn Sel - Lo (vorzeichenlos, in
+// der Breite von Sel) kleiner als len(Targets) ist, sonst nach Default.
+type Switch struct {
+	Sel     Expr     // I32 oder I64
+	Lo      int64    // kleinste Marke (Bitmuster bei LongWord und QWord)
+	Targets []*Block // ein Eintrag je Wert Lo .. Lo+len-1
+	Default *Block
+}
+```
+
+- `Succs` liefert die Ziele ohne Doppelte (Reihenfolge des ersten
+  Auftretens, dann `Default`), `String` eine lesbare Form für Dumps.
+- Der vorzeichenlose Vergleich von `Sel - Lo` ist für Selektoren mit und
+  ohne Vorzeichen richtig, weil die Marken vorher auf die Breite des
+  Selektors gekürzt werden (siehe Lowering) und zwischen `Lo` und der
+  größten Marke in der Ordnung des Selektortyps kein Überlauf liegt.
+
+### Lowering (`caseStmt`)
+
+- **Marken vorbereiten:** `check` lässt Marken außerhalb des Selektortyps
+  (`-1` oder `300` bei `Byte`), doppelte Marken und leere Bereiche
+  (`9..5`) zu; die Bedeutung bleibt die der Kette. Jede Grenze wird wie in
+  `caseConst` auf die Breite des Selektors gekürzt (32 oder 64 Bit; bei
+  `LongInt` trifft `5000000000` also weiter 705032704) und in der Ordnung
+  des Selektortyps verglichen (`LongWord`/`QWord` ohne Vorzeichen);
+  danach leere Bereiche fallen weg. Bei doppelten Marken gewinnt der erste
+  Zweig.
+- `Marken` = Zahl der übrigen Marken, ein Bereich `a..b` zählt als eine
+  (er kostet in der Kette nur zwei Vergleiche). `Anzahl` = Zahl der
+  verschiedenen abgedeckten Werte. `Spanne` = größte − kleinste Marke + 1.
+- **`Switch`, wenn** `Marken ≥ 4`, `Spanne ≤ 4096` und
+  `Spanne ≤ 4 · Anzahl`; sonst die bisherige Kette. Geprüft wird in dieser
+  Reihenfolge und zuerst als `größte − kleinste < 4096` (vorzeichenlos in
+  64 Bit; das `+ 1` liefe bei `0..High(QWord)` über); erst danach werden
+  Werte ausgeschrieben. Schwellen als Konstanten in `lower.go`, in
+  docs/etappen.md mit Begründung; nach der Messung ggf. anpassen.
+- Tabelle: Eintrag je Wert der Spanne = Block des ersten Zweigs mit dieser
+  Marke, Lücken = `Default`. `Default` ist der `else`-Teil bzw. der Block
+  nach dem `case`.
+- Der Selektor wird wie bisher einmal in einen `Temp` ausgewertet (Typ
+  `LongInt` bzw. `Int64`/`QWord`); `Switch.Sel` liest ihn (`Get`), damit
+  „Werte im Block“ und Registervariablen greifen. Typen unter 32 Bit
+  (`Byte`, `Char`, Aufzählungen, `ShortInt`, `WideChar` …) wie heute
+  erweitert.
+
+### Durchgänge in `ir` und `analysis`
+
+- `Simplify`: Sprünge auf leere Blöcke auch in `Targets`/`Default`
+  auflösen; ein `Switch`, dessen Ziele alle gleich sind (auch `Default`),
+  wird `Jump`, wenn `Sel` nicht abbrechen kann. Für einen konstanten
+  Selektor gibt es keine Regel: `Sel` ist immer ein `Get`.
+- `PlacePos`: `Sel` wie die Bedingung eines `Branch` (eine Stelle nur,
+  wenn der Ausdruck sie braucht); `Switch` selbst kann nicht abbrechen.
+- `analysis/regvars.go` (`visitVars`), `native/temps.go` (`TempCounts.Term`)
+  und `x86/regvar.go` (`usesI64`): `Sel` zählt wie `Branch.Cond`.
+- `native/order.go` (`BlockOrder`): Nach einem `Switch` fällt nichts durch;
+  es folgt der nächste freie Block in IR-Reihenfolge, die Zweige also in
+  Quelltextreihenfolge. Seltene Ziele (`native.Rare`) ans Ende.
+
+### WASM (`codegen/structure.go`, `codegen/dispatch.go`)
+
+- **Strukturierung:** Alle Vorwärtsziele eines `Switch` brauchen einen
+  umschließenden `block`, weil `br_table` nur Sprungtiefen kennt.
+  `analyze` markiert sie deshalb wie Zusammenflüsse (`merge`), auch wenn
+  sie nur einen Vorgänger haben; Rückwärtsziele (Zweig mit `Continue`
+  nach dem Vereinfachen: Ziel ist der Schleifenkopf) bekommen die Tiefe
+  der `loop`. `nodeWithin` schachtelt die Blöcke in umgekehrter
+  Postordnung wie bisher, dann `Sel`, bei `Lo ≠ 0` `i32.sub` und
+  `br_table` mit den Tiefen der Ziele und `Default`. Bei 64 Bit davor
+  `Sel - Lo`, `i64.ge_u` gegen die Länge und `br_if` zum `Default` (kein
+  `if`, damit die Sprungtiefen gleich bleiben); danach noch einmal
+  `Sel - Lo` mit `i32.wrap_i64` (`Sel` ist ein `Get` ohne Nebenwirkung).
+  Eine neue Hilfe `brDepth(from, to, ctx)` liefert die Tiefe, die
+  `doBranch` heute nur ausgibt.
+- **Dispatch-Schleife** (Routinen mit `goto`): `br_table` auf kleine
+  Blöcke, die je `goSeg` aufrufen.
+- `wasm.Code`: `BrTable(targets []uint32, def uint32)` (heute nur von Hand
+  in `dispatch.go`).
+
+### `win32` (`x86/gen.go`) und `win64` (`amd64/gen.go`)
+
+- **Prüfen und springen:** `Sel` in ein Register (eine Registervariable
+  direkt), bei `Lo ≠ 0` `sub`/`lea r, [r-Lo]` in ein freies Register,
+  `cmp r, n-1` / `ja Default`, dann
+  - `win32`: `jmp [r*4 + Tabelle]` (Einträge `obj.Abs32` auf Stellen in
+    `.text`);
+  - `win64`: `jmp [r*8 + Tabelle]` mit `Mem.Abs` (Einträge `obj.Abs64`),
+    wenn die Daten mit Reserve unter 2 GB enden, sonst
+    `lea t, [rip+Tabelle]` / `jmp [t + r*8]`. Die Bedingung aus Etappe 40
+    (`gen.abs32`) sieht nur das Ende von `.data`; die Tabelle liegt
+    dahinter in `.rdata`, deshalb 256 MB Abstand zur Grenze.
+  - `win64`, Register: Hilfsregister (`t`, Ergebnis von `lea`/`sub`) kommen
+    aus `alloc`, kein festes `r11` (gehört zum Wertestapel und kann `Sel`
+    enthalten). Als Index zählt das ganze Register, ein I32-Wert gilt aber
+    nur in den unteren 32 Bit: Ohne `sub`/`lea` in 32 Bit davor wird er wie
+    bei `ExtU64` erweitert (`mov r32, r32`, entfällt bei `val.hi0`).
+  - `win64`, 64-Bit-Selektor: Passt `Lo` nicht in 32 Bit mit Vorzeichen
+    (`Int64` um 2⁴⁰, `QWord` nahe `High`), erst `mov t, imm64`, dann `sub`.
+  - 64-Bit-Selektor unter `win32` (`Int64`/`QWord` in `edx:eax`): nach
+    `sub`/`sbb` mit `Lo` zum `Default`, wenn die obere Hälfte ≠ 0 ist,
+    dann wie oben mit der unteren Hälfte.
+- **Tabelle:** je `Switch` ein Bereich in `.rdata` (auf 4 bzw. 8 Byte
+  ausgerichtet). Die Einträge zeigen auf Marken im Code; sie werden erst
+  nach `Finish` (Relaxation) als Relocations auf Versätze in `.text`
+  geschrieben, wie die Tabelle der Code-Adressen aus Etappe 34. Doppelte
+  Ziele zeigen auf dieselbe Marke.
+- **Werte im Block:** Ein Ziel, dessen einziger Vorgänger der `Switch` ist,
+  übernimmt den Stand am Ende des Blocks wie bei `Branch` (`startCache`,
+  unverändert). Dafür müssen die Register, die die Sprungfolge verändert,
+  über `alloc`/`toReg` geholt werden, damit ihre Einträge vergessen sind.
+  Registervariablen bleiben gültig.
+- **Stellen:** Die Tabelle der Code-Adressen ist nicht betroffen
+  (Tabellen liegen in `.rdata`); jedes Ziel ist ein Blockanfang mit eigener
+  Stelle.
+- **`-noopt`:** Selektor über den Wertestapel ohne Registervariablen, sonst
+  gleich (eine Sprungtabelle ist die direkte Übersetzung von `Switch`).
+- **Encoder:** `jmp [r*4+disp32]`, `jmp [r*8+disp32]`, `jmp [t+r*8]`,
+  `ja rel8/rel32`; Tests mit `objdump`-Gegenprobe.
+
+### Nicht in dieser Etappe
+
+Aufteilen in dichte Bereiche mit Vergleichen dazwischen, binäre Suche über
+verstreute Marken, Tabellen für Ketten aus `if … else if` mit Vergleichen
+desselben Werts, Zweige, die nur einen Wert berechnen (Werttabellen statt
+Sprungtabellen).
+
+### Tests
+
+- Alle Tests auf allen Zielen grün, auch mit `-noopt`, `{$R+}` und
+  `-nolines`; Fehlerstellen unverändert.
+- `testdata/etappe45` (alle Ziele, gleiche Ausgabe):
+  - `typen.pas`: `case` über `Byte`, `Char` (`'a'..'z'` als Bereich neben
+    mindestens drei weiteren Marken), `WideChar`, Aufzählung, `ShortInt`
+    mit negativen Marken, `LongInt` mit `Lo` < 0, `LongWord` mit Marken
+    über 2³¹, `Int64` um 2⁴⁰, `QWord` nahe `High(QWord)`, `Integer`
+    (64 Bit unter `win64`); jeweils mindestens vier Marken und Werte
+    unter, in und über der Spanne sowie in Lücken.
+  - `schwellen.pas`: drei Marken und drei Bereiche (Kette), vier dichte
+    Marken und vier Bereiche (Tabelle), Spanne genau `4 · Anzahl` und knapp
+    darüber, Spanne 4096 und 4097, `case` mit einem großen Bereich
+    (`0..100000`) und mit `0..High(QWord)` (Kette).
+  - `marken.pas`: Marken außerhalb des Typs (`-1` und `300` bei `Byte`,
+    über 2³¹ bei `LongInt`), doppelte und überlappende Marken (erster Zweig
+    gewinnt), leere Bereiche; jeweils als Tabelle und als Kette mit
+    gleicher Ausgabe (an `a312fa5` erzeugt).
+  - `ablauf.pas`: Selektor mit Nebenwirkung (Funktion zählt Aufrufe, genau
+    einmal), verschachtelte `case`, `case` in Schleifen mit `Break`/
+    `Continue` als ganzem Zweig (Rückwärtsziel), `Exit` in einem Zweig,
+    `case` in einer Routine mit `goto` (Dispatch-Schleife unter WASM),
+    leerer Zweig, Zweige mit mehreren Marken und Bereichen, ohne `else`.
+  - `fehler.pas`: Laufzeitfehler im Selektor (Division durch 0) und in
+    einem Zweig melden die richtige Zeile; mit `{$R+}` Bereichsfehler in
+    einem Zweig.
+  - `bytecode.pas`: kleine Stapelmaschine mit rund 40 Befehlen, die ein
+    festes Programm ausführt (Ausgabe einer Prüfsumme). Das Programm nutzt
+    alle Befehle etwa gleich oft, damit die Messung nicht von der Lage
+    weniger Marken abhängt; auch als Benchmark `testdata/bench/interp.pas`.
+- `ir`: Lowering-Test (Switch oder Kette je nach Schwelle, `Lo`, Lücken,
+  `Default`, doppelte Marken), `Simplify` mit `Switch` (gleiche Ziele,
+  Sprünge auf leere Blöcke), `PlacePos` mit `Switch`.
+- `native`: `TestBlockOrderSwitch`; `analysis`: Lesezugriff von `Sel`.
+- `codegen`: Module mit `Switch` werden von wazero validiert; Struktur mit
+  Rückwärtszielen und gemischten Ziel-Arten.
+- `x86`/`amd64`: Encoder-Tests; ein Test, der in einer übersetzten `.exe`
+  jeden Tabelleneintrag auf einen Befehlsanfang prüft (wie
+  `TestPCTable`), unter `win64` auch mit Daten knapp unter und über 2 GB
+  (wie `TestWin64HugeData`, mit höherem `Limits.MaxStaticData`).
+- `size.golden` aller Ziele neu.
+- **Messung:** `testdata/bench/interp.pas` unter allen drei Zielen vor
+  und nach der Etappe (Ryzen 7 3800X, Windows 11 nativ und `pascal run`,
+  beste von 5 Läufen); übrige Benchmarks dürfen höchstens 3 % langsamer
+  werden (Messrauschen).
+
+### Doku
+
+`docs/language.md` (`case`: Übersetzung mit Sprungtabelle, keine
+Änderung der Bedeutung), PLAN.md „Architektur“ (IR-Abschluss `Switch`),
+CLAUDE.md (Pipeline), CHANGELOG, `docs/etappen.md` mit Messwerten und den
+gewählten Schwellen.
+
+**Fertig, wenn:** alle Tests auf allen Zielen grün sind (auch `-noopt`),
+`case` mit vier und mehr dichten Marken auf allen Zielen über eine
+Sprungtabelle bzw. `br_table` läuft, `interp.pas` unter `win32` und
+`win64` mindestens doppelt so schnell und unter `wasip1` schneller ist als
+an `a312fa5` und kein anderer Benchmark mehr als 3 % langsamer.

@@ -522,6 +522,16 @@ type Branch struct {
 	Then, Else *Block
 }
 
+// Switch springt nach Targets[Sel - Lo], wenn Sel - Lo (vorzeichenlos, in
+// der Breite von Sel) kleiner als len(Targets) ist, sonst nach Default
+// (case mit Sprungtabelle, Etappe 45).
+type Switch struct {
+	Sel     Expr     // I32 oder I64
+	Lo      int64    // kleinste Marke (Bitmuster bei LongWord und QWord)
+	Targets []*Block // ein Eintrag je Wert Lo .. Lo+len-1
+	Default *Block
+}
+
 // Return verlässt die Funktion (mit dem Wert der Ergebnisvariable).
 type Return struct{}
 
@@ -543,6 +553,26 @@ func (j Jump) String() string { return fmt.Sprintf("jump b%d", j.To.ID) }
 func (b Branch) String() string {
 	return fmt.Sprintf("branch %s b%d b%d", b.Cond, b.Then.ID, b.Else.ID)
 }
+func (s Switch) String() string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "switch %s", s.Sel)
+	for i := 0; i < len(s.Targets); {
+		j := i + 1
+		for j < len(s.Targets) && s.Targets[j] == s.Targets[i] {
+			j++
+		}
+		if s.Targets[i] != s.Default {
+			fmt.Fprintf(&b, " %d", s.Lo+int64(i))
+			if j > i+1 {
+				fmt.Fprintf(&b, "..%d", s.Lo+int64(j-1))
+			}
+			fmt.Fprintf(&b, ":b%d", s.Targets[i].ID)
+		}
+		i = j
+	}
+	fmt.Fprintf(&b, " else b%d", s.Default.ID)
+	return b.String()
+}
 func (Return) String() string      { return "return" }
 func (Unreachable) String() string { return "unreachable" }
 func (t Trap) String() string      { return fmt.Sprintf("trap %d", t.Code) }
@@ -558,15 +588,30 @@ type Block struct {
 	PosID  int
 }
 
-// Succs liefert die Nachfolger.
+// Succs liefert die Nachfolger (bei Switch ohne Doppelte, in der Reihenfolge
+// ihres ersten Auftretens in der Tabelle, Default zuletzt).
 func (b *Block) Succs() []*Block {
 	switch t := b.Term.(type) {
 	case Jump:
 		return []*Block{t.To}
 	case Branch:
 		return []*Block{t.Then, t.Else}
+	case Switch:
+		return t.succs()
 	}
 	return nil
+}
+
+func (s Switch) succs() []*Block {
+	var out []*Block
+	seen := map[*Block]bool{s.Default: true}
+	for _, b := range s.Targets {
+		if !seen[b] {
+			seen[b] = true
+			out = append(out, b)
+		}
+	}
+	return append(out, s.Default)
 }
 
 // Func ist eine übersetzte Prozedur, Funktion oder das Hauptprogramm.

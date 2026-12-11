@@ -38,6 +38,9 @@ unter `win64` mit `win64/size.golden` (Etappe 37); größer ist ein Fehler,
 Code-Adressen in `.rdata` einiger `win32`-Programme: aufsteigend, gültige
 Stellen, jeder Eintrag auf einem Befehlsanfang (mit `objdump`, sonst nur
 die Tabelle selbst).
+`TestJumpTables` (`jumptable_test.go`, Etappe 45) prüft mit `objdump`, dass
+jeder Eintrag der Sprungtabellen für `case` auf einen Befehlsanfang zeigt
+(`win32` und `win64`).
 `TestProgramsNoOpt` und `TestProgramsWin32NoOpt` laufen wie `TestPrograms`
 bzw. `TestProgramsWin32`, aber ohne Optimierungen (`NoOptimize`).
 

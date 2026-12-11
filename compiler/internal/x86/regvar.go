@@ -109,8 +109,11 @@ func usesI64(fn *ir.Func) bool {
 				}
 			}
 		}
-		if br, ok := b.Term.(ir.Branch); ok {
-			expr(br.Cond)
+		switch t := b.Term.(type) {
+		case ir.Branch:
+			expr(t.Cond)
+		case ir.Switch:
+			expr(t.Sel)
 		}
 	}
 	return found

@@ -1,0 +1,14 @@
+Byte:     ..abb.cd
+Char:     ...........V.V..ZZZZZZZZZZ.......GGGGGGGGGGGGGGGGGGGGGGGGGG....U.kkkkkkkkkkkkkkkkkkkkkkkkkk.......
+WideChar: ..EKT.P....
+ShortInt: abcc.d..... ||a|b|c|d||e|||||
+Farbe:    - gelb gruen blau - weiss - 
+Fern:     1 2 3 - - 6 
+Teil:     ab.c....d......e
+LongInt:  ...abc.de.f..... a-b-c-.-d-.-.-.A.B.C.-.D.-.-.-.-
+LongWord: .-.-a-b-c-d-.-.- .D.C.B.A.-.-.-.-
+Int64:    .-.-a-b-c-d-.-.-e-.-.- .-.-.A.B.C.D.-.-.-.-.-.- a-b-c-.-d-.-.-.-.-.C.-.-.-
+QWord:    d-c-.-b-.-a-.-.-.-.-.- .-.-.A.B.C.D.-.-
+Integer:  .-.-a-b-c-.-d-.-.- .-.-e-.A.B.C.D.-.-.-.-
+Boolean:  ft
+Ausdruck: abc.d.01230123

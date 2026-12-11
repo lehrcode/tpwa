@@ -126,6 +126,7 @@ type gen struct {
 	poolIdx    map[string]int32
 	dataRefs   []dataRef
 	pcMarks    []pcMark // Stellen über Code-Adressen (Etappe 34)
+	jumpTables []jumpTable
 
 	// Funktion in Arbeit
 	fn        *ir.Func
@@ -614,6 +615,8 @@ func (g *gen) term(t ir.Term, labels map[*ir.Block]Label, next *ir.Block) {
 		// folgt keines der Ziele, springt der bedingte Sprung in die
 		// Schleife (Etappe 34), der unbedingte hinaus
 		g.branch(t.Cond, labels[t.Then], labels[t.Else], t.Then == next, t.Else == next, g.depth[t.Else] > g.depth[t.Then])
+	case ir.Switch:
+		g.switchTo(t, labels)
 	case ir.Return:
 		if r := g.fn.Result; r != nil && r.Scalar {
 			g.returnValue(r)
@@ -1010,6 +1013,7 @@ func (g *gen) link() *obj.File {
 	data.BSS = int64(g.stackLimit) + 4 - m.DataBase - int64(len(m.Data))
 	text := &obj.Section{Name: ".text", Data: g.a.B, Exec: true}
 	rdata := &obj.Section{Name: ".rdata", Data: g.pool}
+	g.fillTables(text, rdata)
 	if !g.opts.NoLines {
 		g.names(data, text, rdata)
 	}

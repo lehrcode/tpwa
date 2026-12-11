@@ -20,7 +20,9 @@ type cfg struct {
 	idom     map[*ir.Block]*ir.Block
 	children map[*ir.Block][]*ir.Block // Dominatorbaum
 	header   map[*ir.Block]bool        // Ziel einer Rückwärtskante
-	merge    map[*ir.Block]bool        // mindestens zwei Vorwärtskanten
+	// merge: braucht einen umschließenden block als Sprungziel (mindestens
+	// zwei Vorwärtskanten oder Vorwärtsziel eines Switch)
+	merge map[*ir.Block]bool
 }
 
 func analyze(entry *ir.Block) *cfg {
@@ -105,6 +107,17 @@ func analyze(entry *ir.Block) *cfg {
 			}
 		}
 		g.merge[b] = forward >= 2
+	}
+	// br_table kennt nur Sprungtiefen: Alle Vorwärtsziele eines Switch
+	// brauchen einen block, auch mit nur einem Vorgänger (Etappe 45).
+	for _, b := range g.order {
+		if _, ok := b.Term.(ir.Switch); ok {
+			for _, t := range b.Succs() {
+				if g.rpo[t] > g.rpo[b] {
+					g.merge[t] = true
+				}
+			}
+		}
 	}
 	return g
 }
@@ -197,6 +210,8 @@ func (s *structurer) nodeWithin(x *ir.Block, merges []*ir.Block, ctx []ctxEntry)
 		s.code.Op(wasm.OpElse)
 		s.doBranch(x, t.Else, inner)
 		s.code.Op(wasm.OpEnd)
+	case ir.Switch:
+		s.fg.switchTable(t, func(to *ir.Block) uint32 { return s.brDepth(x, to, ctx) })
 	case ir.Return:
 		s.fg.ret()
 	case ir.Unreachable:
@@ -209,12 +224,58 @@ func (s *structurer) nodeWithin(x *ir.Block, merges []*ir.Block, ctx []ctxEntry)
 }
 
 func (s *structurer) doBranch(from, to *ir.Block, ctx []ctxEntry) {
-	switch {
-	case s.g.rpo[to] <= s.g.rpo[from]:
-		s.code.Index(wasm.OpBr, s.depth(ctx, ctxLoop, to))
-	case s.g.merge[to]:
-		s.code.Index(wasm.OpBr, s.depth(ctx, ctxBlockF, to))
-	default:
-		s.doTree(to, ctx)
+	if s.g.rpo[to] <= s.g.rpo[from] || s.g.merge[to] {
+		s.code.Index(wasm.OpBr, s.brDepth(from, to, ctx))
+		return
 	}
+	s.doTree(to, ctx)
+}
+
+// brDepth liefert die Sprungtiefe von from nach to: bei einer
+// Rückwärtskante die der loop, sonst die des umschließenden block.
+func (s *structurer) brDepth(from, to *ir.Block, ctx []ctxEntry) uint32 {
+	if s.g.rpo[to] <= s.g.rpo[from] {
+		return s.depth(ctx, ctxLoop, to)
+	}
+	return s.depth(ctx, ctxBlockF, to)
+}
+
+// switchTable übersetzt den Abschluss Switch (Etappe 45) mit br_table;
+// depth liefert die Sprungtiefe eines Ziels.
+func (fg *funcGen) switchTable(t ir.Switch, depth func(*ir.Block) uint32) {
+	c := &fg.code
+	if t.Sel.VT() == ir.I64 {
+		// br_table nimmt nur i32: erst mit 64 Bit prüfen, dann den
+		// Selektor (ein Get ohne Nebenwirkung) noch einmal laden
+		sel := func() {
+			fg.expr(t.Sel)
+			if t.Lo != 0 {
+				c.I64Const(t.Lo)
+				c.Op(wasm.OpI64Sub)
+			}
+		}
+		sel()
+		c.I64Const(int64(len(t.Targets)))
+		c.Op(wasm.OpI64GeU)
+		c.Index(wasm.OpBrIf, depth(t.Default))
+		sel()
+		c.Op(wasm.OpI32WrapI64)
+	} else {
+		fg.expr(t.Sel)
+		if t.Lo != 0 {
+			c.I32Const(int32(t.Lo))
+			c.Op(wasm.OpI32Sub)
+		}
+	}
+	known := map[*ir.Block]uint32{}
+	targets := make([]uint32, len(t.Targets))
+	for i, b := range t.Targets {
+		d, ok := known[b]
+		if !ok {
+			d = depth(b)
+			known[b] = d
+		}
+		targets[i] = d
+	}
+	c.BrTable(targets, depth(t.Default))
 }

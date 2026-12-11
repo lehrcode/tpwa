@@ -153,3 +153,19 @@ func TestRegCandidatesGlobals(t *testing.T) {
 		t.Errorf("Exit-Prozedur: %v, want []", names(ints))
 	}
 }
+
+// Der Selektor eines Switch zählt als Lesezugriff (Etappe 45).
+func TestRegCandidatesSwitch(t *testing.T) {
+	rt := newRegTest("p")
+	v := rt.local("v")
+	rt.body.Term = ir.Switch{Sel: ir.Get{Var: v}, Targets: []*ir.Block{rt.head}, Default: rt.head}
+	m := &ir.Module{Funcs: []*ir.Func{rt.fn}}
+	ints, _ := RegCandidates(m, rt.fn, nil, 3, 0)
+	if got := names(ints); !slices.Equal(got, []string{"v"}) {
+		t.Errorf("Kandidaten %v, want [v]", got)
+	}
+	rt.body.Term = ir.Switch{Sel: ir.Load{Addr: ir.Addr{Var: v}, Mem: ir.MemI32}, Targets: []*ir.Block{rt.head}, Default: rt.head}
+	if ints, _ := RegCandidates(m, rt.fn, nil, 3, 0); len(ints) != 0 {
+		t.Errorf("Adresse genommen, trotzdem Kandidat: %v", names(ints))
+	}
+}
