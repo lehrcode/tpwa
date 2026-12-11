@@ -597,14 +597,27 @@ Importtabelle oder mit `LoadLibraryW`/`GetProcAddress`), auch eine
 TPWA-`.exe` über `external`. Dazu die Direktive `{$E}`/`{$EXTENSION}` wie
 in Delphi für die Endung der Ausgabedatei. Baut auf Etappe 45 auf.
 
-**Ausgangslage** (`a312fa5`): `library` ist unter `win32`/`win64`
-Error 902 (`compiler.go`), `index` in `exports` überall 902. `pe` schreibt
-keine Relocations (feste Basis `0x400000`). Die Laufzeit richtet sich beim
-Start für den ganzen Prozess ein (`SetUnhandledExceptionFilter`,
-Codepage und VT-Modus der Konsole, `HInstance := GetModuleHandleW(nil)`,
-unter `win64` `SetThreadStackGuarantee`), und die Stapelgrenze ist eine
-globale Variable, die der Prolog des Hauptprogramms aus seinem eigenen
-Frame setzt.
+**Ausgangslage** (`300a2c8`, Etappe 45): `library` ist unter `win32`/`win64`
+Error 902 (`compiler.go`), `index` und `resident` in `exports` überall 902.
+`pe` schreibt keine Relocations (feste Basis `0x400000`). Relocations
+(`obj.Abs32`/`Abs64`) gibt es nur für Ziele in `.text` und `.rdata`, für
+Importe, Sprungtabellen und `CodeRefs`. **Datenadressen sind schon im IR
+Zahlen:** `lowerer.alloc` liefert `DataBase + off`, `addrConst` macht
+daraus `IntConst`/`Int64Const` (auch für Größen), `putAddr` schreibt
+Adressen und Größen gleichartig ins Datensegment; `x86` adressiert globale
+Variablen, `_RtPos` und die Stapelgrenze mit `Abs(int32(v.Offset))` ohne
+Symbol, `amd64` erkennt Datenadressen nur am Wertebereich (`dataAddr`).
+Die Laufzeit richtet sich beim Start für den ganzen Prozess ein
+(`SetUnhandledExceptionFilter`, Codepage und VT-Modus der Konsole,
+`HInstance := GetModuleHandleW(nil)`, unter `win64`
+`SetThreadStackGuarantee`), die Stapelgrenze ist eine globale Variable, die
+der Prolog des Hauptprogramms aus seinem eigenen Frame setzt, und `_Halt`
+endet über `Terminate` immer in `ExitProcess`. Der Vectored Exception
+Handler bestimmt den eigenen `.text`-Bereich schon über `HInstance`
+(`rtl/windows/veh.inc`); `IsGui` liest das Subsystem der `.exe` des
+Prozesses; Konsolenausgaben werden nach jedem `Write` geleert
+(`_WriteEnd`); die Exit-Kette verbraucht `ExitProc`, läuft also nie
+doppelt.
 
 **Entscheidungen (nach Rückfrage, Dec 11, 2026):**
 
@@ -621,14 +634,21 @@ Frame setzt.
 - **`index`** für Ordinal-Exporte kommt dazu (unter `wasip1` ohne Wirkung).
 - **`{$E}`/`{$EXTENSION}`** wie in Delphi.
 
+**Ergänzt nach Prüfung des Plans gegen den Code (Dec 11, 2026):**
+Datenadressen werden im IR symbolisch (Abschnitt 2, Voraussetzung für
+`.reloc`); `Halt` beim Laden kehrt über einen gesicherten Kontext nach
+`DllMain` zurück (Abschnitt 4); doppelte Ordinalzahlen bekommen einen
+eigenen Fehler 918; Rückrufe aus der DLL laufen ohne Hülle (Doku).
+
 #### 1. Sprache
 
 - `library` unter `win32`/`win64` erlaubt; Ausgabe `.dll`
   (`compiler.Result.Exe` enthält die PE-Datei, `Result.Library` ist
   `true`; neu `Result.Extension`, siehe 6).
 - **`exports`-Einträge:** `[UnitName.]Routine [index N] [name 'x']` (beide
-  Reihenfolgen wie in BP 7/Delphi). `N` ist eine Konstante 1..65535;
-  doppelte Ordinalzahlen: Error 916. Einträge ohne `index` bekommen in der
+  Reihenfolgen wie in BP 7/Delphi). `N` ist eine Konstante 1..65535
+  (sonst Error 76 „Constant out of range“); doppelte Ordinalzahlen: neuer
+  Error 918 „Duplicate export index“ (916 bleibt bei den Namen). Einträge ohne `index` bekommen in der
   Reihenfolge ihres Auftretens die kleinsten freien Nummern ab 1. Jeder
   Export ist über Namen und Ordinalzahl erreichbar. `resident` wird
   ignoriert (wie Delphi). Unter `wasip1` ist `index` erlaubt und ohne
@@ -648,14 +668,50 @@ Frame setzt.
 - `{$APPTYPE}` und `{$ICON}` sind in einer Bibliothek ohne Wirkung;
   `{$MANIFEST}` legt das Manifest unter `RT_MANIFEST` mit ID 2
   (`ISOLATIONAWARE_MANIFEST_RESOURCE_ID`) statt 1 ab. `{$R}` wie bisher.
+- `{$M}`: In einer Bibliothek wirken nur `heapmin`/`heapmax`; die
+  Stapelgröße bestimmt die `.exe` des Hosts (Windows liest
+  `SizeOfStackReserve` nur dort). Ohne Fehler, nur Doku.
 
-#### 2. PE-Datei (`pe`, `obj`)
+#### 2. Datenadressen im IR (Voraussetzung für `.reloc`)
+
+Eine verschiebbare DLL braucht zu jeder absoluten Adresse eine Relocation.
+Heute sind Datenadressen ab `ir.Lower` gewöhnliche Zahlen (Ausgangslage);
+das wird zuerst umgebaut, getrennt committet und mit allen Tests auf allen
+Zielen geprüft, bevor die DLL dazukommt.
+
+- **Neuer IR-Ausdruck** `ir.DataAddr{Off, Wide}`: Adresse im Datensegment
+  bzw. BSS als Versatz ab `DataBase`. Ihn liefern alle Stellen, die heute
+  eine absolute Adresse als Konstante erzeugen (`alloc`, `stringAddr`,
+  `PChar`-/`PWideChar`-Literale, `vmtAddr`, `roEnd` in der Schreibprüfung,
+  globale Variablen in `Addr`, `RtPos`, `RtNames`, `_HeapBase` falls
+  konstant). `addrConst` bleibt nur für Größen und Versätze.
+- **Faltung:** `Simplify`, `indexOffset` und die Konstantenfaltung machen
+  aus `DataAddr ± c` wieder `DataAddr{Off ± c}`, aber nie eine Zahl;
+  `DataAddr − DataAddr` darf zur Zahl werden.
+- **Daten:** `Module.DataPtrs` listet die Stellen im Datensegment, an denen
+  eine Datenadresse steht (`putAddr` mit Adresse: Literal-Zeiger,
+  VMT-Zeiger in typisierten Konstanten, Zeiger in typisierten Konstanten),
+  getrennt von Größen (Kopf der VMT) und wie bisher neben `CodeRefs`.
+- **Backends:** `codegen` (WASM) setzt `DataAddr` als Konstante ein wie
+  bisher. `x86` adressiert Daten als `[dataSym+off]` mit `Abs32`-Relocation
+  auf `.data` (statt `Abs(…)` ohne Symbol), auch `_RtPos` und die
+  Stapelgrenze. `amd64` nimmt RIP-relative Operanden bzw. `lea` nur noch für
+  `DataAddr`; die Erkennung am Wertebereich (`dataAddr`) entfällt, damit
+  eine `Int64`-Konstante nie als Adresse verschoben wird. `DataPtrs` werden
+  `Abs32`/`Abs64` in `.data`.
+- **Prüfung, dass nichts fehlt:** ein Go-Test linkt Programme und die
+  Test-DLL an zwei verschiedenen Basen und verlangt, dass sich die Abbilder
+  genau an den Stellen der `.reloc` unterscheiden, und zwar um die
+  Differenz der Basen.
+
+#### 3. PE-Datei (`pe`, `obj`)
 
 - **Relocations:** `pe.Write` erzeugt `.reloc` aus allen `obj.Abs32`
-  (`IMAGE_REL_BASED_HIGHLOW`) und `obj.Abs64` (`DIR64`), seitenweise
-  gruppiert, und trägt das Verzeichnis `IMAGE_DIRECTORY_ENTRY_BASERELOC`
-  ein. Für `.exe` bleibt es vorerst bei fester Basis ohne `.reloc`
-  (ASLR wäre damit später nur noch ein Schalter).
+  (`IMAGE_REL_BASED_HIGHLOW`) und `obj.Abs64` (`DIR64`), nach Abschnitt 2
+  auch für alle Datenadressen, seitenweise gruppiert, und trägt das
+  Verzeichnis `IMAGE_DIRECTORY_ENTRY_BASERELOC` ein. Für `.exe` bleibt es
+  vorerst bei fester Basis ohne `.reloc` (ASLR wäre damit später nur noch
+  ein Schalter).
 - **DLL-Kopf:** `IMAGE_FILE_DLL`, Wunschbasis `0x10000000` (`win32`) bzw.
   `0x180000000` (`win64`), `DllCharacteristics` ohne `DYNAMICBASE`
   (die Wunschbasis gilt, wenn frei, sonst verschiebt Windows), Einsprung
@@ -672,7 +728,7 @@ Frame setzt.
   `lea` (Etappe 45); `pe.Write` lehnt `Abs32` in einer PE32+-DLL ab.
   Unter `win32` bleiben absolute Adressen (mit `HIGHLOW`-Relocations).
 
-#### 3. `DllMain` und die Laufzeit als Gast
+#### 4. `DllMain` und die Laufzeit als Gast
 
 - Der Compiler erzeugt `DllMain(hinstDLL, fdwReason, lpvReserved):
   LongBool` mit `stdcall` als Einsprung:
@@ -683,6 +739,20 @@ Frame setzt.
   - `DLL_PROCESS_DETACH`: Exit-Prozeduren, Dateien leeren. Bei
     `lpvReserved <> nil` (Prozess endet) dasselbe, aber ohne Freigaben.
   - andere Gründe: `True`.
+- **Rücksprung bei `Halt` während des Ladens** (wie `InitContext` in
+  Delphi): `DllMain` sichert vor der Initialisierung `esp`/`ebp` bzw.
+  `rsp`/`rbp` und die gesicherten Register (`ebx`/`esi`/`edi`; unter
+  `win64` `rbx`/`rsi`/`rdi`/`r12`–`r15` und `xmm6`–`xmm15`) in einem
+  Bereich der Laufzeit (`_InitContext`). Ist der gesetzt, endet
+  `Terminate` nach Exit-Kette und `_Done` nicht mit `ExitProcess`, sondern
+  über eine Hilfsroutine des Codegenerators (`runtime.go` in `x86`/`amd64`),
+  die den Kontext lädt und in `DllMain` hinter den Aufruf der
+  Initialisierung springt; `DllMain` liefert dann `ExitCode = 0`. Nach dem
+  Laden wird `_InitContext` gelöscht; `Halt` in einem Export beendet den
+  Host. Unter `win64` braucht der Sprung kein Abwickeln (keine Ausnahmen
+  in TPWA). Laufzeitfehler beim Laden gehen nicht diesen Weg, sie beenden
+  den Host. Unter `wasip1` bleibt `Halt` in `_initialize` bei `proc_exit`
+  (Unterschied dokumentieren).
 - **System-Unit im Bibliotheksmodus** (`IsLibrary`, neue Variable wie in
   Delphi, unter `wasip1` in Bibliotheken ebenfalls `True`):
   - kein `SetUnhandledExceptionFilter` (gehört dem Host). Der Vectored
@@ -691,15 +761,17 @@ Frame setzt.
     nicht; Hardware-Fehler in der DLL sind dort Sache des Hosts, Doku).
   - Codepage und VT-Modus der Konsole nicht umstellen;
     `SetThreadStackGuarantee` nicht aufrufen (fremder Thread).
-  - Meldung eines Laufzeitfehlers über die Konsole, wenn der Host eine hat
-    (`GetStdHandle` gültig), sonst `MessageBoxW`.
+  - Meldung eines Laufzeitfehlers wie heute über `IsGui` (Subsystem der
+    `.exe` des Hosts): Konsole bei Konsolen-Hosts, sonst `MessageBoxW` über
+    das dynamisch geladene `user32` (`ShowError`). Ebenso entscheidet
+    `IsGui` wie heute, ob `Input`/`Output` offen sind.
   - Heap: ohne `{$M}` 16 MB Reserve statt 256 MB (`win32`) bzw. 4 GB
     (`win64`), damit mehrere Bibliotheken im Adressraum eines
     32-Bit-Hosts Platz haben; `{$M}` wirkt wie bei Programmen.
 - **`HInstance`** ist die DLL, `ParamStr(0)` weiter das Programm des Hosts
   (wie Delphi).
 
-#### 4. Hülle je Export
+#### 5. Hülle je Export
 
 Für jede exportierte Routine erzeugt der Codegenerator eine Hülle; die
 Exporttabelle zeigt auf sie:
@@ -714,16 +786,24 @@ Exporttabelle zeigt auf sie:
   (`$1F80`) setzen, unter `win32` zusätzlich das Steuerwort der x87-Einheit
   (für `Int64`/`Comp` ↔ `Double`); beim Rücksprung wiederherstellen.
   Manche Hosts schalten Gleitkomma-Ausnahmen scharf.
-- **Konvention:** von `stdcall` bzw. `cdecl` in die interne Konvention
-  (unter `win32` Parameter umlegen, `Single`/`Comp` wie bei Rückrufen,
-  `Boolean` normalisieren wie in Etappe 29; Ergebnis zurück, `ret n` bzw.
-  `ret`). Unter `win64` gibt es nur die Windows-Konvention; die Hülle macht
-  dort nur Stapelgrenze, `MXCSR` und `Boolean`.
+- **Konvention:** Die interne Konvention unter `win32` ist schon wie
+  `stdcall`, und Routinen mit `stdcall`/`cdecl` nehmen `Single` bereits mit
+  4 Byte (`x86/gen.go`). Die Hülle legt die Argumente für den Aufruf der
+  Routine neu ab; umzuwandeln sind nur `Single`/`Comp` bei Routinen ohne
+  Direktive und `Boolean` (normalisieren wie in Etappe 29). Ergebnis
+  zurück, `ret n` bzw. bei `cdecl` `ret`. Unter `win64` gibt es nur die
+  Windows-Konvention; die Hülle macht dort nur Stapelgrenze, `MXCSR` und
+  `Boolean`.
 - Die Hüllen sind Routinen der Laufzeit für die Stellen (`PosID` 0), mit
   Unwind-Daten unter `win64`; ein Fehler in der Hülle selbst ist nicht
   möglich.
+- **Rückrufe aus der DLL** (prozedurale Werte, die Windows oder der Host
+  später aufruft, etwa Fensterprozeduren) laufen ohne Hülle, mit der
+  Stapelgrenze und dem `MXCSR` des letzten Exports bzw. von `DllMain`.
+  Das ist richtig, solange sie im selben Thread innerhalb eines Exports
+  oder des Ladens laufen; sonst nur Doku (wie die fehlende Threadsicherheit).
 
-#### 5. `{$E}` / `{$EXTENSION}`
+#### 6. `{$E}` / `{$EXTENSION}`
 
 - `{$E ext}` bzw. `{$EXTENSION ext}` legt die Endung der Ausgabedatei fest
   (z. B. `{$E cpl}` für ein Systemsteuerungsmodul, `{$E ocx}`). Mit oder
@@ -738,23 +818,34 @@ Exporttabelle zeigt auf sie:
   Wert aus `{$E}`); `pascal build` nimmt sie für den Namen ohne `-o`, `-o`
   hat Vorrang. `pascal serve` liefert sie im neuen Feld `"extension"`.
   Unter allen Zielen erlaubt (auch `wasip1`).
-- CLI: `-o name.dll` ohne `-target` ergibt `win32` (wie `.exe`).
+- CLI: `-o name.dll` ohne `-target` ergibt `win32` (wie `.exe`). Die
+  Endung von `-o` bestimmt nur das Ziel, nicht die Art der Datei: `-o x.dll`
+  bei einem `program` schreibt eine `.exe` unter diesem Namen (wie Delphi
+  mit `{$E dll}`); andere Endungen (`.cpl`, `.ocx`) ohne `-target` lassen
+  das Ziel wie heute bei `wasip1`.
 
 #### Nicht in dieser Etappe
 
 Sperre für Aufrufe aus mehreren Threads, Rückgabe von Laufzeitfehlern an
 den Aufrufer, exportierte Variablen, Export nur über Ordinalzahl
 (`name ''`), ASLR für `.exe`, `DllProc` aus Delphi
-(`DLL_THREAD_ATTACH` an das Programm weiterreichen).
+(`DLL_THREAD_ATTACH` an das Programm weiterreichen), Hüllen für Rückrufe
+aus der DLL.
 
 #### Tests
 
-- Alle bisherigen Tests auf allen Zielen grün, auch mit `-noopt`;
-  `.exe`-Dateien byte-gleich zu Etappe 45 (keine `.reloc`).
+- Alle bisherigen Tests auf allen Zielen grün, auch mit `-noopt`, nach
+  Abschnitt 2 und am Ende der Etappe. `.wasm` und `win32`-`.exe`
+  byte-gleich zu Etappe 45 (keine `.reloc`); `win64`-`.exe` dürfen dort
+  abweichen, wo `dataAddr` bisher eine Zahl als Adresse genommen hat
+  (Unterschiede ansehen, `testdata/win64/size.golden`).
+- Abbilder an zwei Basen unterscheiden sich genau an den Stellen der
+  `.reloc` (Abschnitt 2), für Programme und die Test-DLL, `-noopt` und
+  ohne.
 - `pe`: `.reloc` (Seitengruppen, Füllung auf 4 Byte, `HIGHLOW`/`DIR64`),
   Export-Verzeichnis (Sortierung, Lücken, Forwarder), DLL-Kopf; `Abs32` in
   PE32+-DLL wird abgelehnt.
-- `check`: `index` (Bereich, doppelt → 916, ohne `index` aufgefüllt),
+- `check`: `index` (Bereich → 76, doppelt → 918, ohne `index` aufgefüllt),
   `name` und `index` in beiden Reihenfolgen, Exportnamen mit `_` unter
   Windows erlaubt, unter `wasip1` 916; `{$E}`-Formen und Error 14.
 - `testdata/windows/dll` (je `win32` und `win64`; Ausführung wie die
@@ -768,14 +859,17 @@ den Aufrufer, exportierte Variablen, Export nur über Ordinalzahl
     prozedurale Typen mit `stdcall`/`cdecl`, `FreeLibrary`).
   - **Verschieben:** Ein Host reserviert vor `LoadLibraryW` die
     Wunschbasis der DLL mit `VirtualAlloc`; Ergebnisse gleich.
-  - **Laden scheitert:** Bibliothek mit `Halt(3)` im Hauptblock →
-    `LoadLibraryW` liefert 0, Exit-Prozeduren liefen.
+  - **Laden scheitert:** Bibliothek mit `Halt(3)` im Hauptblock und eine
+    mit `Halt(3)` tief in einem Aufruf aus der Initialisierung einer Unit
+    (Registervariablen im Host belegt) → `LoadLibraryW` liefert 0,
+    Exit-Prozeduren liefen, der Host läuft mit seinen Werten weiter.
   - **Laufzeitfehler:** Division durch 0 und Zugriffsverletzung in einer
     exportierten Routine → Meldung mit Datei/Zeile der Bibliothek,
     Exit-Code des Hosts 200 bzw. 216.
-  - **Fremder Thread:** Host ruft eine rekursive Routine der DLL aus einem
-    mit `CreateThread` erzeugten Thread mit kleinem Stack auf → 202 an
-    der Deklaration, nicht vorher und nicht gar nicht.
+  - **Fremder Thread:** Host übergibt eine rekursive Export-Routine der DLL
+    (über `GetProcAddress`) direkt an `CreateThread` mit kleinem Stack,
+    damit im neuen Thread kein Code des Hosts mit dessen Stapelgrenze
+    läuft → 202 an der Deklaration, nicht vorher und nicht gar nicht.
   - **Gleitkomma:** Host schaltet über `MXCSR`/`fldcw` Ausnahmen scharf,
     Routine der DLL rechnet mit Überlauf und Ungenauigkeit → kein Abbruch,
     danach hat der Host seine Einstellung zurück.
@@ -788,9 +882,11 @@ den Aufrufer, exportierte Variablen, Export nur über Ordinalzahl
 
 `docs/language.md` (Abschnitt Bibliotheken: Windows-DLLs, Typen an der
 Grenze je Ziel, `index`, `DllMain`, Hauptblock und `ExitCode`,
-Laufzeitfehler beenden den Host, nicht threadsicher, Heap; `{$E}`),
-`docs/abweichungen.md`, README (CLI), PLAN.md „Architektur“
-(`.reloc`, Exporte), CLAUDE.md, CHANGELOG.
+Laufzeitfehler beenden den Host, nicht threadsicher, Rückrufe ohne Hülle,
+Heap, `{$M}` ohne Stapelgröße, `Halt` beim Laden unter Windows und
+`wasip1`; `{$E}`; Fehler 918), `docs/abweichungen.md`, README (CLI),
+PLAN.md „Architektur“ (`ir.DataAddr`, `.reloc`, Exporte), CLAUDE.md
+(Typabbildung/Pipeline: Datenadressen symbolisch), CHANGELOG.
 
 **Fertig, wenn:** dieselbe Bibliothek unter `win32` und `win64` als DLL
 übersetzt, aus TPWA-Programmen statisch und dynamisch geladen werden kann
