@@ -135,7 +135,7 @@ const (
 	ErrExternalConflict  = 910
 	ErrOneVarInit        = 911
 	ErrReduceVisibility  = 912
-	ErrNeedConstructor   = 913
+	// 913 (bis Etappe 48: Konstruktor fehlt) wird nicht neu vergeben
 	ErrInvalidResource   = 914
 	ErrDuplicateResource = 915
 	ErrSwitchConflict    = 917
@@ -227,7 +227,6 @@ var messages = map[int]string{
 	ErrDestructorExpected:  "Destructor identifier expected",
 	ErrFailOutside:         "Fail only allowed within constructors",
 	ErrReduceVisibility:    "Cannot reduce visibility of virtual method",
-	ErrNeedConstructor:     "Object type with virtual methods needs a constructor",
 	ErrInvalidResource:     "Invalid resource file",
 	ErrDuplicateResource:   "Duplicate resource",
 	ErrSwitchConflict:      "Switch conflict",

@@ -131,10 +131,6 @@ func (c *checker) objectDecl(d *ast.TypeDecl, ot *ast.ObjectType) {
 	}
 	obj.SetLayout(types.AlignTo(off, align), align)
 	c.checkSize(ot, obj.Size())
-	if len(obj.Virtuals) > 0 && !hasConstructor(obj) {
-		// TP-ANNAHME: Ohne Konstruktor ließe sich das VMT-Feld nie setzen.
-		c.fail(d.Name.Pos(), source.ErrNeedConstructor, "%s", d.Name.Text)
-	}
 	c.info.Objects = append(c.info.Objects, obj)
 }
 
@@ -146,17 +142,6 @@ func ownMethod(obj *types.Object, name string) *types.Method {
 		}
 	}
 	return nil
-}
-
-func hasConstructor(obj *types.Object) bool {
-	for t := obj; t != nil; t = t.Parent {
-		for _, m := range t.Methods {
-			if m.Kind == types.MConstructor {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 // paramDefs trägt die Parameter einer Deklaration in Info.Defs ein.
