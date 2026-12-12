@@ -29,7 +29,7 @@ func (c *checker) refCode(e ast.Expr, x TypeAndValue) int {
 		switch _, called := e.(*ast.CallExpr); {
 		case x.Mode == TypeExpr:
 			return source.ErrLParenExpected
-		case x.Mode == NoValue && c.isBuiltinCall(e), x.Mode == Constant && !called:
+		case x.Mode == NoValue && c.isBuiltinCall(e), x.Mode == Constant && !called, called && c.isNew(e):
 			return source.ErrVarIdentExpected
 		}
 		return source.ErrInvalidVarRef
@@ -176,6 +176,26 @@ func (c *checker) stmtHead(e ast.Expr) {
 	}
 }
 
+// headCall ist der Aufruf, mit dem die Anweisung e beginnt, oder nil: F(1) in
+// F(1), F(1)^ und F(1).X[2].
+func headCall(e ast.Expr) *ast.CallExpr {
+	var call *ast.CallExpr
+	for {
+		switch x := e.(type) {
+		case *ast.CallExpr:
+			call, e = x, x.Fun
+		case *ast.SelectorExpr:
+			e = x.X
+		case *ast.IndexExpr:
+			e = x.X
+		case *ast.DerefExpr:
+			e = x.X
+		default:
+			return call
+		}
+	}
+}
+
 // typeMember meldet Typ.Name außerhalb der Methoden des Typs: Eine Methode
 // lässt sich so nicht aufrufen (143), alles andere ist keine (150). Bei
 // anderen Typen fehlt die Klammer der Umwandlung (88).
@@ -221,6 +241,13 @@ func (c *checker) isBuiltinCall(e ast.Expr) bool {
 	}
 	call := c.info.Calls[key]
 	return call != nil && call.Kind == CallBuiltin
+}
+
+// isNew meldet, ob e ein Aufruf New(…) im Ausdruck ist. Für TP bleibt New auch
+// dort eine Standardprozedur.
+func (c *checker) isNew(e ast.Expr) bool {
+	call := c.info.Calls[e]
+	return call != nil && call.Kind == CallBuiltin && call.Builtin.ID == BNew
 }
 
 // namesOpenString meldet, ob e der Name OpenString ist.

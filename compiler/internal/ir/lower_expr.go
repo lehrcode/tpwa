@@ -260,7 +260,7 @@ func (s *fnState) typecast(e *ast.CallExpr, tv check.TypeAndValue) Expr {
 	from := s.typeOf(e.Args[0])
 	if _, _, ok := s.l.scalar(from); !ok || tv.Mode == check.Variable && !(types.IsOrdinal(tv.Type) && types.IsOrdinal(from)) {
 		// Variablenumwandlung: an derselben Adresse mit dem Zieltyp lesen
-		return Load{Addr: s.designator(e.Args[0]), Mem: s.l.memOf(tv.Type)}
+		return Load{Addr: s.refAddr(e.Args[0], false), Mem: s.l.memOf(tv.Type)}
 	}
 	x := s.expr(e.Args[0])
 	toVT, _, _ := s.l.scalar(tv.Type)
@@ -757,7 +757,9 @@ func (s *fnState) placeW(e ast.Expr, write bool) Expr {
 		return base
 	case *ast.DerefExpr:
 		p := s.keep(s.expr(e.X))
-		s.checkPtr(p, write)
+		if !s.untypedDeref(e) {
+			s.checkPtr(p, write)
+		}
 		return p
 	case *ast.CallExpr:
 		call := s.l.info.Calls[e]
@@ -765,10 +767,33 @@ func (s *fnState) placeW(e ast.Expr, write bool) Expr {
 		case check.CallProc, check.CallIndirect:
 			return s.aggregateCall(call, e.Args)
 		case check.CallTypecast:
-			return s.designatorW(e.Args[0], write)
+			return s.refAddr(e.Args[0], write)
 		}
 	}
 	panic("ir: Ausdruck hat keine Adresse")
+}
+
+// untypedDeref meldet P^ mit P: Pointer (Etappe 50). Der Ausdruck hat keinen
+// Typ und die Größe 0, greift also selbst auf nichts zu: designator prüft den
+// Zeiger nicht. FillChar, Move, BlockRead und BlockWrite prüfen ihn bei einer
+// Länge über 0 (checkRange), Umwandlungen und Parameter über refAddr.
+func (s *fnState) untypedDeref(e ast.Expr) bool {
+	d, ok := e.(*ast.DerefExpr)
+	if !ok {
+		return false
+	}
+	p, ok := s.typeOf(d.X).(*types.Pointer)
+	return ok && p.Elem == nil
+}
+
+// refAddr ist designatorW, prüft aber auch bei P^ mit P: Pointer den Zeiger.
+func (s *fnState) refAddr(e ast.Expr, write bool) Expr {
+	a := s.designatorW(e, write)
+	if s.untypedDeref(e) {
+		a = s.keep(a)
+		s.checkPtr(a, write)
+	}
+	return a
 }
 
 // addressed markiert eine skalare Variable als adressiert (sie muss dann im
@@ -968,6 +993,9 @@ func (s *fnState) emitCall(p *types.Proc, args []ast.Expr, dst *Var) {
 // arg übersetzt ein Argument für einen Parameter der Art mode und des Typs t.
 func (s *fnState) arg(a ast.Expr, mode types.ParamMode, t types.Type) Expr {
 	if mode == types.ByVar || t == nil {
+		if s.untypedDeref(a) {
+			return s.refAddr(a, false)
+		}
 		return s.place(a)
 	}
 	if _, _, ok := s.l.scalar(t); ok {

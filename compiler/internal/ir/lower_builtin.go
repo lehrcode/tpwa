@@ -109,7 +109,7 @@ func (s *fnState) builtin(at ast.Node, b *types.Builtin, args []ast.Expr) Expr {
 		} else {
 			size = s.l.addrConst(s.typeOf(args[1]).Size())
 		}
-		s.callRtl("_SetTextBuf", nil, s.designator(args[0]), s.place(args[1]), size)
+		s.callRtl("_SetTextBuf", nil, s.designator(args[0]), s.arg(args[1], types.ByVar, nil), size)
 		return nil
 	case check.BReset, check.BRewrite:
 		f := s.typeOf(args[0]).(*types.File)
@@ -193,7 +193,18 @@ func (s *fnState) builtin(at ast.Node, b *types.Builtin, args []ast.Expr) Expr {
 		if len(args) == 4 {
 			want = IntConst{V: 1}
 		}
-		r := s.rtlValue(name, s.l.m.Layout.Cardinal, s.designator(args[0]), s.designator(args[1]), sizeArg(2), want)
+		f, buf, n := s.designator(args[0]), s.designator(args[1]), Expr(nil)
+		if s.untypedDeref(args[1]) { // der Zeiger ist noch nicht geprüft
+			f, buf, n = s.keep(f), s.keep(buf), s.keep(sizeArg(2))
+			if b.ID == check.BBlockRead {
+				s.checkRange(buf, n)
+			} else {
+				s.checkSource(args[1], buf, n)
+			}
+		} else {
+			n = sizeArg(2)
+		}
+		r := s.rtlValue(name, s.l.m.Layout.Cardinal, f, buf, n, want)
 		if len(args) == 4 {
 			s.storeTo(args[3], s.coerce(r, s.l.m.Layout.Cardinal, s.typeOf(args[3])))
 		}
@@ -439,6 +450,7 @@ func (s *fnState) builtin(at ast.Node, b *types.Builtin, args []ast.Expr) Expr {
 	case check.BMove:
 		src := s.keep(s.designator(args[0]))
 		dst, n := s.keep(s.designator(args[1])), s.keep(sizeArg(2))
+		s.checkSource(args[0], src, n)
 		s.checkRange(dst, n)
 		s.emit(Copy{Dst: dst, Src: src, N: n})
 		return nil
@@ -612,6 +624,15 @@ func (s *fnState) checkRange(dst, n Expr) {
 	s.check(Bin{Op: AndI,
 		X: s.l.addrNeZero(n),
 		Y: s.readOnly(dst)}, ErrNilPointer)
+}
+
+// checkSource prüft die Quelle e von Move und BlockWrite mit der Adresse src:
+// P^ mit P: Pointer darf bei Länge > 0 nicht nil sein (Etappe 50); sonst hat
+// der Ausdruck selbst schon geprüft.
+func (s *fnState) checkSource(e ast.Expr, src, n Expr) {
+	if s.untypedDeref(e) {
+		s.check(Bin{Op: AndI, X: s.l.addrNeZero(n), Y: s.l.addrEqz(src)}, ErrNilPointer)
+	}
 }
 
 // assignString weist die String-Adresse src der String-Variable dst zu.

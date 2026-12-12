@@ -64,26 +64,6 @@ var tp70Ausnahmen = []struct {
 	{"feste Adressen gibt es in TPWA nicht", []tp70Fall{
 		{902, `var A: Byte absolute 5; begin end.`},
 	}},
-	{"Pointer hat in TPWA keinen Wert hinter ^, und New und Dispose brauchen einen Typ: immer Error 65", []tp70Fall{
-		{65, `var P: Pointer; begin New(P) end.`},
-		{65, `var P: Pointer; begin Dispose(P) end.`},
-		{65, `var P: Pointer; I: Integer; begin I := P^ end.`},
-		{65, `var P: Pointer; begin WriteLn(P^) end.`},
-		{65, `var P: Pointer; procedure Q(X: Integer); begin end; begin Q(P^) end.`},
-		{65, `var P: Pointer; B: Byte; begin Move(P^, B, 1) end.`},
-		{65, `var P: Pointer; begin FillChar(P^, 1, 0) end.`},
-		{65, `var P: Pointer; procedure Q(var X); begin end; begin Q(P^) end.`},
-		{65, `var P: Pointer; procedure Q(var X: Byte); begin end; begin Q(P^) end.`},
-		{65, `var P: Pointer; B: Byte; begin B := Byte(P^) end.`},
-		{65, `var P: Pointer; begin Byte(P^) := 1 end.`},
-		{65, `var P: Pointer; begin Inc(P^) end.`},
-		{65, `var P: Pointer; begin P^.X := 1 end.`},
-		{65, `var P: Pointer; begin P^[1] := 1 end.`},
-		{65, `var P: Pointer; begin P^ end.`},
-		{65, `var P: Pointer; begin WriteLn(SizeOf(P^)) end.`},
-		{65, `var P: Pointer; begin if P^ = nil then end.`},
-		{65, `var P: Pointer; begin with P^ do end.`},
-	}},
 	{"eine Anweisung beginnt in TPWA nie mit einer Klammer", []tp70Fall{
 		{113, `begin (1) := 1 end.`},
 	}},
@@ -108,6 +88,9 @@ var tp70Ausnahmen = []struct {
 		{85, `var I: Integer; begin I 1 end.`},
 		{3, `var I: Integer; begin I: 1 end.`},
 		{91, `function F: Integer; begin F := 1 end; begin F = 1 end.`},
+		{91, `var P: Pointer; begin for P^ := 1 to 2 do end.`},
+		{91, `var P: Pointer; begin P^ = 1 end.`},
+		{88, `type P = ^Integer; var Q: P; begin Q := Dispose(P) end.`},
 	}},
 	{"ebenso bei einer Konstante: in TPWA 143", []tp70Fall{
 		{143, `const C = 5; var I: Integer; begin I := C(1) end.`},
@@ -118,10 +101,14 @@ var tp70Ausnahmen = []struct {
 		{0, `const C: array[1..2] of Char = ('ab'); begin end.`},
 		{0, `const C: array[1..1] of Integer = 5; begin end.`},
 		{42, `const C: record X: Integer end = (); begin end.`},
+		{0, `const C: Word = SizeOf(Pointer); var P: Pointer; const D: Word = SizeOf(P^); begin end.`},
+		{0, `var P: Pointer; const D = SizeOf(P^); begin end.`},
+		{61, `var P: ^Byte; begin P := Pointer('a') end.`},
 	}},
 	{"@ auf Umwandlungen und const-Parameter gibt es in TPWA nicht", []tp70Fall{
 		{122, `var I: Integer; begin WriteLn(@Byte(I) = nil) end.`},
 		{83, `procedure P(const A: Integer); begin if @A = nil then end; begin end.`},
+		{113, `type T = procedure; var P: Pointer; begin @T(P^) := nil end.`},
 	}},
 	{"fehlender Dateiname: in TPWA ein eigener Fehler", []tp70Fall{
 		{14, `{$I} begin end.`},
@@ -132,10 +119,41 @@ var tp70Ausnahmen = []struct {
 	{"TPWA unterscheidet hier keine Funktionen mit Parametern", []tp70Fall{
 		{21, `var X: Length; begin end.`},
 	}},
-	{"New als Funktion braucht in TPWA einen Konstruktor", []tp70Fall{
-		{20, `type P = ^Integer; begin New(P) end.`},
-		{20, `type P = ^Integer; var Q: P; begin Q := New(P) end.`},
-		{42, `type P = ^Integer; var Q: P; begin Q := New(Q) end.`},
+	{"@ auf Variablen ohne Typ ist in TPWA auch mit {$T+} ein Pointer", []tp70Fall{
+		{0, `{$T+} var P: Pointer; Q: ^Byte; begin Q := @P^ end.`},
+	}},
+	{"hinter einer Klammer gibt es in TPWA keine Selektoren", []tp70Fall{
+		{89, `var I: Byte; begin FillChar((@I)^, 1, 0) end.`},
+		{89, `begin FillChar(nil^, 1, 0) end.`},
+	}},
+	{"Zeigertypen mit gleichem Basistyp sind in TPWA verträglich", []tp70Fall{
+		{0, `type P = ^Integer; var Q: ^Integer; begin Q := New(P) end.`},
+	}},
+	{"New verlangt in TPWA einen Typnamen in Klammern, with nimmt auch Funktionsergebnisse", []tp70Fall{
+		{42, `type P = ^Integer; var Q: ^Integer; begin Q := New(^Integer) end.`},
+		{85, `type P = ^Integer; var Q: P; begin Q := New P end.`},
+		{0, `type R = record A: Byte end; P = ^R; begin with New(P)^ do A := 1 end.`},
+	}},
+	{"jeder String belegt in TPWA 256 Byte", []tp70Fall{
+		{0, `var S: string[5]; begin string(S) := 'a' end.`},
+		{0, `var S: string[5]; T: string; begin T := string(S) end.`},
+	}},
+	{"leere Klammern sind in TPWA immer ein fehlendes Argument", []tp70Fall{
+		{42, `var S: string; begin WriteLn(string()) end.`},
+	}},
+	{"virtual ist in TPWA eine Direktive hinter dem Semikolon und braucht selbst eines", []tp70Fall{
+		{85, `type T = object procedure M; virtual end; procedure T.M; begin end; begin end.`},
+	}},
+	{"eine Umwandlung in einen prozeduralen Typ ruft in TPWA nicht von selbst auf, nur mit Klammern", []tp70Fall{
+		{91, `type T = procedure; var P: Pointer; begin T(P^) end.`},
+		{91, `type T = procedure; var P: Pointer; begin T(P) end.`},
+		{0, `type T = procedure; var P: Pointer; begin T(P^)() end.`},
+		{91, `type T = procedure(X: Byte); var P: Pointer; begin T(P^) end.`},
+		{26, `type T = function: Byte; var P: Pointer; B: Byte; begin B := T(P^) end.`},
+		{26, `type T = function: Byte; var P: Pointer; B: Byte; begin B := T(P) end.`},
+		{91, `type T = function: Byte; var P: Pointer; begin T(P^) end.`},
+		{64, `type T = function: Byte; var P: Pointer; begin WriteLn(T(P^)) end.`},
+		{91, `type T = procedure; var Q: T; begin T(Q) end.`},
 	}},
 }
 
@@ -187,7 +205,7 @@ func TestErrorCodesTP70(t *testing.T) {
 			t.Errorf("%s\n\terwartet Error %d (TP: %s %s)\n\terhalten Error %d %s", src, want, f[0], f[1], got, msg)
 		}
 	}
-	if n < 1000 {
+	if n < 1250 {
 		t.Errorf("nur %d Fälle", n)
 	}
 	for src := range exceptions {

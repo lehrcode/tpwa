@@ -18,7 +18,11 @@ func (c *checker) builtin(id *ast.Ident, b *types.Builtin, args []ast.Expr, rpar
 			c.fail(id.Pos(), source.ErrLParenExpected, "")
 		}
 		if len(args) == 0 && lo > 0 && varFirst[b.ID] {
-			c.fail(rparen, source.ErrVarIdentExpected, "")
+			code := source.ErrVarIdentExpected
+			if b.ID == BNew && !c.isStmtCall(rparen) {
+				code = source.ErrTypeIdentExpected // Q := New()
+			}
+			c.fail(rparen, code, "")
 		}
 		c.argCount(args, rparen, lo, hi)
 	}
@@ -50,7 +54,7 @@ func (c *checker) builtin(id *ast.Ident, b *types.Builtin, args []ast.Expr, rpar
 	// ---------------------------------------------------------------- Heap
 	case BNew, BDispose:
 		count(1, 2)
-		return c.newDispose(b.ID, args)
+		return c.newDispose(b.ID, args, rparen)
 	case BGetMem, BFreeMem:
 		count(2, 2)
 		if b.ID == BFreeMem {
@@ -399,9 +403,6 @@ func (c *checker) builtin(id *ast.Ident, b *types.Builtin, args []ast.Expr, rpar
 		if x.Mode == NoValue {
 			c.fail(args[0].Pos(), c.refCode(args[0], x), "")
 		}
-		if x.Type == untyped {
-			c.fail(args[0].Pos(), source.ErrVarIdentExpected, "")
-		}
 		if o, ok := x.Type.(*types.Object); ok && o.HasVMT() && x.Mode != TypeExpr {
 			return val(c.layout.Cardinal) // tatsächliche Größe aus der VMT (Etappe 22)
 		}
@@ -579,31 +580,37 @@ var noArgs = map[types.BuiltinID]bool{
 	BEof: true, BEoln: true, BSeekEof: true, BSeekEoln: true,
 }
 
-// newDispose prüft New und Dispose: New(P), New(P, Konstruktor),
-// P := New(PTyp, Konstruktor) als Funktion, Dispose(P) und
-// Dispose(P, Destruktor) (Etappe 22).
-func (c *checker) newDispose(id types.BuiltinID, args []ast.Expr) TypeAndValue {
+// isStmtCall meldet, ob der Aufruf mit der schließenden Klammer rparen die
+// laufende Anweisung einleitet.
+func (c *checker) isStmtCall(rparen source.Pos) bool {
+	return c.stmtCall != nil && c.stmtCall.Rparen == rparen
+}
+
+// newDispose prüft New und Dispose. Als Anweisung nehmen sie eine Variable:
+// New(P), New(P, Konstruktor), Dispose(P), Dispose(P, Destruktor) (Etappe 22).
+// Im Ausdruck nimmt New einen Zeigertyp: P := New(PTyp) (Etappe 50) und
+// P := New(PTyp, Konstruktor). Ein Pointer zeigt auf 0 Bytes.
+func (c *checker) newDispose(id types.BuiltinID, args []ast.Expr, rparen source.Pos) TypeAndValue {
+	asFunc := id == BNew && !c.isStmtCall(rparen)
 	if id == BDispose {
 		c.pointerExpr(args[0])
-	} else if _, ok := args[0].(*ast.BinaryExpr); ok {
+	} else if _, ok := args[0].(*ast.BinaryExpr); ok && !asFunc {
 		c.refArg(args[0], source.ErrRParenExpected) // New(P + 1)
 	}
 	x := c.exprOrType(args[0])
 	p, isPtr := x.Type.(*types.Pointer)
-	asFunc := id == BNew && x.Mode == TypeExpr
 	switch {
+	case asFunc && x.Mode != TypeExpr:
+		c.fail(args[0].Pos(), source.ErrTypeIdentExpected, "")
 	case asFunc && !isPtr:
 		c.fail(args[0].Pos(), source.ErrPointerTypeExpected, "")
 	case asFunc:
-		if len(args) < 2 {
-			c.fail(args[0].Pos(), source.ErrVarIdentExpected, "")
-		}
 	case x.Mode != Variable:
 		c.fail(args[0].Pos(), c.refCode(args[0], x), "")
 	case x.ReadOnly:
 		c.fail(args[0].Pos(), source.ErrInvalidVarRef, "")
 	}
-	if !isPtr || p.Elem == nil {
+	if !isPtr {
 		c.fail(args[0].Pos(), source.ErrPointerVarExpected, "")
 	}
 	if len(args) == 2 {

@@ -536,7 +536,7 @@ func (p *parser) openArray() ast.TypeExpr {
 
 // checkVar verlangt den Anfang einer Variable (Error 20).
 func (p *parser) checkVar() {
-	if p.tok.Kind != lexer.Ident && p.tok.Kind != lexer.Inherited {
+	if p.tok.Kind != lexer.Ident && p.tok.Kind != lexer.Inherited && p.tok.Kind != lexer.StringKw {
 		p.failHere(source.ErrVarIdentExpected)
 	}
 }
@@ -970,7 +970,7 @@ func (p *parser) stmt() ast.Stmt {
 	case lexer.Goto:
 		p.next()
 		return &ast.GotoStmt{StmtBase: base, Label: p.label()}
-	case lexer.Ident, lexer.Inherited:
+	case lexer.Ident, lexer.Inherited, lexer.StringKw:
 		if p.isDirective("asm") {
 			// asm ist in TPWA ein normaler Bezeichner; folgt nichts, was
 			// eine Anweisung fortsetzt, ist es eine asm-Anweisung (TP 6.0)
@@ -1139,7 +1139,7 @@ func (p *parser) factor() ast.Expr {
 		op := p.tok.Kind
 		p.next()
 		return &ast.UnaryExpr{Base: ast.At(pos), Op: op, X: p.factor(), TypedAt: op == lexer.At && p.lx.Switch('T')}
-	case lexer.Ident, lexer.Inherited:
+	case lexer.Ident, lexer.Inherited, lexer.StringKw:
 		return p.designator()
 	}
 	p.failHere(source.ErrInExpression)
@@ -1167,13 +1167,17 @@ func (p *parser) setLit() ast.Expr {
 }
 
 // designator liest Bezeichner mit Selektoren: a.b, a[i], p^, f(x); auch
-// inherited Name (Etappe 22).
+// inherited Name (Etappe 22) und das reservierte Wort string als Typname, für
+// string(X) und SizeOf(string) (Etappe 50).
 func (p *parser) designator() ast.Expr {
 	start := p.tok.Pos
 	var x ast.Expr
-	if p.got(lexer.Inherited) {
+	switch {
+	case p.got(lexer.Inherited):
 		x = &ast.InheritedExpr{Base: ast.At(start), Name: p.ident()}
-	} else {
+	case p.got(lexer.StringKw):
+		x = &ast.Ident{Base: ast.At(start), Name: "string", Text: "string"}
+	default:
 		x = p.ident()
 	}
 	n := 0

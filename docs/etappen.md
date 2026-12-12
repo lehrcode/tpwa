@@ -7036,10 +7036,71 @@ zusätzlich entschieden wurde:
 **Kosten:** `.text` wächst in den gemessenen Programmen (`size.golden`) um
 höchstens 1,9 %; `demos/notepad.pas` wird kleiner.
 
-**Dabei gefunden, nicht entschieden:** TP nimmt `P^` mit `P: Pointer` dort an,
-wo ein untypisierter Parameter steht (`FillChar(P^, N, 0)`, `Move(P^, B, N)`),
-und `P := New(PTyp)` ohne Konstruktor; TPWA lehnt beides ab (Error 65 bzw. 20).
+**Dabei gefunden:** TP nimmt `P^` mit `P: Pointer` und `P := New(PTyp)` ohne
+Konstruktor an (seit Etappe 50 auch TPWA).
 Ungepackte `Char`-Arrays behandelt TPWA in Ausdrücken nicht als Strings.
+
+## Etappe 50: `P^` mit `Pointer` und `New(PTyp)` wie TP 7.0 ✅
+
+**Ziel:** Zwei Lücken aus Etappe 49 schließen, für alle Ziele. Grundlage sind
+Messungen am echten TP 7.0 (Dez 12, 2026, 163 Einzelfälle und ein
+Laufzeitprogramm).
+
+**Erledigt (Dez 12, 2026).**
+
+**1. `P^` mit `P: Pointer`** (bisher Error 65) ist in TP eine Variable ohne
+Typ, genau wie ein untypisierter Parameter:
+
+- Erlaubt in `FillChar`, `Move`, `BlockRead`, `BlockWrite`, `SetTextBuf`, an
+  untypisierte `var`- und `const`-Parameter, hinter `@`, in `Addr`, `Ofs` und
+  `Seg` und in Umwandlungen (`Byte(P^) := 1`, `TRec(P^).Feld`, `string(P^)`).
+  `P` darf jeder Ausdruck vom Typ `Pointer` sein (`F^`, `A[1]^`, `Ptr(0, N)^`).
+- `SizeOf(P^)` ist 0, ebenso `SizeOf` eines untypisierten Parameters (bisher
+  Error 20).
+- `New(P)` und `Dispose(P)` mit `P: Pointer` arbeiten mit Größe 0: `New`
+  setzt `P` auf `nil`, `Dispose` tut nichts.
+- Alles andere ist ein Fehler mit der Nummer von TP: Zuweisung 43, als Wert
+  26, 38 bis 41, 64, 66, 67 je nach Stelle, `P^.X` und `P^[1]` 121, `with` 75.
+- **Zeigerprüfung:** `P^` selbst greift auf nichts zu. `FillChar`, `Move`,
+  `BlockRead` und `BlockWrite` prüfen deshalb erst bei einer Länge über 0
+  (216); so bleiben sie mit dem `nil` aus `GetMem(P, 0)` erlaubt, wie in TP.
+  `@P^`, `Addr(P^)` und `Ofs(P^)` sind der Wert von `P`, ohne Prüfung. Eine
+  Umwandlung und die Übergabe an einen Parameter prüfen wie bei `P^` mit
+  typisiertem Zeiger.
+
+**2. `New(PTyp)`** als Funktion ohne Konstruktor (bisher Error 20): für
+jeden Zeigertyp, Ergebnis vom Typ `PTyp`, über `HeapError` wie `New(P)`; bei
+Objekten steht das VMT-Feld auf 0. `New(Pointer)` ist `nil`. Als Anweisung
+bleibt es ein Fehler, mit der Nummer von TP: 88 für einen Typ; im Ausdruck
+12 für alles, was kein Typ ist.
+
+**Nicht dabei:** Selektoren hinter einer Klammer (`(@I)^`), die TP annimmt.
+
+**Tests:** `testdata/etappe50` (Programme für alle Ziele, 216 mit `nil`,
+Größe 0), die Ausnahmen in `fehlercodes_test.go` entfallen, die neuen
+Messungen kommen in `tp70_fehler.tsv`. Bestehende Programme bleiben
+byte-gleich.
+
+**Zusätzlich:** `string` ist jetzt auch in Ausdrücken ein Typname
+(`string(X)`, `SizeOf(string)`, `High(string)`; bisher Error 42), weil
+`string(P^)` sonst nicht ginge. Umwandlungen in andere als Ordinal- und
+Zeigertypen verlangen wie in TP eine Variable und melden sonst 20, 89 oder
+122 statt 61.
+
+**Umsetzung:** In der Typprüfung hat `P^` den Typ `untyped`, den es für
+untypisierte Parameter schon gab; die Fehlernummern ergeben sich daraus von
+selbst. In `ir` trennt `untypedDeref` die Zeigerprüfung vom Ausdruck
+(`refAddr`, `checkSource`). `New` unterscheidet Anweisung und Ausdruck über
+`checker.isStmtCall`.
+
+**Tests:** `testdata/etappe50`; die Ausgaben von `zeiger`, `newtyp`,
+`stringtyp` und `block` (bis auf den Laufzeitfehler am Ende) stimmen mit TP 7.0
+überein. `tp70_fehler.tsv` hat 233 Fälle mehr (1266). Alle 999 Übersetzungen
+bestehender Programme sind byte-gleich.
+
+**Dabei gefunden, nicht entschieden:** TP ruft eine Umwandlung in einen
+prozeduralen Typ ohne Parameter direkt auf (`TProc(P);`, `B := TFunc(P)`),
+und es nimmt `(@I)^` an.
 
 ## Messungen am echten TP 7.0 (Dez 12, 2026)
 

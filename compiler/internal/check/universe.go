@@ -170,6 +170,7 @@ func newUniverse(layout *types.Layout) *types.Scope {
 	u.Insert(types.NewTypeName("cardinal", "Cardinal", noPos, layout.Cardinal))
 	u.Insert(types.NewTypeName("text", "Text", noPos, layout.Text))
 	u.Insert(types.NewTypeName("pointer", "Pointer", noPos, layout.PointerType))
+	u.Insert(types.NewTypeName("string", "string", noPos, types.StringType))         // reserviertes Wort, in Ausdrücken (Etappe 50)
 	u.Insert(types.NewTypeName("openstring", "OpenString", noPos, types.OpenString)) // Etappe 47
 
 	u.Insert(types.NewConst("false", "False", noPos, types.Boolean, types.IntVal(0)))

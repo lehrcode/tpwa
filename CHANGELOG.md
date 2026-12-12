@@ -16,7 +16,8 @@ Etappe 45: `case` mit Sprungtabellen.
 Etappe 46: `library`/`exports` entfernt, `absolute` auf Variablen, offene
 Array-Parameter. Etappe 47: offene String-Parameter. Etappe 48: typisierter
 `@`-Operator `{$T+}`. Etappe 49: automatische Dereferenzierung, Objekte, Heap
-und Fehlercodes wie Turbo Pascal 7.0.
+und Fehlercodes wie Turbo Pascal 7.0. Etappe 50: `P^` mit `Pointer` und
+`New(PTyp)`.
 
 ### Hinzugefügt
 
@@ -54,6 +55,13 @@ und Fehlercodes wie Turbo Pascal 7.0.
   [docs/language.md](docs/language.md#heap-erschöpft-heaperror)).
 - `Val` und `Read` nehmen Gleitkommazahlen ohne Ziffern vor oder nach dem
   Punkt an (`.5`, `5.`).
+- `P^` mit `P: Pointer` wie in Turbo Pascal 7.0: `FillChar(P^, N, 0)`,
+  `Move(P^, B, N)`, `Byte(P^) := 1`, an untypisierte Parameter (bisher Error
+  65, [docs/language.md](docs/language.md#untypisierte-zeiger-p-mit-pointer)).
+  `SizeOf` eines untypisierten Parameters ist 0 (bisher Error 20).
+- `P := New(PTyp)` als Funktion ohne Konstruktor.
+- `string` als Typname in Ausdrücken: `SizeOf(string)`, `High(string)`,
+  `string(X)`.
 
 ### Entfernt
 

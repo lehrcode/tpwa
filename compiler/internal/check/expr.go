@@ -13,7 +13,8 @@ import (
 	"github.com/lehrcode/tpwa/compiler/internal/types"
 )
 
-// untypedT ist der Typ untypisierter var-/const-Parameter. Mit ihm passt keine
+// untypedT ist der Typ untypisierter var-/const-Parameter und von P^ mit
+// P: Pointer (Etappe 50). Mit ihm passt keine
 // Regel außer Typumwandlung und Weitergabe an untypisierte Parameter.
 type untypedT struct{}
 
@@ -536,10 +537,11 @@ func (c *checker) exprOrType(e ast.Expr) TypeAndValue {
 		if !ok {
 			c.fail(e.X.Pos(), source.ErrInvalidQualifier, "")
 		}
-		if p.Elem == nil {
-			c.fail(e.X.Pos(), source.ErrPointerVarExpected, "")
+		t := p.Elem
+		if t == nil {
+			t = untyped // P^ mit P: Pointer wie ein untypisierter Parameter (Etappe 50)
 		}
-		return c.record(e, TypeAndValue{Mode: Variable, Type: p.Elem})
+		return c.record(e, TypeAndValue{Mode: Variable, Type: t})
 	case *ast.CallExpr:
 		return c.record(e, c.call(e))
 	case *ast.UnaryExpr:

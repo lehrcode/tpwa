@@ -289,6 +289,36 @@ end.
   zu, `PV := Waehle` die Funktion selbst (Error 26, wenn sie nicht zum Typ
   passt), `PV := Proc()` mit einer Prozedur ist Error 143.
 
+### Untypisierte Zeiger: `P^` mit `Pointer`
+
+`P^` mit `P: Pointer` ist wie in TP eine Variable ohne Typ, wie ein
+untypisierter Parameter. Sie steht dort, wo es auf den Typ nicht ankommt:
+
+```pascal
+var
+  P: Pointer;
+  B: array[1..4] of Byte;
+begin
+  GetMem(P, 4);
+  FillChar(P^, 4, 1);
+  Byte(P^) := 7;           { Umwandlung in einen beliebigen Typ }
+  Move(P^, B, 4);
+  WriteLn(B[1], B[2]);     { 71 }
+  FreeMem(P, 4)
+end.
+```
+
+- Erlaubt in `FillChar`, `Move`, `BlockRead`, `BlockWrite` und `SetTextBuf`,
+  als Argument für untypisierte `var`- und `const`-Parameter, hinter `@` und
+  in Umwandlungen (`TRec(P^).Feld`, `string(P^)`). Eine Zuweisung an `P^` ist
+  Error 43, als Wert passt es nirgends (meist Error 26).
+- `SizeOf(P^)` ist 0, ebenso bei einem untypisierten Parameter:
+  `FillChar(P^, SizeOf(P^), 0)` löscht also nichts. Auch `New(P)` und
+  `Dispose(P)` arbeiten mit Größe 0: `P` wird `nil` bzw. bleibt, wie es ist.
+  Für Speicher ohne Typ sind `GetMem` und `FreeMem` gedacht.
+- Mit `nil` ist ein Zugriff Laufzeitfehler 216, außer bei der Länge 0
+  (`GetMem(P, 0)` liefert `nil`).
+
 ### Automatische Dereferenzierung
 
 Ist `P` ein typisierter Zeiger auf einen Record oder ein [Objekt](#objekte),
@@ -1267,7 +1297,8 @@ Mit einer `Char`-Laufvariable läuft `for c in s` weiter über die Bytes.
 | --- | --- |
 | `New(var P)` | Legt eine neue dynamische Variable an; `P` zeigt darauf. Ist der Heap erschöpft: Laufzeitfehler 203 oder [`HeapError`](#heap-erschöpft-heaperror). |
 | `New(var P, Konstruktor(…))` | Für Objekte: legt das Objekt an und ruft den Konstruktor; nach `Fail` ist `P` = `nil` ([Objekte](#objekte)). |
-| `New(PTyp, Konstruktor(…)): PTyp` | Dasselbe als Funktion; `PTyp` ist ein Zeigertyp auf einen Objekttyp. |
+| `New(PTyp): PTyp` | Als Funktion wie in TP: legt die Variable an und liefert den Zeiger, `P := New(PKnoten)`. `PTyp` ist der Name eines Zeigertyps. Als Anweisung ist das Error 88. |
+| `New(PTyp, Konstruktor(…)): PTyp` | Dasselbe für Objekte mit Aufruf des Konstruktors. |
 | `Dispose(var P)` | Gibt die Variable wieder frei; `Dispose` mit `nil` ergibt Laufzeitfehler 204. |
 | `Dispose(var P, Destruktor)` | Für Objekte: ruft den Destruktor und gibt so viel Speicher frei, wie die VMT des tatsächlichen Typs angibt. |
 | `GetMem(var P: Pointer; Size: Cardinal)` | Reserviert `Size` Bytes; erschöpfter Heap wie bei `New`. `Size` = 0 setzt `P` auf `nil`. |
@@ -1276,7 +1307,7 @@ Mit einer `Char`-Laufvariable läuft `for c in s` weiter über die Bytes.
 | `Release(var P: Pointer)` | Gibt alles frei, was nach dem zugehörigen `Mark` angelegt wurde. |
 | `MemAvail: Cardinal` | Freier Heap-Speicher insgesamt in Byte bis zur Obergrenze: `heapmax` aus `{$M stack,heapmax}` bzw. `{$M stack,heapmin,heapmax}`, höchstens der verfügbare Bereich (unter `wasip1` knapp 4 GB, unter `win32` die beim Start gelungene Reserve, ohne `heapmax` 256 MB, unter `win64` 4 GB). Unter `win32` kostet die Reserve Adressraum: `heapmax` über etwa 1 GB lässt DLLs und Windows wenig Platz, eine zu große Reserve wird halbiert. |
 | `MaxAvail: Cardinal` | Größter zusammenhängender freier Block in Byte (mit derselben Obergrenze wie `MemAvail`). |
-| `SizeOf(X): Cardinal` | Größe eines Typs oder einer Variablen in Byte (siehe Tabelle der Typen; `string` = 256). Bei Objekten mit VMT ist `SizeOf(X)` die Größe des tatsächlichen Typs, bei einem offenen Array-Parameter die des übergebenen Arrays. |
+| `SizeOf(X): Cardinal` | Größe eines Typs oder einer Variablen in Byte (siehe Tabelle der Typen; `SizeOf(string)` = 256). Bei Objekten mit VMT ist `SizeOf(X)` die Größe des tatsächlichen Typs, bei einem offenen Array-Parameter die des übergebenen Arrays. |
 | `TypeOf(X): Pointer` | Adresse der VMT eines Objekttyps bzw. VMT-Feld einer Objektvariable (TP 5.5). |
 | `Fail` | Nur in Konstruktoren: beendet ihn mit `False` (TP 6.0, [Objekte](#objekte)). |
 | `FillChar(var X; Count: Cardinal; Wert)` | Füllt `Count` Bytes ab `X` mit `Wert` (Byte oder `Char`). |
@@ -1779,7 +1810,7 @@ mit `File`, `Line`, `Col`, `Code` und `Msg`.
 | 8 | String constant exceeds line | |
 | 9 | Too many nested files | `{$I}` tiefer als 16 Ebenen oder eine Datei, die sich selbst einbindet |
 | 10 | Unexpected end of file | |
-| 12 | Type identifier expected | auch `OpenString` als Funktionsergebnis |
+| 12 | Type identifier expected | auch `OpenString` als Funktionsergebnis, `New(P)` mit einer Variable im Ausdruck |
 | 14 | Invalid file name | in `{$I}`, `{$R}`, `{$ICON}`, `{$MANIFEST}` |
 | 15 | File not found | Programm, Unit, `{$I}`-Datei oder Ressource; die Unit `Windows` unter `wasip1` |
 | 17 | Invalid compiler directive | fehlerhafte Direktive, unbekannter Schalter in `{$IFOPT}`, ungültige Werte in `{$M}` oder `{$APPTYPE}`, Wechsel von `{$T}` im oder nach dem Deklarationsteil |
@@ -1814,7 +1845,7 @@ mit `File`, `Line`, `Col`, `Code` und `Msg`.
 | 57 | THEN expected | |
 | 58 | TO or DOWNTO expected | |
 | 59 | Undefined forward | auch eine Methode ohne Implementierung |
-| 61 | Invalid type cast | |
+| 61 | Invalid type cast | unpassende Größe oder Art; Konstanten in andere als Ordinal- und Zeigertypen (`Real(5)`) sind Error 20, Funktionsergebnisse 122 |
 | 62 | Division by zero | in einem Konstantenausdruck |
 | 63 | Invalid file type | |
 | 64 | Cannot Read or Write variables of this type | |

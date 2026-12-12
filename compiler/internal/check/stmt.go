@@ -54,6 +54,9 @@ func (c *checker) call(e *ast.CallExpr) TypeAndValue {
 	x := c.exprNoCall(e.Fun)
 	pt, ok := x.Type.(*types.ProcType)
 	if !ok || (x.Mode != Variable && x.Mode != Value) {
+		if x.Type == untyped {
+			c.fail(e.Fun.Pos(), source.ErrIllegalAssignment, "") // P^(1)
+		}
 		if e == c.stmtCall {
 			c.fail(e.Fun.Pos(), source.ErrAssignExpected, "") // I(1) als Anweisung
 		}
@@ -205,6 +208,9 @@ func (c *checker) typecast(e *ast.CallExpr, t types.Type) TypeAndValue {
 	case x.Mode == Variable && x.Type.Size() == t.Size():
 		return TypeAndValue{Mode: Variable, Type: t, ReadOnly: x.ReadOnly}
 	}
+	if !tPtr && !types.IsOrdinal(t) {
+		c.refArg(a, source.ErrRParenExpected) // in andere Typen nur Variablen: Real(5)
+	}
 	c.fail(e.Pos(), source.ErrInvalidTypecast, "")
 	return TypeAndValue{}
 }
@@ -273,7 +279,7 @@ func (c *checker) stmt(s ast.Stmt) {
 		// wird verworfen (wie {$X+} in TP 6/7 und Delphi, hier immer an). Wie
 		// dort gilt das nicht für die Standardfunktionen der System-Unit.
 		c.stmtHead(s.Call)
-		c.stmtCall, _ = s.Call.(*ast.CallExpr)
+		c.stmtCall = headCall(s.Call)
 		x := c.exprOrType(s.Call)
 		if pt, ok := x.Type.(*types.ProcType); ok && (x.Mode == Variable || x.Mode == Value) && c.info.Calls[s.Call] == nil {
 			// parameterlose Prozedurvariable als Anweisung: P;
@@ -283,6 +289,9 @@ func (c *checker) stmt(s ast.Stmt) {
 			c.info.Calls[s.Call] = &Call{Kind: CallIndirect, Sig: pt.Sig, Fun: s.Call}
 			c.record(s.Call, TypeAndValue{Mode: Value, Type: pt.Sig.Result})
 			break
+		}
+		if x.Type == untyped {
+			c.fail(s.Call.Pos(), source.ErrIllegalAssignment, "") // P^ mit P: Pointer
 		}
 		switch s.Call.(type) {
 		case *ast.IndexExpr, *ast.DerefExpr:
@@ -420,13 +429,7 @@ func (c *checker) assign(s *ast.AssignStmt) {
 	}
 	if dst == nil {
 		c.stmtHead(s.Lhs)
-		c.stmtCall, _ = s.Lhs.(*ast.CallExpr)
-		if d, ok := s.Lhs.(*ast.DerefExpr); ok {
-			// P^ := 1 mit P: Pointer
-			if p, ok := c.expr(d.X).Type.(*types.Pointer); ok && p.Elem == nil {
-				c.fail(s.Lhs.Pos(), source.ErrIllegalAssignment, "")
-			}
-		}
+		c.stmtCall = headCall(s.Lhs)
 		x := c.exprOrType(s.Lhs)
 		_, isFile := x.Type.(*types.File)
 		switch {

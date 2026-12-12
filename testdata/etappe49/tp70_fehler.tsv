@@ -1,5 +1,5 @@
 # Compilerfehler von TP 7.0 (TPC in DOSBox, Dez 12, 2026), Referenz für Etappe 49, Abschnitt 7.
-# Spalten: Nummer von TP 7.0, Text von TP 7.0, Nummer von TPWA in Etappe 48, Programm. 0 = wird übersetzt.
+# Spalten: Nummer von TP 7.0, Text von TP 7.0, Nummer von TPWA in Etappe 48 (ab den Fällen aus Etappe 50: Etappe 49), Programm. 0 = wird übersetzt.
 # "end; " steht für "end;" mit Zeilenende (TPC nimmt höchstens 127 Zeichen je Zeile).
 91	":=" expected	142	var I: Integer; begin I(1) end.
 91	":=" expected	142	var I: Integer; begin I() end.
@@ -1034,3 +1034,236 @@
 41	Operand types do not match operator	41	var D: record X: Byte end; begin WriteLn(- D) end.
 143	Invalid procedure or function reference	41	var F: procedure; begin WriteLn(not F) end.
 143	Invalid procedure or function reference	41	var F: procedure; begin WriteLn(- F) end.
+3	Unknown identifier	3	var P: Pointer; begin Q := P^ end.
+0		65	var P: Pointer; Q: ^Byte; begin Q := @P^ end.
+26	Type mismatch	65	{$T+} var P: Pointer; Q: ^Byte; begin Q := @P^ end.
+0		65	{$T+} var P, Q: Pointer; begin Q := @P^ end.
+0		65	var P: Pointer; begin WriteLn(Ofs(P^)) end.
+0		65	var P: Pointer; begin WriteLn(Ofs(P^), Seg(P^)) end.
+0		65	var P: Pointer; begin P := Addr(P^) end.
+43	Illegal assignment	43	var P, Q: Pointer; begin P^ := Q^ end.
+0		65	var P, Q: Pointer; begin Move(P^, Q^, 5) end.
+0		65	var P: Pointer; F: file; begin BlockRead(F, P^, 1) end.
+0		65	var P: Pointer; F: file; begin BlockWrite(F, P^, 1) end.
+26	Type mismatch	65	var P: Pointer; F: file of Byte; begin Read(F, P^) end.
+26	Type mismatch	65	var P: Pointer; F: file of Byte; begin Write(F, P^) end.
+64	Cannot Read or Write variables of this type	65	var P: Pointer; begin Read(P^) end.
+0		65	var P: Pointer; begin FillChar(P^, SizeOf(P^), 0) end.
+0		65	var P: Pointer; procedure Q(const X); begin end; begin Q(P^) end.
+26	Type mismatch	65	var P: Pointer; procedure Q(const X: Byte); begin end; begin Q(P^) end.
+26	Type mismatch	65	var P: Pointer; procedure Q(var X: array of Byte); begin end; begin Q(P^) end.
+26	Type mismatch	65	var P: Pointer; procedure Q(var X: string); begin end; begin Q(P^) end.
+26	Type mismatch	65	{$V-} var P: Pointer; procedure Q(var X: string); begin end; begin Q(P^) end.
+26	Type mismatch	65	{$V-} var P: Pointer; type S5 = string[5]; procedure Q(var X: S5); begin end; begin Q(P^) end.
+0		65	type R = record A: Byte end; var P: Pointer; begin R(P^).A := 1 end.
+0		65	type R = record A: Byte end; var P: Pointer; begin with R(P^) do A := 1 end.
+0		65	type A = array[1..3] of Integer; var P: Pointer; begin A(P^)[2] := 1 end.
+0		65	var P: Pointer; R: Real; begin R := Real(P^) end.
+0		42	var P: Pointer; S: string; begin S := string(P^) end.
+0		65	type S5 = string[5]; var P: Pointer; S: string; begin S := S5(P^) end.
+0		65	type PB = ^Byte; var P: Pointer; begin PB(P^)^ := 1 end.
+0		65	type PB = ^Byte; var P: Pointer; begin Pointer(P^) := nil end.
+43	Illegal assignment	65	var P: Pointer; begin Pointer(P^)^ := 1 end.
+0		65	type T = procedure; var P: Pointer; begin T(P^) end.
+0		65	type T = procedure; var P: Pointer; begin T(P^) := nil end.
+0		113	type T = procedure; var P: Pointer; begin @T(P^) := nil end.
+0		65	type T = object X: Byte; procedure M; end; var P: Pointer; procedure T.M; begin end; begin T(P^).M end.
+0		65	type T = set of Byte; var P: Pointer; begin T(P^) := [] end.
+0		65	var P: Pointer; begin Byte(P^) := 1; Inc(Byte(P^)) end.
+0		65	var P: Pointer; procedure Q(var X: Byte); begin end; begin Q(Byte(P^)) end.
+0		65	function F: Pointer; begin F := nil end; begin FillChar(F^, 1, 0) end.
+0		65	function F: Pointer; begin F := nil end; begin Byte(F^) := 1 end.
+0		65	var A: array[1..2] of Pointer; begin FillChar(A[1]^, 1, 0) end.
+0		65	var R: record P: Pointer end; begin FillChar(R.P^, 1, 0) end.
+0		65	type PT = Pointer; var P: PT; begin FillChar(P^, 1, 0) end.
+0		65	var P: Pointer; begin FillChar(Pointer(P)^, 1, 0) end.
+0		65	begin FillChar(Ptr(0, 5)^, 1, 0) end.
+0		65	var I: Byte; begin FillChar(Addr(I)^, 1, 0) end.
+0		89	var I: Byte; begin FillChar((@I)^, 1, 0) end.
+20	Variable identifier expected	89	begin FillChar(nil^, 1, 0) end.
+0		65	const P: Pointer = nil; begin FillChar(P^, 1, 0) end.
+0		65	var P: ^Pointer; begin FillChar(P^^, 1, 0) end.
+121	Invalid qualifier	65	var P: Pointer; B: Byte absolute P; begin P^^ := 1 end.
+97	Invalid FOR control variable	91	var P: Pointer; begin for P^ := 1 to 2 do end.
+39	Ordinal expression expected	65	var P: Pointer; begin case P^ of 1: end end.
+40	Boolean expression expected	65	var P: Pointer; begin if P^ then end.
+40	Boolean expression expected	65	var P: Pointer; begin while P^ do end.
+26	Type mismatch	65	var P: Pointer; begin WriteLn(P^ + 1) end.
+41	Operand types do not match operator	65	var P: Pointer; begin WriteLn(-P^) end.
+41	Operand types do not match operator	65	var P: Pointer; begin WriteLn(not P^) end.
+41	Operand types do not match operator	65	var P: Pointer; begin if P^ = P^ then end.
+41	Operand types do not match operator	65	var P: Pointer; begin if 1 in P^ then end.
+41	Operand types do not match operator	65	var P: Pointer; begin if P^ in [1] then end.
+26	Type mismatch	65	var P: Pointer; A: array[1..2] of Byte; begin A[P^] := 1 end.
+39	Ordinal expression expected	65	var P: Pointer; begin WriteLn(Ord(P^)) end.
+67	String expression expected	65	var P: Pointer; begin WriteLn(Length(P^)) end.
+79	Integer or real expression expected	65	var P: Pointer; begin WriteLn(Abs(P^)) end.
+29	Ordinal type expected	65	var P: Pointer; begin WriteLn(High(P^)) end.
+142	Pointer or procedural variable expected	65	var P: Pointer; begin WriteLn(Assigned(P^)) end.
+78	Pointer expression expected	65	var P: Pointer; begin Dispose(P^) end.
+65	Pointer variable expected	65	var P: Pointer; begin New(P^) end.
+65	Pointer variable expected	65	var P: Pointer; begin GetMem(P^, 1) end.
+66	String variable expected	65	var P: Pointer; begin Str(1, P^) end.
+103	Integer or real variable expected	65	var P: Pointer; I: Integer; begin Val('1', P^, I) end.
+77	File variable expected	65	var P: Pointer; begin Assign(P^, 'x') end.
+77	File variable expected	65	var P: Pointer; begin Close(P^) end.
+41	Operand types do not match operator	65	var P: Pointer; begin Include(P^, 1) end.
+38	Integer expression expected	65	var P: Pointer; begin Halt(P^) end.
+20	Variable identifier expected	20	var P: Pointer; begin Move(5, P^, 1) end.
+26	Type mismatch	65	var P: Pointer; S: string; begin S := 'a' + P^ end.
+39	Ordinal expression expected	65	var P: Pointer; S: set of Byte; begin S := [P^] end.
+43	Illegal assignment	91	var P: Pointer; begin P^ = 1 end.
+43	Illegal assignment	65	var P: Pointer; begin P^(1) end.
+26	Type mismatch	65	var P: Pointer; procedure Q(X: Pointer); begin end; begin Q(P^) end.
+26	Type mismatch	65	var P: Pointer; procedure Q(var X: Pointer); begin end; begin Q(P^) end.
+26	Type mismatch	65	var P: Pointer; procedure Q(X: array of Byte); begin end; begin Q(P^) end.
+26	Type mismatch	65	function F: Byte; var P: Pointer; begin F := P^ end; begin end.
+133	Cannot evaluate this expression	65	const C: Word = SizeOf(Pointer); var P: Pointer; const D: Word = SizeOf(P^); begin end.
+133	Cannot evaluate this expression	65	var P: Pointer; const D = SizeOf(P^); begin end.
+43	Illegal assignment	43	procedure Q(var X); begin X := 1 end; begin end.
+0		20	procedure Q(var X); begin WriteLn(SizeOf(X)) end; begin end.
+121	Invalid qualifier	121	procedure Q(var X); begin X^ := 1 end; begin end.
+121	Invalid qualifier	121	procedure Q(var X); begin X.A := 1 end; begin end.
+121	Invalid qualifier	121	procedure Q(var X); begin X[1] := 1 end; begin end.
+75	Record or object variable expected	75	procedure Q(var X); begin with X do end; begin end.
+43	Illegal assignment	91	procedure Q(var X); begin X end; begin end.
+104	Ordinal variable expected	104	procedure Q(var X); begin Inc(X) end; begin end.
+64	Cannot Read or Write variables of this type	64	procedure Q(var X); begin WriteLn(X) end; begin end.
+26	Type mismatch	26	procedure Q(var X); begin if X = nil then end; begin end.
+26	Type mismatch	26	procedure Q(var X); var I: Integer; begin I := X end; begin end.
+39	Ordinal expression expected	39	procedure Q(var X); begin case X of 1: end end; begin end.
+40	Boolean expression expected	40	procedure Q(var X); begin if X then end; begin end.
+121	Invalid qualifier	121	type T = file of Pointer; var F: T; begin Read(F, F^) end.
+65	Pointer variable expected	65	var P: Pointer; begin Mark(P^) end.
+78	Pointer expression expected	65	var P: Pointer; begin FreeMem(P^, 1) end.
+41	Operand types do not match operator	65	var P: Pointer; begin Exclude(P^, 1) end.
+38	Integer expression expected	65	var P: Pointer; begin WriteLn(Odd(P^)) end.
+66	String variable expected	65	var P: Pointer; begin Delete(P^, 1, 1) end.
+66	String variable expected	65	var P: Pointer; begin Insert('a', P^, 1) end.
+91	":=" expected	65	var P: Pointer; begin Byte(P^) end.
+0		65	var P: Pointer; begin Integer(P^) := Integer(P^) + 1 end.
+26	Type mismatch	65	var P: Pointer; begin Pointer(P^) := P^ end.
+85	";" expected	85	var P: Pointer; var X: Byte absolute P^; begin end.
+88	"(" expected	20	type P = Pointer; begin New(P) end.
+0		20	type P = Pointer; var Q: P; begin Q := New(P) end.
+0		20	var Q: Pointer; begin Q := New(Pointer) end.
+26	Type mismatch	20	type P = ^Integer; var Q: ^Integer; begin Q := New(P) end.
+12	Type identifier expected	42	type P = ^Integer; var Q: ^Integer; begin Q := New(^Integer) end.
+0		20	type P = ^Integer; var Q: Pointer; begin Q := New(P) end.
+26	Type mismatch	20	type P = ^Integer; var Q: ^Byte; begin Q := New(P) end.
+0		20	type P = ^Integer; begin if New(P) = nil then end.
+0		20	type P = ^Integer; begin WriteLn(New(P)^) end.
+88	"(" expected	20	type P = ^Integer; begin New(P)^ := 1 end.
+0		20	type P = ^Integer; procedure R(X: P); begin end; begin R(New(P)) end.
+20	Variable identifier expected	20	type P = ^Integer; procedure R(var X: P); begin end; begin R(New(P)) end.
+0		20	type P = ^Integer; var Q: P; begin Q := P(New(P)) end.
+0		20	type P = ^Integer; var Q: Pointer; begin Q := Pointer(New(P)) end.
+133	Cannot evaluate this expression	20	type P = ^Integer; const Q: P = New(P); begin end.
+0		20	type T = object X: Byte; end; P = ^T; var Q: P; begin Q := New(P) end.
+152	Constructor identifier expected	152	type T = object X: Byte; end; P = ^T; var Q: P; begin Q := New(P, X) end.
+0		20	type T = object constructor I; end; P = ^T; var Q: P; constructor T.I; begin end; begin Q := New(P) end.
+0		0	type T = object constructor I; end; P = ^T; var Q: P; constructor T.I; begin end; begin Q := New(P, I) end.
+88	"(" expected	122	type T = object constructor I; end; P = ^T; constructor T.I; begin end; begin New(P, I) end.
+88	"(" expected	20	type T = object constructor I; end; P = ^T; constructor T.I; begin end; begin New(P) end.
+89	")" expected	89	type P = ^Integer; var Q: P; begin Q := New(P, I) end.
+89	")" expected	89	type P = ^Integer; var Q: P; begin Q := New(P, 5) end.
+89	")" expected	89	type P = ^Integer; var Q: P; begin Q := New(P; begin end.
+88	"(" expected	85	type P = ^Integer; var Q: P; begin Q := New P end.
+12	Type identifier expected	20	type P = ^Integer; var Q: P; begin Q := New() end.
+88	"(" expected	88	type P = ^Integer; var Q: P; begin Q := New end.
+12	Type identifier expected	20	type P = ^Integer; var Q: P; begin Q := New(5) end.
+33	Pointer type identifier expected	33	type P = ^Integer; var Q: P; begin Q := New(Integer) end.
+33	Pointer type identifier expected	42	type P = ^Integer; var Q: P; begin Q := New(string) end.
+26	Type mismatch	20	type P = ^Integer; var Q: P; begin Q := New(PChar) end.
+42	Error in expression	88	type P = ^Integer; var Q: P; begin Q := Dispose(P) end.
+88	"(" expected	88	type P = ^Integer; begin Dispose(P) end.
+88	"(" expected	88	type P = ^Integer; begin GetMem(P, 1) end.
+3	Unknown identifier	3	type P = ^Integer; begin New(Q) end.
+20	Variable identifier expected	20	type P = ^Integer; begin New(5) end.
+88	"(" expected	89	type P = ^Integer; begin New(P, 1) end.
+88	"(" expected	20	type P = ^Integer; begin New(P)^ end.
+88	"(" expected	33	type P = ^Integer; begin New(Integer) end.
+88	"(" expected	20	{$X+} type P = ^Integer; begin New(P) end.
+88	"(" expected	20	{$X-} type P = ^Integer; begin New(P) end.
+88	"(" expected	122	{$X-} type T = object constructor I; end; P = ^T; constructor T.I; begin end; begin New(P, I) end.
+89	")" expected	65	var P: Pointer; begin New(P, I) end.
+89	")" expected	65	var P: Pointer; begin Dispose(P, D) end.
+0		0	var P: PChar; begin New(P) end.
+0		65	var P: Pointer; begin New(P); Dispose(P) end.
+0		0	var P: ^Text; begin New(P) end.
+0		20	type P = ^Text; var Q: P; begin Q := New(P) end.
+26	Type mismatch	20	type P = ^Text; procedure R(X: array of Byte); begin end; begin R(New(P)^) end.
+88	"(" expected	20	type R = record A: Byte end; P = ^R; begin New(P)^.A := 1 end.
+0		20	type R = record A: Byte end; P = ^R; begin WriteLn(New(P)^.A) end.
+20	Variable identifier expected	20	type R = record A: Byte end; P = ^R; begin with New(P)^ do A := 1 end.
+88	"(" expected	42	var S: string; begin S := string end.
+0		42	var S: string; begin S := string(S) end.
+0		113	var S: string; begin string(S) := 'a' end.
+88	"(" expected	113	var S: string; begin string := 'a' end.
+91	":=" expected	113	var S: string; begin string(S) end.
+61	Invalid type cast	113	var S: string[5]; begin string(S) := 'a' end.
+61	Invalid type cast	42	var S: string[5]; T: string; begin T := string(S) end.
+20	Variable identifier expected	42	var T: string; begin T := string('a') end.
+20	Variable identifier expected	42	var T: string; begin T := string('abc') end.
+61	Invalid type cast	42	var T: string; C: Char; begin T := string(C) end.
+20	Variable identifier expected	42	var T: string; begin T := string(5) end.
+0		42	var A: array[0..255] of Char; begin WriteLn(string(A)) end.
+61	Invalid type cast	42	var A: array[0..9] of Char; begin WriteLn(string(A)) end.
+0		42	begin WriteLn(SizeOf(string)) end.
+0		42	const C = SizeOf(string); begin end.
+0		42	begin WriteLn(High(string)) end.
+0		42	begin WriteLn(Low(string)) end.
+88	"(" expected	42	begin WriteLn(Length(string)) end.
+88	"(" expected	42	begin WriteLn(string) end.
+0		42	var S: string; begin WriteLn(string(S)[1]) end.
+88	"(" expected	42	var S: string; begin WriteLn(string[1]) end.
+121	Invalid qualifier	42	var S: string; begin WriteLn(string(S).X) end.
+20	Variable identifier expected	42	var S: string; begin WriteLn(string()) end.
+89	")" expected	42	var S: string; begin WriteLn(string(S, S)) end.
+0		42	var S: string; procedure Q(var X: string); begin end; begin Q(string(S)) end.
+85	";" expected	85	type T = string(5); begin end.
+20	Variable identifier expected	42	const C = string('abc'); begin end.
+20	Variable identifier expected	42	const C: string = string('abc'); begin end.
+88	"(" expected	42	var P: Pointer; begin P := @string end.
+0		42	var P: ^string; begin P := @string(P^) end.
+88	"(" expected	20	begin with string do end.
+88	"(" expected	42	begin Inc(string) end.
+88	"(" expected	42	begin FillChar(string, 1, 0) end.
+85	";" expected	85	type T = object procedure M end; begin end.
+42	Error in expression	85	type T = object procedure M; virtual end; procedure T.M; begin end; begin end.
+85	";" expected	85	type T = object X: Byte; procedure M end; procedure T.M; begin end; begin end.
+0		91	type T = procedure; var P: Pointer; begin T(P) end.
+85	";" expected	65	type T = procedure; var P: Pointer; begin T(P^)() end.
+0		65	type T = procedure(X: Byte); var P: Pointer; begin T(P^)(1) end.
+0		0	type T = procedure(X: Byte); var P: Pointer; begin T(P)(1) end.
+88	"(" expected	65	type T = procedure(X: Byte); var P: Pointer; begin T(P^) end.
+0		65	type T = function: Byte; var P: Pointer; B: Byte; begin B := T(P^) end.
+0		26	type T = function: Byte; var P: Pointer; B: Byte; begin B := T(P) end.
+0		65	type T = function: Byte; var P: Pointer; begin T(P^) end.
+0		65	type T = function: Byte; var P: Pointer; begin WriteLn(T(P^)) end.
+0		65	type T = procedure; var P: Pointer; Q: T; begin Q := T(P^) end.
+0		0	type T = procedure; var P: Pointer; Q: T; begin Q := T(P) end.
+0		65	type T = procedure; var P: Pointer; Q: T; begin T(P^) := Q end.
+0		91	type T = procedure; var Q: T; begin T(Q) end.
+0		65	type T = function(X: Byte): Byte; var P: Pointer; B: Byte; begin B := T(P^)(1) end.
+20	Variable identifier expected	61	var R: Real; begin R := Real(5) end.
+20	Variable identifier expected	61	var R: Real; begin R := Real('a') end.
+61	Invalid type cast	61	var R: Real; I: Integer; begin R := Real(I) end.
+89	")" expected	61	var R: Real; I: Integer; begin R := Real(I + 1) end.
+20	Variable identifier expected	61	var R: Real; begin R := Real(1 + 1) end.
+20	Variable identifier expected	61	type T = string[5]; var S: T; begin S := T('a') end.
+20	Variable identifier expected	61	type R = record A: Byte end; var X: R; begin X := R(5) end.
+20	Variable identifier expected	61	type R = record A: Byte end; var X: R; begin X := R(nil) end.
+20	Variable identifier expected	61	type T = set of Byte; var X: T; begin X := T(5) end.
+20	Variable identifier expected	61	type T = set of Byte; var X: T; begin X := T([5]) end.
+20	Variable identifier expected	61	type T = array[1..2] of Char; var X: T; begin X := T('ab') end.
+20	Variable identifier expected	61	const K = 5; var R: Real; begin R := Real(K) end.
+20	Variable identifier expected	42	const K = 'abc'; var S: string; begin S := string(K) end.
+122	Invalid variable reference	61	function F: Integer; begin F := 1 end; var R: Real; begin R := Real(F) end.
+122	Invalid variable reference	42	function F: string; begin F := '' end; var S: string; begin S := string(F) end.
+61	Invalid type cast	61	var I: Integer; begin I := Integer(1.5) end.
+0		0	var I: Integer; begin I := Integer(nil) end.
+0		61	var P: ^Byte; begin P := Pointer('a') end.
+61	Invalid type cast	61	var P: ^Byte; begin P := Pointer(1.5) end.
+61	Invalid type cast	61	var P: ^Byte; begin P := Pointer('abc') end.
+89	")" expected	42	var S: string; begin S := string(S + S) end.
