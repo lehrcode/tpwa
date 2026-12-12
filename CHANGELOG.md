@@ -15,7 +15,8 @@ ausdrücklich genannt. Einzelheiten zu jeder Änderung stehen in
 Etappe 45: `case` mit Sprungtabellen.
 Etappe 46: `library`/`exports` entfernt, `absolute` auf Variablen, offene
 Array-Parameter. Etappe 47: offene String-Parameter. Etappe 48: typisierter
-`@`-Operator `{$T+}`.
+`@`-Operator `{$T+}`. Etappe 49: automatische Dereferenzierung, Objekte, Heap
+und Fehlercodes wie Turbo Pascal 7.0.
 
 ### Hinzugefügt
 
@@ -38,9 +39,21 @@ Array-Parameter. Etappe 47: offene String-Parameter. Etappe 48: typisierter
 - Typisierter `@`-Operator wie in Turbo Pascal 7.0: Mit `{$T+}` ist `@X` ein
   Zeiger auf den Typ von `X` statt ein `Pointer`, falsche Zuweisungen sind
   Error 26. Der Schalter gilt je Programm oder Unit und muss vor dem
-  Deklarationsteil stehen (sonst Error 917,
+  Deklarationsteil stehen (sonst Error 17,
   [docs/language.md](docs/language.md#schalter)).
 - `@@P` liefert die Adresse einer Prozedurvariable (bisher Error 83).
+- Automatische Dereferenzierung wie in Delphi und Go: `P.Feld`, `P.Methode`
+  und `with P do` gehen bei Zeigern auf Records und Objekte ohne `^`
+  ([docs/language.md](docs/language.md#automatische-dereferenzierung)).
+- `@Typ.Methode` und `@` auf verschachtelte Routinen liefern wie in Turbo
+  Pascal 7.0 einen `Pointer` (bisher ein Fehler).
+- Objekttypen mit virtuellen Methoden brauchen keinen Konstruktor mehr;
+  Error 913 entfällt.
+- `HeapError`: eine eigene Funktion entscheidet, was bei erschöpftem Heap
+  geschieht (bisher Error 902,
+  [docs/language.md](docs/language.md#heap-erschöpft-heaperror)).
+- `Val` und `Read` nehmen Gleitkommazahlen ohne Ziffern vor oder nach dem
+  Punkt an (`.5`, `5.`).
 
 ### Entfernt
 
@@ -54,6 +67,31 @@ Array-Parameter. Etappe 47: offene String-Parameter. Etappe 48: typisierter
 
 ### Geändert
 
+- **Inkompatibel:** Compilerfehler tragen die Nummern und Texte von Turbo
+  Pascal 7.0, am Original gemessen, etwa 133 statt 31 (Variable in einem
+  Konstantenausdruck), 109 statt 903 (`Break` außerhalb einer Schleife), 44
+  statt 3 (unbekanntes Feld), 26 statt 41 (Operanden unverträglicher Typen),
+  128/129 statt 17/10 (`{$ELSE}`, `{$ENDIF}`), 17 statt 917 (`{$T}` zu spät).
+  Wer `Code` aus der Go-API oder `pascal serve` auswertet, muss die Werte
+  prüfen; die Liste steht in
+  [docs/language.md](docs/language.md#compilerfehler). 31 und 903 entfallen.
+- **Inkompatibel:** E/A-Fehler wie Turbo Pascal 7.0: Lesen und Schreiben einer
+  geschlossenen oder nie zugewiesenen Textdatei ist 104 bzw. 105 (bisher 103
+  bzw. 102), 102 gibt es nur noch beim Öffnen; `Flush` nach `Reset` ist kein
+  Fehler.
+- **Inkompatibel:** Laufzeitfehler nennen die Nummer dreistellig
+  (`Runtime error 002 at …`), auch in `runner.RuntimeError.Error()`. Exit-Code
+  und `RuntimeError.Code` bleiben gleich.
+- **Inkompatibel:** Objektzuweisungen lassen das VMT-Feld des Ziels stehen,
+  und ein Wertparameter hat immer die VMT seines Parametertyps, wie in Turbo
+  Pascal. Bisher behielt die Kopie die VMT des Nachfahren, und virtuelle
+  Methoden konnten über das Ende der Variable hinaus lesen und schreiben.
+- Das VMT-Feld lokaler Objekte und neuer Blöcke aus `New` steht anfangs auf 0;
+  ein virtueller Aufruf ohne Konstruktor ist damit immer Laufzeitfehler 210.
+- **Inkompatibel:** `GetMem(P, 0)` setzt `P` auf `nil`, `FreeMem(P, 0)` tut
+  nichts.
+- `Val` meldet bei zu großen Ganzzahlen dieselbe Stelle wie Turbo Pascal
+  (`2147483648`: 11 statt 10).
 - `case` mit vier und mehr dicht liegenden Marken springt auf allen Zielen
   über eine Sprungtabelle (`br_table` bzw. eine Tabelle in `.rdata`), statt
   die Marken nacheinander zu vergleichen. An der Bedeutung ändert sich

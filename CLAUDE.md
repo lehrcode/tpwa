@@ -77,7 +77,7 @@ Symbole, Units, Compiler- und Laufzeitfehler); bei Änderungen an Standardroutin
   `{$MANIFEST}` (nur win32), `{$INCLUDE}` und `HInstance` (Etappe 30), `QWord`, `case` mit `Int64`/`QWord`,
   `MSWINDOWS` und zeigergroße Typen der Unit `Windows` (Etappe 35), Schalter `{$O-}`/`{$D-}`/`{$R+}` für das ganze Programm
   (Etappe 41, wie `-noopt`/`-nolines`/`-rangechecks`; Stand der Hauptdatei nach dem Programmkopf, `lexer.Force`/`FreezeSwitches`,
-  Widerspruch zur Option oder späterer Wechsel = Error 917; Bereichsprüfung mit Runtime error 201 in `ir/lower_range.go`, nicht für `Func.RTL`). `{$T+}` (TP 7, Etappe 48) gilt je Datei, Stand nach `uses` (`lexer.FreezeFileSwitches`, `ast.UnaryExpr.TypedAt`, `checker.addrType`); `@@P` = Adresse der Prozedurvariable (`checker.doubleAt`). `{$V-}` (lockere String-`var`-Parameter) und `SetTextBuf` wirken seit Etappe 22a;
+  Widerspruch zur Option oder späterer Wechsel = Error 917; Bereichsprüfung mit Runtime error 201 in `ir/lower_range.go`, nicht für `Func.RTL`). `{$T+}` (TP 7, Etappe 48) gilt je Datei, Stand nach `uses`, später Error 17 (`lexer.FreezeFileSwitches`, `ast.UnaryExpr.TypedAt`, `checker.addrType`); `@@P` = Adresse der Prozedurvariable (`checker.doubleAt`). `{$V-}` (lockere String-`var`-Parameter) und `SetTextBuf` wirken seit Etappe 22a;
   `TextRec`/`FileRec` der Unit Dos sind die Laufzeit-Records `_TTextRec`/`_TFileRec` aus dem Interface von `rtl/system.pas`.
 - **Objekte (Etappe 22, TP 5.5):** `types.Object`/`types.Method`, Methoden stehen in keinem Scope (`Proc.Method`,
   `Proc.Self`). `check/object.go`: Auflösung ohne Präfix with → lokale Bezeichner → Felder/Methoden über Self →
@@ -85,6 +85,13 @@ Symbole, Units, Compiler- und Laufzeitfehler); bei Änderungen an Standardroutin
   mit `Method`, `Recv`, `Static`, `VMT`. `ir/lower_object.go`: Self als Adresse, Konstruktor mit VMT-Parameter und
   Boolean-Ergebnis, virtuell über das VMT-Feld (0 → 210) und `CallIndirect`; VMTs schreibgeschützt hinter den
   `PChar`-Literalen, Slots erst bei Benutzung durch einen Konstruktor gefüllt (`vmtAddr`, Erreichbarkeit).
+- **Etappe 49:** `P.Name`/`with P do` ohne `^` bei Zeigern auf Records und Objekte, eine Ebene (`checker.autoDeref` setzt einen `DerefExpr` ein).
+  Objektkopien (`ir/lower_objcopy.go`): Zuweisung lässt das VMT-Feld des Ziels stehen, Wertparameter und Ergebnis bekommen die VMT ihres statischen
+  Typs; das VMT-Feld lokaler Variablen, Ergebnisse und Blöcke aus `New` beginnt mit 0 (→ 210). Virtuelle Methoden ohne Konstruktor sind erlaubt.
+  `@Typ.Methode` und `@` auf verschachtelte Routinen sind `Pointer`, nicht aufrufbar. `HeapError` und Größe 0: `New`/`GetMem` laufen über `_NewMem` (`rtl/heap.inc`).
+- **Fehlernummern wie TP 7.0 (Etappe 49):** Referenz ist `testdata/etappe49/tp70_fehler.tsv` (1033 am Original gemessene Fälle, `TestErrorCodesTP70`,
+  bewusste Ausnahmen mit Grund in `fehlercodes_test.go`). Welche Nummer an einer Stelle kommt, entscheiden die Hilfen in `check/errcode.go`
+  (`varArg`, `refCode`, `badOperands`, `stmtHead`); neue Fehlerfälle dort messen statt raten. 903, 913 und 916 werden nicht neu vergeben.
 - **`PChar` (Etappe 19):** jeder Zeiger auf `Char` (`types.IsPChar`); Literale sammelt `check.Info.PCharLits`, `ir.Lower`
   legt sie zuerst ab (`roEnd`); Schreibziele gehen über `fnState.target` (`designatorW`), `FillChar`/`Move` über `checkRange`.
 - **Prozedurale Typen (TP 5.0):** nur Routinen der obersten Ebene zuweisbar (sonst 143); der Tabellenindex steht
@@ -92,7 +99,7 @@ Symbole, Units, Compiler- und Laufzeitfehler); bei Änderungen an Standardroutin
   `Module.CodeRefs`; unter win32 werden daraus Code-Adressen. Routinen der Tabelle sind Wurzeln der Erreichbarkeit (`analysis`).
 - **Adressfunktionen:** `@x`/`Addr` = lineare Adresse (bei Routinen und Prozedurvariablen der Tabellenindex), `Ofs` als `Cardinal` (vorzeichenlos), `Seg` = 0, `Ptr(seg,ofs)` ignoriert `seg`,
   `CSeg`/`DSeg`/`SSeg`/`SPtr`/`PrefixSeg`/`FreePtr`/`FreeMin` sind Compilerfehler. Vordefinierte Zielsymbole: `WASIP1`/`CPU32` bzw. `MSWINDOWS`/`WIN32`/`CPU32`/`CPUX86` (die Laufzeit fragt `MSWINDOWS` ab); PE32 setzt `IMAGE_FILE_LARGE_ADDRESS_AWARE`.
-- **Laufzeitfehler:** `Runtime error NNN at datei.pas(zeile) in Prozedur` (nur Dateiname, ohne Verzeichnis); Traps über Name Section und Custom Section
+- **Laufzeitfehler:** `Runtime error NNN at datei.pas(zeile) in Prozedur` (Nummer dreistellig, nur Dateiname, ohne Verzeichnis); Traps über Name Section und Custom Section
   `tpwa.lines` (Version 2 mit Stellentabelle, Etappe 33); `-nolines` lässt beides weg. Der Code merkt eine Stellennummer vor
   (`ir.SetPos`, WASM-Global `__rt_pos`, win32 `_RtPos`), nur vor Befehlen, die abbrechen können (`ir.PlacePos`); unter win32
   seit Etappe 34 nur noch vor Aufrufen der Laufzeit, indirekten Aufrufen und Importen, sonst über die Code-Adresse
@@ -116,7 +123,7 @@ Parser-Golden-Tests: `compiler/internal/parser/testdata/*.pas` → `*.ast`, neu 
 Symbol-Golden-Tests der Typprüfung: `compiler/internal/check/testdata/*.pas` → `*.sym`, neu schreiben mit
 `go test ./compiler/internal/check -update`.
 
-## Pipeline (Stand Etappe 48)
+## Pipeline (Stand Etappe 49)
 
 `source` → `lexer` → `parser` (AST) → `check` (Typprüfung, `check.Info`) → `ir.Lower` (CFG; Rümpfe lazy über Arbeitsliste, nur erreichbare) → `analysis.Prune` (erreichbare Funktionen, Etappe 18) →
 `ir.PlacePos` (Stellennummern, mit `analysis.KeepsPos`; nicht bei `NoLines`; `div`/`mod` durch eine Konstante ≠ 0 bzw. ≠ −1 ohne Stelle, Etappe 40; unter win32 und win64 mit `PosOptions.HardwarePC`: `Line.ID`/`Block.PosID` für die Tabelle der Code-Adressen, Etappe 34) → `ir.Simplify` (Kontrollfluss; nicht bei `NoOptimize`, Etappe 33) →
@@ -125,7 +132,7 @@ Symbol-Golden-Tests der Typprüfung: `compiler/internal/check/testdata/*.pas` �
 `rtl/system.pas` (eingebettet über `rtl.FS`) wird immer mitgeprüft und mitübersetzt; sie enthält die gesamte
 Laufzeit in Pascal; `crt.pas`, `dos.pas`, `strings.pas`, `widestrutils.pas` und (Windows-Ziele) `windows/windows.pas` liegen daneben und werden per `uses` gefunden (nach Programmverzeichnis und `-I`). Routinen mit `_` am Anfang ruft der Compiler direkt auf; WASI erreicht die Laufzeit über
 eigene `external`-Deklarationen am Anfang des Implementation-Teils (Etappe 17). Echte Intrinsics
-bleiben nur `_MemGrow`, `_MemSize`, `_HeapBase` und `_RunError`. Neue Laufzeitroutinen ohne Verschieben der Zeilen von
+bleiben nur `_MemGrow`, `_MemSize`, `_HeapBase`, `_RunError` und `_GetPos`/`_SetPos` (vorgemerkte Stelle, Etappe 49). Neue Laufzeitroutinen ohne Verschieben der Zeilen von
 `system.pas` per `{$I}` auf einer vorhandenen Zeile (`rtl/qword.inc`, `rtl/random.inc`, `rtl/windows/pcpos.inc`).
 `external`: Aufrufe als `ir.HostCall`, Importe in Reihenfolge der ersten Verwendung; in der Funktionstabelle steht
 der Import selbst, mit Single/Comp an der Grenze eine Hüllfunktion. Host-Funktionen in Go: `runner.Options.Imports`

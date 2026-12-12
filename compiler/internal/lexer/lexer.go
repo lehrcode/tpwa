@@ -447,7 +447,7 @@ loop:
 			}
 		case c == '^' && l.ctrlCharAhead(s.off == start):
 			pieces++
-			// TP-ANNAHME: ^a ist gleichbedeutend mit ^A.
+			// ^a ist gleichbedeutend mit ^A (an TP 7.0 gemessen)
 			ch := s.peek(1)
 			if ch >= 'a' && ch <= 'z' {
 				ch -= 'a' - 'A'

@@ -9,7 +9,7 @@
     _MemSize        Speichergroesse in Seiten zu 64 KB
     _MemGrow(n)     memory.grow, liefert -1 bei Fehlschlag
     _RunError(n)    Laufzeitfehler n an der Stelle des Aufrufers (auch RunError)
-
+    _GetPos, _SetPos(p)  vorgemerkte Quelltextstelle (heap.inc)
   Die "unterste Schicht" (Konsole, Eingabe, Uhr, Argumente, Warten)
   sowie Dateien und Verzeichnisse laufen ueber WASI-Aufrufe.
 

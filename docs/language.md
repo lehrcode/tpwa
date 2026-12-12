@@ -254,9 +254,9 @@ end.
 ```
 
 - Zuweisen lassen sich nur Prozeduren und Funktionen, die auf oberster
-  Ebene eines Programms oder einer Unit stehen; verschachtelte Routinen und
-  Standardroutinen wie `WriteLn` ergeben Error 143. Parameter (Anzahl, Art,
-  Typen) und Ergebnistyp müssen übereinstimmen, die Namen nicht.
+  Ebene eines Programms oder einer Unit stehen; verschachtelte Routinen
+  ergeben Error 143, Standardroutinen wie `WriteLn` Error 20. Parameter
+  (Anzahl, Art, Typen) und Ergebnistyp müssen übereinstimmen, die Namen nicht.
 - Eine parameterlose Funktionsvariable `F` ruft im Ausdruck auf (`I := F`);
   nur bei der Zuweisung an eine andere Prozedurvariable (`G := F`) wird
   kopiert. Eine parameterlose Prozedurvariable ist als Anweisung ein Aufruf
@@ -266,6 +266,17 @@ end.
   wandelt zurück. Ein Aufruf über `nil` ergibt Laufzeitfehler 216. Die
   Adresse der Variable `P` selbst liefert `@@P` (TP 7), ebenfalls als
   `Pointer`.
+- **Adressen von Methoden und verschachtelten Routinen** wie in TP 7:
+  `@Typ.Methode` (auch `@Unit.Typ.Methode` und `Addr(…)`) und `@Innen` mit
+  einer verschachtelten Routine `Innen` sind immer ein `Pointer`, auch mit
+  `{$T+}` und in typisierten Konstanten. `@Typ.Methode` nennt den Typ, nicht
+  eine Instanz (`@Obj.Methode` und in einer Methode `@Methode` sind Error
+  143), und meint genau die Methode dieses Typs, auch wenn sie virtuell ist;
+  Konstruktoren und Destruktoren gehen ebenso. Die Werte taugen zum
+  Vergleichen und Eintragen in Tabellen, **nicht zum Aufrufen**: Die Routinen
+  erwarten einen versteckten ersten Parameter (`Self` bzw. den Rahmen der
+  äußeren Routine). Mit `TProc(P)` umgewandelt und gerufen, ist das Verhalten
+  undefiniert, unter `wasip1` meist Laufzeitfehler 216.
 - Typisierte Konstanten dürfen Routinen enthalten:
   `const Ops: array[1..2] of TBinOp = (Plus, Minus);`.
 - **Leere Klammern** (wie in Delphi): Routinen ohne Parameter
@@ -277,6 +288,37 @@ end.
   aufgerufen**: `PV := Waehle()` weist das Ergebnis der Funktion `Waehle`
   zu, `PV := Waehle` die Funktion selbst (Error 26, wenn sie nicht zum Typ
   passt), `PV := Proc()` mit einer Prozedur ist Error 143.
+
+### Automatische Dereferenzierung
+
+Ist `P` ein typisierter Zeiger auf einen Record oder ein [Objekt](#objekte),
+geht `P.Name` auch ohne `^`, wie in Delphi und Go (Erweiterung, immer an):
+
+```pascal
+type
+  PKnoten = ^TKnoten;
+  TKnoten = record
+    Wert: Integer;
+    Next: PKnoten
+  end;
+var
+  K: PKnoten;
+begin
+  New(K);
+  New(K.Next);
+  K.Wert := 1;             { = K^.Wert }
+  K.Next.Wert := 2;        { = K^.Next^.Wert }
+  with K.Next do           { = with K^.Next^ do }
+    WriteLn(Wert)
+end.
+```
+
+- Gilt für Felder, Methoden (statisch und virtuell, mit und ohne Klammern),
+  `with` und Funktionsergebnisse vom Zeigertyp. `nil` ergibt wie mit `^`
+  Laufzeitfehler 216.
+- Nur **eine Ebene**: Bei einem Zeiger auf einen Zeiger, `Pointer`, `PChar`
+  und Zeigern auf andere Typen bleibt `P.Name` Error 121 und `with P do`
+  Error 75. Arrays brauchen das `^` weiterhin (`P^[1]`).
 
 ### PChar
 
@@ -451,13 +493,14 @@ end.
   weiterhin genau diesen Typ (Error 26, außer mit `{$V-}`).
 - **Im Rumpf** ist `Low(S)` 0 und `High(S)` die Maximallänge des Arguments.
   `High(S)` steht erst zur Laufzeit fest (`Integer`) und ist als Konstante
-  Error 31. Zuweisung, `Insert`, `Str` und `ReadLn` kürzen auf `High(S)`,
+  Error 133. Zuweisung, `Insert`, `Str` und `ReadLn` kürzen auf `High(S)`,
   mit `{$R+}` prüft `S[I]` dagegen. `SizeOf(S)` ist wie bei jedem String 256.
 - **Weitergabe:** an einen anderen offenen String-Parameter mit gleicher
   Maximallänge.
 - **Wert- und `const`-Parameter** sind nicht offen, auch nicht mit
   `OpenString`: `High` ist dort 255.
-- **`OpenString`** steht nur in Parameterlisten (sonst Error 21) und ist kein
+- **`OpenString`** steht nur in Parameterlisten (sonst Error 21, als
+  Funktionsergebnis Error 12) und ist kein
   reserviertes Wort, ein eigener Bezeichner darf so heißen.
 - **`external`, `stdcall`, `cdecl`:** `var S: string` ist dort eine einfache
   Adresse und verlangt den Typ `string`; `OpenString` ist Error 909.
@@ -494,14 +537,14 @@ end.
 - **Im Rumpf** läuft der Index von 0 bis `High(A)`, gleich wie das
   übergebene Array deklariert ist. `Low(A)` ist die Konstante 0; `High(A)`
   (`Integer`) und `SizeOf(A)` (`Cardinal`) stehen erst zur Laufzeit fest und
-  sind als Konstante Error 31. Erlaubt sind außerdem `for … in`, `@A`,
+  sind als Konstante Error 133. Erlaubt sind außerdem `for … in`, `@A`,
   `absolute A`, `FillChar(A, SizeOf(A), 0)` und die Weitergabe als offenes
   Array. Als Ganzes lässt sich `A` nicht zuweisen und nicht als gewöhnliches
   Array übergeben (Error 26).
 - **Aktueller Parameter:** ein Array mit Elementtyp `T` (derselbe Typ, sonst
   Error 26), eine einzelne Variable vom Typ `T` oder ein offener
   Array-Parameter. Ist `T` selbst ein Array, zählt eine Variable vom Typ `T`
-  als ein Element. Andere Ausdrücke vom Typ `T` (`Summe(5)`) sind Error 20.
+  als ein Element. Andere Ausdrücke vom Typ `T` (`Summe(5)`) sind Error 122.
   Ohne `var` geht auch das Array-Ergebnis einer Funktion.
 - **Zeichenkettenkonstanten** passen ohne `var` zu `array of Char` (ein
   Element je Byte) und zu `array of WideChar` (eigene Erweiterung; ein
@@ -586,13 +629,15 @@ end.
   Routine (Error 148).
 - Erst die Felder, dann die Köpfe der Methoden (`procedure`, `function`,
   `constructor`, `destructor`). Ein Feld nach einer Methode desselben
-  Abschnitts ist ein Syntaxfehler.
+  Abschnitts ist Error 37.
 - Ein Nachfahr erbt alle Felder und Methoden. Felder des Vorfahren dürfen
   nicht neu deklariert werden (Error 4), Methoden dürfen überdeckt werden.
 - Methoden werden als `procedure Typ.Name(…)` implementiert, in einer Unit
   im Implementation-Teil. Die Parameterliste darf bei der Implementierung
   fehlen; steht sie da, muss sie mit dem Kopf übereinstimmen (Error 131).
   Eine Methode ohne Implementierung ist Error 59.
+- Über einen Zeiger geht `P.X` und `P.Zeige` auch ohne `^`
+  ([automatische Dereferenzierung](#automatische-dereferenzierung)).
 - Im Rumpf einer Methode sind Felder und Methoden ohne Präfix sichtbar,
   nach den lokalen Bezeichnern der Methode. `Self` ist der implizite
   `var`-Parameter mit dem Objekt; `with Self do` und `Self` als Argument
@@ -605,12 +650,15 @@ end.
   über die VMT des tatsächlichen Typs. Eine virtuelle Methode bleibt in
   allen Nachfahren virtuell; dort muss sie mit gleicher Art und Signatur
   und wieder `virtual` überschrieben werden (Error 131 bzw. 149).
-- Jeder Objekttyp mit virtuellen Methoden braucht einen Konstruktor, auch
-  einen geerbten (Error 913). Konstruktoren sind nie virtuell (Error 151),
-  Destruktoren dürfen es sein.
+- Ein Objekttyp mit virtuellen Methoden braucht keinen eigenen Konstruktor;
+  oft führen ihn erst die Nachfahren ein. Virtuell rufen lässt sich eine
+  Instanz aber erst, wenn ein Konstruktor gelaufen ist. Konstruktoren sind
+  nie virtuell (Error 151), Destruktoren dürfen es sein.
 - Ein virtueller Aufruf auf einem Objekt, dessen Konstruktor nie lief,
-  ergibt **Laufzeitfehler 210** (immer geprüft; TP nur mit `{$R+}`). Das
-  gilt auch für Objekte, die als Variable statt auf dem Heap liegen.
+  ergibt **Laufzeitfehler 210** (immer geprüft; TP nur mit `{$R+}`). Damit
+  das verlässlich ist, setzt TPWA das VMT-Feld globaler und lokaler Variablen
+  und neuer Blöcke aus `New` auf 0 (TP lässt dort alten Speicherinhalt
+  stehen). `GetMem` liefert rohen Speicher.
 - Statisch (ohne VMT) rufen `inherited Name(…)` (die Methode des direkten
   Vorfahren) und `Vorfahr.Name(…)` (Schreibweise von TP 5.5) auf.
 
@@ -634,7 +682,7 @@ end.
 | `New(P, Init(…))` | Speicher für den Typ von `P^` holen, `Init` mit dessen VMT aufrufen, `P` setzen (`nil` nach `Fail`). |
 | `P := New(PTyp, Init(…))` | Dasselbe als Funktion; `PTyp` ist der Zeigertyp. |
 | `Dispose(P, Done)` | Destruktor aufrufen (virtuell, falls er es ist), dann so viel Speicher freigeben, wie die VMT des tatsächlichen Typs angibt. |
-| `New(P)`, `Dispose(P)` | Wie bei anderen Zeigern, ohne Konstruktor bzw. Destruktor; das VMT-Feld bleibt ungesetzt. |
+| `New(P)`, `Dispose(P)` | Wie bei anderen Zeigern, ohne Konstruktor bzw. Destruktor; das VMT-Feld ist danach 0. |
 
 Das zweite Argument muss ein Konstruktor (Error 152) bzw. Destruktor
 (Error 153) des Typs von `P^` sein.
@@ -648,7 +696,8 @@ Abschnitt am Anfang ist alles `public`.
 - `private` ist nur in der Unit bzw. dem Programm sichtbar, in der der Typ
   deklariert ist, auch für andere Typen und Routinen dort (keine Schranke je
   Typ, wie TP). Außerhalb ist ein privates Feld oder eine private Methode
-  unbekannt (Error 3), auch in Methoden von Nachfahren in anderen Units.
+  unbekannt (Error 44, hinter `@Typ.` Error 150, ohne Präfix Error 3), auch in
+  Methoden von Nachfahren in anderen Units.
 - Eine überschriebene virtuelle Methode darf ihre Sichtbarkeit nicht
   verringern (Error 912).
 - `private` und `public` sind Standarddirektiven, keine reservierten
@@ -659,8 +708,23 @@ Abschnitt am Anfang ist alles `public`.
 - Ein Nachfahr ist zuweisungsverträglich mit dem Vorfahren, ein Zeiger auf
   den Nachfahren mit einem Zeiger auf den Vorfahren, ein Nachfahr als
   `var`-Argument für einen Vorfahren-Parameter. Nicht umgekehrt (Error 26).
-- Eine Wertzuweisung und ein Wertparameter kopieren so viele Bytes, wie der
-  Zieltyp groß ist, samt VMT-Feld.
+- **Zuweisung** kopiert nur die Felder des Zieltyps. Das VMT-Feld des Ziels
+  bleibt, wie es ist, auch bei gleichem Typ: `A := B` macht aus `A` keinen
+  Nachfahren und initialisiert `A` nicht. Nach der Zuweisung an ein nie
+  konstruiertes `A` ergibt ein virtueller Aufruf weiter Laufzeitfehler 210.
+- Ein **Wertparameter** ist immer ein Objekt des Parametertyps: Er bekommt
+  dessen Felder und VMT, virtuelle Aufrufe gehen an die Methoden des
+  Parametertyps. Soll der tatsächliche Typ erhalten bleiben, hilft `var`,
+  `const` oder ein Zeiger.
+- Ein **Funktionsergebnis** vom Objekttyp (Erweiterung) hat die VMT des
+  Ergebnistyps. `A := Erzeuge(…)` folgt der Regel für Zuweisungen; ist `A`
+  noch nie konstruiert, das Ergebnis aber schon, bekommt `A` die VMT seines
+  eigenen Typs und ist danach ohne `A.Init` benutzbar.
+- Records und Arrays mit Objekten darin werden als Ganzes samt VMT-Feld
+  kopiert, `Move`, `FillChar` und `BlockRead` behandeln Objekte als rohe Bytes.
+- **Abweichung:** TP nimmt die Größe der Kopie aus der VMT des Ziels und
+  kopiert bei `P^ := B` auch Felder des Nachfahren hinter `P`; TPWA kopiert
+  immer die Felder des deklarierten Typs.
 
 ### TypeOf und SizeOf
 
@@ -675,7 +739,7 @@ Abschnitt am Anfang ist alles `public`.
 
 Typisierte Konstanten und initialisierte Variablen eines Objekttyps
 schreiben die Felder wie bei Records, `(X: 1; Y: 2)`. Das VMT-Feld setzt
-der Compiler, virtuelle Methoden gehen also ohne Konstruktor. Methoden
+der Compiler, virtuelle Methoden gehen dort also ohne Konstruktoraufruf. Methoden
 dürfen auch auf typisierten Konstanten aufgerufen werden.
 
 ### Speicherlayout
@@ -689,8 +753,9 @@ dürfen auch auf typisierten Konstanten aufgerufen werden.
   Instanz, negierte Größe, danach je virtueller Methode ein Index in die
   Funktionstabelle (unter Windows die Code-Adresse), Vorfahren zuerst, neue
   virtuelle Methoden angehängt.
-- Virtuelle Methoden eines Typs, dessen Konstruktor das Programm nie
-  aufruft, kommen nicht ins Modul.
+- Virtuelle Methoden eines Typs, dessen VMT das Programm nie setzt (kein
+  Konstruktoraufruf, kein Wertparameter, kein Funktionsergebnis, keine
+  Konstante), kommen nicht ins Modul.
 
 ### Nicht enthalten
 
@@ -851,7 +916,7 @@ end.
 - Der Schalter gilt für das Programm oder die Unit, in der er steht.
   Maßgeblich ist der Stand vor dem Deklarationsteil, also spätestens nach
   `uses` (in Units nach dem `uses` des Interface-Teils). Ein Wechsel danach
-  ist Error 917.
+  ist wie in TP Error 17.
 
 **Bereichsprüfung mit `{$R+}`:** Ein Verstoß beendet das Programm mit
 Laufzeitfehler 201 an der Stelle. Geprüft werden:
@@ -895,8 +960,8 @@ Symbole sind Bezeichner ohne Rücksicht auf Groß-/Kleinschreibung. Jede Datei
 einer Unit beginnt mit den vordefinierten Symbolen und denen aus `-D` (Go:
 `compiler.Options.Defines`); ein `{$DEFINE}` wirkt nur bis zum Ende seiner
 Unit bzw. seines Programms. `{$IF}` und `{$ELSEIF}` aus Delphi gibt es nicht.
-Ein `{$ELSE}` oder `{$ENDIF}` ohne `{$IFDEF}` ist Error 17, ein fehlendes
-`{$ENDIF}` Error 10 am Dateiende.
+Ein `{$ELSE}` oder `{$ENDIF}` ohne `{$IFDEF}` ist Error 128, ein fehlendes
+`{$ENDIF}` Error 129 am Dateiende, ein fehlendes Symbol Error 2.
 
 ### Vordefinierte Symbole
 
@@ -1033,6 +1098,7 @@ für Programme gedacht.
 | `ExitCode` | `LongInt` | Exit-Code des Programms (**Abweichung:** TP `Integer` mit 16 Bit); setzt `Halt(n)` bzw. ein Laufzeitfehler (die Fehlernummer). Eine Exit-Prozedur darf ihn ändern; im Hauptprogramm gesetzt zählt er nicht, weil das Programmende wie `Halt(0)` wirkt |
 | `ExitProc` | `Pointer` | Kette der Exit-Prozeduren (siehe Programmablauf), anfangs `nil` |
 | `ErrorAddr` | `Pointer` | In einer Exit-Prozedur: nach einem Laufzeitfehler nicht `nil` (**Abweichung:** die Zeilennummer statt einer Adresse), sonst `nil`. Auf `nil` gesetzt, unterbleibt die Meldung „Runtime error …“ |
+| `HeapError` | `Pointer` | Adresse einer Funktion, die `New` und `GetMem` rufen, wenn der Heap erschöpft ist ([Heap erschöpft](#heap-erschöpft-heaperror)), anfangs `nil` |
 | `HInstance` | `Cardinal` | Nur `win32`/`win64` (wie Delphi): Handle des Programms (`GetModuleHandleW(nil)`), etwa für `LoadIconW(HInstance, 'MAINICON')` und die anderen Ressourcen-Routinen der Unit `Windows` |
 
 ### Ein- und Ausgabe mit Text
@@ -1126,7 +1192,7 @@ sind UTF-8 und werden für Windows nach UTF-16 umgewandelt.
 | `Delete(var S: string; Index, Count: Integer)` | Entfernt `Count` Zeichen ab `Index`. |
 | `Insert(Quelle: string; var S: string; Index: Integer)` | Fügt `Quelle` vor `Index` ein; gekürzt auf die deklarierte Länge von `S`. |
 | `Str(X[:Breite[:Nachkomma]]; var S: string)` | Zahl in Text, mit denselben Formaten wie `Write`. |
-| `Val(S: string; var V; var Code: Integer)` | Text in Zahl (`V` ganzzahlig oder Gleitkomma). `Code` = 0 bei Erfolg, sonst die Position des ersten ungültigen Zeichens. Führende Leerzeichen und `$hex` sind erlaubt. |
+| `Val(S: string; var V; var Code: Integer)` | Text in Zahl (`V` ganzzahlig oder Gleitkomma). `Code` = 0 bei Erfolg, sonst die Position des ersten ungültigen Zeichens. Führende Leerzeichen und `$hex` sind erlaubt, bei Gleitkomma dürfen wie in TP die Ziffern vor oder nach dem Punkt fehlen (`.5`, `5.`, auch `.` = 0). Ist eine ganze Zahl zu groß, zeigt `Code` wie in TP auf die Ziffer, mit der sie den Bereich verlässt (`99999999999`: 10), oder eine Stelle dahinter, wenn erst der Wert der letzten Ziffer zu groß ist (`2147483648`: 11). |
 | `UpCase(C: Char): Char` | Großbuchstabe zu `'a'`..`'z'`; alle anderen Zeichen bleiben gleich. |
 
 Die Routinen oben zählen **Bytes**. Für **Zeichen** (Unicode-Codepoints)
@@ -1199,13 +1265,13 @@ Mit einer `Char`-Laufvariable läuft `for c in s` weiter über die Bytes.
 
 | Signatur | Beschreibung |
 | --- | --- |
-| `New(var P)` | Legt eine neue dynamische Variable an; `P` zeigt darauf. Ist der Heap erschöpft: Laufzeitfehler 203. |
+| `New(var P)` | Legt eine neue dynamische Variable an; `P` zeigt darauf. Ist der Heap erschöpft: Laufzeitfehler 203 oder [`HeapError`](#heap-erschöpft-heaperror). |
 | `New(var P, Konstruktor(…))` | Für Objekte: legt das Objekt an und ruft den Konstruktor; nach `Fail` ist `P` = `nil` ([Objekte](#objekte)). |
 | `New(PTyp, Konstruktor(…)): PTyp` | Dasselbe als Funktion; `PTyp` ist ein Zeigertyp auf einen Objekttyp. |
 | `Dispose(var P)` | Gibt die Variable wieder frei; `Dispose` mit `nil` ergibt Laufzeitfehler 204. |
 | `Dispose(var P, Destruktor)` | Für Objekte: ruft den Destruktor und gibt so viel Speicher frei, wie die VMT des tatsächlichen Typs angibt. |
-| `GetMem(var P: Pointer; Size: Cardinal)` | Reserviert `Size` Bytes. |
-| `FreeMem(var P: Pointer; Size: Cardinal)` | Gibt `Size` Bytes frei. Eine Adresse außerhalb des Heaps (globale oder lokale Variable, Literal) ergibt Laufzeitfehler 204, wie bei `Dispose`. |
+| `GetMem(var P: Pointer; Size: Cardinal)` | Reserviert `Size` Bytes; erschöpfter Heap wie bei `New`. `Size` = 0 setzt `P` auf `nil`. |
+| `FreeMem(var P: Pointer; Size: Cardinal)` | Gibt `Size` Bytes frei; `Size` = 0 tut nichts. `nil` oder eine Adresse außerhalb des Heaps (globale oder lokale Variable, Literal) ergibt Laufzeitfehler 204, wie bei `Dispose`. |
 | `Mark(var P: Pointer)` | Merkt sich den aktuellen Stand des Heaps. |
 | `Release(var P: Pointer)` | Gibt alles frei, was nach dem zugehörigen `Mark` angelegt wurde. |
 | `MemAvail: Cardinal` | Freier Heap-Speicher insgesamt in Byte bis zur Obergrenze: `heapmax` aus `{$M stack,heapmax}` bzw. `{$M stack,heapmin,heapmax}`, höchstens der verfügbare Bereich (unter `wasip1` knapp 4 GB, unter `win32` die beim Start gelungene Reserve, ohne `heapmax` 256 MB, unter `win64` 4 GB). Unter `win32` kostet die Reserve Adressraum: `heapmax` über etwa 1 GB lässt DLLs und Windows wenig Platz, eine zu große Reserve wird halbiert. |
@@ -1223,6 +1289,49 @@ Mit einer `Char`-Laufvariable läuft `for c in s` weiter über die Bytes.
 
 Jeder Zugriff über einen `nil`-Zeiger ergibt Laufzeitfehler 216, ebenso
 jedes Schreiben über einen Zeiger in ein `PChar`-Literal (siehe unten).
+
+### Heap erschöpft: `HeapError`
+
+Ohne weiteres Zutun beendet ein erschöpfter Heap das Programm mit
+Laufzeitfehler 203. Wie in TP kann das Programm stattdessen selbst
+entscheiden:
+
+```pascal
+{$M 65536,0,1000000}
+var
+  P: Pointer;
+
+function HeapFunc(Size: Cardinal): Integer;
+begin
+  HeapFunc := 1            { New und GetMem liefern nil }
+end;
+
+begin
+  HeapError := @HeapFunc;
+  GetMem(P, 2000000);
+  if P = nil then
+    WriteLn('kein Speicher')
+end.
+```
+
+| Ergebnis der Funktion | Wirkung |
+| --- | --- |
+| 0 | Laufzeitfehler 203 an der Stelle von `New` bzw. `GetMem` |
+| 1 | `New` und `GetMem` liefern `nil`, ebenso `StrNew`; bei `New(P, Init(…))` läuft der Konstruktor nicht |
+| jedes andere, üblich 2 | noch einmal versuchen, nachdem die Funktion Speicher freigegeben hat |
+
+- Die Signatur ist `function(Size: Cardinal): Integer`. In TP ist `Size` ein
+  `Word`; alte Funktionen sollten auf `Cardinal` umgestellt werden, sonst
+  sehen sie nur Größen bis 65535 richtig und passen unter `win64` nicht.
+  `{$F+}` und `far` sind nicht nötig.
+- Wie in TP ruft die Laufzeit die Funktion auch mit `Size = 0` auf, nachdem
+  ein Block oben an den Heap angefügt wurde; das Ergebnis zählt dann nicht.
+  Wer darin etwas tut, beginnt mit `if Size > 0`.
+- In der Funktion erlaubt sind `Dispose`/`FreeMem`, eigene Anforderungen,
+  `Halt` und `RunError`.
+- `HeapError := nil` stellt das Verhalten vom Anfang wieder her
+  (**Abweichung:** in TP stürzt das Programm dann ab).
+- `heapmin` aus `{$M}`, das beim Start fehlt, bleibt Laufzeitfehler 203.
 
 ### Programmablauf
 
@@ -1276,7 +1385,7 @@ Diese Bezeichner der System-Unit von TP setzen das Speichermodell von
 DOS voraus. Ihre Verwendung ergibt Error 902 (Not supported by TPWA):
 
 `CSeg`, `DSeg`, `SSeg`, `SPtr`, `PrefixSeg`, `FreePtr`, `FreeMin`,
-`HeapOrg`, `HeapPtr`, `HeapError`, `Mem`, `MemW`, `MemL`, `Port`, `PortW`,
+`HeapOrg`, `HeapPtr`, `Mem`, `MemW`, `MemL`, `Port`, `PortW`,
 `Intr`, `MsDos`, `OvrHeapOrg`.
 
 ## Crt
@@ -1654,46 +1763,50 @@ Symbol und Manifest aus `demos/tpwa.ico` und `demos/tpwa.manifest`.
 Der Compiler bricht wie Turbo Pascal beim ersten Fehler ab und meldet ihn als
 `datei.pas(zeile,spalte): Error NN: Text`, oft mit einer Angabe in Klammern:
 `zahlen.pas(12,5): Error 3: Unknown identifier (Summe)`. Die Spalte zählt
-Zeichen, nicht Bytes. Nummern und Texte folgen Turbo Pascal 7; Nummern ab
-900 gibt es nur in TPWA. In Go kommt der Fehler als `*compiler.Diagnostic`
+Zeichen, nicht Bytes. Nummern und Texte sind die von Turbo Pascal 7.0, am
+Original gemessen (Ausnahmen in [abweichungen.md](abweichungen.md)); Nummern
+ab 900 gibt es nur in TPWA. In Go kommt der Fehler als `*compiler.Diagnostic`
 mit `File`, `Line`, `Col`, `Code` und `Msg`.
 
 | Nummer | Text | Hinweise |
 | --- | --- | --- |
-| 2 | Identifier expected | |
-| 3 | Unknown identifier | auch private Felder und Methoden außerhalb ihrer Unit, nicht vorhandene Routinen wie `WhereX` oder `USize` |
+| 2 | Identifier expected | auch `{$IFDEF}` ohne Symbol |
+| 3 | Unknown identifier | auch nicht vorhandene Routinen wie `WhereX` oder `USize` |
 | 4 | Duplicate identifier | auch ein Feld, das ein Vorfahr schon hat, oder ein Parameter mit dem Namen eines Felds |
-| 5 | Syntax error | auch ungültige ASCII-Zeichen, ein Feld nach einer Methode, `exports` außerhalb einer Bibliothek |
+| 5 | Syntax error | auch ungültige ASCII-Zeichen |
 | 6 | Error in real constant | |
-| 7 | Error in integer constant | |
+| 7 | Error in integer constant | auch Ganzzahlen über `High(QWord)` |
 | 8 | String constant exceeds line | |
 | 9 | Too many nested files | `{$I}` tiefer als 16 Ebenen oder eine Datei, die sich selbst einbindet |
-| 10 | Unexpected end of file | auch ein fehlendes `{$ENDIF}` |
-| 12 | Type identifier expected | |
+| 10 | Unexpected end of file | |
+| 12 | Type identifier expected | auch `OpenString` als Funktionsergebnis |
 | 14 | Invalid file name | in `{$I}`, `{$R}`, `{$ICON}`, `{$MANIFEST}` |
 | 15 | File not found | Programm, Unit, `{$I}`-Datei oder Ressource; die Unit `Windows` unter `wasip1` |
-| 17 | Invalid compiler directive | fehlerhafte Direktive, `{$ELSE}`/`{$ENDIF}` ohne `{$IFDEF}`, unbekannter Schalter in `{$IFOPT}`, ungültige Werte in `{$M}` oder `{$APPTYPE}` |
+| 17 | Invalid compiler directive | fehlerhafte Direktive, unbekannter Schalter in `{$IFOPT}`, ungültige Werte in `{$M}` oder `{$APPTYPE}`, Wechsel von `{$T}` im oder nach dem Deklarationsteil |
 | 19 | Undefined type in pointer definition | |
-| 20 | Variable identifier expected | |
-| 21 | Error in type | auch `OpenString` außerhalb einer Parameterliste |
+| 20 | Variable identifier expected | Konstante oder Standardroutine, wo eine Variable stehen muss, auch `@5` und `@WriteLn` |
+| 21 | Error in type | auch `OpenString` außerhalb einer Parameterliste, anonymer Objekttyp |
 | 22 | Structure too large | eine Struktur über 2 GB |
 | 23 | Set base type out of range | |
+| 24 | File components may not be files or objects | |
 | 25 | Invalid string length | |
-| 26 | Type mismatch | auch `var`-Argumente, deren Typ nicht genau passt, und prozedurale Werte anderer Aufrufkonvention |
+| 26 | Type mismatch | auch Operanden unverträglicher Typen (`I + B`), `var`-Argumente, deren Typ nicht genau passt, und prozedurale Werte anderer Aufrufkonvention |
 | 27 | Invalid subrange base type | |
 | 28 | Lower bound greater than upper bound | |
 | 29 | Ordinal type expected | auch `Int64` und `QWord` als Index- oder Mengenbasistyp |
 | 30 | Integer constant expected | |
-| 31 | Constant expected | auch eine typisierte Konstante in einem Konstantenausdruck |
+| 33 | Pointer type identifier expected | |
 | 34 | Invalid function result type | Dateien als Ergebnis |
+| 35 | Label identifier expected | |
 | 36 | BEGIN expected | |
-| 37 | END expected | |
+| 37 | END expected | auch ein Feld nach einer Methode desselben Abschnitts |
 | 38 | Integer expression expected | |
 | 39 | Ordinal expression expected | |
 | 40 | Boolean expression expected | |
-| 41 | Operand types do not match operator | auch Arithmetik mit `WideChar` |
-| 42 | Error in expression | |
-| 43 | Illegal assignment | etwa an eine typisierte Konstante (immer schreibgeschützt) |
+| 41 | Operand types do not match operator | den Operator gibt es für den Typ nicht: `B + B` mit `Boolean`, Arithmetik mit `WideChar` |
+| 42 | Error in expression | auch leere Klammern, wo ein Argument fehlt |
+| 43 | Illegal assignment | an eine typisierte Konstante (immer schreibgeschützt), eine Dateivariable, einen untypisierten Parameter oder `P^` mit `P: Pointer` |
+| 44 | Field identifier expected | unbekanntes Feld oder unbekannte Methode hinter `.`, auch private außerhalb ihrer Unit |
 | 49 | Data segment too large | statische Daten über `Limits.MaxStaticData` (Vorgabe 256 MB) |
 | 50 | DO expected | |
 | 54 | OF expected | |
@@ -1701,19 +1814,21 @@ mit `File`, `Line`, `Col`, `Code` und `Msg`.
 | 57 | THEN expected | |
 | 58 | TO or DOWNTO expected | |
 | 59 | Undefined forward | auch eine Methode ohne Implementierung |
-| 61 | Invalid typecast | |
+| 61 | Invalid type cast | |
 | 62 | Division by zero | in einem Konstantenausdruck |
 | 63 | Invalid file type | |
 | 64 | Cannot Read or Write variables of this type | |
 | 65 | Pointer variable expected | |
 | 66 | String variable expected | |
+| 67 | String expression expected | |
 | 68 | Circular unit reference | Zyklus über die Interfaces |
 | 69 | Unit name mismatch | Name der Unit passt nicht zum Dateinamen |
 | 73 | IMPLEMENTATION expected | |
-| 74 | Constant and case types do not match | |
-| 75 | Record variable expected | |
-| 76 | Constant out of range | auch `#n` über 65535, Zeichen ab U+10000 als `WideChar`, Überlauf beim Falten von Konstanten |
+| 74 | Constant and CASE types do not match | |
+| 75 | Record or object variable expected | `with` |
+| 76 | Constant out of range | auch `#n` über 65535, Zeichen ab U+10000 als `WideChar`, zu große Real-Konstanten, Überlauf beim Falten von Konstanten |
 | 77 | File variable expected | |
+| 78 | Pointer expression expected | |
 | 79 | Integer or real expression expected | |
 | 80 | Label not within current block | |
 | 81 | Label already defined | |
@@ -1722,29 +1837,41 @@ mit `File`, `Line`, `Col`, `Code` und `Msg`.
 | 84 | UNIT expected | `uses` nennt eine Datei, die keine Unit ist |
 | 85 | ";" expected | |
 | 86 | ":" expected | |
-| 87 | "," expected | auch zu wenige Argumente |
-| 88 | "(" expected | auch eine Prozedurvariable mit Parametern ohne Argumente |
-| 89 | ")" expected | auch zu viele Argumente und `Exit(Wert)` außerhalb einer Funktion |
+| 87 | "," expected | auch zu wenige Argumente oder zu wenige Werte einer Array-Konstante |
+| 88 | "(" expected | auch eine Prozedurvariable mit Parametern ohne Argumente, ein Typname als Anweisung |
+| 89 | ")" expected | auch zu viele Argumente oder Werte, `P(I + 1)` an einen `var`-Parameter, `Exit(Wert)` außerhalb einer Funktion |
 | 90 | "=" expected | |
-| 91 | ":=" expected | |
-| 92 | "[" expected | |
-| 93 | "]" expected | |
+| 91 | ":=" expected | auch `I = 1` oder `I(1)` als Anweisung |
+| 92 | "[" or "(." expected | |
+| 93 | "]" or ".)" expected | |
 | 94 | "." expected | |
 | 95 | ".." expected | |
-| 97 | Invalid FOR control variable | keine Variable des aktuellen Blocks |
+| 97 | Invalid FOR control variable | keine Variable des aktuellen Blocks oder kein Ordinaltyp |
 | 98 | Integer variable expected | |
+| 99 | File types are not allowed here | typisierte Konstante vom Dateityp |
+| 100 | String length mismatch | Literal passt nicht genau in `array[1..n] of Char` |
+| 101 | Invalid ordering of fields | Felder einer Record-Konstante in falscher Reihenfolge |
+| 102 | String constant expected | |
+| 103 | Integer or real variable expected | `Val` |
 | 104 | Ordinal variable expected | |
-| 113 | Error in statement | |
-| 122 | Invalid variable reference | etwa eine Standardfunktion oder Variable als Anweisung |
+| 106 | Character expression expected | |
+| 109 | No enclosing FOR, WHILE, or REPEAT statement | `Break` oder `Continue` außerhalb einer Schleife |
+| 113 | Error in statement | Anweisung beginnt mit einer Konstante |
+| 119 | No inherited methods are accessible here | `inherited` ohne Vorfahren |
+| 121 | Invalid qualifier | `I^`, `I[1]` oder `I.X` mit einem Typ, der das nicht hat |
+| 122 | Invalid variable reference | Funktionsergebnis oder Umwandlung, wo eine Variable stehen muss; Schreiben in einen `const`-Parameter; Standardfunktion als Anweisung; `@@Routine` |
 | 126 | Files must be var parameters | |
+| 128 | Misplaced conditional directive | `{$ELSE}`/`{$ENDIF}` ohne `{$IFDEF}` |
+| 129 | ENDIF directive missing | |
 | 131 | Header does not match previous definition | |
+| 133 | Cannot evaluate this expression | Variable oder typisierte Konstante in einem Konstantenausdruck, als `case`-Marke; `High` und `SizeOf` offener Parameter |
 | 135 | Invalid format specifier | |
-| 142 | Procedure or function variable expected | |
-| 143 | Invalid procedure or function reference | verschachtelte Routinen und Standardroutinen als prozeduraler Wert oder Export |
+| 142 | Pointer or procedural variable expected | `Assigned` |
+| 143 | Invalid procedure or function reference | verschachtelte Routine als prozeduraler Wert, `P = Q` und `P = nil` mit Prozedurvariablen, `@Obj.Methode` |
 | 147 | Object type expected | |
 | 148 | Local object types are not allowed | |
 | 149 | VIRTUAL expected | |
-| 150 | Method identifier expected | |
+| 150 | Method identifier expected | auch `@Typ.Unbekannt` |
 | 151 | Virtual constructors are not allowed | |
 | 152 | Constructor identifier expected | |
 | 153 | Destructor identifier expected | |
@@ -1752,7 +1879,6 @@ mit `File`, `Line`, `Col`, `Code` und `Msg`.
 | 900 | Source file is not valid UTF-8 | mit dem Hinweis auf `iconv -f CP437 -t UTF-8` |
 | 901 | Invalid character; identifiers and symbols must be ASCII | |
 | 902 | Not supported by TPWA | `asm`, `absolute` mit fester Adresse, `interrupt`, `inline`, `far`, `near`, `assembler`, `external` ohne Modulname, Bezeichner des DOS-Speichermodells |
-| 903 | BREAK or CONTINUE outside of loop | |
 | 904 | Nesting too deep | `Limits.MaxDepth` (Vorgabe 500) |
 | 905 | Source too large | `Limits.MaxSourceBytes` (16 MB), `MaxIncludes` (1000) oder `MaxResourceBytes` (16 MB) |
 | 906 | Program too large | `Limits.MaxTokens` (2 000 000) |
@@ -1762,14 +1888,14 @@ mit `File`, `Line`, `Col`, `Code` und `Msg`.
 | 910 | Conflicting external declaration | derselbe Import mit zwei Signaturen |
 | 911 | Only one variable can be initialized | |
 | 912 | Cannot reduce visibility of virtual method | |
-| 913 | Object type with virtual methods needs a constructor | |
 | 914 | Invalid resource file | etwa eine 16-Bit-`.res` aus Windows 3.x |
 | 915 | Duplicate resource | |
-| 917 | Switch conflict | ein Schalter widerspricht einer Option, oder er ändert sich zu spät: `O`, `D`, `R` nach dem Programmkopf, `T` im oder nach dem Deklarationsteil |
+| 917 | Switch conflict | ein Schalter widerspricht einer Option, oder `O`, `D`, `R` ändern sich nach dem Programmkopf |
 
 ### Laufzeitfehler
 
 Ein Laufzeitfehler beendet das Programm mit einer Meldung wie
+`Runtime error 002 at daten.pas(7) in Lade` (Nummer wie in TP dreistellig) oder
 `Runtime error 200 at zahlen.pas(42) in Auswerten` (ohne Zeilennummern, mit
 `{$D-}` oder `-nolines`, nur `Runtime error 200`); der Exit-Code ist die
 Fehlernummer. Vorher laufen die Exit-Prozeduren (siehe
@@ -1782,22 +1908,22 @@ stehen in `IOResult`.
 | --- | --- |
 | 0 | `RunError` ohne Nummer |
 | 1 | Funktion nicht vorhanden: `Exec` unter `wasip1`, `ReadKey`/`KeyPressed` unter `wasip1` ohne `KEYBOARD_IN` |
-| 2 | Datei nicht gefunden |
+| 2 | Datei nicht gefunden, auch `Erase` und `Rename` ohne `Assign` |
 | 3 | Pfad nicht gefunden |
 | 4 | Zu viele offene Dateien |
 | 5 | Zugriff verweigert (schreibgeschützt, gegen `FileMode`, Pfad außerhalb der Wurzel, Verzeichnis nicht leer oder schon vorhanden) |
 | 100 | Lesefehler (z. B. Lesen hinter dem Dateiende) |
 | 101 | Schreibfehler |
-| 102 | Datei nicht mit `Assign` zugewiesen |
-| 103 | Datei nicht geöffnet |
-| 104 | Datei nicht zum Lesen geöffnet (auch `Read` in GUI-Programmen) |
-| 105 | Datei nicht zum Schreiben geöffnet (auch `Write` in GUI-Programmen) |
+| 102 | `Reset`, `Rewrite` oder `Append` ohne `Assign` |
+| 103 | Datei nicht geöffnet (bei Textdateien nur `Close` und `Flush`) |
+| 104 | Textdatei nicht zum Lesen geöffnet, auch geschlossen (auch `Read` in GUI-Programmen) |
+| 105 | Textdatei nicht zum Schreiben geöffnet, auch geschlossen (auch `Write` in GUI-Programmen) |
 | 106 | Ungültiges Zahlenformat beim Lesen |
 | 200 | Division durch 0 (auch bei Gleitkomma) |
 | 201 | Bereichsfehler, nur mit `{$R+}` |
 | 202 | Stapelüberlauf (zu tiefe Rekursion, zu große Kopie eines offenen Array-Wertparameters) |
-| 203 | Heap erschöpft, auch `heapmin` aus `{$M}` nicht zu bekommen |
-| 204 | `Dispose` oder `FreeMem` mit `nil`; `Dispose`, `FreeMem`, `StrDispose` oder `WStrDispose` mit einer Adresse außerhalb des Heaps |
+| 203 | Heap erschöpft (siehe [`HeapError`](#heap-erschöpft-heaperror)), auch `heapmin` aus `{$M}` nicht zu bekommen |
+| 204 | `Dispose(nil)`, `FreeMem(nil, N)` mit `N > 0`; `Dispose`, `FreeMem`, `StrDispose` oder `WStrDispose` mit einer Adresse außerhalb des Heaps |
 | 207 | Ungültige Gleitkommaoperation (`Sqrt` negativ, `Ln` ≤ 0, Überlauf bei `Trunc`/`Round`), auch `Low(LongInt) div -1` und `Low(Int64) div -1` |
 | 210 | Virtueller Methodenaufruf auf einem Objekt, dessen Konstruktor nie lief (immer geprüft) |
 | 216 | Zugriff über `nil` oder außerhalb des Speichers, Schreiben in ein `PChar`-Literal, Aufruf über eine ungültige Prozedurvariable; unter Windows auch Zugriffsverletzungen |

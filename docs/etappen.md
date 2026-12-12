@@ -6367,6 +6367,680 @@ Reference“, S. 222) und `@@P` („Language Guide“, S. 79), für alle Ziele. 
 `45_typisiertes_at` (Parser), Fälle für `T` in `TestSwitchConflict`. Ohne
 `{$T+}` sind alle Programme auf allen Zielen byte-gleich zu vorher.
 
+## Etappe 49: Zeiger, Objekte und Heap, Angleichung an TP 7.0 ✅
+
+**Ziel:** Sieben Änderungen, für `wasip1`, `win32` und `win64`:
+
+1. **Automatische Dereferenzierung:** `P.Feld` und `P.Methode` gehen ohne
+   `^`, wenn `P` ein typisierter Zeiger auf einen Record oder ein Objekt ist
+   (wie Go und Delphi). Die Erweiterung ist immer aktiv, ohne Schalter.
+2. **Sichere Objektkopien:** Wertzuweisung und Wertübergabe von Objekten
+   dürfen das VMT-Feld nicht mehr so setzen, dass es einen
+   größeren Typ beschreibt als den Speicher, in dem es liegt. Heute kann das
+   still fremden Speicher und den Heap beschädigen.
+3. **Adressen von Routinen:** `@Typ.Methode` und `@` auf verschachtelte
+   Routinen wie in TP 7.0.
+4. **Virtuelle Methoden ohne Konstruktor** sind erlaubt (bisher Error 913).
+5. **Heap:** Fehlerbehandlung über `HeapError`, `GetMem(P, 0)` liefert `nil`.
+6. **`Val`** nimmt `.5`, `5.` und `.` an und meldet bei Überlauf dieselbe
+   Stelle wie TP.
+7. **Fehlercodes wie TP 7.0**, beim Übersetzen und zur Laufzeit.
+
+**Erledigt (Dez 12, 2026).** Ergebnis und Umsetzung stehen am Ende; der Text
+davor ist der Plan.
+
+**Reihenfolge:** die Abschnitte nacheinander, je ein Commit mit grünen Tests.
+Abschnitt 2 vor 4, weil erst das genullte VMT-Feld Runtime error 210
+verlässlich macht. Abschnitt 7 zuletzt, weil er viele `*.err` ändert; neue
+Fehlertests der Abschnitte 1 bis 6 tragen gleich die Nummer von TP.
+
+**Grundlage:** „Turbo Pascal 7.0 Language Guide“, S. 39 (Zuweisung
+initialisiert kein Objekt), S. 75 (`@` auf Methoden), S. 82 (Zuweisung eines
+Nachfahren), S. 110 (Objekte als `var`-Parameter), S. 222–224 (Layout, VMT),
+dazu die Messungen am echten TP 7.0 (Dez 12, 2026) in
+[Messungen](#messungen-am-echten-tp-70-dez-12-2026).
+
+**Abgrenzung zu den Arbeitsregeln:** Nur Abschnitt 1 ist eine bewusste
+Erweiterung über TP 7.0 hinaus. Sie steht in der Tabelle der
+Erweiterungen in PLAN.md, mit Herkunft Delphi bzw. Go.
+
+### 1. Automatische Dereferenzierung
+
+```pascal
+type
+  PKnoten = ^TKnoten;
+  TKnoten = record
+    Wert: Integer;
+    Next: PKnoten;
+  end;
+
+  PFigur = ^TFigur;
+  TFigur = object
+    X, Y: Integer;
+    constructor Init(AX, AY: Integer);
+    procedure Zeige; virtual;
+  end;
+
+var
+  K: PKnoten;
+  F: PFigur;
+begin
+  ...
+  K.Wert := 1;            { = K^.Wert := 1 }
+  K.Next.Next.Wert := 3;  { = K^.Next^.Next^.Wert }
+  F := New(PFigur, Init(1, 2));
+  F.Zeige;                { = F^.Zeige, virtuell wie bisher }
+  WriteLn(F.X);
+  with F do               { = with F^ do }
+    Zeige;
+  Dispose(F, Done)
+end.
+```
+
+**Entscheidungen:**
+
+- **Immer aktiv**, kein Schalter. Kein gültiges TP-7.0-Programm enthält
+  `P.Name` mit einem Zeiger `P`: Das ist dort Error 121 („Invalid
+  qualifier“), `with P do` Error 75 (beides am Original geprüft); in TPWA ist
+  beides bisher Error 75. Die Bedeutung bestehender Programme ändert sich nicht.
+- **Eine Ebene**, wie in Go: Ist `X` ein typisierter Zeiger, dessen Basistyp
+  ein Record oder ein Objekt ist, gilt `X.Name` als `X^.Name`. Bei einem
+  Zeiger auf einen Zeiger (`PP.Wert` mit `PP: ^PKnoten`) bleibt es beim
+  Fehler, ebenso bei `Pointer`, `PChar` und Zeigern auf andere Typen.
+- **Nur, wo heute ein Fehler käme:** `Unit.Name` (`qualified`) und
+  `Vorfahr.Methode` (`ancestorCall`) werden wie bisher zuerst geprüft. Die
+  Umsetzung greift erst danach.
+- **Gleiche Laufzeitprüfungen wie mit `^`:** `nil` ergibt Runtime error 216
+  (lesend und schreibend), Schreiben unterhalb von `RoEnd` ebenso.
+- **`with P do`** ist `with P^ do`. Delphi und Go haben dafür kein Vorbild in
+  genau dieser Form; es folgt aber aus derselben Regel und ist deshalb dabei
+  (eigene Erweiterung, in `docs/abweichungen.md` vermerken).
+- **Ausdrücke statt Variablen:** Auch ein Funktionsergebnis vom Zeigertyp
+  wird dereferenziert (`Erster.Wert` mit `function Erster: PKnoten`), wie
+  `Erster^.Wert` mit erweiterter Syntax. Für Prozedurvariablen, die einen
+  Zeiger liefern, gelten dieselben Regeln wie heute für `F^` (Aufruf oder
+  Wert); ein Test hält das Verhalten fest.
+- **`{$T+}`:** `@P.Feld` ist die Adresse des Felds; mit `{$T+}` ein Zeiger
+  auf dessen Typ, wie bei `@P^.Feld`.
+- **Fehlermeldungen:** Für Zeiger, die nicht passen, wie TP Error 121
+  (`P.Name`) bzw. 75 (`with P do`). Bei einem Zeiger auf einen Zeiger darf die
+  Meldung einen Hinweis tragen (`Invalid qualifier (use ^)`).
+
+**Umsetzung:**
+
+- Die Typprüfung setzt an drei Stellen in einen `ast.DerefExpr` um, über eine
+  gemeinsame Hilfsroutine (etwa `checker.autoDeref(*ast.Expr)`):
+  `selector` (`check/expr.go`, Felder und Methoden ohne Klammern),
+  `methodCallee` (`check/object.go`, Methodenaufrufe mit Klammern) und die
+  `with`-Anweisung (`check/stmt.go`, `s.Records[i]`). Der umgeschriebene
+  Knoten bekommt seinen Typ in `Info` wie ein geschriebenes `X^`.
+- Codeerzeugung und Laufzeit ändern sich nicht: `ir` sieht einen gewöhnlichen
+  `DerefExpr`. Die Parser-Golden-Dateien (`*.ast`) bleiben gleich, weil die
+  Umschreibung erst in der Typprüfung geschieht.
+- VS-Code-Extension: nichts zu tun.
+
+### 2. Sichere Kopien von Objekten
+
+**Problem heute** (`docs/abweichungen.md`, Etappe 22, `// TP-ANNAHME`):
+Eine Wertzuweisung und ein Wertparameter kopieren so viele Bytes, wie der
+Zieltyp groß ist, samt VMT-Feld. Bei `A := B` mit `A: TFigur` und
+`B: TKreis` behält `A` also die VMT von `TKreis`, belegt aber nur den Platz
+eines `TFigur`. Folgen:
+
+- `A.Zeige` ruft `TKreis.Zeige`. Liest die Methode `R`, liest sie Speicher
+  hinter `A` (eine Nachbarvariable); schreibt sie, überschreibt sie ihn, ohne
+  Fehlermeldung.
+- `SizeOf(A)` liest die Größe aus der VMT und liefert die von `TKreis`;
+  `Move(A, Puffer, SizeOf(A))` kopiert zu viel.
+- Auf dem Heap am schlimmsten: `New(P, Init); P^ := B; Dispose(P, Done)`
+  gibt so viel frei, wie die VMT von `TKreis` angibt, also mehr als
+  angefordert. Das beschädigt die Free-List. Eine Prüfung in `Dispose` ist
+  nicht möglich, weil Heap-Blöcke keinen Kopf haben.
+- Dasselbe gilt für einen Wertparameter vom Typ `TFigur`, dem ein `TKreis`
+  übergeben wird, und für strukturierte Funktionsergebnisse.
+
+Das Handbuch (S. 82) sagt nur, dass beim Zuweisen eines Nachfahren die
+Felder des Vorfahren kopiert werden und die Zuweisung das Objekt nicht
+initialisiert (S. 39).
+
+**Schritt 1 – Verhalten von TP 7.0 klären. Erledigt (Dez 12, 2026):**
+TP 7.0 kopiert das VMT-Feld nicht mit. Dieses Programm wurde im echten
+TP 7.0 (in DOSBox) übersetzt und ausgeführt, mit `{$R+}` und mit `{$R-}`:
+
+```pascal
+program VMTKopie;
+{$R+}
+type
+  TFigur = object
+    X: Integer;
+    constructor Init;
+    procedure Zeige; virtual;
+  end;
+  TKreis = object(TFigur)
+    R: Integer;
+    constructor Init;
+    procedure Zeige; virtual;
+  end;
+constructor TFigur.Init; begin X := 1 end;
+procedure TFigur.Zeige; begin WriteLn('TFigur ', X) end;
+constructor TKreis.Init; begin X := 2; R := 3 end;
+procedure TKreis.Zeige; begin WriteLn('TKreis ', X, ' ', R) end;
+
+procedure Wert(F: TFigur);
+begin
+  WriteLn('Wertparameter: ', TypeOf(F) = TypeOf(TKreis), ' ', SizeOf(F));
+  F.Zeige
+end;
+
+var
+  A, U: TFigur;
+  B: TKreis;
+begin
+  A.Init;
+  B.Init;
+  A := B;
+  WriteLn('Initialisiert: ', TypeOf(A) = TypeOf(TKreis), ' ', SizeOf(A));
+  A.Zeige;
+  Wert(B);
+  U := B;  { U nie konstruiert }
+  WriteLn('Uninitialisiert: ', TypeOf(U) = TypeOf(TKreis));
+  U.Zeige  { 210 mit $R+, wenn das VMT-Feld nicht kopiert wurde }
+end.
+```
+
+Ausgabe von TP 7.0 (`Integer` hat dort 2 Byte):
+
+```
+Initialisiert: FALSE 4
+TFigur 2
+Wertparameter: FALSE 4
+TFigur 2
+Uninitialisiert: FALSE
+```
+
+Danach mit `{$R+}` Runtime error 210, mit `{$R-}` ein Sprung ins Leere.
+Weitere Messungen:
+
+- **Zuweisung, auch bei gleichem Typ:** Das VMT-Feld des Ziels bleibt, wie
+  es ist. Ein nie konstruiertes Ziel wird durch `U := A` nicht konstruiert,
+  und `A := P^` mit einem `TKreis` hinter `P` lässt `A` ein `TFigur`.
+- **Größe der Kopie:** Sie stammt aus der VMT des **Ziels**, nicht aus dem
+  statischen Typ. `P^ := B` kopiert, wenn hinter `P` ein `TKreis` liegt, auch
+  `R`. Ist die Quelle kleiner (`P^ := A`), liest TP über sie hinaus. Bei einem
+  nie konstruierten Ziel kam im Test kein Feld an (die Größe liest TP dann an
+  einer Stelle, an der keine VMT liegt).
+- **Wertparameter:** Das VMT-Feld ist immer das des Parametertyps, auch
+  wenn die Quelle nie konstruiert wurde.
+- **Records und Arrays mit Objekten** kopiert TP als Ganzes samt VMT-Feld.
+- **Objekte ohne VMT-Feld:** gewöhnliche Kopie der Felder des Zieltyps.
+- **Funktionsergebnisse** vom Objekttyp gibt es in TP nicht (Error 34).
+
+**Schritt 2 – Regel festlegen.** Leitlinie ist diese Invariante:
+
+> Das VMT-Feld eines Objekts beschreibt nie einen größeren Typ als den
+> Speicher, in dem das Objekt liegt.
+
+Varianten:
+
+| Variante | Zuweisung an vorhandenes Ziel | Neue Instanz (Wertparameter, Ergebnis) | Bewertung |
+| --- | --- | --- | --- |
+| A | nur die Felder des Zieltyps; VMT-Feld des Ziels bleibt | VMT des statischen Zieltyps | hält die Invariante; entspricht dem Wortlaut des Handbuchs; `P^ := B` mit `P^` vom tatsächlichen Typ `TKreis` behält die richtige VMT |
+| B | Felder kopieren, VMT-Feld = VMT des statischen Zieltyps | wie A | hält die Invariante; „initialisiert“ aber durch Zuweisung (gegen S. 39) und macht `P^` vom tatsächlichen Typ `TKreis` zum `TFigur` (Dispose gibt dann zu wenig frei, Speicherleck) |
+| C | wie heute (alles samt VMT-Feld) | wie heute | verletzt die Invariante und weicht von TP 7.0 ab (Schritt 1); entfällt |
+
+**Vorschlag: Variante A** (nach Schritt 1 angepasst), mit diesen
+Einzelregeln:
+
+1. **Zuweisung an ein vorhandenes Ziel** (Variable, Feld, Element, `P^`,
+   `Self`, `var`-Parameter), gleicher Typ oder Nachfahr → Vorfahr: nur die
+   Felder des statischen Zieltyps; das VMT-Feld des Ziels bleibt unverändert,
+   wie in TP. Die Ausnahme für gleiche Typen aus der ersten Fassung entfällt:
+   Bei `A := P^` mit einem `TKreis` hinter `P` hätte sie die Invariante
+   verletzt. Ein nie konstruiertes Ziel bleibt nicht initialisiert, ein
+   virtueller Aufruf darauf ergibt Runtime error 210 (erkannt statt still
+   falsch).
+2. **Wertparameter:** Felder kopieren, VMT-Feld = VMT des Parametertyps,
+   immer, auch bei nie konstruierter Quelle, wie in TP. Virtuelle Aufrufe
+   gehen an die Methoden des Parametertyps.
+3. **Strukturierte Funktionsergebnisse** beim Füllen (Erweiterung,
+   `Result :=` und Zuweisung an den Funktionsnamen): wie Wertparameter, mit
+   der VMT des Ergebnistyps.
+4. **Zuweisung eines Funktionsergebnisses** (`A := Erzeuge(…)`, in TP nicht
+   möglich; entschieden Dez 12, 2026): wie Regel 1. Ist das VMT-Feld des
+   Ziels aber 0, bekommt es die VMT des statischen Zieltyps, sofern das
+   VMT-Feld des Ergebnisses ungleich 0 ist. So bleibt eine Funktion, die ein
+   fertiges Objekt liefert, ohne vorheriges `A.Init` benutzbar; ein schon
+   konstruiertes Ziel behält seine VMT.
+5. Nicht betroffen: Kopien von Records und Arrays, die Objekte enthalten
+   (als Ganzes samt VMT-Feld, wie in TP; der Typ der Objekte ist auf beiden
+   Seiten derselbe), `Move`, `FillChar`, `BlockRead` und Typumwandlungen
+   (Rohspeicher; das Programm haftet wie in TP), `var`- und `const`-Parameter
+   (keine Kopie), Zuweisungen zwischen Typen ohne VMT-Feld im Zielteil.
+
+**Abweichungen von TP 7.0** (nach `docs/abweichungen.md`): Die Größe der
+Kopie kommt aus dem statischen Typ, nicht aus der VMT des Ziels. `P^ := B`
+mit einem `TKreis` hinter `P` lässt also `R` stehen, dafür wird nie über die
+Quelle hinaus gelesen, und ein nie konstruiertes Ziel bekommt seine Felder.
+
+**Voraussetzung: VMT-Feld am Anfang 0.** Die Regeln 1 und 4 verlassen sich
+darauf, dass ein nie konstruiertes Objekt am VMT-Feld 0 zu erkennen ist. Das
+gilt heute nur für globale Variablen: In lokalen Variablen und in
+wiederverwendetem Heap steht dort, was vorher im Speicher lag (Dez 12, 2026
+mit TPWA nachgeprüft). Heute fällt das bei einer Zuweisung nicht auf, weil sie
+das Feld mitkopiert; nach Regel 1 bliebe der alte Inhalt stehen, und ein
+virtueller Aufruf liefe über eine falsche VMT. Deshalb setzt TPWA das VMT-Feld
+auf 0, beim Eintritt in die Routine für lokale Variablen und das
+Funktionsergebnis, bei `New` für den neuen Block, jeweils auch für Objekte in
+Records und Arrays. `GetMem` bleibt Rohspeicher. Damit ist auch Runtime
+error 210 überall verlässlich (TP setzt das Feld nicht; nach
+`docs/abweichungen.md`).
+
+**Umsetzung:**
+
+- Die Stelle in `ir`, die Objekte für Zuweisung, Wertparameter und
+  Ergebnisse kopiert, unterscheidet Objekte mit VMT-Feld im Zieltyp von
+  allen übrigen Kopien (unverändert). Für Regel 1 entweder in zwei Stücken um
+  das VMT-Feld herum kopieren oder ganz kopieren und das alte VMT-Feld
+  zurückschreiben (was kürzeren Code ergibt, entscheidet die Umsetzung). Für
+  die Regeln 2 und 3 nach der Kopie `vmtAddr` des Zieltyps einsetzen. Damit
+  muss die VMT auch gefüllt sein, wenn kein Konstruktor dieses Typs erreichbar
+  ist (`vmtAddr`, Erreichbarkeit).
+- VMT-Feld auf 0 setzen: am Rumpfanfang der Routine und in `New`
+  (`lower_object.go`), nicht, wenn unmittelbar danach der Konstruktor das
+  Feld setzt (`New(P, Init)`).
+- Programme ohne lokale Objekte, `New`, Zuweisung, Wertparameter und
+  Ergebnisse von Objekten mit VMT-Feld bleiben byte-gleich.
+- Den Eintrag in `docs/abweichungen.md` (Etappe 22, Zuweisung) ersetzen.
+
+### 3. Adressen von Methoden und verschachtelten Routinen (TP 7.0)
+
+**`@Typ.Methode`:**
+
+- `@Typ.Methode` und `Addr(Typ.Methode)`, auch `@Unit.Typ.Methode`,
+  liefern immer einen `Pointer`, unabhängig von `{$T}` (Handbuch S. 75).
+  Verlangt ist ein qualifizierter Name mit dem **Typ**, nicht mit einer
+  Instanz (`@Obj.Methode` und in einer Methode `@Methode` sind in TP 7.0
+  Error 143, eine unbekannte Methode Error 150). Am Original geprüft: auch mit
+  `Addr`, mit `{$T+}` (bleibt `Pointer`), bei Konstruktoren und in
+  typisierten Konstanten.
+- Der Wert ist die Implementierung genau dieses Typs, statisch gebunden,
+  auch bei virtuellen Methoden: unter `wasip1` der Index in die
+  Funktionstabelle, unter Windows die Code-Adresse, wie bei `@Routine`.
+- Auch Konstruktoren und Destruktoren (Turbo Vision trägt so
+  `@TCollection.Load` in `TStreamRec` ein).
+- `private`-Methoden nur in ihrer Unit (sonst Error 150).
+
+**`@` auf verschachtelte Routinen:**
+
+- `@Innen` und `Addr(Innen)` liefern einen `Pointer` ungleich `nil` (bisher
+  Error 143), auch mit `{$T+}` und in typisierten Konstanten der
+  umschließenden Routine. Gleiche Routine ergibt gleiche Adresse,
+  verschiedene Routinen verschiedene, unabhängig vom Aufruf der äußeren.
+- Die Zuweisung an eine **Prozedurvariable** bleibt Error 143, wie in TP.
+- `@WriteLn` und andere Standardroutinen bleiben ein Fehler (Error 20).
+
+**Für beide gilt:**
+
+- Erlaubt in Ausdrücken, typisierten Konstanten und initialisierten
+  Variablen (Eintrag in `Module.CodeRefs`). Die Routine wird damit eine Wurzel
+  der Erreichbarkeit (`analysis`).
+- Aufrufen lässt sich ein solcher Zeiger nicht (in TP nur mit Assembler).
+  Hinter dem Wert steht eine Routine mit verstecktem ersten Parameter (`Self`
+  bzw. der Static Link). Wandelt ein Programm ihn mit `TProc(P)` in eine
+  Prozedurvariable um und ruft sie, ist das Verhalten undefiniert (unter
+  `wasip1` in der Regel Runtime error 216); in `docs/language.md` vermerken.
+
+**Umsetzung:** In der Typprüfung trennt `checker.procRef` die beiden Fälle:
+`@`/`Addr` nehmen auch Methoden und Routinen mit `Level > 1` an, die
+Zuweisung an prozedurale Typen nicht. In `ir` genügt `lowerer.tableIndex`
+(`ir.FuncRef`); der Tabelleneintrag hat die Signatur samt `Self` bzw. Static
+Link.
+
+### 4. Virtuelle Methoden ohne Konstruktor (TP 7.0)
+
+- Ein Objekttyp mit virtuellen Methoden braucht keinen Konstruktor mehr;
+  Error 913 entfällt. Typisch ist ein Vorfahr, dessen Konstruktor erst die
+  Nachfahren einführen.
+- Das VMT-Feld bekommt er trotzdem, hinter den Feldern des ersten Typs mit
+  `virtual` oder Konstruktor, wie bisher (in TP gemessen: `SizeOf` zählt es
+  mit).
+- Ein virtueller Aufruf auf einem nie konstruierten Objekt ist Runtime error
+  210, immer geprüft, über das genullte VMT-Feld aus Abschnitt 2. Statische
+  Methoden und Felder gehen ohne Konstruktor, ebenso `New(P)` und
+  `Dispose(P)`.
+- Ein Konstruktor des Nachfahren setzt das VMT-Feld auch dann, wenn es im
+  Vorfahren ohne Konstruktor liegt; ruft eine statische Methode des Vorfahren
+  eine virtuelle, läuft die des Nachfahren.
+- **Umsetzung:** die Prüfung `hasConstructor` in `check/object.go` und
+  `ErrNeedConstructor` streichen; die Nummer 913 wird nicht neu vergeben. Die
+  bisher davon verdeckten Fehler 131 und 149 erscheinen damit wie in TP.
+
+### 5. Heap: `HeapError` und `GetMem(P, 0)` (TP 6.0)
+
+**`HeapError`:** Die Variable der System-Unit (bisher Error 902) zeigt auf
+eine Funktion, die TPWA aufruft, wenn der Heap eine Anforderung nicht erfüllt:
+
+```pascal
+{$M 65536,0,1000000}
+var
+  P: Pointer;
+
+function HeapFunc(Size: Cardinal): Integer;
+begin
+  HeapFunc := 1   { GetMem und New liefern nil }
+end;
+
+begin
+  HeapError := @HeapFunc;
+  GetMem(P, 2000000);
+  if P = nil then
+    WriteLn('kein Speicher')
+end.
+```
+
+Ergebnis der Funktion, am Original gemessen:
+
+| Ergebnis | Wirkung |
+| --- | --- |
+| 0 | Runtime error 203 an der Stelle von `New` bzw. `GetMem` |
+| 1 | `New` bzw. `GetMem` liefern `nil` |
+| jedes andere (üblich 2, gemessen auch 7 und −1) | noch einmal versuchen; scheitert es wieder, folgt der nächste Aufruf |
+
+**Entscheidungen:**
+
+- `var HeapError: Pointer`, wie in TP; Zuweisung mit `@Funktion`. `{$F+}` und
+  `far` sind nicht nötig.
+- **Signatur:** `function(Size: Cardinal): Integer`. In TP ist der Parameter
+  ein `Word`. Unter `wasip1` und `win32` passt eine alte Funktion mit `Word`
+  zum Aufruf, sieht aber nur Größen bis 65535 richtig; in
+  `docs/language.md` empfehlen, `Cardinal` zu schreiben. Eine ganz andere
+  Signatur verhält sich wie bei einem falschen prozeduralen Wert
+  (216 bzw. undefiniert).
+- **`HeapError = nil`** ist der Anfangswert und heißt Verhalten wie bisher
+  (203). Abweichung: In TP zeigt die Variable anfangs auf eine eigene Routine
+  der Laufzeit, und `nil` führt zum Absturz.
+- **Aufruf mit `Size = 0`:** Wie TP ruft die Laufzeit die Funktion auch
+  auf, nachdem ein Block oben am Heap angefügt wurde (nicht, wenn er aus der
+  Freiliste kommt); das Ergebnis zählt dann nicht. Deshalb beginnen
+  Beispiele mit `if Size > 0`.
+- **In der Funktion erlaubt:** `FreeMem`/`Dispose` (dafür ist Ergebnis 2
+  gedacht), `Halt`, `RunError` und eigene Anforderungen; scheitern diese,
+  ruft die Laufzeit die Funktion erneut auf. `_GetMem` darf dafür über dem
+  Aufruf keinen Zustand halten.
+- **`New(P, Init(…))`** und die Funktionsform: Die Argumente werden vorher
+  ausgewertet, bei Ergebnis 1 läuft der Rumpf des Konstruktors nicht, und das
+  Ergebnis ist `nil` (gemessen).
+- **`StrNew`** und `WStrNew` liefern bei Ergebnis 1 `nil` und kopieren
+  nichts. Die Puffer der Laufzeit für Argumente und Umgebung (`_GetMem` direkt)
+  gehen nicht über `HeapError`.
+- `heapmin` aus `{$M}`, das beim Start fehlt, bleibt Runtime error 203 vor der
+  ersten Anweisung. `MemAvail` und `MaxAvail` rufen die Funktion nicht auf.
+
+**Größe 0:**
+
+- `GetMem(P, 0)` setzt `P` auf `nil`, ohne Fehler und ohne `HeapError`,
+  ebenso `New` für einen Typ der Größe 0. Bisher kam ein Block der
+  Mindestgröße zurück.
+- `FreeMem(P, 0)` tut nichts, auch nicht bei `nil` oder einer Adresse
+  außerhalb des Heaps. Bisher gab es einen Block der Mindestgröße frei bzw.
+  Runtime error 204. `FreeMem(nil, N)` mit `N > 0` und `Dispose(nil)`
+  bleiben 204; `Dispose` für einen Typ der Größe 0 tut nichts.
+
+**Umsetzung:** Eine Routine in `rtl/system.pas` (etwa `_NewMem`) fasst
+Größe 0, `_GetMem`, die Schleife über `HeapError` und Error 203 zusammen;
+`New` und `GetMem` in `ir` rufen sie statt `_GetMem` mit eigener Prüfung. Die
+Fehlerstelle bleibt die Anweisung des Programms. Der Aufruf geht über eine
+Prozedurvariable in Pascal (`CallIndirect`), auf allen Zielen gleich.
+
+### 6. `Val` und Zahlen lesen
+
+- **Real:** Vor und nach dem Punkt dürfen die Ziffern fehlen, wie in TP:
+  `.5`, `-.5`, `5.`, `5.e2` (500) sind gültig, ebenso `.` und `.e2` (je 0).
+  Ohne Ziffer und ohne Punkt bleibt es ein Fehler (`e5`: 1, `-`: 2). Im
+  Quelltext ändert sich nichts: `.5` ist dort weiter kein Literal.
+- **`Code` bei ungültigen Zeichen** bleibt die Stelle des Zeichens, auch
+  hinter dem Punkt (`.x`: 2, `5.x`: 3, `5.5.5`: 4).
+- **`Code` bei Überlauf von Ganzzahlen** (bisher immer die Länge des
+  Strings): Übersteigt schon das Zehnfache des bisherigen Werts den Bereich,
+  die Stelle dieser Ziffer; passt erst das Ergebnis mit der letzten Ziffer
+  nicht, die Stelle dahinter. Hexadezimal die Stelle der ersten Ziffer zu viel.
+
+  | String | `Code` TP 7.0 | `Code` bisher |
+  | --- | --- | --- |
+  | `2147483648` | 11 | 10 |
+  | `-2147483649` | 12 | 11 |
+  | `4294967295`, `99999999999` | 10 | 10, 11 |
+  | `21474836480000` | 11 | 14 |
+  | `0002147483648` | 14 | 13 |
+  | `$1000000000` | 10 | 11 |
+
+- Dieselbe Regel gilt für `Int64`, `LongWord` und `QWord` mit deren Grenzen
+  (kein Vorbild in TP).
+- `Read` und `ReadLn` in Zahlen benutzen `Val` und nehmen die neuen
+  Schreibweisen mit an (in TP ebenso, gemessen). Überlauf bleibt E/A-Fehler 106.
+
+### 7. Fehlercodes wie TP 7.0
+
+**Regel:** Lehnen TP 7.0 und TPWA ein Programm aus demselben Grund ab,
+meldet TPWA die Nummer und den Text von TP. Genauere Angaben in Klammern
+hinter dem Text bleiben, ebenso die Spalte. Referenz waren zuerst 298 Einzelfälle in
+[testdata/etappe49/tp70_fehler.tsv](../testdata/etappe49/tp70_fehler.tsv)
+(Nummer von TP, Nummer von TPWA in Etappe 48, Programm); 199 davon stimmten
+schon. Bei der Umsetzung kamen 735 gemessene Fälle dazu.
+
+**Compilerfehler, die sich ändern:**
+
+| TP 7.0 | Bisher | Fall |
+| --- | --- | --- |
+| 2 Identifier expected | 12, 17 | `^5` als Typ; `{$IFDEF}`, `{$DEFINE}` ohne Symbol |
+| 3 Unknown identifier | 86 | Zahl als Ziel (`5 := 1`) |
+| 7 Error in integer constant | 76 | Ganzzahl über `High(QWord)` |
+| 12 Type identifier expected | 21 | `OpenString` als Funktionsergebnis oder Elementtyp eines offenen Arrays |
+| 17 Invalid compiler directive | 917 | `{$T}` nach dem Deklarationsteil |
+| 19 Undefined type in pointer definition | 21 | `^OpenString` |
+| 20 Variable identifier expected | 26, 83, 143, 21 | `P := 5` an eine Prozedurvariable, `Assigned(5)`; `@5`, `@Konstante`; `@WriteLn`, `P := WriteLn`; `SizeOf(OpenString)` |
+| 21 Error in type | 148 | anonymer Objekttyp (148 bleibt für lokale Typdeklarationen) |
+| 24 File components may not be files or objects | 63 | `file of Text`, `file of file` |
+| 26 Type mismatch | 41 | Operanden passen nicht zueinander: `I = B`, `I + B`, `S + I`, `B and I`, `'a' in ZahlenMenge`, Zeiger verschiedener Typen. 41 bleibt, wenn es den Operator für den Typ nicht gibt: `S - S`, `B + B`, `not R` |
+| 33 Pointer type identifier expected | | `New(Integer)` |
+| 35 Label identifier expected | | `goto` mit einem Namen, der keine Marke ist |
+| 37 END expected | 5 | Feld nach einer Methode desselben Abschnitts |
+| 42 Error in expression | 87, 21 | `P()` bzw. `Integer()`, wo ein Argument fehlt; `OpenString(K)` |
+| 43 Illegal assignment | 26, 65 | Zuweisung von Dateivariablen, an untypisierte Parameter, an `P^` mit `P: Pointer` |
+| 44 Field identifier expected | 3 | unbekanntes oder fremdes privates Feld oder Methode hinter `.`, unbekanntes Feld einer Record-Konstante |
+| 67 String expression expected | 26 | `Copy(5, 1, 1)`, `Length(5)` |
+| 76 Constant out of range | 6 | Real-Konstante zu groß (`1e999`) |
+| 78 Pointer expression expected | 65 | `Dispose(I)` |
+| 85 ";" expected | 20 | `Q := 2` mit einer Prozedur `Q` |
+| 87 "," / 88 "(" / 89 ")" expected | 26 | Array-Konstante mit zu wenigen Werten, ohne Klammern, mit zu vielen Werten |
+| 88 "(" expected | 20, 42, 143 | `T := 2` mit einem Typ; `PTyp.Methode`; Standardfunktion als Wert einer prozeduralen Konstante |
+| 89 ")" expected | 20, 135 | `P(I + 1)` an einen `var`-Parameter; zweite Breite bei Nicht-Real (`1:2:3`) |
+| 91 ":=" expected | 85, 142 | `I = 1` als Anweisung; `I(1)`, `I()` mit einer Variable |
+| 97 Invalid FOR control variable | 104 | Laufvariable vom Typ Real |
+| 99 File types are not allowed here | 63 | typisierte Konstante vom Dateityp |
+| 100 String length mismatch | 26 | `array[1..2] of Char = 'abc'` |
+| 101 Invalid ordering of fields | 5 | Felder einer Record-Konstante in falscher Reihenfolge |
+| 102 String constant expected | 26 | `const C: string[2] = 5` |
+| 103 Integer or real variable expected | 79 | `Val(S, S, I)` |
+| 106 Character expression expected | 26 | `UpCase('ab')` |
+| 109 No enclosing FOR, WHILE, or REPEAT statement | 903, 89 | `Break` und `Continue` außerhalb einer Schleife |
+| 113 Error in statement | 20 | `C := 1` mit einer Konstante |
+| 119 No inherited methods are accessible here | 150 | `inherited` ohne Vorfahren |
+| 121 Invalid qualifier | 26, 65, 75 | `R[1]`, `I[1]`, `P[1]`; `I^`; `A.X`, `P.X` (siehe Abschnitt 1) |
+| 122 Invalid variable reference | 20, 26, 43, 83, 97 | Funktion oder Ausdruck als Variable (`F := 2` außerhalb, `P(F)`, `Byte(I + 1) := 1`), Ausdruck an ein offenes Array; Schreiben in einen `const`-Parameter, auch als Laufvariable; `@@Routine`, `@@I` |
+| 128 Misplaced conditional directive | 17 | `{$ELSE}`, `{$ENDIF}` ohne `{$IFDEF}` |
+| 129 ENDIF directive missing | 10 | fehlendes `{$ENDIF}` |
+| 133 Cannot evaluate this expression | 31 | Variable in einem Konstantenausdruck, als `case`-Marke, `High(S)`/`SizeOf(A)` bei offenen Parametern |
+| 143 Invalid procedure or function reference | 41, 42, 83 | `P = Q`, `P = nil` mit Prozedurvariablen; `@Obj.Methode`, `@Methode` |
+| 150 Method identifier expected | 3 | Implementierung einer nicht deklarierten Methode, `@Typ.Unbekannt` |
+
+Die Texte der Nummern 61 (`Invalid type cast`), 74 (`Constant and CASE types
+do not match`), 75 (`Record or object variable expected`), 92 und 93
+(`"[" or "(." expected`, `"]" or ".)" expected`) werden an TP angeglichen.
+
+**Laufzeitfehler, die sich ändern** (auch in `IOResult`):
+
+| Fall | TP 7.0 | Bisher |
+| --- | --- | --- |
+| Textdatei geschlossen oder ohne `Assign`: `Read`, `Eof`, `Eoln` | 104 | 103, 102 |
+| ebenso `Write` | 105 | 103, 102 |
+| ebenso `Close`, `Flush` | 103 | 103, 102 |
+| `Read`, `Eof`, `Eoln` auf eine mit `Rewrite` geöffnete Textdatei | 104 | 104 |
+| `Flush` auf eine mit `Reset` geöffnete Textdatei | kein Fehler | 105 |
+| typisierte und untypisierte Datei ohne `Assign`, außer `Reset`/`Rewrite` | 103 | 102 |
+| `Reset`, `Rewrite`, `Append` ohne `Assign` | 102 | 102 |
+| `Erase`, `Rename` ohne `Assign` | 2 | 102 |
+
+Die Meldung nennt die Nummer mit drei Stellen (`Runtime error 002 at …`),
+in `runner.RuntimeError.Error` und in der Laufzeit (`rtl/system.pas`). Der
+Exit-Code und `RuntimeError.Code` bleiben Zahlen.
+
+**Was bleibt, wie es ist:**
+
+- **Eigene Nummern** für Regeln, die TP nicht kennt: 900 bis 902, 904 bis
+  912, 914, 915 und 917 (für `{$O}`, `{$D}`, `{$R}`). 903 und 913 entfallen
+  und werden nicht neu vergeben.
+- **Was TPWA annimmt, nimmt es weiter an**, auch wenn TP einen Fehler
+  meldet: `case`-Marke außerhalb des Selektortyps (112), Record-Konstante ohne
+  die ersten Felder (101), `High(5)` und `SizeOf(5)` (20), `Write(F, 5)` in
+  eine typisierte Datei (20), strukturierte Funktionsergebnisse (34),
+  `{$T+}` mit `@` auf untypisierte Parameter, unbekannte Schalter (17).
+- **Was TPWA ablehnt und TP annimmt**, ebenso, soweit nicht in den
+  Abschnitten 3 bis 6 genannt.
+- **`absolute` auf ein ungültiges Ziel** bleibt Error 20 bzw. 3. Die Nummern
+  von TP (42, 85, 86, 88, 94, 133) entstehen dort, weil TP eine Adresse
+  `Segment:Offset` erwartet, die es hier nicht gibt.
+- **Leere und überzählige Klammern** bei Routinen ohne Parameter: `P(1)` bleibt
+  Error 89, weil `P()` hier gültig ist.
+- **Typisierte Konstanten** sind hier schreibgeschützt (in TP nicht); die
+  Zuweisung bleibt Error 43.
+
+**Umsetzung:** neue Nummern in `compiler/internal/source/error.go`; die
+Annahme am Kopf der Liste (`// TP-ANNAHME`) durch den Hinweis auf die Messung
+ersetzen. Ein tabellengetriebener Test liest `tp70_fehler.tsv` und vergleicht
+jede Nummer; Ausnahmen stehen mit Grund in einer Liste im Test. Die vorhandenen
+`*.err` mit `-update` neu schreiben und jede Änderung gegen die Tabelle prüfen.
+Die geänderten Nummern sehen auch Benutzer von `pascal serve` und der Go-API
+(`Code`); in `CHANGELOG.md` als **inkompatibel** nennen.
+
+### Nicht in dieser Etappe
+
+Mehrstufige Dereferenzierung, Indizierung über Zeiger auf Arrays (`P[I]`
+wie in Go), Klassen und Eigenschaften im Stil von Delphi, Aufruf über
+`@Typ.Methode`, dynamische Methoden (`virtual N`), Überlaufprüfung `{$Q+}`,
+die übrigen gemessenen Unterschiede (etwa `Chr`/`Succ` und `for`-Grenzen mit
+`{$R+}`, `Swap` mit `LongInt`, mehrere Namen vor `absolute`).
+
+**Nicht geplant, auch später nicht:** prozedurale Typen für Methoden wie in
+Delphi.
+
+### Tests
+
+- Alle bisherigen Tests auf allen Zielen grün, auch mit `-noopt` und
+  `TestForceFrame`.
+- **Byte-Gleichheit je Abschnitt** (alle `testdata` und `demos` gegen den
+  Stand davor): Abschnitte 1, 3 und 4 ändern kein bestehendes Programm,
+  Abschnitt 2 nur Programme mit Objekten, die ein VMT-Feld haben. Die Abschnitte
+  5 bis 7 ändern die Laufzeit und damit Programme, die den Heap, `Val`,
+  Dateien oder Meldungen benutzen; `size.golden` danach neu schreiben und
+  den Zuwachs prüfen.
+- **`testdata/etappe49/deref`:** Felder lesen und schreiben, Ketten
+  (`K.Next.Next.Wert`), Methoden statisch und virtuell mit und ohne Klammern,
+  Konstruktor über `P.Init`, `with P do`, `@P.Feld` mit `{$T-}` und `{$T+}`,
+  `P.Feld` als `var`-Argument und als Laufvariable, Funktionsergebnis vom
+  Zeigertyp, Zeiger in Records und Arrays (`A[I].Next.Wert`), Units
+  (`Unit.Var.Feld`), Gleichheit der Ausgabe mit der `^`-Fassung.
+- **Laufzeitfehler:** `nil.Feld` lesend und schreibend (216) mit richtiger
+  Zeile; virtueller Aufruf über `P.Zeige` ohne Konstruktor (210).
+- **Fehlertests (`.err`):** Zeiger auf Zeiger, `Pointer`, `PChar`, Zeiger auf
+  `Integer` (`P.Name`: je Error 121, `with P do`: 75); private Felder über
+  `P.Feld` in fremder Unit (Error 44).
+- **`testdata/etappe49/kopie`:** alle Fälle aus Abschnitt 2 – Zuweisung
+  gleicher Typ (auch `A := P^` mit einem `TKreis` hinter `P`),
+  Nachfahr → Vorfahr in konstruiertes und nie konstruiertes
+  Ziel (210), `P^ := B` mit `P^` vom Typ `TKreis` und `TFigur`, danach
+  `Dispose` und `MemAvail` unverändert gegenüber vorher; Wertparameter
+  (`TypeOf`, `SizeOf`, virtueller Aufruf an die Methode des Parametertyps,
+  auch mit nie konstruierter Quelle); Records und Arrays mit Objekten;
+  `A := Erzeuge(…)` in ein nie konstruiertes Ziel (global, lokal, `P^` nach
+  `New(P)`: virtueller Aufruf geht), in einen `TKreis` hinter `P` (bleibt
+  `TKreis`) und mit einem nie konstruierten Ergebnis (210); 210 auch für
+  lokale Objekte und Heap-Blöcke, deren Speicher vorher benutzt war;
+  Nachbarvariablen behalten ihren Wert (global, lokal,
+  Heap); Arrays von Objekten. Ausgabe von `VMTKopie` aus Schritt 1 als
+  Vergleich in der Etappenbeschreibung.
+- **`testdata/etappe49/adressen`:** `@Typ.Methode` (gleich für zwei
+  Aufrufe, verschieden für Vorfahr und Nachfahr, in typisierter Konstante,
+  Konstruktor, aus einer Unit, mit `{$T+}`); `@` auf verschachtelte Routinen
+  (gleich bei Rekursion der äußeren, verschieden für zwei Routinen, mit
+  Zugriff auf Variablen der äußeren, in typisierter Konstante, `Addr`).
+  Fehler: `@Obj.Methode`, `@Methode` in einer Methode und verschachtelte
+  Routine an eine Prozedurvariable (je 143), `@Typ.Unbekannt` und fremde
+  private Methode (150).
+- **`testdata/etappe49/ohnekonstruktor`:** Vorfahr mit virtuellen Methoden
+  ohne Konstruktor, Nachfahr mit Konstruktor, statische Methode ruft virtuelle,
+  `New`/`Dispose` ohne Konstruktor, `SizeOf`; virtueller Aufruf ohne
+  Konstruktor global, lokal und auf dem Heap (210). Der bisherige Fehlertest
+  `etappe22/fehler/ohnekonstruktor` entfällt.
+- **`testdata/etappe49/heaperror`:** mit kleinem Heap (`{$M}`) Ergebnis 0 (203
+  mit der Zeile des Programms), 1, 2 (Funktion gibt Speicher frei), anderes
+  Ergebnis; Aufruf mit `Size = 0`; `New(P, Init(…))` als Anweisung und
+  Funktion (Argument ausgewertet, Rumpf nicht); `StrNew`; `Halt` und `GetMem`
+  in der Funktion; `HeapError` wieder auf `nil`; Funktion aus einer Unit;
+  fester Heap und wachsender Heap.
+- **`testdata/etappe49/groesse0`:** `GetMem(P, 0)` mit Konstante und
+  Variable, `New` für einen leeren Record, `FreeMem(P, 0)` mit gültigem
+  Block, `nil` und fremder Adresse, `MemAvail` danach unverändert.
+- **`testdata/etappe49/val`:** die Fälle aus Abschnitt 6 für `Real`,
+  `LongInt`, `LongWord`, `Int64` und `QWord`, dazu `Read` aus einer Textdatei.
+- **Fehlercodes:** der Test über `tp70_fehler.tsv`;
+  `testdata/etappe49/iofehler` für die Tabelle der Laufzeitfehler;
+  `runner`-Test und ein Programm je Ziel für die dreistellige Meldung.
+- **`win32`/`win64`:** dieselben Programme über `TestProgramsWin32`/
+  `TestProgramsWin64`; `TestUnwindWin64` um einen Laufzeitfehler in einer
+  `HeapError`-Funktion erweitern.
+
+**Fertig, wenn:** die Beispiele dieser Etappe unter `wasip1`, `win32` und
+`win64` die erwartete Ausgabe liefern, kein Testprogramm aus Abschnitt 2
+fremden Speicher oder den Heap beschädigt, alle Fälle aus `tp70_fehler.tsv`
+die Nummer von TP ergeben oder als Ausnahme begründet sind, die
+Byte-Gleichheit je Abschnitt gilt und alle Tests auf allen Zielen grün sind,
+auch mit `-noopt`.
+
+### Ergebnis und Umsetzung
+
+Alle sieben Abschnitte sind umgesetzt, je ein Commit. Was dabei anders oder
+zusätzlich entschieden wurde:
+
+- **Abschnitt 1:** `checker.autoDeref` (`check/expr.go`), gerufen für Felder,
+  Methoden und `with`.
+- **Abschnitt 2:** `ir/lower_objcopy.go`. Die VMT-Felder werden einzeln auf
+  0 gesetzt, bei mehr als vier (`maxVMTStores`) der ganze Bereich mit `Fill`.
+- **Abschnitt 3:** Der Tabelleneintrag bekommt die Signatur samt `Self` bzw.
+  Static Link; gewöhnliche prozedurale Werte ändern sich nicht.
+- **Abschnitt 5:** `_NewMem` in `rtl/heap.inc`. Weil die Funktion in
+  `HeapError` selbst Quelltextstellen vormerkt, setzt `_NewMem` danach die des
+  Aufrufers wieder ein; dafür gibt es die Intrinsics `_GetPos` und `_SetPos`.
+- **Abschnitt 7, Compilerfehler:** Die Regeln von TP, welche Nummer an einer
+  Stelle erscheint, sind gemessen und stehen in `check/errcode.go`. Wo eine
+  Variable stehen muss: Konstante oder Standardprozedur 20, Typname 88,
+  Funktion, Umwandlung oder Wert 122, `I + 1` das fehlende Folgezeichen (87
+  oder 89). Bei Operatoren: Prozedurvariable 143, unverträgliche Typen 26,
+  verträgliche ohne diesen Operator 41. Am Anfang einer Anweisung: Konstante
+  113, Typ 88, Variable ohne `:=` 91. `TestErrorCodesTP70` prüft alle 1033
+  Fälle und führt die Ausnahmen nach Gründen geordnet.
+- **Abschnitt 7, Laufzeit:** `testdata/etappe49/iofehler` liefert unter TP 7.0
+  dieselbe Ausgabe. Neu gegenüber dem ersten Entwurf: `Erase` und `Rename` ohne
+  `Assign` sind 2.
+
+**Kosten:** `.text` wächst in den gemessenen Programmen (`size.golden`) um
+höchstens 1,9 %; `demos/notepad.pas` wird kleiner.
+
+**Dabei gefunden, nicht entschieden:** TP nimmt `P^` mit `P: Pointer` dort an,
+wo ein untypisierter Parameter steht (`FillChar(P^, N, 0)`, `Move(P^, B, N)`),
+und `P := New(PTyp)` ohne Konstruktor; TPWA lehnt beides ab (Error 65 bzw. 20).
+Ungepackte `Char`-Arrays behandelt TPWA in Ausdrücken nicht als Strings.
+
 ## Messungen am echten TP 7.0 (Dez 12, 2026)
 
 Vorarbeit für Etappe 49 (Schritt 1 von Abschnitt 2) und Prüfung der
@@ -6504,8 +7178,8 @@ DOS-Pfaden, schreibbaren Literalen, der fehlenden `nil`-Prüfung und
 Exit-Prozeduren ohne `far`. Nicht einzeln durchgesehen sind die Programme zu
 `Crt`, Tastatur, `Exec` und Verzeichnissen.
 
-**Folgen:** Etappe 49 gleicht an TP an: Objektkopien, `@` auf Methoden und
+**Folgen:** Etappe 49 hat an TP angeglichen: Objektkopien, `@` auf Methoden und
 verschachtelte Routinen, virtuelle Methoden ohne Konstruktor, `HeapError`,
-`GetMem(P, 0)`, `Val` und die Fehlercodes (PLAN.md). Für die übrigen
+`GetMem(P, 0)`, `Val` und die Fehlercodes. Für die übrigen
 Unterschiede (Bereichsprüfung von `Chr`, `Succ`, `for` und Mengen, `Swap` mit
 `LongInt`, mehrere Namen vor `absolute`, `{$N+}`) ist nichts entschieden.

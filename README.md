@@ -41,7 +41,8 @@ end.
   über `ExitProc`, auch nach Laufzeitfehlern, und `RunError`. `Comp` ist wie
   in TP eine 64-Bit-Ganzzahl im Speicher. `Integer` hat 32 Bit (unter `win64`
   64 Bit), `Word` und `SmallInt` 16 Bit wie in TP. Bereichsprüfung mit
-  `{$R+}`, E/A-Prüfung mit `{$I-}`/`IOResult`. Nicht dabei sind `asm`,
+  `{$R+}`, E/A-Prüfung mit `{$I-}`/`IOResult`, Heap-Fehler über
+  `HeapError`; Fehlernummern wie in TP 7.0. Nicht dabei sind `asm`,
   `far`/`near` und Turbo Vision.
 - **Objekte** ([docs/language.md](docs/language.md#objekte)): `object`-Typen mit
   Vererbung, statischen und virtuellen Methoden, Konstruktoren und
@@ -51,6 +52,7 @@ end.
   in TP 7 für Texte über 255 Bytes (Literale schreibgeschützt),
   offene Array- und String-Parameter (`array of T`, `OpenString`) und der
   typisierte `@`-Operator (`{$T+}`) wie in TP 7,
+  automatische Dereferenzierung (`P.Feld` statt `P^.Feld`),
   initialisierte Variablen (`var A: Integer = 5;`), `Int64`,
   Host-Funktionen über `external 'modul'` (aus Go mit
   `runner.Options.Imports`), `Result`, `Break`/`Continue`, `Low`/`High`,
