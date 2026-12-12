@@ -1,7 +1,6 @@
 package check
 
 import (
-	"strings"
 	"unicode/utf16"
 
 	"github.com/lehrcode/tpwa/compiler/internal/ast"
@@ -32,8 +31,6 @@ func (c *checker) decls(ds []ast.Decl, intf bool) {
 			c.varDecl(d)
 		case *ast.ProcDecl:
 			c.procDecl(d, intf)
-		case *ast.ExportDecl:
-			c.exportDecl(d)
 		}
 	}
 }
@@ -743,78 +740,6 @@ func (c *checker) boundaryKind(t types.Type, mode types.ParamMode) (byte, bool) 
 		return 'i', true
 	}
 	return 0, false
-}
-
-// exportDecl prüft einen Eintrag in einem exports-Abschnitt (Etappe 31):
-// Ziel ist eine Routine auf oberster Ebene (oder im Interface einer Unit),
-// nur einfache Typen an der Grenze (909), eindeutiger und nicht reservierter
-// Exportname (916).
-func (c *checker) exportDecl(d *ast.ExportDecl) {
-	var target types.Symbol
-	if d.Unit != nil {
-		sym := c.lookup(d.Unit)
-		switch s := sym.(type) {
-		case *types.Unit:
-			t, found := s.Scope.Syms[d.Name.Name]
-			if !found && s.Name() == "system" && c.info.SystemIntf != nil {
-				t, found = c.info.SystemIntf.Syms[d.Name.Name]
-			}
-			if !found {
-				c.fail(d.Name.Pos(), source.ErrUnknownIdent, "%s", d.Name.Text)
-			}
-			c.info.Uses[d.Name] = t
-			target = t
-		case *types.TypeName:
-			if o, ok := s.Type.(*types.Object); ok && o.Method(d.Name.Name) != nil {
-				c.fail(d.Name.Pos(), source.ErrInvalidProcRef, "")
-			}
-			c.fail(d.Name.Pos(), source.ErrInvalidProcRef, "")
-		default:
-			c.fail(d.Unit.Pos(), source.ErrInvalidProcRef, "")
-		}
-	} else {
-		target = c.lookup(d.Name)
-	}
-	p, ok := target.(*types.Proc)
-	if !ok || p.Parent != nil || p.Method != nil {
-		c.fail(d.Name.Pos(), source.ErrInvalidProcRef, "")
-	}
-	for _, prm := range p.Sig.Params {
-		if !c.exportBoundaryKind(prm.Type, prm.Mode) {
-			c.fail(d.Name.Pos(), source.ErrExternalType, "")
-		}
-	}
-	if p.Sig.Result != nil && !c.exportBoundaryKind(p.Sig.Result, types.ByValue) {
-		c.fail(d.Name.Pos(), source.ErrExternalType, "")
-	}
-	name, namePos := p.Text(), d.Name.Pos()
-	if d.HasExportName {
-		name, namePos = d.ExportName, d.ExportNamePos
-	}
-	if name == "" {
-		c.fail(namePos, source.ErrInvalidExportName, "empty")
-	}
-	if name == "memory" || strings.HasPrefix(name, "_") || c.exportNames[name] {
-		c.fail(namePos, source.ErrInvalidExportName, "%s", name)
-	}
-	c.exportNames[name] = true
-	c.info.Exports = append(c.info.Exports, Export{Name: name, Proc: p, Pos: d.Pos()})
-}
-
-// exportBoundaryKind prüft einen Parameter- oder Ergebnistyp an der Grenze
-// eines exports-Eintrags (Etappe 31): wie boundaryKind, aber ohne
-// prozedurale Typen (Funktionstabelle ist privat) und ohne Dateien/Objekte
-// (auch nicht als var-Parameter).
-func (c *checker) exportBoundaryKind(t types.Type, mode types.ParamMode) bool {
-	if t == nil {
-		return true
-	}
-	switch t.(type) {
-	case *types.File, *types.Object, *types.ProcType:
-		return false
-	}
-	_, ok := c.boundaryKind(t, mode)
-	return ok
 }
 
 // paramPos liefert die Stelle des i-ten Parameters einer Deklaration.

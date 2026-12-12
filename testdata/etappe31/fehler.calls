@@ -1,3 +1,0 @@
-call Teile i32:10 i32:2 -> i32
-call Teile i32:10 i32:0 -> i32
-call Teile i32:10 i32:5 -> i32

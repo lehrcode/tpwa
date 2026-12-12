@@ -37,7 +37,7 @@ var win64Skip = map[string]string{
 }
 
 // win64Cases liefert die Testprogramme mit erwarteter Ausgabe für win64
-// (ohne Bibliotheken, die es nur unter wasip1 gibt) samt der erwarteten
+// samt der erwarteten
 // Ausgabe: name.win64.out hat Vorrang vor name.out (Etappe 37: Ausgaben,
 // die von der Breite von Integer abhängen).
 func win64Cases(t *testing.T, fsys fs.FS) (cases []string, want map[string][]byte) {
@@ -48,9 +48,6 @@ func win64Cases(t *testing.T, fsys fs.FS) (cases []string, want map[string][]byt
 	want = map[string][]byte{}
 	for _, c := range all {
 		base := strings.TrimSuffix(c, ".pas")
-		if exists(fsys, base+".calls") {
-			continue
-		}
 		out, err := fs.ReadFile(fsys, base+".win64.out")
 		if err != nil {
 			out, err = fs.ReadFile(fsys, base+".out")

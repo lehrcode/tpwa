@@ -22,7 +22,7 @@ Wir bauen in Go **Turbo Pascal WebAssembly** (kurz **TPWA**), einen Compiler, de
 
 **Direktiven:** Unterstützt werden `{$I datei}` (auch `{$INCLUDE datei}` wie Delphi, seit Etappe 30), `{$I-}`/`{$I+}` mit `IOResult`, `{$V-}`/`{$V+}` (seit Etappe 22a), `{$APPTYPE CONSOLE|GUI}` (wie Delphi, seit Etappe 23), die Ressourcen-Direktiven `{$R datei}`/`{$RESOURCE datei}`, `{$ICON datei}` und `{$MANIFEST datei}` (nur unter Windows, unter `wasip1` übergangen; seit Etappe 30) sowie `{$DEFINE}`, `{$UNDEF}`, `{$IFDEF}`, `{$IFNDEF}`, `{$IFOPT}`, `{$ELSE}` und `{$ENDIF}` (`{$UNDEF}` und `{$IFOPT}` seit Etappe 1, weil TP 4.0 sie kennt). `{$M stack}`, `{$M stack,heapmax}` (wie Free Pascal) und `{$M stack,heapmin,heapmax}` (wie TP) werden ganz ausgewertet (seit Etappe 32, siehe Größengrenzen). Die Schalter `{$O}` (Optimierung), `{$D}` (Zeilennummern) und `{$R}` (Bereichsprüfung) wirken seit Etappe 41 für das ganze Programm. Alle anderen werden ignoriert, auch `{$A-}` (TP 5.0; Records und Arrays sind immer natürlich ausgerichtet), aber für `{$IFOPT}` mitgeführt. Boolesche Ausdrücke werden immer mit Kurzschlussauswertung berechnet (entspricht `{$B-}`). Die vollständige Liste der Direktiven, Schalter und vordefinierten Symbole steht in [docs/language.md](docs/language.md#direktiven).
 
-**Reservierte Wörter:** die von TP 4.0, zusätzlich immer `object`, `constructor`, `destructor` und `inherited` für Objekte im Stil von TP 5.5/6.0 (seit Etappe 22); ihre Verwendung als Bezeichner ist ein Compilerfehler. `virtual`, `private` und `public` sind Standarddirektiven, `Self`, `Fail` und `TypeOf` vordefinierte Bezeichner. Alle anderen später eingeführten Schlüsselwörter (`asm`, `library`, `exports`) bleiben normale Bezeichner.
+**Reservierte Wörter:** die von TP 4.0, zusätzlich immer `object`, `constructor`, `destructor` und `inherited` für Objekte im Stil von TP 5.5/6.0 (seit Etappe 22); ihre Verwendung als Bezeichner ist ein Compilerfehler. `virtual`, `private` und `public` sind Standarddirektiven, `Self`, `Fail` und `TypeOf` vordefinierte Bezeichner. Alle anderen später eingeführten Schlüsselwörter (etwa `asm` oder `library`) bleiben normale Bezeichner.
 
 **Zeichensatz: durchgehend UTF-8, wie in Go.** Strings sind Byte-Folgen, die normalerweise UTF-8 enthalten. Konsole, Textdateien und Quelltext reichen die Bytes unverändert durch; es gibt keine Codepage-Umwandlung.
 
@@ -65,7 +65,6 @@ Wir bauen in Go **Turbo Pascal WebAssembly** (kurz **TPWA**), einen Compiler, de
 | Aufzählungen mit festen Werten | Delphi 6 | `(Rot = 1, Gruen, Blau = 4)` (Etappe 29). |
 | `{$R datei}`, `{$INCLUDE datei}`, `HInstance` | Delphi | 32-Bit-`.res`-Dateien in die `.exe` (nur `win32`, `{$R *.res}`); lange Form von `{$I}`; Handle des Programms (nur `win32`) (Etappe 30). |
 | `{$ICON datei}`, `{$MANIFEST datei}` | eigene Erweiterung | Programmsymbol (`MAINICON`) aus einer `.ico`-Datei und Anwendungsmanifest, nur `win32` (Etappe 30). |
-| `library`, `exports` | BP 7, Delphi | Bibliotheken als WASI-Reactor (`_initialize`, nur `wasip1`), `[UnitName.]Routine [name 'x']`, einfache Typen an der Grenze ([docs/language.md](docs/language.md#bibliotheken-library-und-exports), Etappe 31). |
 | `QWord` | Free Pascal, Delphi | 64 Bit ohne Vorzeichen; Hexkonstanten ab `$8000000000000000` gelten daneben ohne Vorzeichen; `case` auch mit `Int64` (Etappe 35). |
 | `Integer`, `Cardinal` plattformabhängig | TPWA | Auf 32-Bit-Zielen `LongInt`/`LongWord`, unter `win64` `Int64`/`QWord` (anders als Delphi); `Cardinal` für Größen und Längen (`SizeOf`, `Ofs`, `MemAvail`, `MaxAvail`, `Strings`, `WideStrUtils`), ersetzt `USize` (Etappe 35). |
 | `MSWINDOWS`, zeigergroße Typen der Unit `Windows` | Delphi, Free Pascal | `UINT_PTR`, `ULONG_PTR`, `SIZE_T`, `INT_PTR`, `LONG_PTR`, `GetWindowLongPtrW`/`SetWindowLongPtrW` (Etappe 35). |
@@ -126,9 +125,8 @@ type Options struct {
 }
 
 type Result struct {
-    Wasm    []byte
-    Exe     []byte
-    Library bool
+    Wasm []byte // wasip1
+    Exe  []byte // win32, win64
 }
 
 // Diagnostic ist der Fehlertyp für Compilerfehler (errors.As).
@@ -178,9 +176,6 @@ func (e *RuntimeError) Error() string
 
 // Run führt ein mit TargetWASIP1 erzeugtes Modul aus und liefert den Exit-Code (Halt).
 func Run(ctx context.Context, wasm []byte, opts Options) (exitCode int, err error)
-
-// Load lädt eine Bibliothek (WASI-Reactor, _initialize) für einzelne Export-Aufrufe.
-func Load(ctx context.Context, wasm []byte, opts Options) (*Library, error)
 ```
 
 **Regeln für die Bibliothek:**
@@ -215,7 +210,7 @@ compiler/           Öffentliche API: Compile, Check, Options, Result, Diagnosti
     pe/             PE32/PE32+-Writer samt Ressourcen (.res/.ico/Manifest → .rsrc) und .pdata
 internal/           Hilfspakete für CLI/Server (`compilereq`) und Tests (`wasmtest`)
 rtl/                Laufzeit in Pascal: system.pas, crt.pas, dos.pas, strings.pas, widestrutils.pas, *.inc, windows/ (windows.pas, *.inc für Windows); rtl.go exportiert rtl.FS (go:embed)
-runner/             Öffentliche API: Run, Load, Library, Options, Keyboard; wazero-Host, Dateisystem, Tastatur
+runner/             Öffentliche API: Run, Options, Keyboard; wazero-Host, Dateisystem, Tastatur
 demos/              Beispielprogramme für win32 und win64 (fenster.pas, notepad.pas, tpwa.ico, tpwa.manifest)
 docs/               Referenz und Archiv (language.md, abweichungen.md, etappen.md)
 testdata/           Pascal-Testprogramme mit erwarteter Ausgabe (*.pas + *.out/*.err)
@@ -352,7 +347,7 @@ festgelegt wurde, gilt weiter, soweit die Abschnitte oben oder
 | 28 | Leere Klammern `()` und Unit `Windows` | 0.8.0 |
 | 29 | `LongBool` und kleine Sprachmittel aus TP 7 und Delphi | 0.9.0 |
 | 30 | Ressourcen in der `.exe`: `{$R}`, `{$ICON}`, `{$MANIFEST}`, `{$INCLUDE}` | 0.9.0 |
-| 31 | Bibliotheken mit `library` und `exports` | 0.10.0 |
+| 31 | Bibliotheken mit `library` und `exports` (in Etappe 46 entfernt) | 0.10.0 |
 | 32 | `{$M}` mit einer bis drei Zahlen, `heapmax` ohne feste Grenze | 0.11.0 |
 | 33 | Erste Optimierungen: Fehlerstellen, Sprünge, Befehlsauswahl `win32` | 0.11.0 |
 | 34 | Optimierungen II: Stellen über Code-Adressen, Registervariablen, Schleifen `win32` | 0.11.0 |
@@ -407,7 +402,7 @@ ir.Module ──┤
   damit später ein Ziel Linux/ELF (i386) dazukommen kann: Er erzeugt
   Abschnitte, Symbole und Relocations; PE ist nur eine Ausgabe dafür.
 - Etappe 22 (Objekte) kommt vorher; Bibliotheken (`library`/`exports`)
-  rücken ans Ende (heute Etappe 31, weiterhin nur `wasip1`).
+  rücken ans Ende (Etappe 31, in Etappe 46 wieder entfernt).
 
 **Ergänzt (nach Rückfrage, Nov 30, 2026):**
 
@@ -585,9 +580,8 @@ ir.Module ──┼─► x86   (32 Bit) ──► obj.File ──► pe (PE32) 
   Registervariablen nach dem Verfahren aus Etappe 34 mit allen
   gesicherten Registern (`rbx`, `rsi`, `rdi`, `r12`–`r15`,
   `xmm6`–`xmm15`). `-noopt` schaltet wie unter `win32` alles ab.
-- **Bibliotheken** (`library`) bleiben nur `wasip1` (Error 902 unter
-  `win64` wie unter `win32`). Ziel `linux-amd64` (ELF) wäre später mit
-  demselben `amd64`-Codegenerator möglich, ist aber nicht geplant.
+- Ziel `linux-amd64` (ELF) wäre später mit demselben
+  `amd64`-Codegenerator möglich, ist aber nicht geplant.
 
 ### Etappe 46: `library`/`exports` entfernen, `absolute` auf Variablen, offene Array-Parameter
 

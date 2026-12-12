@@ -124,9 +124,6 @@ func Run(ctx context.Context, wasm []byte, opts Options) (exitCode int, err erro
 	defer mod.Close(context.WithoutCancel(ctx))
 	start := mod.ExportedFunction("_start")
 	if start == nil {
-		if mod.ExportedFunction("_initialize") != nil {
-			return 0, errors.New("runner: Modul ist eine Bibliothek (kein _start); runner.Load verwenden")
-		}
 		return 0, errors.New("runner: Modul exportiert kein _start")
 	}
 	_, err = start.Call(ctx)
@@ -162,8 +159,7 @@ func rootDir(dirs map[string]string) string {
 	return ""
 }
 
-// newModuleConfig baut die wazero-Modulkonfiguration aus opts (gemeinsam für
-// Run und Load).
+// newModuleConfig baut die wazero-Modulkonfiguration aus opts.
 func newModuleConfig(opts Options) wazero.ModuleConfig {
 	args := opts.Args
 	if len(args) == 0 {

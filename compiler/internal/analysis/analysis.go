@@ -22,10 +22,6 @@ func Reachable(m *ir.Module) map[*ir.Func]bool {
 	add(m.Main)
 	add(m.ErrorExit)
 	add(m.ErrorTrap)
-	add(m.Done)
-	for _, e := range m.Exports {
-		add(e.Func)
-	}
 	for _, f := range m.Table {
 		add(f)
 	}

@@ -19,11 +19,6 @@ Pascal-Testprogramme für den Test-Harness (`harness_test.go` im Wurzelverzeichn
   rohe Bytes wie in der Datei aus `KEYBOARD_IN`. Der Harness legt sie als
   `.keyboard` in das Verzeichnis des Testfalls und setzt `KEYBOARD_IN` darauf,
   wenn `name.env` die Variable nicht schon enthält.
-- `name.calls` (optional, Etappe 31): Aufrufliste für Bibliotheken (`library`),
-  ausgeführt über `runner.Load` statt `runner.Run` (`print`, `exports`,
-  `call <name> [arg…] [-> typ|$var]`, `write_i32`/`write_str`/`write_wstr`,
-  `read_i32`/`read_str`). `TestCompileWin32` und `TestProgramsWin32`
-  überspringen Fälle mit `*.calls` (Bibliotheken sind nur `wasip1`).
 - Jeder Testfall bekommt ein eigenes leeres Verzeichnis als Wurzel `/` für
   Dateizugriffe. Eigene `external`-Routinen bekommen ihre Test-Importe
   (Module `test` und `gojs`) von `internal/wasmtest.Imports`.
@@ -48,8 +43,8 @@ bzw. `TestProgramsWin32`, aber ohne Optimierungen (`NoOptimize`).
 für das Ziel `win32`, startet die `.exe` direkt (Windows, WSL) oder mit Wine
 und erwartet dieselbe `*.out` (mit `name.in` auf stdin, `name.args` als
 Kommandozeile, `name.env` zusätzlich zur geerbten Umgebung ohne `NO_COLOR` und
-`name.keys` als Tastatur); ohne beides wird er übersprungen. Ausgenommen sind
-Bibliotheken und die Liste `win32Skip` (mit Grund).
+`name.keys` als Tastatur); ohne beides wird er übersprungen. Ausgenommen ist
+die Liste `win32Skip` (mit Grund).
 `TestCompileWin32` übersetzt dieselben Programme nur, auch ohne Windows.
 Programme unter `windows/` laufen unter `win32` und `win64` (DLL-Aufrufe,
 Pfade, GUI, Rückrufe, Konsole, Ressourcen; bis Etappe 37 `win32/`) und

@@ -7,9 +7,23 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"testing/fstest"
 
+	"github.com/lehrcode/tpwa/compiler"
 	"github.com/lehrcode/tpwa/runner"
 )
+
+// compileTest übersetzt src für das Ziel wasip1.
+func compileTest(t *testing.T, name, src string) *compiler.Result {
+	t.Helper()
+	res, err := compiler.Compile(context.Background(), name, compiler.Options{
+		FS: fstest.MapFS{name: {Data: []byte(src)}},
+	})
+	if err != nil {
+		t.Fatalf("Compile(%s): %v", name, err)
+	}
+	return res
+}
 
 // slowKeys liefert keys, meldet aber erst nach wait Abfragen von Ready
 // eine Taste (wie ein Mensch, der erst später tippt).

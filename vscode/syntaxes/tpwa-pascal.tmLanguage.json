@@ -13,7 +13,7 @@
     { "include": "#number" },
     { "include": "#proc-decl" },
     { "include": "#unit-decl" },
-    { "include": "#exports-clause" },
+    { "include": "#absolute-clause" },
     { "include": "#label-decl" },
     { "include": "#keywords" },
     { "include": "#operators" },
@@ -84,33 +84,14 @@
             "1": { "name": "keyword.declaration.pascal.tpwa" },
             "2": { "name": "entity.name.type.pascal.tpwa" }
           }
-        },
-        {
-          "match": "(?i)^\\s*(library)\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*(?=;)",
-          "captures": {
-            "1": { "name": "keyword.declaration.pascal.tpwa" },
-            "2": { "name": "entity.name.type.pascal.tpwa" }
-          }
         }
       ]
     },
-    "exports-clause": {
-      "begin": "(?i)^\\s*(exports)(?=\\s+[A-Za-z_]|\\s*$)",
-      "beginCaptures": {
-        "1": { "name": "keyword.declaration.pascal.tpwa" }
-      },
-      "end": ";",
-      "patterns": [
-        { "include": "#comment" },
-        { "include": "#directive" },
-        { "include": "#string" },
-        {
-          "match": "(?i)\\b(name)\\s*(?=')",
-          "captures": {
-            "1": { "name": "keyword.other.pascal.tpwa" }
-          }
-        }
-      ]
+    "absolute-clause": {
+      "match": "(?i)(?<=[A-Za-z0-9_\\]]\\s)\\s*(absolute)(?=\\s+[A-Za-z_][A-Za-z0-9_]*(?:\\.[A-Za-z_][A-Za-z0-9_]*)?\\s*;)",
+      "captures": {
+        "1": { "name": "keyword.other.pascal.tpwa" }
+      }
     },
     "label-decl": {
       "match": "(?i)\\b(label)\\s+([0-9]+(?:\\s*,\\s*[0-9]+)*)",

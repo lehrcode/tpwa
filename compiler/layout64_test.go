@@ -401,8 +401,8 @@ end.
 	}
 }
 
-// TestLowerWin64 übersetzt alle Testprogramme unter testdata/ (alle mit *.out,
-// außer Bibliotheken *.calls) für das Ziel win64 bis zur IR samt Prune,
+// TestLowerWin64 übersetzt alle Testprogramme unter testdata/ (alle mit *.out)
+// für das Ziel win64 bis zur IR samt Prune,
 // PlacePos, Simplify und IR-Typprüfung (Etappe 36).
 func TestLowerWin64(t *testing.T) {
 	fsys := os.DirFS("../testdata")
@@ -413,9 +413,6 @@ func TestLowerWin64(t *testing.T) {
 		}
 		base := strings.TrimSuffix(p, ".pas")
 		if _, err := fs.Stat(fsys, base+".out"); err != nil {
-			return nil
-		}
-		if _, err := fs.Stat(fsys, base+".calls"); err == nil {
 			return nil
 		}
 		cases = append(cases, p)

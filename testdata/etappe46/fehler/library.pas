@@ -1,0 +1,3 @@
+library Mathe;
+begin
+end.

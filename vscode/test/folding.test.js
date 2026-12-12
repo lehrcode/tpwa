@@ -127,36 +127,9 @@ test('faltet Unit-Abschnitte (interface, implementation) und {$IFDEF}..{$ELSE}..
   assert.deepEqual(findRange(ranges, 12), { start: 12, end: 15 });                  // Foo (ELSE)
 });
 
-test('faltet library mit mehrzeiligem exports-Abschnitt (ohne Bezeichner library/exports zu stören)', () => {
-  const src = [
-    'library Mathe;',                // 0
-    'var',                           // 1
-    '  library, exports: LongInt;',  // 2
-    'function Quadrat(X: LongInt): LongInt;', // 3
-    'begin',                         // 4
-    '  Quadrat := X * X',            // 5
-    'end;',                          // 6
-    'exports',                       // 7
-    '  Quadrat,',                    // 8
-    "  Quadrat name 'square',",      // 9
-    '  HilfsUnit.MalZwei;',          // 10
-    '',                              // 11
-    'begin',                         // 12
-    '  library := 1;',               // 13
-    '  exports := 2',                // 14
-    'end.',                          // 15
-  ].join('\n');
-
-  const ranges = computeFoldingRanges(src);
-  assert.deepEqual(findRange(ranges, 1), { start: 1, end: 2 });   // var
-  assert.deepEqual(findRange(ranges, 3), { start: 3, end: 6 });   // Quadrat
-  assert.deepEqual(findRange(ranges, 7), { start: 7, end: 10 });  // exports
-  assert.deepEqual(findRange(ranges, 12), { start: 12, end: 14 }); // begin..end.
-});
-
 test('berechnet Folding-Bereiche ohne Fehler für reale Repo-Dateien', () => {
   const repoRoot = path.resolve(__dirname, '..', '..');
-  for (const rel of ['demos/fenster.pas', 'demos/notepad.pas', 'rtl/dos.pas', 'rtl/system.pas', 'testdata/etappe31/mathe.pas']) {
+  for (const rel of ['demos/fenster.pas', 'demos/notepad.pas', 'rtl/dos.pas', 'rtl/system.pas', 'testdata/etappe22/geom.pas']) {
     const src = fs.readFileSync(path.join(repoRoot, rel), 'utf8');
     const ranges = computeFoldingRanges(src);
     assert.ok(ranges.length > 5, `${rel} sollte Folding-Bereiche liefern`);

@@ -58,37 +58,17 @@ test('control-char färbt bei Pointer-Typen (^LongInt, ^Char, ^T) nicht den erst
   }
 });
 
-test('unit-decl erkennt library Mathe; ohne Bezeichner library zu treffen', () => {
-  const libRe = tmRegex(grammar.repository['unit-decl'].patterns[1].match);
+test('absolute-clause erkennt absolute nur hinter dem Typ einer Variable', () => {
+  const re = tmRegex(grammar.repository['absolute-clause'].match);
 
-  const m = libRe.exec('  library Mathe;');
-  assert.ok(m);
-  assert.equal(m[1], 'library');
-  assert.equal(m[2], 'Mathe');
-
-  assert.equal(libRe.exec('  library := 10;'), null);
-  assert.equal(libRe.exec('  library, exports: LongInt;'), null);
-});
-
-test('exports-clause erkennt exports-Abschnitte und name-Direktive, aber nicht Bezeichner exports', () => {
-  const expRule = grammar.repository['exports-clause'];
-  const beginRe = tmRegex(expRule.begin);
-  const nameRe = tmRegex(expRule.patterns.find((p) => p.match).match);
-
-  for (const line of ['exports', '  EXPORTS', 'exports Quadrat, Summe;']) {
-    const m = beginRe.exec(line);
-    assert.ok(m, `exports-clause muss matchen auf: ${line}`);
-    assert.equal(m[1].toLowerCase(), 'exports');
+  for (const line of ['  Laenge: Byte absolute Text;', '  B: array[0..3] of Byte ABSOLUTE Strings.Puffer ;']) {
+    const m = re.exec(line);
+    assert.ok(m, `absolute-clause muss matchen auf: ${line}`);
+    assert.equal(m[1].toLowerCase(), 'absolute');
   }
-
-  for (const line of ['  exports: LongInt;', '  exports, Y: LongInt;', '  exports := 32;']) {
-    assert.equal(beginRe.exec(line), null, `exports-clause darf nicht matchen auf: ${line}`);
+  for (const line of ['  absolute := 10;', '  Absolute, X: LongInt;', 'procedure Absolute;']) {
+    assert.equal(re.exec(line), null, `absolute-clause darf nicht matchen auf: ${line}`);
   }
-
-  const nm = nameRe.exec("  Quadrat name 'square',");
-  assert.ok(nm);
-  assert.equal(nm[1], 'name');
-  assert.equal(nameRe.exec('  name,'), null);
 });
 
 test('types erkennt QWord (case-insensitive), USize nicht mehr', () => {

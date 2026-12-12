@@ -13,6 +13,17 @@ ausdrücklich genannt. Einzelheiten zu jeder Änderung stehen in
 ## [Unreleased]
 
 Etappe 45: `case` mit Sprungtabellen.
+Etappe 46: `library`/`exports` entfernt.
+
+### Entfernt
+
+- **Inkompatibel:** Bibliotheken mit `library` und `exports` (seit 0.10.0,
+  nur `wasip1`). TPWA übersetzt wie Turbo Pascal nur noch Programme;
+  `library Name;` ist Error 36. Error 916 entfällt.
+- **Inkompatibel:** die Go-API dafür: `compiler.Result.Library`,
+  `runner.Load`, `runner.Library`, `runner.ExitError` und die Helfer
+  `EncodeI32`/`DecodeI32` … `EncodeF64`/`DecodeF64`. Programme laufen wie
+  bisher über `runner.Run`.
 
 ### Geändert
 
@@ -264,7 +275,7 @@ vorzeichenlosen Adressen, `{$M}`-Heapgrenze und weitere Verbesserungen.
   in der Unit `Windows`.
 - Bibliotheken mit `library` und `exports` (BP 7 / Delphi, Etappe 31, nur
   Ziel `wasip1`): erzeugt einen WASI-Reactor mit `_initialize` statt `_start`
-  ([docs/bibliotheken.md](docs/language.md#bibliotheken-library-und-exports)). Unterstützt qualifizierte
+  ([docs/etappen.md](docs/etappen.md), Etappe 31). Unterstützt qualifizierte
   Namen (`[UnitName.]Routine [name 'exportname']`), Mehrfachexport,
   Re-Export von `external`-Routinen und alle einfachen Typen an der Grenze
   (inkl. `Single`, `Comp`, `LongWord`, `LongBool`, `PWideChar`, `var`- und

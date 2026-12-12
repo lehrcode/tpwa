@@ -5,7 +5,7 @@ Modul `github.com/lehrcode/tpwa`, CLI `pascal` (`build` | `run` | `check` | `ser
 
 **Verbindlich ist [PLAN.md](PLAN.md).** Diese Datei fasst nur die Arbeitsregeln und die Typabbildung zusammen;
 bei Widerspruch gilt PLAN.md. Abweichungen von TP 6.0 stehen in `docs/abweichungen.md` (nach Themen, ohne Verlauf).
-`docs/language.md` ist die Referenz für Programmierer (Typen, Objekte, `external`, Bibliotheken, Direktiven, vordefinierte
+`docs/language.md` ist die Referenz für Programmierer (Typen, Objekte, `external`, Direktiven, vordefinierte
 Symbole, Units, Compiler- und Laufzeitfehler); bei Änderungen an Standardroutinen, `rtl/*.pas`, Direktiven oder Fehlernummern mitpflegen.
 
 ## Arbeitsregeln
@@ -74,8 +74,7 @@ Symbole, Units, Compiler- und Laufzeitfehler); bei Änderungen an Standardroutin
   (Delphi, Etappe 25), `PWideChar`-Literale und Unit `WideStrUtils`, `LongWord`/`Cardinal` (Etappe 27), leere
   Klammern `()` und Unit `Windows` (nur win32, `rtl/win32/windows.pas`, Etappe 28), `LongBool`, `Exit(Wert)`,
   `Assigned`, `Include`/`Exclude`, Aufzählungen mit festen Werten (Etappe 29), Ressourcen `{$R}`, `{$ICON}`,
-  `{$MANIFEST}` (nur win32), `{$INCLUDE}` und `HInstance` (Etappe 30), Bibliotheken mit `library` und `exports`
-  (nur wasip1, WASI-Reactor mit `_initialize`, `runner.Load`/`Library`, Etappe 31), `QWord`, `case` mit `Int64`/`QWord`,
+  `{$MANIFEST}` (nur win32), `{$INCLUDE}` und `HInstance` (Etappe 30), `QWord`, `case` mit `Int64`/`QWord`,
   `MSWINDOWS` und zeigergroße Typen der Unit `Windows` (Etappe 35), Schalter `{$O-}`/`{$D-}`/`{$R+}` für das ganze Programm
   (Etappe 41, wie `-noopt`/`-nolines`/`-rangechecks`; Stand der Hauptdatei nach dem Programmkopf, `lexer.Force`/`FreezeSwitches`,
   Widerspruch zur Option oder späterer Wechsel = Error 917; Bereichsprüfung mit Runtime error 201 in `ir/lower_range.go`, nicht für `Func.RTL`). `{$V-}` (lockere String-`var`-Parameter) und `SetTextBuf` wirken seit Etappe 22a;
@@ -132,10 +131,7 @@ bleiben nur `_MemGrow`, `_MemSize`, `_HeapBase` und `_RunError`. Neue Laufzeitro
 der Import selbst, mit Single/Comp an der Grenze eine Hüllfunktion. Host-Funktionen in Go: `runner.Options.Imports`
 (Adapter per Reflection, Speicher über `runner.Memory`). Laufzeitroutinen (`Func.RTL`) pflegen die Fehlerstelle nicht.
 Laufzeitfehler: exportierte Globale `__rt_code`/`__rt_pos` plus Custom Section `tpwa.lines` (Version 2; `runner` liest auch
-Version 1 mit `__rt_file`/`__rt_line`/`__rt_func`), ausgewertet in `runner/rterror.go`; danach Export `_exit` (Schatten-Stack zurücksetzen, `_ErrorExit`). `_start` ist das Hauptprogramm
-(bei Bibliotheken `_initialize` mit `_Done` statt `_Halt(0)`, Exporte über dünne Hüllen `codegen.exportFunc` für
-`Single`/`Comp`/`Boolean`/`_Done`, Re-Export von `external` direkt als Import, `compiler.Result.Library`,
-`runner.Load`/`Library`/`ExitError`/`Encode*`/`Decode*`).
+Version 1 mit `__rt_file`/`__rt_line`/`__rt_func`), ausgewertet in `runner/rterror.go`; danach Export `_exit` (Schatten-Stack zurücksetzen, `_ErrorExit`). `_start` ist das Hauptprogramm.
 
 Ziel: `wasip1` (WASI Preview 1, seit Etappe 20; `wasi` als Alias in CLI, `serve` und `compiler.TargetWASI`).
 Ziel `win32` (Etappen 23–26): `ir.Module` → `x86.Generate` (Encoder `asm.go`; Codegenerator `gen.go`,

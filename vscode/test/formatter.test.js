@@ -120,7 +120,7 @@ test('formatiert alle realen Pascal-Dateien des Repos idempotent und ohne Abweic
     'rtl/windows/windows.pas',
     'testdata/etappe22/figuren.pas',
     'testdata/etappe22/geom.pas',
-    'testdata/etappe31/mathe.pas',
+    'testdata/etappe46/namen.pas',
   ];
 
   for (const rel of files) {
@@ -133,7 +133,7 @@ test('formatiert alle realen Pascal-Dateien des Repos idempotent und ohne Abweic
 
 test('stellt Einrückung nach vollständigem Entfernen exakt wieder her', () => {
   const repoRoot = path.resolve(__dirname, '..', '..');
-  for (const rel of ['demos/fenster.pas', 'demos/notepad.pas', 'rtl/crt.pas', 'testdata/etappe22/geom.pas', 'testdata/etappe31/mathe.pas']) {
+  for (const rel of ['demos/fenster.pas', 'demos/notepad.pas', 'rtl/crt.pas', 'testdata/etappe22/geom.pas', 'testdata/etappe46/namen.pas']) {
     const src = fs.readFileSync(path.join(repoRoot, rel), 'utf8');
     const tokens = tokenize(src);
     const lines = src.split(/\r\n|\r|\n/);
@@ -160,46 +160,34 @@ test('stellt Einrückung nach vollständigem Entfernen exakt wieder her', () => 
   }
 });
 
-test('formatiert library, exports, name und qualifizierte Namen (und lässt Bezeichner library/exports intakt)', () => {
+test('formatiert absolute hinter dem Typ klein und lässt gleichnamige Bezeichner intakt', () => {
   const input = [
-    'LIBRARY   Mathe;',
-    'USES',
-    'HilfsUnit;',
+    'PROGRAM Namen;',
     'VAR',
     'Library,Exports:LongInt;',
-    'FUNCTION Quadrat(X:LongInt):LongInt;',
+    'S:STRING[20];',
+    'L:Byte   ABSOLUTE S;',
+    'B:ARRAY[0..3] OF Byte Absolute Daten.Puffer;',
+    'PROCEDURE Absolute(CONST A:ARRAY OF Byte);',
     'BEGIN',
-    'Quadrat:=X*X',
     'END;',
-    'EXPORTS',
-    'Quadrat,',
-    "Quadrat   NAME   'square',",
-    'HilfsUnit . MalZwei,',
-    "HilfsUnit.MalZwei NAME 'double';",
     'BEGIN',
-    'Library:=1;',
-    'Exports:=2',
+    'Absolute(B)',
     'END.',
   ].join('\n');
 
   const expected = [
-    'library Mathe;',
-    'uses',
-    '  HilfsUnit;',
+    'program Namen;',
     'var',
     '  Library, Exports: LongInt;',
-    'function Quadrat(X: LongInt): LongInt;',
+    '  S: string[20];',
+    '  L: Byte absolute S;',
+    '  B: array[0..3] of Byte absolute Daten.Puffer;',
+    'procedure Absolute(const A: array of Byte);',
     'begin',
-    '  Quadrat := X * X',
     'end;',
-    'exports',
-    '  Quadrat,',
-    "  Quadrat name 'square',",
-    '  HilfsUnit.MalZwei,',
-    "  HilfsUnit.MalZwei name 'double';",
     'begin',
-    '  Library := 1;',
-    '  Exports := 2',
+    '  Absolute(B)',
     'end.',
     '',
   ].join('\n');

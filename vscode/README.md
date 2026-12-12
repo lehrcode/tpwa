@@ -1,8 +1,7 @@
 # TPWA Pascal – VS-Code-Extension
 
 Syntax-Highlighting, Code-Folding und Code-Formatierung für den Pascal-Dialekt
-von Turbo Pascal WebAssembly (TPWA): Turbo Pascal 6.0 mit Units, Bibliotheken
-(`library`/`exports`), Direktiven
+von Turbo Pascal WebAssembly (TPWA): Turbo Pascal 6.0 mit Units, Direktiven
 (`{$DEFINE …}`, `{$I …}`), Kommentaren (`{ … }`, `(* … *)`), Strings mit `''`,
 Zeichenkonstanten (`#13`, `#$FF`, `^M`), Hexzahlen (`$FF`), reservierten Wörtern
 samt `object`/`constructor`/`destructor`/`inherited` und den Direktiven
@@ -46,7 +45,7 @@ Kommentare berücksichtigt) klappt zuverlässig ein:
 - **Mehrzeilige Kommentare:** `{ … }` und `(* … *)` auch dann, wenn Text in
   der ersten oder letzten Zeile steht.
 - **Abschnitte & Direktiven:** `interface`, `implementation`, `type`, `const`,
-  `var`, `uses`, `label`, `exports` sowie bedingte Kompilierung mit
+  `var`, `uses`, `label` sowie bedingte Kompilierung mit
   `{$IFDEF}`/`{$IFNDEF}`/`{$IFOPT}` … `{$ELSE}` … `{$ENDIF}`.
 
 ## Code-Formatierung

@@ -51,9 +51,7 @@ end.
   in TP 7 für Texte über 255 Bytes (Literale schreibgeschützt),
   initialisierte Variablen (`var A: Integer = 5;`), `Int64`,
   Host-Funktionen über `external 'modul'` (aus Go mit
-  `runner.Options.Imports`), Bibliotheken mit `library` und `exports` als
-  WASI-Reactor (nur `wasip1`),
-  `Result`, `Break`/`Continue`, `Low`/`High`,
+  `runner.Options.Imports`), `Result`, `Break`/`Continue`, `Low`/`High`,
   `const`-Parameter, `for … in`, Funktionen mit Record- oder
   Array-Ergebnis, `SmallInt`, `WideChar`, `LongWord` (32 Bit ohne
   Vorzeichen), `QWord` (64 Bit ohne Vorzeichen) und `PWideChar` mit
@@ -207,58 +205,6 @@ Umgebungsvariablen `KEYBOARD_IN` steht
 nach einem Laufzeitfehler nur, wenn der Host nach dem Trap den Export `_exit`
 des Moduls aufruft (das macht `runner`).
 
-### Bibliotheken
-
-Mit `library` und `exports` entsteht für das Ziel `wasip1` ein WASI-Reactor,
-dessen Routinen ein Host einzeln aufrufen kann (Einzelheiten in
-[docs/language.md](docs/language.md#bibliotheken-library-und-exports)):
-
-```pascal
-library Mathe;
-
-type
-  PLongInt = ^LongInt;
-
-function Quadrat(X: LongInt): LongInt;
-begin
-  Quadrat := X * X
-end;
-
-function Summe(P: Pointer; N: LongInt): Int64;
-var
-  I: LongInt;
-begin
-  Result := 0;
-  for I := 0 to N - 1 do
-    Result := Result + PLongInt(LongInt(P) + 4 * I)^
-end;
-
-exports
-  Quadrat,
-  Quadrat name 'square',
-  Summe;
-
-begin
-  { Initialisierung, läuft einmal in _initialize }
-end.
-```
-
-```go
-res, err := compiler.Compile(ctx, "mathe.pas", compiler.Options{FS: src})
-// res.Library == true
-lib, err := runner.Load(ctx, res.Wasm, runner.Options{Stdout: os.Stdout})
-if err != nil {
-	return err
-}
-defer lib.Close(ctx)
-
-r, err := lib.Call(ctx, "square", runner.EncodeI32(7))
-fmt.Println(runner.DecodeI32(r[0])) // 49
-```
-
-Andere WASI-Hosts (`wasmtime`, `node:wasi`) laden das Modul aus
-`pascal build mathe.pas` als Reactor und rufen zuerst `_initialize` auf.
-
 Quelltexte aus fremder Hand darf `compiler.Compile` direkt übersetzen. Arbeit
 und Speicher begrenzt `compiler.Options.Limits`; der Nullwert sind sichere
 Voreinstellungen, jedes Feld lässt sich ändern oder mit −1 abschalten. Das
@@ -365,7 +311,7 @@ mit Speichergrenze und automatischem Neustart betreiben.
 
 | Datei | Inhalt |
 | --- | --- |
-| [docs/language.md](docs/language.md) | Referenz für Programmierer: Typen, Objekte, externe Routinen, Bibliotheken, Direktiven und Schalter, vordefinierte Symbole, die Units System, Crt, Dos, Strings, WideStrUtils und Windows, alle Compiler- und Laufzeitfehler |
+| [docs/language.md](docs/language.md) | Referenz für Programmierer: Typen, Objekte, externe Routinen, Direktiven und Schalter, vordefinierte Symbole, die Units System, Crt, Dos, Strings, WideStrUtils und Windows, alle Compiler- und Laufzeitfehler |
 | [docs/abweichungen.md](docs/abweichungen.md) | Wo und warum TPWA von Turbo Pascal 6.0 abweicht, nach Themen |
 | [CHANGELOG.md](CHANGELOG.md) | Änderungen je Version |
 | [PLAN.md](PLAN.md) | Sprachumfang, Erweiterungen, Typabbildung, Speichermodell, Architektur, offene Etappen |

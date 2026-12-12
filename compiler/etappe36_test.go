@@ -4,7 +4,6 @@ import (
 	"context"
 	stdpe "debug/pe"
 	"encoding/binary"
-	"errors"
 	"slices"
 	"testing"
 	"testing/fstest"
@@ -108,7 +107,7 @@ end.
 	}
 }
 
-func TestWin64AppTypeAndLibrary(t *testing.T) {
+func TestWin64AppType(t *testing.T) {
 	exe, err := buildWin64(t, "program P; {$APPTYPE GUI}\nbegin end.\n")
 	if err != nil {
 		t.Fatal(err)
@@ -116,12 +115,6 @@ func TestWin64AppTypeAndLibrary(t *testing.T) {
 	oh := parsePE(t, exe).OptionalHeader.(*stdpe.OptionalHeader64)
 	if oh.Subsystem != pe.SubsystemGUI {
 		t.Errorf("Subsystem %d, want GUI (2)", oh.Subsystem)
-	}
-	// library unter win64 ist Error 902
-	_, err = buildWin64(t, "library L;\nprocedure P; begin end;\nexports P;\nbegin end.\n")
-	var d *Diagnostic
-	if !errors.As(err, &d) || d.Code != 902 {
-		t.Errorf("library win64: err = %v, want Error 902", err)
 	}
 }
 

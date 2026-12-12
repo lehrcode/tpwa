@@ -3222,6 +3222,9 @@ beiden Zielen; alle bisherigen Tests sind grün.
 
 ### Etappe 31: Bibliotheken mit `library` und `exports` ✅
 
+> **In Etappe 46 wieder entfernt:** `library`, `exports` und die Go-API dafür
+> (`runner.Load` usw.) gibt es nicht mehr; TPWA übersetzt nur Programme.
+
 **Ziel:** Aus Pascal-Quelltext entsteht ein WASM-Modul als WASI-Reactor (nur
 Ziel `wasip1`), dessen Routinen ein Host (Go über `runner.Load`, `node:wasi`,
 wasmtime …) aufrufen kann. Unter `win32` gibt es keine `.dll` mit Exporten
@@ -3280,7 +3283,7 @@ wasmtime …) aufrufen kann. Unter `win32` gibt es keine `.dll` mit Exporten
     `compiler/etappe31_test.go` (Erreichbarkeit, `TargetWin32`, `ForceFrame`),
     `runner/library_test.go`, `runner/example_test.go` (`ExampleLoad`,
     `ExampleExitError`, `ExampleEncodeF64`), `TestCLILibrary` in `cmd/pascal`.
-  - **Doku:** neues [docs/bibliotheken.md](language.md#bibliotheken-library-und-exports), `PLAN.md`,
+  - **Doku:** neues docs/bibliotheken.md, `PLAN.md`,
     `README.md`, `docs/abweichungen.md`, `testdata/README.md`, `CLAUDE.md`,
     `CHANGELOG.md`.
 
