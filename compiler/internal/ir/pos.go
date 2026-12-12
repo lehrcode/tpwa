@@ -15,6 +15,13 @@ type SetPos struct{ ID int }
 
 func (s SetPos) String() string { return fmt.Sprintf("setpos %d", s.ID) }
 
+// RestorePos setzt eine mit GetPos gelesene Stelle wieder ein: in der
+// Laufzeit nach dem Aufruf einer Routine des Programms, die eigene Stellen
+// vorgemerkt hat (HeapError, Etappe 49). Nur unter wasip1, siehe GetPos.
+type RestorePos struct{ Val Expr }
+
+func (r RestorePos) String() string { return fmt.Sprintf("restorepos %s", r.Val) }
+
 // PosEntry ist ein Eintrag der Stellentabelle.
 type PosEntry struct {
 	Pos  Pos

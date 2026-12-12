@@ -73,6 +73,7 @@ begin WriteLn(Alle(10):0:0) end.
 		{"regs.pas", regs, 17},
 		{"testdata/etappe46/offen_register.pas", nil, 0},
 		{"testdata/etappe46/offen.pas", nil, 0},
+		{"testdata/etappe49/heaperror_fehler.pas", nil, 0},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

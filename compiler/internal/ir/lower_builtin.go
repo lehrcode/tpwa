@@ -411,15 +411,13 @@ func (s *fnState) builtin(at ast.Node, b *types.Builtin, args []ast.Expr) Expr {
 	case check.BGetMem:
 		n := sizeArg(1)
 		p := s.tempAddr()
-		s.callRtl("_GetMem", p, n)
-		s.check(s.l.addrEqz(Get{Var: p}), ErrHeapOver)
+		s.callRtl("_NewMem", p, n) // nil nur bei Größe 0 oder über HeapError
 		s.storeTo(args[0], Get{Var: p})
 		return nil
 	case check.BFreeMem:
 		n := sizeArg(1)
-		p := s.keep(s.expr(args[0]))
-		s.check(s.l.addrEqz(p), ErrInvalidPtr)
-		s.callRtl("_FreeMem", nil, p, n)
+		// nil und fremde Adressen meldet _FreeMem (204), Größe 0 tut nichts
+		s.callRtl("_FreeMem", nil, s.expr(args[0]), n)
 		return nil
 	case check.BMark:
 		s.callRtl("_Mark", nil, s.designator(args[0]))
@@ -460,6 +458,18 @@ func (s *fnState) builtin(at ast.Node, b *types.Builtin, args []ast.Expr) Expr {
 		return Get{Var: r}
 	case check.BMemSize:
 		return MemSize{Wide: s.l.wide()}
+	case check.BGetPos:
+		if rp := s.l.m.RtPos; rp != nil {
+			return Load{Addr: s.l.addrOf(rp), Mem: MemI32}
+		}
+		return GetPos{}
+	case check.BSetPos:
+		if rp := s.l.m.RtPos; rp != nil {
+			s.emit(Store{Addr: s.l.addrOf(rp), Mem: MemI32, Val: arg(0)})
+		} else {
+			s.emit(RestorePos{Val: arg(0)})
+		}
+		return nil
 	case check.BHeapBase:
 		return HeapBase{Wide: s.l.wide()}
 

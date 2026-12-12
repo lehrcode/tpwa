@@ -501,7 +501,10 @@ func (c *checker) builtin(id *ast.Ident, b *types.Builtin, args []ast.Expr, rpar
 	case BMemSize, BHeapBase:
 		count(0, 0)
 		return val(c.layout.Cardinal)
-	case BRunError:
+	case BGetPos:
+		count(0, 0)
+		return val(types.LongInt)
+	case BRunError, BSetPos:
 		count(1, 1)
 		c.intExpr(args[0])
 		return none

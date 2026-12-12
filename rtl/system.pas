@@ -72,7 +72,7 @@ var
     nil (die Zeilennummer); eine Exit-Prozedur, die es auf nil setzt,
     unterdrueckt die Meldung. }
   ExitProc: Pointer;
-  ErrorAddr: Pointer;
+  ErrorAddr: Pointer; HeapError: Pointer; { bei vollem Heap (rtl/heap.inc) }
 {$IFDEF MSWINDOWS}
   { Handle des Programms wie in Delphi (Etappe 30), beim Start mit
     GetModuleHandleW(nil) gesetzt; etwa fuer LoadIconW(HInstance, 'MAINICON') }
@@ -429,7 +429,7 @@ var
   B, Prev, Cur: PFreeBlock;
   A: Cardinal;
 begin
-  A := Cardinal(P);
+  A := Cardinal(P); if Size = 0 then Exit; { kein Block, siehe _NewMem }
   { Nur Bloecke des Heaps duerfen zurueck (Runtime error 204 wie TP, Etappe 19):
     nicht unter dem Heap-Anfang (Literale, globale und lokale Variablen) und
     nicht ab HeapPtr. }
@@ -502,7 +502,7 @@ begin
     FreeList := nil
   else
     Prev^.Next := nil
-end;
+end; {$I heap.inc}
 
 function _MemAvail: Cardinal;
 var

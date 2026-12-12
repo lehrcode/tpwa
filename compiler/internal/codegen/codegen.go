@@ -563,6 +563,8 @@ func (fg *funcGen) expr(e ir.Expr) {
 		c.I32Const(int32(fg.g.stackTop))
 	case ir.MemSize:
 		c.Op(wasm.OpMemorySize, 0)
+	case ir.GetPos:
+		c.Index(wasm.OpGlobalGet, globalPos)
 	case ir.SetCmp:
 		// Gleichheit: (A xor B) == 0; Teilmenge: (A andnot B) == 0, je 2 × 16 Byte
 		op := wasm.SimdV128Xor
@@ -682,6 +684,9 @@ func (fg *funcGen) instr(in ir.Instr) {
 		// nur Markierung (Etappe 33)
 	case ir.SetPos:
 		fg.setPos(in.ID)
+	case ir.RestorePos:
+		fg.expr(in.Val)
+		c.Index(wasm.OpGlobalSet, globalPos)
 	case ir.Call:
 		_, hasResult := in.Fn.ResultVT()
 		fg.call(in.Args, in.Dst, func() { c.Index(wasm.OpCall, fg.g.funcIndex[in.Fn]) }, hasResult)

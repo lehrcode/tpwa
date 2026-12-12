@@ -219,6 +219,8 @@ func visitVars(b *ir.Block, f func(v *ir.Var, addr bool)) {
 			expr(in.N)
 		case ir.SetOp:
 			exprs(in.Dst, in.A, in.B)
+		case ir.RestorePos:
+			expr(in.Val)
 		case ir.Grow:
 			expr(in.Pages)
 			write(in.Dst)

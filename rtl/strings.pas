@@ -261,6 +261,8 @@ begin
   if N = 0 then
     Exit;
   GetMem(P, N + 1);
+  if P = nil then  { HeapError lieferte 1 }
+    Exit;
   StrMove(P, Str, N + 1);
   StrNew := P
 end;

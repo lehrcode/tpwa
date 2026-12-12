@@ -49,6 +49,12 @@ func (s *fnState) emitMethod(call *check.Call, args []ast.Expr, dst *Var) {
 // recv auf: virtuelle Methoden über die VMT (VMT-Feld 0 ist Runtime error
 // 210, immer geprüft), statische, inherited und Vorfahr.Methode direkt.
 func (s *fnState) methodInvoke(call *check.Call, recv Expr, args []ast.Expr, dst *Var) {
+	s.methodArgs(call, recv, args, dst)()
+}
+
+// methodArgs wertet für methodInvoke die Argumente aus; den Aufruf selbst
+// erzeugt die gelieferte Funktion.
+func (s *fnState) methodArgs(call *check.Call, recv Expr, args []ast.Expr, dst *Var) func() {
 	m := call.Method
 	p := m.Proc
 	f := s.l.funcs[p]
@@ -76,16 +82,17 @@ func (s *fnState) methodInvoke(call *check.Call, recv Expr, args []ast.Expr, dst
 		in = append(in, s.arg(args[i], prm.Mode, prm.Type))
 	}
 	if !m.Virtual || call.Static {
-		s.emit(Call{Fn: f, Args: in, Dst: dst, Pos: s.at})
-		return
+		return func() { s.emit(Call{Fn: f, Args: in, Dst: dst, Pos: s.at}) }
 	}
-	vmt := s.keep(Load{Addr: recv, Off: m.Owner.VMTOffset, Mem: s.l.m.AddrMem})
-	s.check(s.l.addrEqz(vmt), ErrObjNotInit)
-	idx := s.tempAddr()
-	ps := s.l.m.PtrSize
-	s.emit(Set{Var: idx, Val: Load{Addr: vmt, Off: 2*ps + ps*int64(m.Slot), Mem: s.l.m.AddrMem}})
-	params, results := s.l.m.WasmSig(f)
-	s.emit(CallIndirect{Sig: s.l.sig(params, results), Index: Get{Var: idx}, Args: in, Dst: dst, Pos: s.at})
+	return func() {
+		vmt := s.keep(Load{Addr: recv, Off: m.Owner.VMTOffset, Mem: s.l.m.AddrMem})
+		s.check(s.l.addrEqz(vmt), ErrObjNotInit)
+		idx := s.tempAddr()
+		ps := s.l.m.PtrSize
+		s.emit(Set{Var: idx, Val: Load{Addr: vmt, Off: 2*ps + ps*int64(m.Slot), Mem: s.l.m.AddrMem}})
+		params, results := s.l.m.WasmSig(f)
+		s.emit(CallIndirect{Sig: s.l.sig(params, results), Index: Get{Var: idx}, Args: in, Dst: dst, Pos: s.at})
+	}
 }
 
 // objectOf liefert den Objekttyp, auf den ein Zeigertyp zeigt.
@@ -113,19 +120,26 @@ func (s *fnState) ctorCall(e ast.Expr) (*check.Call, []ast.Expr) {
 func (s *fnState) newObject(args []ast.Expr) Expr {
 	size := s.l.addrConst(pointee(s.typeOf(args[0])))
 	p := s.tempAddr()
-	s.callRtl("_GetMem", p, size)
-	s.check(s.l.addrEqz(Get{Var: p}), ErrHeapOver)
-	s.zeroVMTs(s.typeOf(args[0]).(*types.Pointer).Elem, Get{Var: p}, len(args) == 2)
+	s.callRtl("_NewMem", p, size)
+	elem := s.typeOf(args[0]).(*types.Pointer).Elem
 	if len(args) == 2 {
+		// Liefert HeapError 1, bleibt p nil: Die Argumente sind dann
+		// ausgewertet, der Rumpf des Konstruktors läuft nicht (wie TP).
 		call, cargs := s.ctorCall(args[1])
 		ok := s.temp(types.Boolean)
-		s.methodInvoke(call, Get{Var: p}, cargs, ok)
-		s.ifElse(Un{Op: EqzI, X: Get{Var: ok}},
-			func() {
-				s.callRtl("_FreeMem", nil, Get{Var: p}, size)
-				s.emit(Set{Var: p, Val: s.l.addrConst(0)})
-			},
-			func() {})
+		invoke := s.methodArgs(call, Get{Var: p}, cargs, ok)
+		s.ifElse(s.l.addrNeZero(Get{Var: p}), func() {
+			s.zeroVMTs(elem, Get{Var: p}, true)
+			invoke()
+			s.ifElse(Un{Op: EqzI, X: Get{Var: ok}},
+				func() {
+					s.callRtl("_FreeMem", nil, Get{Var: p}, size)
+					s.emit(Set{Var: p, Val: s.l.addrConst(0)})
+				},
+				func() {})
+		}, func() {})
+	} else if vmtFields(nil, elem, 0) != nil {
+		s.ifElse(s.l.addrNeZero(Get{Var: p}), func() { s.zeroVMTs(elem, Get{Var: p}, false) }, func() {})
 	}
 	if s.l.info.Types[args[0]].Mode == check.TypeExpr {
 		return Get{Var: p}
@@ -140,15 +154,17 @@ func (s *fnState) newObject(args []ast.Expr) Expr {
 // (oder mit VMT-Feld 0) die Größe des statischen Typs.
 func (s *fnState) disposeObject(args []ast.Expr) {
 	t := s.typeOf(args[0])
+	if len(args) == 1 { // nil meldet _FreeMem (204)
+		s.callRtl("_FreeMem", nil, s.expr(args[0]), s.l.addrConst(pointee(t)))
+		return
+	}
 	p := s.keep(s.expr(args[0]))
 	s.check(s.l.addrEqz(p), ErrInvalidPtr)
+	call, cargs := s.ctorCall(args[1])
+	s.methodInvoke(call, p, cargs, nil)
 	size := s.l.addrConst(pointee(t))
-	if len(args) == 2 {
-		call, cargs := s.ctorCall(args[1])
-		s.methodInvoke(call, p, cargs, nil)
-		if obj := objectOf(t); obj.HasVMT() {
-			size = s.dynSize(p, obj)
-		}
+	if obj := objectOf(t); obj.HasVMT() {
+		size = s.dynSize(p, obj)
 	}
 	s.callRtl("_FreeMem", nil, p, size)
 }

@@ -286,6 +286,10 @@ type HeapBase struct{ Wide bool }
 // MemSize ist die aktuelle Speichergröße in Seiten zu 64 KB.
 type MemSize struct{ Wide bool }
 
+// GetPos ist die vorgemerkte Stellennummer (siehe SetPos), nur unter wasip1;
+// die Windows-Ziele lesen die Variable _RtPos der Laufzeit.
+type GetPos struct{}
+
 // SetCmpOp vergleicht zwei Mengen.
 type SetCmpOp int
 
@@ -323,10 +327,12 @@ func addrVT(wide bool) ValType {
 func (f FrameBase) VT() ValType    { return addrVT(f.Wide) }
 func (h HeapBase) VT() ValType     { return addrVT(h.Wide) }
 func (m MemSize) VT() ValType      { return addrVT(m.Wide) }
+func (GetPos) VT() ValType         { return I32 }
 func (SetCmp) VT() ValType         { return I32 }
 func (f FrameBase) String() string { return "frame(" + f.F.Name + ")" }
 func (HeapBase) String() string    { return "heapbase" }
 func (MemSize) String() string     { return "memsize" }
+func (GetPos) String() string      { return "getpos" }
 func (s SetCmp) String() string    { return fmt.Sprintf("setcmp%d(%s, %s)", s.Op, s.A, s.B) }
 
 func (IntConst) VT() ValType   { return I32 }

@@ -95,6 +95,8 @@ const (
 	BMemGrow
 	BMemSize
 	BHeapBase
+	BGetPos // Etappe 49: vorgemerkte Fehlerstelle lesen und einsetzen
+	BSetPos
 	BRunError
 	BRunErrorTP // RunError[(Code)] aus TP 5.0
 	// Objekte (Etappe 22)
@@ -137,6 +139,7 @@ var builtinProcs = []struct {
 	{"ParamStr", BParamStr, true}, {"Random", BRandom, true}, {"Pi", BPi, true},
 	{"Ptr", BPtr, true}, {"Addr", BAddr, true}, {"Ofs", BOfs, true}, {"Seg", BSeg, true},
 	{"_MemGrow", BMemGrow, true}, {"_MemSize", BMemSize, true}, {"_HeapBase", BHeapBase, true},
+	{"_GetPos", BGetPos, true}, {"_SetPos", BSetPos, false},
 	{"_RunError", BRunError, false}, {"RunError", BRunErrorTP, false},
 	{"TypeOf", BTypeOf, true}, {"Fail", BFail, false}, {"SetTextBuf", BSetTextBuf, false},
 }
@@ -146,7 +149,7 @@ var builtinProcs = []struct {
 // Weggelassen). Ihre Verwendung ergibt Error 902.
 var unsupported = []string{
 	"CSeg", "DSeg", "SSeg", "SPtr", "PrefixSeg", "FreePtr", "FreeMin",
-	"HeapOrg", "HeapPtr", "HeapError", "Mem", "MemW", "MemL", "Port", "PortW",
+	"HeapOrg", "HeapPtr", "Mem", "MemW", "MemL", "Port", "PortW",
 	"Intr", "MsDos", "OvrHeapOrg",
 }
 

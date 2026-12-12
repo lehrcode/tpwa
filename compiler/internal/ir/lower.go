@@ -44,7 +44,6 @@ type Options struct {
 const (
 	ErrDivByZero    = 200
 	ErrStackOver    = 202
-	ErrHeapOver     = 203
 	ErrInvalidPtr   = 204
 	ErrNilPointer   = 216 // TPWA prüft jede Dereferenzierung (PLAN.md)
 	ErrInvalidFloat = 207
