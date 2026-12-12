@@ -75,7 +75,7 @@ Wir bauen in Go **Turbo Pascal WebAssembly** (kurz **TPWA**), einen Compiler, de
 | `public` | TP 7 | Abschnitte `private` und `public` beliebig oft im Objekttyp (Etappe 22). |
 | `for … in` | Delphi 2005 | Über Arrays (alle Elemente in Indexreihenfolge), Strings (Bytes als `Char`, mit `WideChar`-Laufvariable die UTF-8-Zeichen – eigene Erweiterung, Etappe 14) und Mengen (enthaltene Elemente aufsteigend). Die Schleifenvariable ist im Rumpf schreibgeschützt. Keine Enumeratoren, da es keine Klassen gibt. |
 
-Bewusst nicht aufgenommen: offene Array-Parameter (`array of T`) und Standardwerte für Parameter.
+Bewusst nicht aufgenommen: Standardwerte für Parameter. Offene Array-Parameter (`array of T`, TP 7) sind für Etappe 46 geplant.
 
 **Abweichungen dadurch:**
 
@@ -367,7 +367,7 @@ festgelegt wurde, gilt weiter, soweit die Abschnitte oben oder
 | 43 | Unit `Crt`: `TextMode`, `LastMode`, Schwarzweiß-Modi und `NO_COLOR` | 0.13.0 |
 | 44 | Unit `Crt`: `ReadKey` und `KeyPressed` über eine Tastatur-Datei (`KEYBOARD_IN`), Raw-Mode in `pascal run`, Konsolen-API unter Windows | 0.13.0 |
 | 45 | `case` mit Sprungtabellen (`br_table`, Sprungtabelle in `.rdata`) | unveröffentlicht |
-| 46 | DLLs mit `library` unter `win32`/`win64`, `{$E}`/`{$EXTENSION}` | geplant |
+| 46 | `library`/`exports` entfernen, `absolute` auf Variablen, offene Array-Parameter | geplant |
 
 ### Etappen 23–26: Natives Ziel `win32` (x86-32, PE) ✅
 
@@ -589,309 +589,314 @@ ir.Module ──┼─► x86   (32 Bit) ──► obj.File ──► pe (PE32) 
   `win64` wie unter `win32`). Ziel `linux-amd64` (ELF) wäre später mit
   demselben `amd64`-Codegenerator möglich, ist aber nicht geplant.
 
-### Etappe 46: DLLs mit `library` unter `win32`/`win64`, `{$E}`/`{$EXTENSION}`
+### Etappe 46: `library`/`exports` entfernen, `absolute` auf Variablen, offene Array-Parameter
 
-**Ziel:** `library` und `exports` erzeugen unter `win32` und `win64` eine
-`.dll`, die jedes Windows-Programm laden kann (statisch über die
-Importtabelle oder mit `LoadLibraryW`/`GetProcAddress`), auch eine
-TPWA-`.exe` über `external`. Dazu die Direktive `{$E}`/`{$EXTENSION}` wie
-in Delphi für die Endung der Ausgabedatei. Baut auf Etappe 45 auf.
+**Ziel:** TPWA übersetzt Programme, wie Turbo Pascal, und keine
+Bibliotheken: `library` und `exports` (Etappe 31) entfallen ersatzlos, samt
+der Go-API dafür. Neu sind zwei Sprachmittel des Originals: `absolute` auf
+eine andere Variable (TP 6.0) und offene Array-Parameter `array of T`
+(TP 7.0). Alles gilt für `wasip1`, `win32` und `win64`.
 
-**Ausgangslage** (`300a2c8`, Etappe 45): `library` ist unter `win32`/`win64`
-Error 902 (`compiler.go`), `index` und `resident` in `exports` überall 902.
-`pe` schreibt keine Relocations (feste Basis `0x400000`). Relocations
-(`obj.Abs32`/`Abs64`) gibt es nur für Ziele in `.text` und `.rdata`, für
-Importe, Sprungtabellen und `CodeRefs`. **Datenadressen sind schon im IR
-Zahlen:** `lowerer.alloc` liefert `DataBase + off`, `addrConst` macht
-daraus `IntConst`/`Int64Const` (auch für Größen), `putAddr` schreibt
-Adressen und Größen gleichartig ins Datensegment; `x86` adressiert globale
-Variablen, `_RtPos` und die Stapelgrenze mit `Abs(int32(v.Offset))` ohne
-Symbol, `amd64` erkennt Datenadressen nur am Wertebereich (`dataAddr`).
-Die Laufzeit richtet sich beim Start für den ganzen Prozess ein
-(`SetUnhandledExceptionFilter`, Codepage und VT-Modus der Konsole,
-`HInstance := GetModuleHandleW(nil)`, unter `win64`
-`SetThreadStackGuarantee`), die Stapelgrenze ist eine globale Variable, die
-der Prolog des Hauptprogramms aus seinem eigenen Frame setzt, und `_Halt`
-endet über `Terminate` immer in `ExitProcess`. Der Vectored Exception
-Handler bestimmt den eigenen `.text`-Bereich schon über `HInstance`
-(`rtl/windows/veh.inc`); `IsGui` liest das Subsystem der `.exe` des
-Prozesses; Konsolenausgaben werden nach jedem `Write` geleert
-(`_WriteEnd`); die Exit-Kette verbraucht `ExitProc`, läuft also nie
-doppelt.
+Die zuvor geplante Etappe 46 (DLLs unter Windows, `{$E}`/`{$EXTENSION}`)
+wird nicht umgesetzt; ihr Plan steht nur noch im Git-Verlauf
+(Commit `5c97004`).
 
-**Entscheidungen (nach Rückfrage, Dec 11, 2026):**
+**Reihenfolge:** die drei Abschnitte nacheinander, je ein Commit mit grünen
+Tests. Das Entfernen kommt zuerst, damit die neuen Teile nicht mehr auf
+Bibliotheken Rücksicht nehmen müssen.
 
-- **Laufzeitfehler** in der DLL beenden den Host wie bei einer `.exe`
-  (Meldung, Exit-Prozeduren, `ExitProcess`). TPWA hat keine Ausnahmen,
-  die man an den Aufrufer zurückgeben könnte. `Halt` in einer exportierten
-  Routine ebenso.
-- **Threads:** Die Laufzeit bleibt nicht threadsicher; das wird nur
-  dokumentiert (Aufrufe in die DLL nicht gleichzeitig aus mehreren
-  Threads). Keine Sperre in den Hüllen.
-- **Jede Routine ist exportierbar.** An der Grenze gilt `stdcall` als
-  Vorgabe (wie bei `external`), `cdecl`, wenn die Routine so deklariert
-  ist. Die Hülle (unten) übersetzt in die interne Konvention.
-- **`index`** für Ordinal-Exporte kommt dazu (unter `wasip1` ohne Wirkung).
-- **`{$E}`/`{$EXTENSION}`** wie in Delphi.
+**Grundlage:** „Turbo Pascal 7.0 Language Guide“, S. 52/53 (Absolute
+variables) und S. 112–114 (Open-array parameters).
 
-**Ergänzt nach Prüfung des Plans gegen den Code (Dec 11, 2026):**
-Datenadressen werden im IR symbolisch (Abschnitt 2, Voraussetzung für
-`.reloc`); `Halt` beim Laden kehrt über einen gesicherten Kontext nach
-`DllMain` zurück (Abschnitt 4); doppelte Ordinalzahlen bekommen einen
-eigenen Fehler 918; Rückrufe aus der DLL laufen ohne Hülle (Doku).
+**Entscheidungen:**
 
-#### 1. Sprache
+- `library` am Dateianfang ist wieder ein gewöhnlicher Bezeichner und damit
+  Error 36 („BEGIN expected“) wie in TP 6.0, ohne eigenen Hinweis; ebenso
+  `exports` vor `begin`. Error 916 entfällt, die Nummer wird nicht neu
+  vergeben.
+- `absolute` nimmt nur einen Variablenbezeichner, auch `Unit.Variable`.
+  Feste Adressen (`absolute $0040:$0049`) bleiben Error 902, weil es den
+  DOS-Speicher nicht gibt.
+- Eine Überlagerung darf größer sein als ihr Ziel, wie in TP. TPWA
+  vergrößert dann den Speicherplatz des Ziels, soweit es ihn selbst anlegt
+  (Abschnitt 2). Grund: `Integer` hat hier 4 bzw. 8 statt 2 Byte, deshalb
+  wird `array[1..2] of Integer absolute L` (`L: LongInt`) größer als `L`
+  und überschriebe sonst still fremde Variablen.
+- Schreibschutz geht auf die Überlagerung über: typisierte Konstanten und
+  `const`-Parameter bleiben auch über `absolute` schreibgeschützt.
+- Offene Arrays gelten immer, unabhängig von `{$P}`
+  (`// TP-ANNAHME`: Das Handbuch nennt `{$P+}` im Abschnitt über offene
+  Arrays, beschreibt `array of T` an anderer Stelle aber ohne diese
+  Bedingung). `{$P}` bleibt ohne Wirkung.
+- Wertparameter `array of T` kopiert der Aufgerufene auf den Stack, wie TP.
+  Der Heap kommt dafür nicht in Frage: `MemAvail` änderte sich, `{$M …,0}`
+  ließe keine Kopie zu, und ein `Release` im Rumpf gäbe sie frei.
 
-- `library` unter `win32`/`win64` erlaubt; Ausgabe `.dll`
-  (`compiler.Result.Exe` enthält die PE-Datei, `Result.Library` ist
-  `true`; neu `Result.Extension`, siehe 6).
-- **`exports`-Einträge:** `[UnitName.]Routine [index N] [name 'x']` (beide
-  Reihenfolgen wie in BP 7/Delphi). `N` ist eine Konstante 1..65535
-  (sonst Error 76 „Constant out of range“); doppelte Ordinalzahlen: neuer
-  Error 918 „Duplicate export index“ (916 bleibt bei den Namen). Einträge ohne `index` bekommen in der
-  Reihenfolge ihres Auftretens die kleinsten freien Nummern ab 1. Jeder
-  Export ist über Namen und Ordinalzahl erreichbar. `resident` wird
-  ignoriert (wie Delphi). Unter `wasip1` ist `index` erlaubt und ohne
-  Wirkung.
-- Die Regel „Exportnamen mit `_` am Anfang sind reserviert“ (916) gilt nur
-  unter `wasip1`; unter Windows ist ein Exportname nur eindeutig und nicht
-  leer.
-- **Typen an der Grenze** wie bei `external` unter dem Ziel (909). Anders
-  als unter WASM teilen DLL und Host den Adressraum: Zeiger, `PChar`,
-  `var`-Parameter und strukturierte `const`-Parameter gehen als Adresse.
-  Speicher aus dem Heap der DLL gibt nur die DLL frei (Doku).
-- **Hauptblock:** läuft beim Laden (`DLL_PROCESS_ATTACH`) nach den
-  Initialisierungsteilen der Units. Steht danach `ExitCode ≠ 0` (auch über
-  `Halt(n)` im Hauptblock oder in einer Initialisierung), liefert `DllMain`
-  `False`, und das Laden scheitert (wie in Delphi); Exit-Prozeduren laufen
-  vorher. Ein Laufzeitfehler beim Laden beendet den Host wie sonst.
-- `{$APPTYPE}` und `{$ICON}` sind in einer Bibliothek ohne Wirkung;
-  `{$MANIFEST}` legt das Manifest unter `RT_MANIFEST` mit ID 2
-  (`ISOLATIONAWARE_MANIFEST_RESOURCE_ID`) statt 1 ab. `{$R}` wie bisher.
-- `{$M}`: In einer Bibliothek wirken nur `heapmin`/`heapmax`; die
-  Stapelgröße bestimmt die `.exe` des Hosts (Windows liest
-  `SizeOfStackReserve` nur dort). Ohne Fehler, nur Doku.
+#### 1. `library` und `exports` entfernen
 
-#### 2. Datenadressen im IR (Voraussetzung für `.reloc`)
+- **Frontend:** `parser.library`, `exportsSection`, `isExportsStart` und der
+  Parameter `allowExports` von `block`/`decls`; `ast.Program.Library`,
+  `ast.ExportDecl` samt Ausgabe in `print.go`; `check.Info.Exports`,
+  `check.Export`, `exportDecl`, `exportBoundaryKind`, `exportNames`;
+  `source.ErrInvalidExportName`. `boundaryKind`/`boundary` bleiben
+  (`external`, `stdcall`/`cdecl`), ebenso die Auflösung von `System.Typ` in
+  `namedType`, die nur nebenbei in Etappe 31 dazukam.
+- **IR und Codegenerator:** `ir.Module.Library`/`Exports`/`Done`,
+  `ir.Export`, der `_Done`-Zweig in `lowerer.body`, die zusätzlichen Wurzeln
+  in `ir.Lower` und `analysis.Reachable`; `codegen.exportFunc`,
+  `_initialize`. `_Done` in `rtl/system.pas` bleibt (`Terminate` ruft es),
+  ebenso `boundaryVT`, `lowByteBool`, `emitCompBits` und `wasm.Export`.
+- **Go-API (inkompatibel):** `compiler.Result.Library`, `runner.Load`,
+  `runner.Library`, `runner.ExitError`, `Encode…`/`Decode…`, also ganz
+  `runner/library.go`. `Run` meldet für ein Modul ohne `_start` nur noch
+  „Modul exportiert kein _start“. Auch `compiler.Compile`/`Check` (Error 902
+  unter Windows) und `pascal run` (Hinweis bei Bibliotheken) verlieren ihren
+  Sonderfall.
+- **Tests:** `testdata/etappe31/` bis auf `systemtyp`,
+  `testdata/windows/fehler_library_*`, Parser-Golden `43_library`,
+  `compiler/etappe31_test.go`, `runner/library_test.go`, die Beispiele dazu
+  in `runner/example_test.go`, `TestCLILibrary`, der Bibliotheksteil von
+  `TestWin64AppTypeAndLibrary`; im Harness `*.calls` mit `runLibraryCalls`
+  und die Abfragen in `win32_test.go`/`win64_test.go`.
+- **VS-Code-Extension:** `library`/`exports` in Grammatik, Formatierer und
+  Faltung samt Tests und README; `absolute` als Schlüsselwort hinter dem Typ
+  einer Variable.
+- **Prüfung:** `.wasm` und `.exe` aller übrigen Testprogramme sind
+  byte-gleich zu Etappe 45.
 
-Eine verschiebbare DLL braucht zu jeder absoluten Adresse eine Relocation.
-Heute sind Datenadressen ab `ir.Lower` gewöhnliche Zahlen (Ausgangslage);
-das wird zuerst umgebaut, getrennt committet und mit allen Tests auf allen
-Zielen geprüft, bevor die DLL dazukommt.
+#### 2. `absolute` auf eine Variable
 
-- **Neuer IR-Ausdruck** `ir.DataAddr{Off, Wide}`: Adresse im Datensegment
-  bzw. BSS als Versatz ab `DataBase`. Ihn liefern alle Stellen, die heute
-  eine absolute Adresse als Konstante erzeugen (`alloc`, `stringAddr`,
-  `PChar`-/`PWideChar`-Literale, `vmtAddr`, `roEnd` in der Schreibprüfung,
-  globale Variablen in `Addr`, `RtPos`, `RtNames`, `_HeapBase` falls
-  konstant). `addrConst` bleibt nur für Größen und Versätze.
-- **Faltung:** `Simplify`, `indexOffset` und die Konstantenfaltung machen
-  aus `DataAddr ± c` wieder `DataAddr{Off ± c}`, aber nie eine Zahl;
-  `DataAddr − DataAddr` darf zur Zahl werden.
-- **Daten:** `Module.DataPtrs` listet die Stellen im Datensegment, an denen
-  eine Datenadresse steht (`putAddr` mit Adresse: Literal-Zeiger,
-  VMT-Zeiger in typisierten Konstanten, Zeiger in typisierten Konstanten),
-  getrennt von Größen (Kopf der VMT) und wie bisher neben `CodeRefs`.
-- **Backends:** `codegen` (WASM) setzt `DataAddr` als Konstante ein wie
-  bisher. `x86` adressiert Daten als `[dataSym+off]` mit `Abs32`-Relocation
-  auf `.data` (statt `Abs(…)` ohne Symbol), auch `_RtPos` und die
-  Stapelgrenze. `amd64` nimmt RIP-relative Operanden bzw. `lea` nur noch für
-  `DataAddr`; die Erkennung am Wertebereich (`dataAddr`) entfällt, damit
-  eine `Int64`-Konstante nie als Adresse verschoben wird. `DataPtrs` werden
-  `Abs32`/`Abs64` in `.data`.
-- **Prüfung, dass nichts fehlt:** ein Go-Test linkt Programme und die
-  Test-DLL an zwei verschiedenen Basen und verlangt, dass sich die Abbilder
-  genau an den Stellen der `.reloc` unterscheiden, und zwar um die
-  Differenz der Basen.
+```pascal
+program StringAbsolutBeispiel;
+var
+  Text   : string[20];
+  Laenge : Byte absolute Text;                  { Text[0] }
+  Bytes  : array[0..20] of Byte absolute Text;
+begin
+  Text := 'Hallo';
+  WriteLn(Laenge, ' ', Bytes[1]);               { 5 72 }
+  Laenge := 2;
+  WriteLn(Text)                                 { Ha }
+end.
+```
 
-#### 3. PE-Datei (`pe`, `obj`)
+**Syntax:** `Name: Typ absolute [Unit.]Variable;`, global (auch im
+`interface`) und lokal. `absolute` bleibt ein normaler Bezeichner und wirkt
+nur an dieser Stelle.
 
-- **Relocations:** `pe.Write` erzeugt `.reloc` aus allen `obj.Abs32`
-  (`IMAGE_REL_BASED_HIGHLOW`) und `obj.Abs64` (`DIR64`), nach Abschnitt 2
-  auch für alle Datenadressen, seitenweise gruppiert, und trägt das
-  Verzeichnis `IMAGE_DIRECTORY_ENTRY_BASERELOC` ein. Für `.exe` bleibt es
-  vorerst bei fester Basis ohne `.reloc` (ASLR wäre damit später nur noch
-  ein Schalter).
-- **DLL-Kopf:** `IMAGE_FILE_DLL`, Wunschbasis `0x10000000` (`win32`) bzw.
-  `0x180000000` (`win64`), `DllCharacteristics` ohne `DYNAMICBASE`
-  (die Wunschbasis gilt, wenn frei, sonst verschiebt Windows), Einsprung
-  `DllMain`.
-- **Export-Verzeichnis** (`IMAGE_DIRECTORY_ENTRY_EXPORT`, in `.rdata`):
-  DLL-Name, Ordinalbasis = kleinste Nummer, Adresstabelle (Lücken 0),
-  Namenstabelle byteweise aufsteigend sortiert (der Loader sucht binär),
-  Ordinaltabelle. Ein weitergereichtes `external` wird ein **Forwarder**
-  (Eintrag zeigt auf den String `"KERNEL32.GetTickCount"` im
-  Export-Verzeichnis), ohne eigenen Code und ohne Import.
-- **`win64` ohne absolute 32-Bit-Adressen im Code:** Eine DLL liegt unter
-  64-Bit-Windows meist über 4 GB. Für Bibliotheken ist `Mem.Abs`
-  (`[idx*s+A]`, Etappe 40) aus, und Sprungtabellen nehmen die Form mit
-  `lea` (Etappe 45); `pe.Write` lehnt `Abs32` in einer PE32+-DLL ab.
-  Unter `win32` bleiben absolute Adressen (mit `HIGHLOW`-Relocations).
+| Fall | Ergebnis |
+| --- | --- |
+| mehrere Namen (`A, B: Byte absolute X`) | Error 85 (`";" expected`) an `absolute`; das Handbuch erlaubt nur einen Namen (`// TP-ANNAHME`: Nummer) |
+| zusätzlich ein Anfangswert (`absolute X = 5`) | Error 85 |
+| Ziel ist keine Variable (Konstante, Typ, Funktion, Feld, Unit) | Error 20 |
+| Ziel unbekannt | Error 3 |
+| Zahl oder `Segment:Offset` | Error 902 |
 
-#### 4. `DllMain` und die Laufzeit als Gast
+**Erlaubte Ziele:** globale und lokale Variablen (auch der umschließenden
+Routine), Variablen anderer Units samt `Input`/`Output`, Parameter aller
+Arten, auch untypisierte und offene Arrays, `Result`, `Self`, typisierte
+Konstanten und andere Überlagerungen (Ketten). Das Ziel wird aufgelöst,
+bevor der neue Name gilt: `X: Byte absolute X` in einer Prozedur meint das
+äußere `X`. Bei `var`- und untypisierten Parametern liegt die Überlagerung
+auf der übergebenen Variable, nicht auf der Adresse; damit geht das übliche
+`procedure P(var X); var B: array[0..N] of Byte absolute X`.
 
-- Der Compiler erzeugt `DllMain(hinstDLL, fdwReason, lpvReserved):
-  LongBool` mit `stdcall` als Einsprung:
-  - `DLL_PROCESS_ATTACH`: `HInstance := hinstDLL`, `IsLibrary := True`,
-    `DisableThreadLibraryCalls`, Stapelgrenze aus dem TEB (unten),
-    Initialisierung der System-Unit im Bibliotheksmodus, der Units und
-    des Hauptblocks; Ergebnis `ExitCode = 0`.
-  - `DLL_PROCESS_DETACH`: Exit-Prozeduren, Dateien leeren. Bei
-    `lpvReserved <> nil` (Prozess endet) dasselbe, aber ohne Freigaben.
-  - andere Gründe: `True`.
-- **Rücksprung bei `Halt` während des Ladens** (wie `InitContext` in
-  Delphi): `DllMain` sichert vor der Initialisierung `esp`/`ebp` bzw.
-  `rsp`/`rbp` und die gesicherten Register (`ebx`/`esi`/`edi`; unter
-  `win64` `rbx`/`rsi`/`rdi`/`r12`–`r15` und `xmm6`–`xmm15`) in einem
-  Bereich der Laufzeit (`_InitContext`). Ist der gesetzt, endet
-  `Terminate` nach Exit-Kette und `_Done` nicht mit `ExitProcess`, sondern
-  über eine Hilfsroutine des Codegenerators (`runtime.go` in `x86`/`amd64`),
-  die den Kontext lädt und in `DllMain` hinter den Aufruf der
-  Initialisierung springt; `DllMain` liefert dann `ExitCode = 0`. Nach dem
-  Laden wird `_InitContext` gelöscht; `Halt` in einem Export beendet den
-  Host. Unter `win64` braucht der Sprung kein Abwickeln (keine Ausnahmen
-  in TPWA). Laufzeitfehler beim Laden gehen nicht diesen Weg, sie beenden
-  den Host. Unter `wasip1` bleibt `Halt` in `_initialize` bei `proc_exit`
-  (Unterschied dokumentieren).
-- **System-Unit im Bibliotheksmodus** (`IsLibrary`, neue Variable wie in
-  Delphi, unter `wasip1` in Bibliotheken ebenfalls `True`):
-  - kein `SetUnhandledExceptionFilter` (gehört dem Host). Der Vectored
-    Exception Handler bleibt; er nimmt wie heute nur Ausnahmen mit
-    `ExceptionAddress` im eigenen `.text` (unter Windows 2000 gibt es ihn
-    nicht; Hardware-Fehler in der DLL sind dort Sache des Hosts, Doku).
-  - Codepage und VT-Modus der Konsole nicht umstellen;
-    `SetThreadStackGuarantee` nicht aufrufen (fremder Thread).
-  - Meldung eines Laufzeitfehlers wie heute über `IsGui` (Subsystem der
-    `.exe` des Hosts): Konsole bei Konsolen-Hosts, sonst `MessageBoxW` über
-    das dynamisch geladene `user32` (`ShowError`). Ebenso entscheidet
-    `IsGui` wie heute, ob `Input`/`Output` offen sind.
-  - Heap: ohne `{$M}` 16 MB Reserve statt 256 MB (`win32`) bzw. 4 GB
-    (`win64`), damit mehrere Bibliotheken im Adressraum eines
-    32-Bit-Hosts Platz haben; `{$M}` wirkt wie bei Programmen.
-- **`HInstance`** ist die DLL, `ParamStr(0)` weiter das Programm des Hosts
-  (wie Delphi).
+**Umsetzung:**
 
-#### 5. Hülle je Export
+- `ast.VarDecl.Absolute`; `types.Var.Absolute` zeigt auf die Wurzel einer
+  Kette (Typ und Name bleiben die eigenen), `ReadOnly` kommt vom Ziel.
+  `varDecl` legt für eine Überlagerung keinen statischen Speicher an.
+- IR: Eine Überlagerung bekommt **keine** eigene `ir.Var`. Sonst hielten die
+  nativen Backends zwei Variablen an derselben Adresse getrennt in Registern
+  und im Wertespeicher (`cache.go`, `regvar.go`). Stattdessen ist jeder
+  Zugriff ein `Load`/`Store` über `Addr{Wurzel}` mit dem Typ der
+  Überlagerung, wie bei `T(v)` und `(@v)^`. `placeW` liefert diese Adresse,
+  `directVar` meldet Überlagerungen nicht als direkte Variable.
+- Die Wurzel gilt ab ihrer Deklaration als `Addressed`, nicht erst ab dem
+  ersten Zugriff: So liegt sie im Frame und nie in einem Register. Die
+  Prüfung ist beim Anlegen der Funktionen schon abgeschlossen.
+- `forStmt` und `forIn` schreiben die Laufvariable heute mit `Set`; für
+  Überlagerungen brauchen sie `Store`/`Load`. Alle Aufrufer von `variable`
+  und `directVar` durchgehen.
+- **Größe:** `check` merkt an der Wurzel die größte Größe und Ausrichtung
+  aller Überlagerungen. `allocBSS`, `allocValue` und die drei
+  `layout`-Funktionen reservieren so viel (neues Feld an `ir.Var`);
+  `SizeOf` des Ziels ändert sich nicht. Ein einfacher Wertparameter, der zu
+  klein ist, bekommt eine eigene Frame-Variable, in die der Prolog kopiert
+  (wie `copyIns`). Bei `var`-Parametern und untypisierten Parametern haftet
+  wie in TP das Programm.
+- Doku-Hinweis: Was man über eine Überlagerung sieht, folgt dem Layout von
+  TPWA (Größen, Ausrichtung, `string[n]` mit 256 Byte, Mengen mit 32 Byte),
+  nicht dem von DOS. Nebeneinander deklarierte Variablen müssen nicht
+  nebeneinander liegen.
 
-Für jede exportierte Routine erzeugt der Codegenerator eine Hülle; die
-Exporttabelle zeigt auf sie:
+#### 3. Offene Array-Parameter
 
-- **Stapelgrenze aus dem TEB** des aufrufenden Threads:
-  `DeallocationStack` (`fs:[0xE0C]` bzw. `gs:[0x1478]`) plus Reserve wie
-  `stackMargin`; der alte Wert der globalen Grenze wird gesichert und beim
-  Rücksprung wiederhergestellt (Rückrufe in die DLL aus derselben DLL
-  heraus bleiben richtig). `GetCurrentThreadStackLimits` gibt es erst ab
-  Windows 8.
-- **Gleitkomma-Steuerung:** `MXCSR` sichern und auf die TPWA-Vorgabe
-  (`$1F80`) setzen, unter `win32` zusätzlich das Steuerwort der x87-Einheit
-  (für `Int64`/`Comp` ↔ `Double`); beim Rücksprung wiederherstellen.
-  Manche Hosts schalten Gleitkomma-Ausnahmen scharf.
-- **Konvention:** Die interne Konvention unter `win32` ist schon wie
-  `stdcall`, und Routinen mit `stdcall`/`cdecl` nehmen `Single` bereits mit
-  4 Byte (`x86/gen.go`). Die Hülle legt die Argumente für den Aufruf der
-  Routine neu ab; umzuwandeln sind nur `Single`/`Comp` bei Routinen ohne
-  Direktive und `Boolean` (normalisieren wie in Etappe 29). Ergebnis
-  zurück, `ret n` bzw. bei `cdecl` `ret`. Unter `win64` gibt es nur die
-  Windows-Konvention; die Hülle macht dort nur Stapelgrenze, `MXCSR` und
-  `Boolean`.
-- Die Hüllen sind Routinen der Laufzeit für die Stellen (`PosID` 0), mit
-  Unwind-Daten unter `win64`; ein Fehler in der Hülle selbst ist nicht
-  möglich.
-- **Rückrufe aus der DLL** (prozedurale Werte, die Windows oder der Host
-  später aufruft, etwa Fensterprozeduren) laufen ohne Hülle, mit der
-  Stapelgrenze und dem `MXCSR` des letzten Exports bzw. von `DllMain`.
-  Das ist richtig, solange sie im selben Thread innerhalb eines Exports
-  oder des Ladens laufen; sonst nur Doku (wie die fehlende Threadsicherheit).
+```pascal
+procedure Clear(var A: array of Real);
+var I: Integer;
+begin
+  for I := 0 to High(A) do A[I] := 0
+end;
+```
 
-#### 6. `{$E}` / `{$EXTENSION}`
+**Formaler Parameter:** `[var|const] Namen: array of T`, `T` ein
+Typbezeichner oder `string`, sonst Error 12 (auch `array of array of …` und
+`array of const`); hinter `array` ohne `of` Error 54. Erlaubt in Routinen,
+Methoden (auch virtuell, Konstruktoren) und prozeduralen Typen, nicht als
+Ergebnistyp oder Variablentyp. Ist oder enthält `T` eine Datei, nur mit
+`var` (Error 126). Bei `external`, `stdcall` und `cdecl` Error 909.
 
-- `{$E ext}` bzw. `{$EXTENSION ext}` legt die Endung der Ausgabedatei fest
-  (z. B. `{$E cpl}` für ein Systemsteuerungsmodul, `{$E ocx}`). Mit oder
-  ohne Punkt; Anführungszeichen wie bei `{$R}`. Nur im Hauptprogramm bzw.
-  in der Hauptdatei der Bibliothek wirksam, in Units ohne Wirkung; die
-  letzte Angabe gilt.
-- `{$E+}`/`{$E-}` bleiben der Schalter aus TP (8087-Emulation, ohne
-  Wirkung), wie `{$R+}`/`{$R-}` neben `{$R datei}`.
-- Ungültig (leer, Pfadtrenner, `..`, Zeichen, die Windows in Dateinamen
-  nicht erlaubt): Error 14 („Invalid file name“).
-- Wirkung: `compiler.Result.Extension` (`.wasm`, `.exe`, `.dll` oder der
-  Wert aus `{$E}`); `pascal build` nimmt sie für den Namen ohne `-o`, `-o`
-  hat Vorrang. `pascal serve` liefert sie im neuen Feld `"extension"`.
-  Unter allen Zielen erlaubt (auch `wasip1`).
-- CLI: `-o name.dll` ohne `-target` ergibt `win32` (wie `.exe`). Die
-  Endung von `-o` bestimmt nur das Ziel, nicht die Art der Datei: `-o x.dll`
-  bei einem `program` schreibt eine `.exe` unter diesem Namen (wie Delphi
-  mit `{$E dll}`); andere Endungen (`.cpl`, `.ocx`) ohne `-target` lassen
-  das Ziel wie heute bei `wasip1`.
+**Aktueller Parameter** (Elementtyp muss derselbe Typ sein, sonst Error 26):
+
+| Argument | Wirkung |
+| --- | --- |
+| Array-Variable mit Elementtyp `T`, beliebige Indexgrenzen | alle Elemente |
+| Variable vom Typ `T` (geht vor: bei `T` = Array ist sie ein Element) | ein Element |
+| offener Array-Parameter mit Elementtyp `T` | unverändert weitergereicht |
+| Zeichenkettenkonstante oder Zeichen bei `T = Char`, nur Wert und `const` | je Byte ein Element, ohne Nullzeichen; `''` ist ein Element `#0` |
+| dasselbe bei `T = WideChar` (eigene Erweiterung, TP kennt kein `WideChar`) | je UTF-16-Einheit ein Element (`'Größe'` = 5), ohne Nullzeichen; Zeichen ab U+10000 sind zwei Elemente (Surrogatpaar); `''` ist ein Element `#0` |
+| Funktionsergebnis vom Typ Array, nur Wert und `const` | alle Elemente (wie bei gewöhnlichen Array-Parametern; in TP gibt es solche Funktionen nicht) |
+
+Andere Ausdrücke vom Typ `T` (`Sum(5)`) sind Error 20, eine
+`string`-Variable bei `array of Char` oder `array of WideChar` Error 26;
+auch eine `Char`-Variable passt nicht zu `array of WideChar`. Für `var`
+gelten die üblichen Regeln (Error 20 bzw. 122 bei Schreibschutz).
+
+**Im Rumpf:** Index 0 bis `High(A)`. `Low(A)` ist die Konstante 0,
+`High(A)` ein Laufzeitwert vom Typ `Integer`, `SizeOf(A)` ein Laufzeitwert
+vom Typ `Cardinal` (Anzahl mal Elementgröße). Alle drei gelten für den
+übergebenen Parameter; wo eine Konstante verlangt ist, sind `High(A)` und
+`SizeOf(A)` Error 31. Erlaubt sind `A[I]`, `@A`, `for … in` (wie bei
+Arrays), die Weitergabe als offenes Array oder untypisierter
+`var`-Parameter (`FillChar(A, SizeOf(A), 0)`, `Move`, `BlockWrite`) und
+`absolute A`. Zuweisung an oder von `A` als Ganzes und die Weitergabe als
+gewöhnlicher Array-Parameter sind Error 26. Elemente eines
+`const`-Parameters sind schreibgeschützt.
+
+Ein konstanter Index unter 0 ist Error 76. Mit `{$R+}` prüft jeder Zugriff
+gegen `High(A)` (Runtime error 201), ohne `{$R+}` wie in TP nichts.
+
+**Umsetzung:**
+
+- `ast.OpenArrayType` (nur aus `params`), `types.OpenArray` mit `Elem`.
+  `check` legt je Elementtyp genau ein Objekt an (Tabelle im `checker`,
+  kein globaler Zustand), damit `sameSig`, `types.SameProcSig` und
+  überschriebene virtuelle Methoden weiter Typen über die Identität
+  vergleichen. Alle Verzweigungen über `types.Type` durchgehen: `Size`
+  eines offenen Arrays darf niemand als Größe benutzen.
+- **Übergabe:** zwei IR-Parameter hintereinander, die Adresse des ersten
+  Elements und `High` (`Layout.Integer`, also `i64` unter `win64`), bei
+  allen drei Arten. Betroffen: `newFunc`, `funcSig`, `arg` (liefert dann
+  zwei Werte), `emitCall`, `emitIndirect`, `methodInvoke` und der
+  Konstruktoraufruf über `New`. `High` ist eine gewöhnliche
+  Wertvariable, damit auch verschachtelte Routinen sie über den Static Link
+  erreichen.
+- **Zeichenkettenkonstanten:** `Char` benutzt die `PChar`-Literale
+  (`pcharLit`), `WideChar` die `PWideChar`-Literale (`pwideLit`). Damit
+  gelten dieselben Umwandlungsregeln wie dort, gleiche Literale teilen sich
+  den Platz, und sie sind schreibgeschützt, auch über `@A`. `High` ist die
+  Zahl der Bytes bzw. UTF-16-Einheiten minus 1, mindestens 0; bei `''` ist
+  das vorhandene Nullzeichen das eine Element. Eine einzelne
+  `Char`-Konstante wird bei `array of WideChar` wie sonst über ihren Code
+  zum `WideChar` (`#228` = `'ä'`), nicht als UTF-8 gelesen.
+- **Kopie bei Wertparametern:** neuer IR-Befehl `ir.StackCopy{Var, N}`, nur
+  am Anfang des Rumpfs vor allen Anweisungen. Er belegt `N` Byte auf dem
+  Stack, kopiert den Inhalt dorthin und trägt die neue Adresse als Adresse
+  des Parameters (`Indirect`) ein. Reicht der Stack nicht: Runtime
+  error 202 an der Deklaration, wie im Prolog. Der Vergleich darf bei
+  großem `N` nicht überlaufen (`N` gegen den freien Rest).
+  - `wasip1`: Schatten-Stack weiter senken, auf 16 Byte gerundet. `ret`
+    stellt ihn schon heute aus `fp` wieder her; die Routine braucht dafür
+    immer einen Frame. Liegt die Adresse zusätzlich im Frame
+    (`generator.spill`), wird sie dort mitgeändert.
+  - `win32`: `sub esp`, jede 4-KB-Seite der Reihe nach berühren wie im
+    Prolog. Der Epilog rechnet `esp` schon aus `ebp`.
+  - `win64`: ebenso; die Kopie liegt oberhalb des festen Ausgabebereichs
+    (`[rsp+outBytes]`), `rsp` bleibt auf 16 Byte ausgerichtet. Eine solche
+    Routine bekommt **keine Registervariablen**: Mit gesicherten Registern
+    beschreiben die Unwind-Daten den Frame ab `rsp` (Etappe 40), und das
+    stimmt nach dem Senken nicht mehr. Ohne Sicherungen steht `rbp` als
+    Frame-Register in den Unwind-Daten. Gemerkte Parameterregister
+    (`entryCache`) für die alte Adresse verwerfen.
+  - Alle Stellen ergänzen, die über `ir.Instr` verzweigen: `ir/pos.go`,
+    `analysis/regvars.go`, `native/temps.go`, `x86/regvar.go`,
+    `amd64/gen.go` und die drei Codegeneratoren.
+- **Bereichsprüfung:** `checkedIndex` mit Obergrenze als Ausdruck; ein
+  Vergleich ohne Vorzeichen gegen `High` genügt.
 
 #### Nicht in dieser Etappe
 
-Sperre für Aufrufe aus mehreren Threads, Rückgabe von Laufzeitfehlern an
-den Aufrufer, exportierte Variablen, Export nur über Ordinalzahl
-(`name ''`), ASLR für `.exe`, `DllProc` aus Delphi
-(`DLL_THREAD_ATTACH` an das Programm weiterreichen), Hüllen für Rückrufe
-aus der DLL.
+`absolute` auf Felder, Elemente oder Zeigerinhalte (Erweiterung von
+Free Pascal), feste Adressen, offene String-Parameter
+(`OpenString`, `{$P+}`; jeder String hat ohnehin 256 Byte), Array-Werte in
+Klammern (`[1, 2, 3]`, Delphi), `array of const`, `Slice`, dynamische
+Arrays.
 
 #### Tests
 
-- Alle bisherigen Tests auf allen Zielen grün, auch mit `-noopt`, nach
-  Abschnitt 2 und am Ende der Etappe. `.wasm` und `win32`-`.exe`
-  byte-gleich zu Etappe 45 (keine `.reloc`); `win64`-`.exe` dürfen dort
-  abweichen, wo `dataAddr` bisher eine Zahl als Adresse genommen hat
-  (Unterschiede ansehen, `testdata/win64/size.golden`).
-- Abbilder an zwei Basen unterscheiden sich genau an den Stellen der
-  `.reloc` (Abschnitt 2), für Programme und die Test-DLL, `-noopt` und
-  ohne.
-- `pe`: `.reloc` (Seitengruppen, Füllung auf 4 Byte, `HIGHLOW`/`DIR64`),
-  Export-Verzeichnis (Sortierung, Lücken, Forwarder), DLL-Kopf; `Abs32` in
-  PE32+-DLL wird abgelehnt.
-- `check`: `index` (Bereich → 76, doppelt → 918, ohne `index` aufgefüllt),
-  `name` und `index` in beiden Reihenfolgen, Exportnamen mit `_` unter
-  Windows erlaubt, unter `wasip1` 916; `{$E}`-Formen und Error 14.
-- `testdata/windows/dll` (je `win32` und `win64`; Ausführung wie die
-  übrigen Windows-Tests):
-  - `mathe.pas` (Bibliothek mit `Integer`, `Int64`, `Double`, `Single`,
-    `Boolean`, `PChar`, `var`-Parameter, `cdecl`-Routine, Export über
-    `index`, Forwarder auf `kernel32.GetTickCount`, Hauptblock mit
-    Ausgabe, Exit-Prozedur mit Ausgabe beim Entladen).
-  - `host_statisch.pas` (`external 'mathe.dll'`), `host_dynamisch.pas`
-    (`LoadLibraryW`, `GetProcAddress` über Namen und Ordinalzahl,
-    prozedurale Typen mit `stdcall`/`cdecl`, `FreeLibrary`).
-  - **Verschieben:** Ein Host reserviert vor `LoadLibraryW` die
-    Wunschbasis der DLL mit `VirtualAlloc`; Ergebnisse gleich.
-  - **Laden scheitert:** Bibliothek mit `Halt(3)` im Hauptblock und eine
-    mit `Halt(3)` tief in einem Aufruf aus der Initialisierung einer Unit
-    (Registervariablen im Host belegt) → `LoadLibraryW` liefert 0,
-    Exit-Prozeduren liefen, der Host läuft mit seinen Werten weiter.
-  - **Laufzeitfehler:** Division durch 0 und Zugriffsverletzung in einer
-    exportierten Routine → Meldung mit Datei/Zeile der Bibliothek,
-    Exit-Code des Hosts 200 bzw. 216.
-  - **Fremder Thread:** Host übergibt eine rekursive Export-Routine der DLL
-    (über `GetProcAddress`) direkt an `CreateThread` mit kleinem Stack,
-    damit im neuen Thread kein Code des Hosts mit dessen Stapelgrenze
-    läuft → 202 an der Deklaration, nicht vorher und nicht gar nicht.
-  - **Gleitkomma:** Host schaltet über `MXCSR`/`fldcw` Ausnahmen scharf,
-    Routine der DLL rechnet mit Überlauf und Ungenauigkeit → kein Abbruch,
-    danach hat der Host seine Einstellung zurück.
-  - `win64` zusätzlich aus einem Go-Test über `syscall.NewLazyDLL`
-    (Aufrufe, `Double`, Ordinalzahl), nur unter Windows.
-  - Eine `.cpl`-Datei über `{$E cpl}` (nur Dateiname prüfen).
-- `pascal serve`: Feld `"extension"`; CLI: `-o x.dll`.
+- Alle bisherigen Tests auf allen Zielen grün, auch mit `-noopt` und
+  `TestForceFrame`.
+- **Entfernen:** `library X;` und `exports` in Programm und Unit sind
+  Compilerfehler; `library` und `exports` als Variablennamen gehen weiter.
+- **`testdata/etappe46/absolute`:** das Beispiel oben; `TextRec` über einer
+  `Text`-Variable; Record über `LongInt` und `Double`; Kette; Ziel in
+  anderer Unit und im `interface`; lokal auf lokal, global, Wertparameter,
+  `var`-, `const`- und untypisierten Parameter, `Result`, `Self`, Variable
+  der umschließenden Routine; Überlagerung als Laufvariable von `for` und
+  `for … in`; größer als das Ziel, mit Nachbarvariablen, die ihren Wert
+  behalten (global, lokal, Wertparameter).
+- **Optimierung:** Schleifen, in denen abwechselnd über Ziel und
+  Überlagerung geschrieben und gelesen wird (Registervariablen,
+  Wertespeicher im Block), mit und ohne `-noopt` gleiche Ausgabe. Dazu ein
+  Test, dass ein Programm ohne `absolute` denselben Code wie vorher erzeugt.
+- **`testdata/etappe46/offen`:** `Clear` und `Sum` aus dem Handbuch,
+  `PrintStr` mit `'Hello world'`, `'A'` und `''`; dasselbe mit
+  `array of WideChar` (`'Größe'`, `'ä'`, `'€'`, `''`, `#228`, `#$20AC`, ein
+  Emoji als Surrogatpaar, benannte Konstante, Konstante über 255 Byte), als
+  Wert- und `const`-Parameter; alle Arten mit Elementen
+  `Byte`, `Integer`, `Double`, `Single`, `Comp`, `string`, Record, Menge und
+  Array; Grenzen wie `[-3..5]`, `[Char]` und Aufzählung; einzelne Variable;
+  Weitergabe an `var`/`const`/Wert; Wertparameter, dessen Änderung den
+  Aufrufer nicht trifft, auch rekursiv, mit zwei Kopien und mit frühem
+  `Exit`; verschachtelte Routine; virtuelle Methode, Konstruktor über `New`,
+  prozeduraler Typ; `for … in`, `SizeOf`, `FillChar`, `absolute`.
+- **Laufzeitfehler:** 201 mit `{$R+}` bei Index −1 und `High + 1`; 202 bei
+  zu großer Kopie mit Stelle der Deklaration; Division durch 0 in einer
+  Routine mit Kopie nennt die richtige Zeile. Unter Windows Kopien von
+  mehr als 4 KB und mehr als 64 KB (Schutzseite).
+- **`win64`:** `TestUnwindWin64` um eine Routine mit Kopie erweitern, deren
+  Aufrufer Registervariablen benutzt: Nach einem Fehler und nach der
+  Rückkehr stimmen dessen Werte.
+- **Fehlertests** (`.err`) für jede Zeile der Tabellen oben.
+- `testdata/parser/absolute` (bisher Error 902) und der Fall in
+  `parser_test.go` auf feste Adressen umstellen.
 
 #### Doku
 
-`docs/language.md` (Abschnitt Bibliotheken: Windows-DLLs, Typen an der
-Grenze je Ziel, `index`, `DllMain`, Hauptblock und `ExitCode`,
-Laufzeitfehler beenden den Host, nicht threadsicher, Rückrufe ohne Hülle,
-Heap, `{$M}` ohne Stapelgröße, `Halt` beim Laden unter Windows und
-`wasip1`; `{$E}`; Fehler 918), `docs/abweichungen.md`, README (CLI),
-PLAN.md „Architektur“ (`ir.DataAddr`, `.reloc`, Exporte), CLAUDE.md
-(Typabbildung/Pipeline: Datenadressen symbolisch), CHANGELOG.
+- `docs/language.md`: Abschnitt „Bibliotheken“ samt Inhaltsverzeichnis,
+  Verweisen (`ExitError` bei `ErrorAddr`, `{$O}`/`{$D}`/`{$R}` nach
+  `library Name;`) und Error 916 streichen; neue Abschnitte „`absolute`“ und
+  „Offene Array-Parameter“; `Low`, `High`, `SizeOf`; Text zu Error 902.
+- `docs/abweichungen.md`: Zeile zu Etappe 31 streichen, `absolute` in der
+  Zeile „Direktiven und `asm`“ auf feste Adressen beschränken, neue
+  Annahmen (`{$P}`, Fehlernummern), Zeichenkettenkonstanten an
+  `array of WideChar` und die Vergrößerung des Ziels eintragen.
+- `README.md` (Bibliotheksabschnitt), `testdata/README.md` (`*.calls`),
+  `CLAUDE.md`. In `docs/etappen.md` bei Etappe 31 den Hinweis „in Etappe 46
+  wieder entfernt“ ergänzen; dort und im `CHANGELOG.md` führen Verweise auf
+  den gestrichenen Abschnitt sonst ins Leere.
+- `PLAN.md`: „Weggelassen“ (`absolute` nur noch mit festen Adressen),
+  „Reservierte Wörter“, Tabelle der Erweiterungen (`library` streichen,
+  offene Arrays mit Herkunft TP 7 und `Low`/`High` ergänzen), Go-API, Text
+  zu `win64`.
+- `CHANGELOG.md`: **inkompatibel**, Bibliotheken und ihre Go-API entfallen.
 
-**Fertig, wenn:** dieselbe Bibliothek unter `win32` und `win64` als DLL
-übersetzt, aus TPWA-Programmen statisch und dynamisch geladen werden kann
-(auch verschoben), alle oben genannten Fälle das beschriebene Verhalten
-zeigen, `{$E}` wirkt und alle Tests auf allen Zielen grün sind.
+**Fertig, wenn:** im Repository außerhalb von Archiv und Changelog nichts
+mehr an Bibliotheken erinnert, die Beispiele oben unter `wasip1`, `win32`
+und `win64` die erwartete Ausgabe liefern, alle Fehlerfälle der Tabellen die
+genannte Nummer ergeben und alle Tests auf allen Zielen grün sind, auch mit
+`-noopt`.
 
 ## Arbeitsregeln für Claude Code
 
