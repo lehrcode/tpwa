@@ -115,6 +115,7 @@ func (s *fnState) newObject(args []ast.Expr) Expr {
 	p := s.tempAddr()
 	s.callRtl("_GetMem", p, size)
 	s.check(s.l.addrEqz(Get{Var: p}), ErrHeapOver)
+	s.zeroVMTs(s.typeOf(args[0]).(*types.Pointer).Elem, Get{Var: p}, len(args) == 2)
 	if len(args) == 2 {
 		call, cargs := s.ctorCall(args[1])
 		ok := s.temp(types.Boolean)

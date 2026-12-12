@@ -1,0 +1,38 @@
+F TFigur 8
+F TFigur 2
+TRUE 12345
+0 2
+0 2
+F TFigur 10
+K TKreis 8 20
+K TKreis 2 21
+TRUE
+F TFigur 2
+TRUE
+F TFigur 2
+F TFigur 10
+F TFigur 4
+F TFigur 6
+K TKreis 2 3
+2 3 10
+TFigur 2
+TFigur 2
+F TFigur 2
+0 7
+F TFigur 9
+K TKreis 12 2
+0 0 0 0 0 0 0 0 0 
+0 F TFigur 5
+TFigur 2
+12
+0 F TFigur 13
+F 0 TFigur 21
+F 0 12 2
+F F F F F 0 0
+TFigur 1
+TFigur 2
+TFigur 2
+TFigur 4
+TFigur 5
+1 2 3 4 5 0 F 
+12345 TRUE

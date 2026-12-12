@@ -994,10 +994,13 @@ func (l *lowerer) body(f *Func, p *types.Proc, stmts []ast.Stmt) {
 			s.emit(Set{Var: ci.dst, Val: Get{Var: ci.src}})
 		} else if st, ok := ci.dst.Type.(*types.String); ok {
 			s.callRtl("_StrAssign", nil, l.addrOf(ci.dst), Get{Var: ci.src}, IntConst{V: int32(st.Max)})
+		} else if obj := vmtObject(ci.dst.Type); obj != nil {
+			s.newInstance(obj, l.addrOf(ci.dst), Get{Var: ci.src})
 		} else {
 			s.emit(Copy{Dst: l.addrOf(ci.dst), Src: Get{Var: ci.src}, N: l.addrConst(ci.dst.Type.Size())})
 		}
 	}
+	s.zeroLocals(p)
 	if p != nil && p.Method != nil && p.Method.Kind == types.MConstructor {
 		s.ctorPrologue(p)
 	}
@@ -1259,6 +1262,10 @@ func (s *fnState) assign(st *ast.AssignStmt) {
 	if id, ok := st.Lhs.(*ast.Ident); ok {
 		if p, ok := s.l.info.Uses[id].(*types.Proc); ok {
 			r := s.variable(p.Result, id.Pos())
+			if obj := vmtObject(r.Type); obj != nil {
+				s.newInstance(obj, s.l.addrOf(r), s.addr(st.Rhs))
+				return
+			}
 			s.assignTo(r.Type, s.l.addrOf(r), r, st.Rhs)
 			return
 		}
@@ -1282,6 +1289,10 @@ func (s *fnState) assign(st *ast.AssignStmt) {
 		s.callRtl("_StrAssign", nil, s.target(st.Lhs), s.strAddr(st.Rhs), s.strLimit(st.Lhs))
 		return
 	}
+	if obj := vmtObject(t); obj != nil && s.isResult(st.Lhs) {
+		s.newInstance(obj, s.target(st.Lhs), s.addr(st.Rhs))
+		return
+	}
 	s.assignTo(t, s.target(st.Lhs), nil, st.Rhs)
 }
 
@@ -1294,6 +1305,10 @@ func (s *fnState) assignTo(t types.Type, dst Expr, v *Var, rhs ast.Expr) {
 		} else {
 			s.emit(Store{Addr: dst, Mem: mem, Val: s.checkedValue(rhs, t)})
 		}
+		return
+	}
+	if obj := vmtObject(t); obj != nil {
+		s.assignObject(obj, dst, rhs)
 		return
 	}
 	switch tt := t.(type) {
@@ -1539,6 +1554,10 @@ func (s *fnState) forIn(st *ast.ForInStmt) {
 	} else if v.scalar {
 		_, mem, _ := s.l.scalar(elemT)
 		v.set(s.coerce(Load{Addr: elemAddr(), Mem: mem}, elemT, v.t))
+	} else if obj := vmtObject(v.t); obj != nil { // wie eine Zuweisung
+		s.copyFields(obj, s.l.addrOf(v.v), s.keepAddr(elemAddr()))
+	} else if obj, ok := v.t.(*types.Object); ok { // auch aus Nachfahren: Größe des Ziels
+		s.emit(Copy{Dst: s.l.addrOf(v.v), Src: elemAddr(), N: s.l.addrConst(obj.Size())})
 	} else {
 		s.emit(Copy{Dst: s.l.addrOf(v.v), Src: elemAddr(), N: s.l.addrConst(elemT.Size())})
 	}
