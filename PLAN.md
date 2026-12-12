@@ -370,14 +370,14 @@ festgelegt wurde, gilt weiter, soweit die Abschnitte oben oder
 | 42 | Unit `Dos`: `Exec`, `DosExitCode`, `SwapVectors`, `DiskFree`, `DiskSize`, `DosVersion` unter Windows | 0.12.0 |
 | 43 | Unit `Crt`: `TextMode`, `LastMode`, Schwarzweiß-Modi und `NO_COLOR` | 0.13.0 |
 | 44 | Unit `Crt`: `ReadKey` und `KeyPressed` über eine Tastatur-Datei (`KEYBOARD_IN`), Raw-Mode in `pascal run`, Konsolen-API unter Windows | 0.13.0 |
-| 45 | `case` mit Sprungtabellen (`br_table`, Sprungtabelle in `.rdata`) | unveröffentlicht |
-| 46 | `library`/`exports` entfernt, `absolute` auf Variablen, offene Array-Parameter | unveröffentlicht |
-| 47 | Offene String-Parameter (`OpenString`, `var S: string`) | unveröffentlicht |
-| 48 | Typisierter `@`-Operator `{$T+}`, `@@P` | unveröffentlicht |
-| 49 | Automatische Dereferenzierung; Objektkopien, `@` auf Methoden, `HeapError`, `Val` und Fehlercodes wie TP 7.0 | unveröffentlicht |
-| 50 | `P^` mit `Pointer`, `New(PTyp)` und `string` in Ausdrücken wie TP 7.0 | unveröffentlicht |
-| 51 | Selektoren hinter Klammern, Aufruf über Umwandlungen (`TProc(P);`) wie TP 7.0 | unveröffentlicht |
-| 52 | Teilbereiche mit 64-Bit-Konstanten (`array[1..SizeOf(Pointer)]` unter `win64`), mehrere Namen vor `absolute` | unveröffentlicht |
+| 45 | `case` mit Sprungtabellen (`br_table`, Sprungtabelle in `.rdata`) | 0.14.0 |
+| 46 | `library`/`exports` entfernt, `absolute` auf Variablen, offene Array-Parameter | 0.14.0 |
+| 47 | Offene String-Parameter (`OpenString`, `var S: string`) | 0.14.0 |
+| 48 | Typisierter `@`-Operator `{$T+}`, `@@P` | 0.14.0 |
+| 49 | Automatische Dereferenzierung; Objektkopien, `@` auf Methoden, `HeapError`, `Val` und Fehlercodes wie TP 7.0 | 0.14.0 |
+| 50 | `P^` mit `Pointer`, `New(PTyp)` und `string` in Ausdrücken wie TP 7.0 | 0.14.0 |
+| 51 | Selektoren hinter Klammern, Aufruf über Umwandlungen (`TProc(P);`) wie TP 7.0 | 0.14.0 |
+| 52 | Teilbereiche mit 64-Bit-Konstanten (`array[1..SizeOf(Pointer)]` unter `win64`), mehrere Namen vor `absolute` | 0.14.0 |
 
 ### Etappen 23–26: Natives Ziel `win32` (x86-32, PE) ✅
 
