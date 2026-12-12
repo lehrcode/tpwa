@@ -1,1 +1,1 @@
-check/break_ausserhalb.pas(7,3): Error 903: BREAK or CONTINUE outside of loop
+check/break_ausserhalb.pas(7,3): Error 109: No enclosing FOR, WHILE, or REPEAT statement

@@ -166,6 +166,9 @@ func (c *checker) assignable(dst types.Type, x TypeAndValue, e ast.Expr) {
 		x = c.readKeyWide(x, e)
 	}
 	if !c.isAssignable(dst, x) {
+		if _, ok := dst.(*types.ProcType); ok && x.Mode == Constant {
+			c.fail(e.Pos(), source.ErrVarIdentExpected, "") // P := 5
+		}
 		c.fail(e.Pos(), source.ErrTypeMismatch, "")
 	}
 	if types.IsPChar(dst) && x.Mode == Constant && isStringish(x.Type) {
@@ -330,8 +333,11 @@ func (c *checker) exprNoCall(e ast.Expr) TypeAndValue {
 	x := c.exprOrType(e)
 	switch x.Mode {
 	case TypeExpr:
-		c.fail(e.Pos(), source.ErrInExpression, "")
+		c.fail(e.Pos(), source.ErrLParenExpected, "")
 	case NoValue:
+		if c.isBuiltinCall(e) {
+			c.fail(e.Pos(), source.ErrInExpression, "")
+		}
 		c.fail(e.Pos(), source.ErrInvalidProcRef, "")
 	}
 	return x
@@ -368,9 +374,11 @@ func (c *checker) operand(dst types.Type, e ast.Expr) TypeAndValue {
 
 // procRef meldet, ob e eine Routine als Wert bezeichnet (Bezeichner oder
 // Unit.Name). Als prozeduraler Wert sind nur Routinen der obersten Ebene
-// erlaubt; verschachtelte Routinen und Standardroutinen ergeben Error 143,
-// wie in TP. Mit addr geht es um die Adresse (@, Addr): Sie gibt es auch von
-// verschachtelten Routinen (Etappe 49), von Standardroutinen nicht (Error 20).
+// erlaubt, verschachtelte ergeben Error 143 wie in TP. Mit addr geht es um
+// die Adresse (@, Addr): Sie gibt es auch von verschachtelten Routinen
+// (Etappe 49). Standardroutinen sind nie ein Wert: Error 20, bei Funktionen
+// ohne addr 88, weil dort ein Aufruf erwartet wird, bzw. 122, wenn sie ohne
+// Argumente auskommen.
 func (c *checker) procRef(e ast.Expr, addr bool) (*types.Proc, bool) {
 	var sym types.Symbol
 	var id *ast.Ident
@@ -399,10 +407,13 @@ func (c *checker) procRef(e ast.Expr, addr bool) (*types.Proc, bool) {
 		c.info.ProcRefs[e] = s
 		return s, true
 	case *types.Builtin:
-		if addr {
-			c.fail(id.Pos(), source.ErrVarIdentExpected, "")
+		if s.IsFunc && !addr {
+			if noArgs[s.ID] {
+				c.fail(id.Pos(), source.ErrInvalidVarRef, "")
+			}
+			c.fail(id.Pos(), source.ErrLParenExpected, "")
 		}
-		c.fail(id.Pos(), source.ErrInvalidProcRef, "")
+		c.fail(id.Pos(), source.ErrVarIdentExpected, "")
 	}
 	return nil, false
 }
@@ -479,7 +490,7 @@ func (c *checker) procRefValue(e ast.Expr, p *types.Proc) TypeAndValue {
 func (c *checker) constExpr(e ast.Expr) TypeAndValue {
 	x := c.expr(e)
 	if x.Mode != Constant {
-		c.fail(e.Pos(), source.ErrConstExpected, "")
+		c.fail(e.Pos(), source.ErrCannotEvaluate, "")
 	}
 	return x
 }
@@ -501,7 +512,7 @@ func (c *checker) exprOrType(e ast.Expr) TypeAndValue {
 	case *ast.RealLit:
 		v, err := strconv.ParseFloat(e.Text, 64)
 		if err != nil || math.IsInf(v, 0) {
-			c.fail(e.Pos(), source.ErrRealConst, "")
+			c.fail(e.Pos(), source.ErrConstOutOfRange, "")
 		}
 		return c.record(e, TypeAndValue{Mode: Constant, Type: types.Real, Val: types.RealVal(v)})
 	case *ast.StrLit:
@@ -522,12 +533,15 @@ func (c *checker) exprOrType(e ast.Expr) TypeAndValue {
 	case *ast.DerefExpr:
 		x := c.expr(e.X)
 		p, ok := x.Type.(*types.Pointer)
-		if !ok || p.Elem == nil {
+		if !ok {
+			c.fail(e.X.Pos(), source.ErrInvalidQualifier, "")
+		}
+		if p.Elem == nil {
 			c.fail(e.X.Pos(), source.ErrPointerVarExpected, "")
 		}
 		return c.record(e, TypeAndValue{Mode: Variable, Type: p.Elem})
 	case *ast.CallExpr:
-		return c.record(e, c.call(e, false))
+		return c.record(e, c.call(e))
 	case *ast.UnaryExpr:
 		return c.record(e, c.unary(e))
 	case *ast.BinaryExpr:
@@ -576,10 +590,10 @@ func (c *checker) intLit(e *ast.IntLit) TypeAndValue {
 	}
 	v, err := strconv.ParseInt(e.Text, 10, 64)
 	if err != nil {
-		// Über High(Int64) bis High(QWord): QWord (Etappe 35); größer: Error 76.
+		// Über High(Int64) bis High(QWord): QWord (Etappe 35); größer: Error 7.
 		u, err := strconv.ParseUint(e.Text, 10, 64)
 		if err != nil {
-			c.fail(e.Pos(), source.ErrConstOutOfRange, "")
+			c.fail(e.Pos(), source.ErrIntConst, "")
 		}
 		return TypeAndValue{Mode: Constant, Type: types.QWord, Val: &types.Value{Kind: types.VInt, Int: int64(u), U64: true}}
 	}
@@ -607,7 +621,7 @@ func (c *checker) symbolOperand(id *ast.Ident, sym types.Symbol) TypeAndValue {
 	case *types.Const:
 		return TypeAndValue{Mode: Constant, Type: s.Type, Val: s.Val}
 	case *types.TypeName:
-		c.noOpenString(s.Type, id.Pos())
+		c.noOpenString(s.Type, id.Pos(), source.ErrInExpression)
 		return TypeAndValue{Mode: TypeExpr, Type: s.Type}
 	case *types.Var:
 		t := s.Type
@@ -672,7 +686,11 @@ func (c *checker) selector(e *ast.SelectorExpr) TypeAndValue {
 	if call, ok := c.ancestorCall(e); ok { // Vorfahr.Methode (Etappe 22)
 		return c.methodSelector(e, call)
 	}
-	x := c.autoDeref(&e.X, c.expr(e.X))
+	x := c.exprOrType(e.X)
+	if x.Mode == TypeExpr {
+		c.typeMember(e, x.Type)
+	}
+	x = c.autoDeref(&e.X, c.expr(e.X))
 	var f *types.Field
 	switch t := x.Type.(type) {
 	case *types.Record:
@@ -761,24 +779,24 @@ func (c *checker) index(e *ast.IndexExpr) TypeAndValue {
 			// P[I] auf PChar: Byte an Versatz I (Etappe 19), auch schreibbar;
 			// PWideChar: WideChar an Versatz 2 * I (Etappe 25)
 			if !types.IsCharPtr(a) {
-				c.fail(ie.Pos(), source.ErrTypeMismatch, "array or string expected")
+				c.fail(ie.Pos(), source.ErrInvalidQualifier, "array or string expected")
 			}
 			if i := c.expr(ie); !types.IsInteger(i.Type) || i.Type.Size() > c.layout.PtrSize {
-				c.fail(ie.Pos(), source.ErrIntExprExpected, "")
+				c.fail(ie.Pos(), source.ErrTypeMismatch, "")
 			}
 			t = a.Elem
 			x.Mode, x.ReadOnly = Variable, false
 		case *types.String:
 			i := c.expr(ie)
 			if !types.IsInteger(i.Type) {
-				c.fail(ie.Pos(), source.ErrIntExprExpected, "")
+				c.fail(ie.Pos(), source.ErrTypeMismatch, "")
 			}
 			if i.Mode == Constant && (i.Val.Int < 0 || i.Val.Int > a.Max) {
 				c.fail(ie.Pos(), source.ErrConstOutOfRange, "")
 			}
 			t = types.Char
 		default:
-			c.fail(ie.Pos(), source.ErrTypeMismatch, "array or string expected")
+			c.fail(ie.Pos(), source.ErrInvalidQualifier, "array or string expected")
 		}
 	}
 	mode := x.Mode
@@ -805,12 +823,18 @@ func (c *checker) unary(e *ast.UnaryExpr) TypeAndValue {
 		if _, isProc := x.Type.(*types.ProcType); isProc && (x.Mode == Variable || x.Mode == Value) {
 			return TypeAndValue{Mode: Value, Type: c.layout.PointerType}
 		}
-		if x.Mode != Variable || x.ReadOnly {
+		if x.Mode != Variable {
+			c.fail(e.X.Pos(), c.refCode(e.X, x), "")
+		}
+		if x.ReadOnly {
 			c.fail(e.X.Pos(), source.ErrInvalidAt, "")
 		}
 		return TypeAndValue{Mode: Value, Type: c.addrType(x.Type, e.TypedAt)}
 	}
 	x := c.expr(e.X)
+	if _, isProc := x.Type.(*types.ProcType); isProc {
+		c.fail(e.X.Pos(), source.ErrInvalidProcRef, "")
+	}
 	res := TypeAndValue{Mode: Value, Type: x.Type}
 	switch e.Op {
 	case lexer.Not:
@@ -883,11 +907,11 @@ func (c *checker) addrType(t types.Type, typed bool) types.Type {
 // TP-ANNAHME: Das Ergebnis ist auch mit {$T+} ein Pointer.
 func (c *checker) doubleAt(in *ast.UnaryExpr) TypeAndValue {
 	if c.routineAddr(in.X) {
-		c.fail(in.Pos(), source.ErrInvalidAt, "") // @@Routine
+		c.fail(in.Pos(), source.ErrInvalidVarRef, "") // @@Routine
 	}
 	x := c.exprOrType(in.X)
 	if _, isProc := x.Type.(*types.ProcType); !isProc || x.Mode != Variable || x.ReadOnly {
-		c.fail(in.Pos(), source.ErrInvalidAt, "")
+		c.fail(in.Pos(), source.ErrInvalidVarRef, "")
 	}
 	c.record(in, TypeAndValue{Mode: Value, Type: c.layout.PointerType})
 	return TypeAndValue{Mode: Value, Type: c.layout.PointerType}
@@ -1091,7 +1115,7 @@ func (c *checker) binary(e *ast.BinaryExpr) TypeAndValue {
 	x, y := c.expr(e.X), c.expr(e.Y)
 	both := x.Mode == Constant && y.Mode == Constant
 	res := TypeAndValue{Mode: Value}
-	bad := func() { c.fail(e.OpPos, source.ErrOperandTypes, "") }
+	bad := func() { c.badOperands(e, x, y) }
 	at := opNode{e.OpPos}
 	xs, ys := asSet(x.Type), asSet(y.Type)
 

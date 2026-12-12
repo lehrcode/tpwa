@@ -1840,36 +1840,38 @@ begin
 end;
 
 { Bereit fuer eine Dateioperation: kein offener E/A-Fehler, und die Datei
-  ist mit Assign zugewiesen (sonst E/A-Fehler 102). }
-function IoReady(Mode: LongInt): Boolean;
+  ist mit Assign zugewiesen (sonst E/A-Fehler Err: 102 beim Oeffnen, 2 bei
+  Erase und Rename wie TP 7.0). }
+function IoReady(Mode, Err: LongInt): Boolean;
 begin
   IoReady := False;
   if InOutRes <> 0 then
     Exit;
   if not IsAssigned(Mode) then
   begin
-    InOutRes := 102;
+    InOutRes := Err;
     Exit
   end;
   IoReady := True
 end;
 
-{ Prueft den Modus fuer eine Operation; setzt sonst InOutRes. }
+{ Prueft den Modus fuer eine Operation; setzt sonst InOutRes wie TP 7.0
+  (Etappe 49): 104 beim Lesen, 105 beim Schreiben von Textdateien, 103
+  sonst, gleich ob die Datei geschlossen, falsch geoeffnet oder nie mit
+  Assign zugewiesen ist. }
 function CheckMode(Mode, Want: LongInt): Boolean;
 begin
   CheckMode := False;
   if InOutRes <> 0 then
     Exit;
-  if (Mode = Want) or ((Want = fmInOut) and (Mode >= fmInput)) then
+  if (Mode = Want) or ((Want = fmInOut) and IsAssigned(Mode) and (Mode <> fmClosed)) then
     CheckMode := True
-  else if Mode = fmClosed then
-    InOutRes := 103
-  else if not IsAssigned(Mode) then
-    InOutRes := 102
   else if Want = fmInput then
     InOutRes := 104
-  else
+  else if Want = fmOutput then
     InOutRes := 105
+  else
+    InOutRes := 103
 end;
 
 { Pascal-Dateiname in einen Pfad relativ zum Wurzelverzeichnis. }
@@ -2068,7 +2070,7 @@ end;
 
 procedure _Flush(var F: TTextRec);
 begin
-  if CheckMode(F.Mode, fmOutput) then
+  if CheckMode(F.Mode, fmInOut) then   { nach Reset ohne Wirkung }
     FlushText(F)
 end;
 
@@ -2084,7 +2086,7 @@ procedure OpenText(var F: TTextRec; Mode, OFlags, Rights, FdFlags, StdHandle: Lo
 var
   Err: Integer;
 begin
-  if not IoReady(F.Mode) then
+  if not IoReady(F.Mode, 102) then
     Exit;
   if F.Mode <> fmClosed then
     CloseText(F);
@@ -2457,7 +2459,7 @@ var
   Err: Integer;
   Rights: LongInt;
 begin
-  if not IoReady(F.Mode) then
+  if not IoReady(F.Mode, 102) then
     Exit;
   if (F.Mode <> fmClosed) and (F.Handle > 2) then
     if SysClose(F.Handle) <> 0 then;
@@ -2648,7 +2650,7 @@ procedure _Erase(var F: TFileRec);
 var
   P: string;
 begin
-  if IoReady(F.Mode) and IoPath(F.Name, P) then
+  if IoReady(F.Mode, 2) and IoPath(F.Name, P) then
     IoCheck(SysUnlink(P))
 end;
 
@@ -2656,7 +2658,7 @@ procedure _Rename(var F: TFileRec; const NewName: string);
 var
   P, Q: string;
 begin
-  if IoReady(F.Mode) and IoPath(F.Name, P) and IoPath(NewName, Q) then
+  if IoReady(F.Mode, 2) and IoPath(F.Name, P) and IoPath(NewName, Q) then
     if IoCheck(SysRename(P, Q)) then
       F.Name := NewName
 end;
@@ -3683,7 +3685,10 @@ var
   Box: TMessageBoxW;
   Text, Caption: array[0..299] of WideChar;
 begin
-  ErrMsg := 'Runtime error ' + _IntStr(ExitCode, 0);
+  ErrMsg := _IntStr(ExitCode, 0);
+  while Length(ErrMsg) < 3 do   { dreistellig wie TP }
+    ErrMsg := '0' + ErrMsg;
+  ErrMsg := 'Runtime error ' + ErrMsg;
   if ErrLine > 0 then
   begin
     if ErrFile <> '' then

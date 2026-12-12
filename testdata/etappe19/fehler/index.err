@@ -1,1 +1,1 @@
-etappe19/fehler/index.pas(5,13): Error 26: Type mismatch (array or string expected)
+etappe19/fehler/index.pas(5,13): Error 121: Invalid qualifier (array or string expected)

@@ -50,6 +50,8 @@ type parser struct {
 	peeked *lexer.Token // ein Token Vorschau, falls angefordert
 
 	depth, maxDepth int // aktuelle Schachtelung und Grenze (<0: keine)
+
+	labels map[string]bool // deklarierte Marken (aller Blöcke), für Error 3
 }
 
 // enter betritt eine Ebene der Schachtelung; leave verlässt sie. Ketten
@@ -308,6 +310,12 @@ func (p *parser) labelDecl() ast.Decl {
 	for p.got(lexer.Comma) {
 		d.Labels = append(d.Labels, p.label())
 	}
+	for _, l := range d.Labels {
+		if p.labels == nil {
+			p.labels = map[string]bool{}
+		}
+		p.labels[l.Name] = true
+	}
 	p.expect(lexer.Semicolon)
 	return d
 }
@@ -526,6 +534,13 @@ func (p *parser) openArray() ast.TypeExpr {
 	return t
 }
 
+// checkVar verlangt den Anfang einer Variable (Error 20).
+func (p *parser) checkVar() {
+	if p.tok.Kind != lexer.Ident && p.tok.Kind != lexer.Inherited {
+		p.failHere(source.ErrVarIdentExpected)
+	}
+}
+
 // checkType verlangt einen Typbezeichner (Error 12).
 func (p *parser) checkType() {
 	if p.tok.Kind != lexer.Ident {
@@ -572,9 +587,6 @@ func (p *parser) typeExpr() ast.TypeExpr {
 		if p.tok.Kind == lexer.StringKw {
 			p.next()
 			return &ast.PointerType{Base: ast.At(pos), Elem: &ast.StringType{Base: ast.At(pos)}}
-		}
-		if p.tok.Kind != lexer.Ident {
-			p.failHere(source.ErrTypeIdentExpected)
 		}
 		return &ast.PointerType{Base: ast.At(pos), Elem: p.namedType()}
 	case lexer.LParen:
@@ -690,7 +702,8 @@ func (p *parser) typeExpr() ast.TypeExpr {
 			}
 		}
 		p.fail(pos, source.ErrInType, "")
-	case lexer.EOF:
+	case lexer.Int, lexer.Real, lexer.String, lexer.Plus, lexer.Minus, lexer.Not, lexer.Nil, lexer.At, lexer.LBrack:
+	default:
 		p.failHere(source.ErrInType)
 	}
 	// Teilbereich mit Konstante: 1..10, -5..5, 'a'..'z'
@@ -721,9 +734,8 @@ func (p *parser) objectType() ast.TypeExpr {
 			p.next()
 		case p.tok.Kind == lexer.Ident:
 			if methods {
-				// TP-ANNAHME: Ein Feld nach einer Methode desselben
-				// Abschnitts ist ein Syntaxfehler.
-				p.fail(p.tok.Pos, source.ErrSyntax, "field after method")
+				// Felder stehen in jedem Abschnitt vor den Methoden (TP 7.0)
+				p.fail(p.tok.Pos, source.ErrEndExpected, "field after method")
 			}
 			g := &ast.FieldGroup{Base: ast.At(p.tok.Pos), Names: p.identList(), Private: private}
 			p.check(lexer.Colon)
@@ -828,8 +840,8 @@ func (p *parser) typedConst() ast.Expr {
 		return rc
 	}
 	first := p.typedConst()
+	cl := &ast.ConstList{Base: ast.At(pos), Elems: []ast.Expr{first}}
 	if p.tok.Kind == lexer.Comma {
-		cl := &ast.ConstList{Base: ast.At(pos), Elems: []ast.Expr{first}}
 		for p.got(lexer.Comma) {
 			cl.Elems = append(cl.Elems, p.typedConst())
 		}
@@ -838,7 +850,10 @@ func (p *parser) typedConst() ast.Expr {
 	}
 	p.expect(lexer.RParen)
 	// Geklammerter Ausdruck wie (1 + 2) * 3: mit den Operatoren weiterlesen.
-	return p.exprFrom(first)
+	if x := p.exprFrom(first); x != first {
+		return x
+	}
+	return cl // ein Array mit einem Element oder nur ein Wert in Klammern
 }
 
 // ---------------------------------------------------------------------------
@@ -883,6 +898,10 @@ func (p *parser) stmt() ast.Stmt {
 	base := p.stmtBase()
 	if p.tok.Kind == lexer.Int || (p.tok.Kind == lexer.Ident && p.peek().Kind == lexer.Colon) {
 		s := &ast.LabeledStmt{StmtBase: base, Label: p.label()}
+		if p.tok.Kind != lexer.Colon && !p.labels[s.Label.Name] {
+			// 5 := 1: eine Zahl ist nur als deklarierte Marke ein Bezeichner
+			p.fail(s.Label.Pos(), source.ErrUnknownIdent, "%s", s.Label.Text)
+		}
 		p.expect(lexer.Colon)
 		s.Stmt = p.stmt()
 		return s
@@ -915,6 +934,7 @@ func (p *parser) stmt() ast.Stmt {
 		return s
 	case lexer.For:
 		p.next()
+		p.checkVar()
 		v := p.ident()
 		if p.got(lexer.In) {
 			s := &ast.ForInStmt{StmtBase: base, Var: v, In: p.expr()}
@@ -938,8 +958,10 @@ func (p *parser) stmt() ast.Stmt {
 		return s
 	case lexer.With:
 		p.next()
+		p.checkVar()
 		s := &ast.WithStmt{StmtBase: base, Records: []ast.Expr{p.designator()}}
 		for p.got(lexer.Comma) {
+			p.checkVar()
 			s.Records = append(s.Records, p.designator())
 		}
 		p.expect(lexer.Do)
@@ -964,7 +986,17 @@ func (p *parser) stmt() ast.Stmt {
 			return &ast.AssignStmt{StmtBase: base, Lhs: x, Rhs: p.expr()}
 		}
 		switch x.(type) {
-		case *ast.Ident, *ast.SelectorExpr, *ast.CallExpr, *ast.InheritedExpr:
+		case *ast.Ident, *ast.SelectorExpr:
+			// I = 1: hinter einer Variable fehlt ":=". Ob x eine Variable ist,
+			// weiß erst die Typprüfung; ein Operator oder Komma folgt aber
+			// auch auf keinen Aufruf.
+			switch p.tok.Kind {
+			case lexer.Eq, lexer.Ne, lexer.Lt, lexer.Le, lexer.Gt, lexer.Ge, lexer.Plus, lexer.Minus,
+				lexer.Star, lexer.Slash, lexer.Comma:
+				p.failHere(source.ErrAssignExpected)
+			}
+			return &ast.CallStmt{StmtBase: base, Call: x, End: p.tok.Pos}
+		case *ast.CallExpr, *ast.InheritedExpr:
 			return &ast.CallStmt{StmtBase: base, Call: x, End: p.tok.Pos}
 		case *ast.IndexExpr, *ast.DerefExpr:
 			// parameterlose Prozedurvariable (A[1]; P^;); ob es eine ist,

@@ -1052,7 +1052,7 @@ hinter dem Text bleiben, ebenso die Spalte. Referenz sind 298 Einzelfälle in
 | 2 Identifier expected | 12, 17 | `^5` als Typ; `{$IFDEF}` ohne Symbol |
 | 3 Unknown identifier | 86 | Zahl als Ziel (`5 := 1`) |
 | 7 Error in integer constant | 76 | Ganzzahl über `High(QWord)` |
-| 12 Type identifier expected | 21 | `OpenString` als Funktionsergebnis oder Elementtyp |
+| 12 Type identifier expected | 21 | `OpenString` als Funktionsergebnis oder Elementtyp eines offenen Arrays |
 | 17 Invalid compiler directive | 917 | `{$T}` nach dem Deklarationsteil |
 | 19 Undefined type in pointer definition | 21 | `^OpenString` |
 | 20 Variable identifier expected | 26, 83, 143, 21 | `P := 5` an eine Prozedurvariable, `Assigned(5)`; `@5`, `@Konstante`; `@WriteLn`, `P := WriteLn`; `SizeOf(OpenString)` |
@@ -1104,6 +1104,7 @@ do not match`), 75 (`Record or object variable expected`), 92 und 93
 | `Flush` auf eine mit `Reset` geöffnete Textdatei | kein Fehler | 105 |
 | typisierte und untypisierte Datei ohne `Assign`, außer `Reset`/`Rewrite` | 103 | 102 |
 | `Reset`, `Rewrite`, `Append` ohne `Assign` | 102 | 102 |
+| `Erase`, `Rename` ohne `Assign` | 2 | 102 |
 
 Die Meldung nennt die Nummer mit drei Stellen (`Runtime error 002 at …`),
 in `runner.RuntimeError.Error` und in der Laufzeit (`rtl/system.pas`). Der

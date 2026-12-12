@@ -43,7 +43,7 @@ func (c *checker) objectDecl(d *ast.TypeDecl, ot *ast.ObjectType) {
 	c.declare(d.Name, types.NewTypeName(d.Name.Name, d.Name.Text, d.Name.Pos(), obj))
 	off, align := int64(0), int64(1)
 	if ot.Parent != nil {
-		par, ok := c.namedType(ot.Parent, source.ErrUnknownIdent).(*types.Object)
+		par, ok := c.namedType(ot.Parent, source.ErrUnknownIdent, source.ErrTypeIdentExpected).(*types.Object)
 		if !ok {
 			c.fail(ot.Parent.Pos(), source.ErrObjectTypeExpected, "")
 		}
@@ -172,17 +172,23 @@ func (c *checker) methodBody(d *ast.ProcDecl, intf bool) {
 	if intf || c.proc != nil {
 		c.fail(d.Recv.Pos(), source.ErrSyntax, "method implementation not allowed here")
 	}
-	tn, ok := c.lookup(d.Recv).(*types.TypeName)
+	// Ohne Objekttyp davor liest TP procedure Name; als neue Prozedur.
+	sym, _ := c.scope.Lookup(d.Recv.Name)
+	if sym == nil {
+		c.fail(d.Recv.Pos(), source.ErrSemicolonExpected, "%s is not an object type", d.Recv.Text)
+	}
+	tn, ok := sym.(*types.TypeName)
 	if !ok {
-		c.fail(d.Recv.Pos(), source.ErrObjectTypeExpected, "")
+		c.fail(d.Recv.Pos(), source.ErrDuplicateIdent, "%s", d.Recv.Text)
 	}
 	obj, ok := tn.Type.(*types.Object)
 	if !ok {
-		c.fail(d.Recv.Pos(), source.ErrObjectTypeExpected, "")
+		c.fail(d.Recv.Pos(), source.ErrDuplicateIdent, "%s", d.Recv.Text)
 	}
+	c.info.Uses[d.Recv] = tn
 	m := ownMethod(obj, d.Name.Name)
 	if m == nil || obj.Module != c.module {
-		c.fail(d.Name.Pos(), source.ErrUnknownIdent, "%s", d.Name.Text)
+		c.fail(d.Name.Pos(), source.ErrMethodExpected, "%s", d.Name.Text)
 	}
 	p := m.Proc
 	if m.Kind != methodKinds[d.Kind] {
@@ -374,7 +380,7 @@ func (c *checker) ancestorCall(e *ast.SelectorExpr) (*Call, bool) {
 // statisch mit Self aufgerufen (TP 6.0).
 func (c *checker) inherited(e *ast.InheritedExpr) *Call {
 	if c.self == nil || c.self.obj.Parent == nil {
-		c.fail(e.Pos(), source.ErrMethodExpected, "")
+		c.fail(e.Pos(), source.ErrNoInherited, "")
 	}
 	m := c.self.obj.Parent.Method(e.Name.Name)
 	if m == nil || !c.visibleMethod(m) {

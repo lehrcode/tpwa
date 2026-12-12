@@ -73,8 +73,8 @@ type RuntimeError struct {
 // Error formatiert die Meldung als "Runtime error NNN at datei.pas(zeile) in Prozedur".
 // Fehlende Angaben werden weggelassen.
 func (e *RuntimeError) Error() string {
-	// TP-ANNAHME: Die Fehlernummer erscheint ohne führende Nullen ("Runtime error 2").
-	s := fmt.Sprintf("Runtime error %d", e.Code)
+	// dreistellig wie TP: "Runtime error 002"
+	s := fmt.Sprintf("Runtime error %03d", e.Code)
 	if e.File != "" {
 		s += " at " + e.File
 		if e.Line > 0 {

@@ -1,1 +1,1 @@
-etappe47/fehler/sizeof.pas(10,15): Error 21: Error in type (OpenString only allowed for parameters)
+etappe47/fehler/sizeof.pas(10,15): Error 20: Variable identifier expected (OpenString only allowed for parameters)

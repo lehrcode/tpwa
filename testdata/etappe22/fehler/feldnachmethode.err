@@ -1,1 +1,1 @@
-etappe22/fehler/feldnachmethode.pas(6,5): Error 5: Syntax error (field after method)
+etappe22/fehler/feldnachmethode.pas(6,5): Error 37: END expected (field after method)

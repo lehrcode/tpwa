@@ -12,13 +12,17 @@ import (
 // builtin prüft den Aufruf einer Standardprozedur oder -funktion. args ist nil
 // bei einem Aufruf ohne Klammern; rparen ist dann leer.
 func (c *checker) builtin(id *ast.Ident, b *types.Builtin, args []ast.Expr, rparen source.Pos) TypeAndValue {
-	noParens := args == nil
+	noParens := args == nil && rparen == noPos
 	count := func(lo, hi int) {
 		if noParens && lo > 0 {
 			c.fail(id.Pos(), source.ErrLParenExpected, "")
 		}
+		if len(args) == 0 && lo > 0 && varFirst[b.ID] {
+			c.fail(rparen, source.ErrVarIdentExpected, "")
+		}
 		c.argCount(args, rparen, lo, hi)
 	}
+	const comma, paren = source.ErrCommaExpected, source.ErrRParenExpected // hinter einer Variable
 	val := func(t types.Type) TypeAndValue { return TypeAndValue{Mode: Value, Type: t} }
 	none := TypeAndValue{Mode: NoValue}
 
@@ -34,7 +38,7 @@ func (c *checker) builtin(id *ast.Ident, b *types.Builtin, args []ast.Expr, rpar
 	// ---------------------------------------------------------------- Ordinal
 	case BInc, BDec:
 		count(1, 2)
-		x := c.varArg(args[0])
+		x := c.varArg(args[0], paren)
 		if !types.IsOrdinal(x.Type) && !types.IsCharPtr(x.Type) {
 			c.fail(args[0].Pos(), source.ErrOrdinalVarExpected, "")
 		}
@@ -49,12 +53,15 @@ func (c *checker) builtin(id *ast.Ident, b *types.Builtin, args []ast.Expr, rpar
 		return c.newDispose(b.ID, args)
 	case BGetMem, BFreeMem:
 		count(2, 2)
-		c.pointerVar(args[0])
+		if b.ID == BFreeMem {
+			c.pointerExpr(args[0])
+		}
+		c.pointerVar(args[0], comma)
 		c.intExpr(args[1])
 		return none
 	case BMark, BRelease:
 		count(1, 1)
-		c.pointerVar(args[0])
+		c.pointerVar(args[0], paren)
 		return none
 
 	// ---------------------------------------------------------------- Ablauf
@@ -81,33 +88,37 @@ func (c *checker) builtin(id *ast.Ident, b *types.Builtin, args []ast.Expr, rpar
 	case BInclude, BExclude:
 		// Include(S, X), Exclude(S, X) (TP 7, Etappe 29)
 		count(2, 2)
-		s := c.varArg(args[0])
+		s := c.varArg(args[0], comma)
 		set, ok := s.Type.(*types.Set)
 		if !ok {
-			c.fail(args[0].Pos(), source.ErrTypeMismatch, "set expected")
+			c.fail(args[0].Pos(), source.ErrOperandTypes, "set expected")
 		}
 		x := c.expr(args[1])
+		if !types.IsOrdinal(x.Type) {
+			c.fail(args[1].Pos(), source.ErrOperandTypes, "")
+		}
 		if set.Elem != nil {
 			c.assignable(set.Elem, x, args[1])
-		} else if !types.IsOrdinal(x.Type) {
-			c.fail(args[1].Pos(), source.ErrOrdinalExprExpected, "")
 		}
 		return none
 	case BAssigned:
 		// Assigned(P) für Zeiger und Prozedurvariablen (BP 7, Etappe 29)
 		count(1, 1)
-		x := c.exprNoCall(args[0])
+		x := c.exprOrType(args[0])
 		_, isPtr := x.Type.(*types.Pointer)
 		_, isProc := x.Type.(*types.ProcType)
-		if !isPtr && !isProc || x.Mode == Constant || x.Mode == NoValue {
-			c.fail(args[0].Pos(), source.ErrTypeMismatch, "")
+		if x.Mode != Variable && x.Mode != Value {
+			c.fail(args[0].Pos(), c.refCode(args[0], x), "")
+		}
+		if !isPtr && !isProc {
+			c.fail(args[0].Pos(), source.ErrProcVarExpected, "")
 		}
 		return val(types.Boolean)
 	case BBreak, BContinue:
-		count(0, 0)
 		if c.loops == 0 {
-			c.fail(id.Pos(), source.ErrBreakOutside, "")
+			c.fail(id.Pos(), source.ErrNoEnclosingLoop, "")
 		}
+		count(0, 0)
 		return none
 	case BRandomize:
 		count(0, 0)
@@ -136,7 +147,7 @@ func (c *checker) builtin(id *ast.Ident, b *types.Builtin, args []ast.Expr, rpar
 	case BSetTextBuf:
 		count(2, 3)
 		c.textVar(args[0])
-		x := c.varArg(args[1])
+		x := c.varArg(args[1], paren)
 		if len(args) == 3 {
 			c.intExpr(args[2])
 		} else if x.Type == untyped {
@@ -163,13 +174,13 @@ func (c *checker) builtin(id *ast.Ident, b *types.Builtin, args []ast.Expr, rpar
 			c.fail(args[0].Pos(), source.ErrInvalidFileType, "")
 		}
 		if b.ID == BBlockRead {
-			c.varArg(args[1])
-		} else if x := c.expr(args[1]); x.Mode != Variable {
-			c.fail(args[1].Pos(), source.ErrVarIdentExpected, "")
+			c.varArg(args[1], comma)
+		} else {
+			c.readArg(args[1], comma)
 		}
 		c.intExpr(args[2])
 		if len(args) == 4 {
-			c.intVar(args[3])
+			c.intVar(args[3], paren)
 		}
 		return none
 	case BChDir, BMkDir, BRmDir:
@@ -179,44 +190,44 @@ func (c *checker) builtin(id *ast.Ident, b *types.Builtin, args []ast.Expr, rpar
 	case BGetDir:
 		count(2, 2)
 		c.intExpr(args[0])
-		c.stringVar(args[1])
+		c.stringVar(args[1], paren)
 		return none
 
 	// ---------------------------------------------------------------- Strings
 	case BDelete:
 		count(3, 3)
-		c.stringVar(args[0])
+		c.stringVar(args[0], comma)
 		c.intExpr(args[1])
 		c.intExpr(args[2])
 		return none
 	case BInsert:
 		count(3, 3)
 		c.stringExpr(args[0])
-		c.stringVar(args[1])
+		c.stringVar(args[1], comma)
 		c.intExpr(args[2])
 		return none
 	case BStr:
 		count(2, 2)
-		c.formatted(args[0], func(x TypeAndValue, e ast.Expr) {
+		c.formatted(args[0], comma, func(x TypeAndValue, e ast.Expr) {
 			if !types.IsNumeric(x.Type) {
 				c.fail(e.Pos(), source.ErrNumExprExpected, "")
 			}
 		})
-		c.stringVar(args[1])
+		c.stringVar(args[1], paren)
 		return none
 	case BVal:
 		count(3, 3)
 		c.stringExpr(args[0])
-		if x := c.varArg(args[1]); !types.IsNumeric(x.Type) {
-			c.fail(args[1].Pos(), source.ErrNumExprExpected, "")
+		if x := c.varArg(args[1], comma); !types.IsNumeric(x.Type) {
+			c.fail(args[1].Pos(), source.ErrNumVarExpected, "")
 		}
-		c.intVar(args[2])
+		c.intVar(args[2], paren)
 		return none
 
 	// ---------------------------------------------------------------- Speicher
 	case BFillChar:
 		count(3, 3)
-		c.varArg(args[0])
+		c.varArg(args[0], comma)
 		c.intExpr(args[1])
 		if x := c.expr(args[2]); !types.IsOrdinal(x.Type) {
 			c.fail(args[2].Pos(), source.ErrOrdinalExprExpected, "")
@@ -224,10 +235,8 @@ func (c *checker) builtin(id *ast.Ident, b *types.Builtin, args []ast.Expr, rpar
 		return none
 	case BMove:
 		count(3, 3)
-		if x := c.expr(args[0]); x.Mode != Variable {
-			c.fail(args[0].Pos(), source.ErrVarIdentExpected, "")
-		}
-		c.varArg(args[1])
+		c.readArg(args[0], comma)
+		c.varArg(args[1], comma)
 		c.intExpr(args[2])
 		return none
 
@@ -385,8 +394,12 @@ func (c *checker) builtin(id *ast.Ident, b *types.Builtin, args []ast.Expr, rpar
 		return c.lowHigh(args[0], b.ID == BHigh)
 	case BSizeOf:
 		count(1, 1)
+		c.noOpenStringArg(args[0])
 		x := c.exprOrType(args[0])
-		if x.Type == untyped || x.Mode == NoValue {
+		if x.Mode == NoValue {
+			c.fail(args[0].Pos(), c.refCode(args[0], x), "")
+		}
+		if x.Type == untyped {
 			c.fail(args[0].Pos(), source.ErrVarIdentExpected, "")
 		}
 		if o, ok := x.Type.(*types.Object); ok && o.HasVMT() && x.Mode != TypeExpr {
@@ -399,11 +412,11 @@ func (c *checker) builtin(id *ast.Ident, b *types.Builtin, args []ast.Expr, rpar
 	case BTypeOf:
 		count(1, 1)
 		x := c.exprOrType(args[0])
+		if x.Mode != TypeExpr && x.Mode != Variable {
+			c.fail(args[0].Pos(), c.refCode(args[0], x), "")
+		}
 		if o, ok := x.Type.(*types.Object); !ok || !o.HasVMT() {
 			c.fail(args[0].Pos(), source.ErrObjectTypeExpected, "")
-		}
-		if x.Mode != TypeExpr && x.Mode != Variable {
-			c.fail(args[0].Pos(), source.ErrVarIdentExpected, "")
 		}
 		return val(c.layout.PointerType)
 	case BFail:
@@ -416,7 +429,7 @@ func (c *checker) builtin(id *ast.Ident, b *types.Builtin, args []ast.Expr, rpar
 		count(1, 1)
 		x := c.expr(args[0])
 		if !types.Is(x.Type, types.Char) {
-			c.fail(args[0].Pos(), source.ErrTypeMismatch, "")
+			c.fail(args[0].Pos(), source.ErrCharExprExpected, "")
 		}
 		if x.Mode == Constant {
 			v := x.Val.Int
@@ -528,12 +541,14 @@ func (c *checker) builtin(id *ast.Ident, b *types.Builtin, args []ast.Expr, rpar
 				return val(c.layout.PointerType)
 			}
 		}
-		x := c.exprNoCall(args[0])
+		if x := c.info.Types[args[0]]; b.ID == BAddr && x.Mode == Value {
+			if _, isProc := x.Type.(*types.ProcType); isProc {
+				return val(c.layout.PointerType)
+			}
+		}
+		x := c.refArg(args[0], paren)
 		if _, isProc := x.Type.(*types.ProcType); isProc && b.ID == BAddr {
 			return val(c.layout.PointerType)
-		}
-		if x.Mode != Variable {
-			c.fail(args[0].Pos(), source.ErrVarIdentExpected, "")
 		}
 		switch b.ID {
 		case BAddr:
@@ -550,30 +565,51 @@ func (c *checker) builtin(id *ast.Ident, b *types.Builtin, args []ast.Expr, rpar
 	panic("check: unbekannte Standardroutine " + b.Text())
 }
 
+// varFirst sind die Routinen, deren erstes Argument eine Variable ist: Bei
+// leeren Klammern fehlt sie (Error 20), sonst ein Ausdruck (42).
+var varFirst = map[types.BuiltinID]bool{
+	BInc: true, BDec: true, BNew: true, BGetMem: true, BMark: true, BRelease: true, BInclude: true,
+	BExclude: true, BAssigned: true, BDelete: true, BFillChar: true, BMove: true, BAddr: true, BOfs: true, BSeg: true,
+}
+
+// noArgs sind die Standardfunktionen, die ohne Argumente aufgerufen werden
+// können.
+var noArgs = map[types.BuiltinID]bool{
+	BIOResult: true, BMemAvail: true, BMaxAvail: true, BParamCount: true, BRandom: true, BPi: true,
+	BEof: true, BEoln: true, BSeekEof: true, BSeekEoln: true,
+}
+
 // newDispose prüft New und Dispose: New(P), New(P, Konstruktor),
 // P := New(PTyp, Konstruktor) als Funktion, Dispose(P) und
 // Dispose(P, Destruktor) (Etappe 22).
 func (c *checker) newDispose(id types.BuiltinID, args []ast.Expr) TypeAndValue {
+	if id == BDispose {
+		c.pointerExpr(args[0])
+	} else if _, ok := args[0].(*ast.BinaryExpr); ok {
+		c.refArg(args[0], source.ErrRParenExpected) // New(P + 1)
+	}
 	x := c.exprOrType(args[0])
+	p, isPtr := x.Type.(*types.Pointer)
 	asFunc := id == BNew && x.Mode == TypeExpr
 	switch {
+	case asFunc && !isPtr:
+		c.fail(args[0].Pos(), source.ErrPointerTypeExpected, "")
 	case asFunc:
 		if len(args) < 2 {
 			c.fail(args[0].Pos(), source.ErrVarIdentExpected, "")
 		}
 	case x.Mode != Variable:
-		c.fail(args[0].Pos(), source.ErrVarIdentExpected, "")
+		c.fail(args[0].Pos(), c.refCode(args[0], x), "")
 	case x.ReadOnly:
 		c.fail(args[0].Pos(), source.ErrInvalidVarRef, "")
 	}
-	p, ok := x.Type.(*types.Pointer)
-	if !ok || p.Elem == nil {
+	if !isPtr || p.Elem == nil {
 		c.fail(args[0].Pos(), source.ErrPointerVarExpected, "")
 	}
 	if len(args) == 2 {
 		obj, ok := p.Elem.(*types.Object)
-		if !ok {
-			c.fail(args[0].Pos(), source.ErrObjectTypeExpected, "")
+		if !ok { // nur Objekte haben einen Konstruktor
+			c.fail(args[1].Pos(), source.ErrRParenExpected, "")
 		}
 		kind := types.MConstructor
 		if id == BDispose {
@@ -617,25 +653,43 @@ func (c *checker) ordExpr(e ast.Expr) TypeAndValue {
 func (c *checker) stringExpr(e ast.Expr) TypeAndValue {
 	x := c.expr(e)
 	if !isStringish(x.Type) {
-		c.fail(e.Pos(), source.ErrTypeMismatch, "string expected")
+		c.fail(e.Pos(), source.ErrStringExprExpected, "")
 	}
 	return x
 }
 
-func (c *checker) stringVar(e ast.Expr) {
-	if x := c.varArg(e); !types.IsString(x.Type) {
+// Bei stringVar, intVar und pointerVar ist next wie bei refArg die Nummer für
+// das Zeichen hinter der Variable.
+
+func (c *checker) stringVar(e ast.Expr, next int) {
+	if x := c.varArg(e, next); !types.IsString(x.Type) {
 		c.fail(e.Pos(), source.ErrStringVarExpected, "")
 	}
 }
 
-func (c *checker) intVar(e ast.Expr) {
-	if x := c.varArg(e); !types.IsInteger(x.Type) {
+func (c *checker) intVar(e ast.Expr, next int) {
+	if x := c.varArg(e, next); !types.IsInteger(x.Type) {
 		c.fail(e.Pos(), source.ErrIntVarExpected, "")
 	}
 }
 
-func (c *checker) pointerVar(e ast.Expr) {
-	if _, ok := c.varArg(e).Type.(*types.Pointer); !ok {
+// pointerExpr verlangt einen Zeiger (Dispose, FreeMem): sonst Error 78.
+func (c *checker) pointerExpr(e ast.Expr) {
+	x := c.exprNoCall(e)
+	if _, ok := x.Type.(*types.Pointer); !ok && x.Type != types.Nil {
+		c.fail(e.Pos(), source.ErrPointerExprExpected, "")
+	}
+}
+
+// noOpenStringArg lehnt OpenString als Argument von SizeOf, High und Low ab.
+func (c *checker) noOpenStringArg(e ast.Expr) {
+	if c.namesOpenString(e) {
+		c.noOpenString(types.OpenString, e.Pos(), source.ErrVarIdentExpected)
+	}
+}
+
+func (c *checker) pointerVar(e ast.Expr, next int) {
+	if _, ok := c.varArg(e, next).Type.(*types.Pointer); !ok {
 		c.fail(e.Pos(), source.ErrPointerVarExpected, "")
 	}
 }
@@ -662,8 +716,9 @@ func (c *checker) binaryFileVar(e ast.Expr) {
 }
 
 // formatted prüft ein Argument mit optionaler Formatangabe x:breite:nachkomma.
-// Nachkommastellen sind nur bei Real-Werten erlaubt.
-func (c *checker) formatted(e ast.Expr, check func(TypeAndValue, ast.Expr)) {
+// Nachkommastellen sind nur bei Real-Werten erlaubt; sonst fehlt vor dem
+// zweiten Doppelpunkt das Zeichen next (Fehlernummer).
+func (c *checker) formatted(e ast.Expr, next int, check func(TypeAndValue, ast.Expr)) {
 	f, ok := e.(*ast.FormatArg)
 	if !ok {
 		check(c.expr(e), e)
@@ -675,7 +730,7 @@ func (c *checker) formatted(e ast.Expr, check func(TypeAndValue, ast.Expr)) {
 	c.intExpr(f.Width)
 	if f.Prec != nil {
 		if !types.IsReal(x.Type) {
-			c.fail(f.Prec.Pos(), source.ErrInvalidFormat, "")
+			c.fail(f.Prec.Pos(), next, "")
 		}
 		c.intExpr(f.Prec)
 	}
@@ -704,7 +759,7 @@ func (c *checker) write(args []ast.Expr, ln bool) {
 	switch {
 	case f.Text:
 		for _, a := range rest {
-			c.formatted(a, func(x TypeAndValue, e ast.Expr) {
+			c.formatted(a, source.ErrRParenExpected, func(x TypeAndValue, e ast.Expr) {
 				switch {
 				case types.IsInteger(x.Type), types.IsReal(x.Type), isStringish(x.Type), types.IsBool(x.Type),
 					types.IsPChar(x.Type), types.IsZeroCharArray(x.Type), // PChar bis #0 (Etappe 19)
@@ -728,7 +783,7 @@ func (c *checker) read(args []ast.Expr, ln bool) {
 	switch {
 	case f.Text:
 		for _, a := range rest {
-			x := c.varArg(a)
+			x := c.varArg(a, source.ErrRParenExpected)
 			switch {
 			case types.IsInteger(x.Type), types.IsReal(x.Type), isStringish(x.Type):
 			default:
@@ -739,7 +794,7 @@ func (c *checker) read(args []ast.Expr, ln bool) {
 		c.fail(args[0].Pos(), source.ErrInvalidFileType, "")
 	default:
 		for _, a := range rest {
-			if x := c.varArg(a); x.Type != f.Elem {
+			if x := c.varArg(a, source.ErrRParenExpected); x.Type != f.Elem {
 				c.fail(a.Pos(), source.ErrTypeMismatch, "")
 			}
 		}
@@ -760,6 +815,7 @@ func (c *checker) isOpenStringVar(e ast.Expr) bool {
 // das Ergebnis ist eine Konstante, außer High eines offenen Arrays oder
 // offenen String-Parameters (Erweiterung aus TP 7).
 func (c *checker) lowHigh(e ast.Expr, high bool) TypeAndValue {
+	c.noOpenStringArg(e)
 	x := c.exprOrType(e)
 	pick := func(lo, hi int64) int64 {
 		if high {

@@ -1,1 +1,1 @@
-etappe47/fehler/zeiger.pas(3,9): Error 21: Error in type (OpenString only allowed for parameters)
+etappe47/fehler/zeiger.pas(3,9): Error 19: Undefined type in pointer definition (OpenString only allowed for parameters)

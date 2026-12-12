@@ -127,7 +127,7 @@ func (l *Lexer) FreezeSwitches() { l.frozen += programSwitches }
 
 // FreezeFileSwitches meldet, dass der Deklarationsteil beginnt (der Parser
 // ruft es nach uses in Programm und Interface): Danach ist eine Direktive, die
-// T ändert, Error 917 (Etappe 48).
+// T ändert, Error 17 wie in TP 7.0 (Etappe 48).
 func (l *Lexer) FreezeFileSwitches() { l.frozen += fileSwitches }
 
 // Switch liefert den Stand von Schalter c (Großbuchstabe).
@@ -139,11 +139,10 @@ func (l *Lexer) setSwitch(c byte, on bool, pos source.Pos) error {
 		return source.Errorf(pos, source.ErrSwitchConflict, "{$%c%s} contradicts %s", c, plusMinus(on), opt)
 	}
 	if strings.IndexByte(l.frozen, c) >= 0 && l.switches[c] != on {
-		where := "after the program heading"
-		if strings.IndexByte(fileSwitches, c) >= 0 {
-			where = "in or after the declaration part"
+		if strings.IndexByte(fileSwitches, c) >= 0 { // wie TP 7.0
+			return source.Errorf(pos, source.ErrInvalidDirective, "{$%c%s} in or after the declaration part", c, plusMinus(on))
 		}
-		return source.Errorf(pos, source.ErrSwitchConflict, "{$%c%s} %s", c, plusMinus(on), where)
+		return source.Errorf(pos, source.ErrSwitchConflict, "{$%c%s} after the program heading", c, plusMinus(on))
 	}
 	l.switches[c] = on
 	return nil
@@ -479,8 +478,7 @@ func (l *Lexer) skipTrivia() error {
 				continue
 			}
 			if pos, open := l.cond.Open(); open {
-				// TP-ANNAHME: ein fehlendes {$ENDIF} meldet Error 10 am Dateiende.
-				return source.Errorf(l.pos(), source.ErrUnexpectedEOF, "missing {$ENDIF} for directive at %d,%d", pos.Line, pos.Col)
+				return source.Errorf(l.pos(), source.ErrEndifMissing, "directive at %d,%d", pos.Line, pos.Col)
 			}
 			return nil
 		}
@@ -581,7 +579,7 @@ func (l *Lexer) directive(text string, pos source.Pos) error {
 		} else {
 			sym := identPrefix(arg)
 			if sym == "" {
-				return bad("conditional symbol expected")
+				return source.Errorf(pos, source.ErrIdentExpected, "conditional symbol")
 			}
 			cond = l.defines.Defined(sym) == (name == "IFDEF")
 		}
@@ -600,7 +598,7 @@ func (l *Lexer) directive(text string, pos source.Pos) error {
 	case name == "DEFINE" || name == "UNDEF":
 		sym := identPrefix(arg)
 		if sym == "" {
-			return bad("conditional symbol expected")
+			return source.Errorf(pos, source.ErrIdentExpected, "conditional symbol")
 		}
 		if name == "DEFINE" {
 			l.defines.Define(sym)

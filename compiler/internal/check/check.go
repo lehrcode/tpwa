@@ -264,6 +264,7 @@ type checker struct {
 
 	withs    []withEntry
 	loops    int                  // Tiefe der Schleifen (Break/Continue)
+	stmtCall *ast.CallExpr        // Aufruf, aus dem die laufende Anweisung besteht (Etappe 49)
 	readOnly map[*types.Var]bool  // for-in-Variablen im Rumpf
 	pending  []*pendingPointer    // Zeigertypen mit Vorwärtsverweis im type-Teil
 	enclosed map[*types.Proc]bool // Funktionen, deren Rumpf gerade geprüft wird

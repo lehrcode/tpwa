@@ -1,0 +1,80 @@
+-- Text geschlossen
+Read: 104
+ReadLn: 104
+Eof: 104
+Eoln: 104
+SeekEof: 104
+SeekEoln: 104
+Write: 105
+WriteLn: 105
+Flush: 103
+Close: 103
+-- Text ohne Assign
+Read: 104
+ReadLn: 104
+Eof: 104
+Eoln: 104
+SeekEof: 104
+SeekEoln: 104
+Write: 105
+WriteLn: 105
+Flush: 103
+Close: 103
+Reset: 102
+Rewrite: 102
+Append: 102
+Rewrite T: 0
+-- Text nach Rewrite
+Read: 104
+ReadLn: 104
+Eof: 104
+Eoln: 104
+SeekEof: 104
+SeekEoln: 104
+Write: 0
+WriteLn: 0
+Flush: 0
+Close: 0
+Reset T: 0
+-- Text nach Reset
+Read: 0
+ReadLn: 0
+Eof: 0
+Eoln: 0
+SeekEof: 0
+SeekEoln: 0
+Write: 105
+WriteLn: 105
+Flush: 0
+Close: 0
+-- file of Integer geschlossen
+Read: 103
+Write: 103
+Eof: 103
+Seek: 103
+FilePos: 103
+FileSize: 103
+Truncate: 103
+Close: 103
+-- file of Integer ohne Assign
+Read: 103
+Write: 103
+Eof: 103
+Seek: 103
+FilePos: 103
+FileSize: 103
+Truncate: 103
+Close: 103
+Reset: 102
+Rewrite: 102
+-- file geschlossen und ohne Assign
+BlockRead: 103
+BlockWrite: 103
+BlockRead: 103
+BlockWrite: 103
+Close: 103
+Reset: 102
+Erase: 0
+Erase ohne Assign: 2
+Rename ohne Assign: 2
+Erase Text ohne Assign: 2

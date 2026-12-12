@@ -75,8 +75,8 @@ func (c *Conditionals) If(pos Pos, cond bool) {
 // {$ELSE} ist das ein Fehler.
 func (c *Conditionals) Else(pos Pos) error {
 	if len(c.stack) == 0 || c.stack[len(c.stack)-1].inElse {
-		// TP-ANNAHME: fehlplatzierte Bedingungsdirektiven melden Error 17.
-		return Errorf(pos, ErrInvalidDirective, "misplaced {$ELSE}")
+		// Ein zweites {$ELSE} nimmt TP 7.0 hin, hier ist es ein Fehler.
+		return Errorf(pos, ErrMisplacedCond, "{$ELSE}")
 	}
 	c.stack[len(c.stack)-1].inElse = true
 	return nil
@@ -85,7 +85,7 @@ func (c *Conditionals) Else(pos Pos) error {
 // EndIf schließt den innersten bedingten Bereich.
 func (c *Conditionals) EndIf(pos Pos) error {
 	if len(c.stack) == 0 {
-		return Errorf(pos, ErrInvalidDirective, "misplaced {$ENDIF}")
+		return Errorf(pos, ErrMisplacedCond, "{$ENDIF}")
 	}
 	c.stack = c.stack[:len(c.stack)-1]
 	return nil

@@ -299,3 +299,738 @@
 26	Type mismatch	26	var R: Real; I: Integer; begin I := R end.
 26	Type mismatch	26	var C: Char; begin C := 'ab' end.
 26	Type mismatch	26	var C: Char; S: string; begin C := S end.
+87	"," expected	20	var I, J: Integer; procedure P(var X, Y: Integer); begin end; begin P(I + 1, J) end.
+89	")" expected	20	var I, J: Integer; procedure P(var X, Y: Integer); begin end; begin P(J, I + 1) end.
+122	Invalid variable reference	20	var I: Integer; procedure P(var X: Integer); begin end; begin P(Byte(I + 1)) end.
+0		0	var I: Integer; procedure P(var X: Integer); begin end; begin P((I)) end.
+20	Variable identifier expected	20	var I: Integer; procedure P(var X: Integer); begin end; begin P(-I) end.
+122	Invalid variable reference	20	var I: Integer; procedure P(var X: Integer); begin end; begin P(@I) end.
+20	Variable identifier expected	20	procedure P(var X: Pointer); begin end; begin P(nil) end.
+88	"(" expected	42	procedure P(var X: Integer); begin end; begin P(Integer) end.
+122	Invalid variable reference	143	procedure P(var X: Integer); begin end; procedure Q; begin end; begin P(Q) end.
+20	Variable identifier expected	143	procedure P(var X: Integer); begin end; begin P(WriteLn) end.
+122	Invalid variable reference	20	procedure P(var X: Integer); begin end; begin P(Length('a')) end.
+20	Variable identifier expected	20	procedure P(var X: Integer); begin end; begin P(MaxInt) end.
+122	Invalid variable reference	20	function F: Integer; begin F := 1 end; procedure P(var X: Integer); begin end; begin P(F + 1) end.
+122	Invalid variable reference	20	function F(X: Integer): Integer; begin F := 1 end; procedure P(var X: Integer); begin end; begin P(F(1)) end.
+89	")" expected	20	var I: Integer; begin Inc(I + 1) end.
+89	")" expected	20	var I: Integer; begin Inc(I + 1, 2) end.
+122	Invalid variable reference	20	function F: Integer; begin F := 1 end; begin Inc(F) end.
+122	Invalid variable reference	20	function F: Integer; begin F := 1 end; begin Read(F) end.
+89	")" expected	20	var I: Integer; begin Read(I + 1) end.
+20	Variable identifier expected	20	const C = 1; begin Read(C) end.
+20	Variable identifier expected	20	const C = 1; begin Inc(C) end.
+87	"," expected	20	var I: Integer; begin Move(I + 1, I, 1) end.
+20	Variable identifier expected	20	var I: Integer; begin Move(5, I, 1) end.
+87	"," expected	20	var I: Integer; begin FillChar(I + 1, 1, 0) end.
+20	Variable identifier expected	20	var F: file; begin BlockWrite(F, 5, 1) end.
+87	"," expected	20	var F: file; I: Integer; begin BlockWrite(F, I + 1, 1) end.
+89	")" expected	41	var P: ^Integer; begin New(P + 1) end.
+20	Variable identifier expected	20	begin New(5) end.
+78	Pointer expression expected	20	begin Dispose(5) end.
+26	Type mismatch	41	var P: ^Integer; begin Dispose(P + 1) end.
+0		65	var P: Pointer; begin New(P) end.
+0		65	var P: Pointer; begin Dispose(P) end.
+78	Pointer expression expected	65	var S: string; begin Dispose(S) end.
+20	Variable identifier expected	20	begin GetMem(5, 1) end.
+78	Pointer expression expected	65	var I: Integer; begin FreeMem(I, 1) end.
+78	Pointer expression expected	20	begin FreeMem(5, 1) end.
+65	Pointer variable expected	65	var I: Integer; begin Mark(I) end.
+65	Pointer variable expected	65	var I: Integer; begin Release(I) end.
+20	Variable identifier expected	26	begin Assigned(5) end.
+20	Variable identifier expected	26	begin if Assigned(5) then end.
+142	Pointer or procedural variable expected	26	var I: Integer; begin if Assigned(I) then end.
+20	Variable identifier expected	26	begin if Assigned(nil) then end.
+122	Invalid variable reference	0	function F: Pointer; begin F := nil end; begin if Assigned(F) then end.
+87	"," expected	20	var S: string; I: Integer; begin Val(S, I + 1, I) end.
+20	Variable identifier expected	20	var S: string; I: Integer; begin Val(S, 5, I) end.
+67	String expression expected	26	var S: string; I: Integer; begin Val(5, I, I) end.
+98	Integer variable expected	98	var S: string; I: Integer; begin Val(S, I, S) end.
+79	Integer or real expression expected	79	var S: string; I: Integer; begin Str(S, S) end.
+66	String variable expected	66	var S: string; I: Integer; begin Str(I, I) end.
+87	"," expected	135	var S: string; I: Integer; begin Str(I:1:2, S) end.
+67	String expression expected	26	var S: string; begin S := Concat(5, 'a') end.
+67	String expression expected	26	var S: string; begin S := Concat('a', 5) end.
+67	String expression expected	26	var I: Integer; begin I := Pos(5, 'a') end.
+67	String expression expected	26	var I: Integer; begin I := Pos('a', 5) end.
+67	String expression expected	26	var S: string; begin Insert(5, S, 1) end.
+20	Variable identifier expected	20	var S: string; begin Insert('a', 5, 1) end.
+66	String variable expected	66	var I: Integer; begin Insert('a', I, 1) end.
+66	String variable expected	66	var I: Integer; begin Delete(I, 1, 1) end.
+38	Integer expression expected	38	var S: string; begin Delete(S, 'a', 1) end.
+67	String expression expected	26	var F: Text; begin Assign(F, 5) end.
+67	String expression expected	26	begin ChDir(5) end.
+67	String expression expected	26	begin MkDir(5) end.
+67	String expression expected	26	var F: Text; begin Rename(F, 5) end.
+106	Character expression expected	26	var S: string; begin S := UpCase(5) end.
+106	Character expression expected	26	var C: Char; begin C := UpCase(True) end.
+38	Integer expression expected	38	var C: Char; begin C := Chr('a') end.
+38	Integer expression expected	38	var C: Char; begin C := Chr(1.5) end.
+39	Ordinal expression expected	39	var I: Integer; begin I := Ord(1.5) end.
+39	Ordinal expression expected	39	var I: Integer; begin I := Ord('ab') end.
+39	Ordinal expression expected	39	var I: Integer; begin I := Succ(1.5) end.
+38	Integer expression expected	38	var B: Boolean; begin B := Odd('a') end.
+38	Integer expression expected	38	var B: Boolean; begin B := Odd(1.5) end.
+79	Integer or real expression expected	79	var R: Real; begin R := Abs(True) end.
+79	Integer or real expression expected	79	var R: Real; begin R := Sin(True) end.
+38	Integer expression expected	38	begin Halt('a') end.
+38	Integer expression expected	38	begin Halt(1.5) end.
+85	";" expected	89	begin Exit(5) end.
+85	";" expected	89	procedure Q; begin end; begin Q(1) := 2 end.
+85	";" expected	20	begin WriteLn := 1 end.
+88	"(" expected	88	begin Length := 1 end.
+122	Invalid variable reference	20	begin Length('a') := 1 end.
+113	Error in statement	113	begin 'a' := 1 end.
+122	Invalid variable reference	113	begin (1) := 1 end.
+113	Error in statement	113	begin nil := 1 end.
+85	";" expected	143	begin WriteLn.X := 1 end.
+88	"(" expected	122	type T = Integer; begin T end.
+113	Error in statement	122	const C = 5; begin C end.
+113	Error in statement	143	const C = 5; begin C(1) end.
+113	Error in statement	26	const C = 5; begin C[1] := 1 end.
+113	Error in statement	75	const C = 5; begin C.X := 1 end.
+91	":=" expected	122	var I: Integer; begin I end.
+121	Invalid qualifier	75	var I: Integer; begin I.X := 1 end.
+91	":=" expected	85	var I: Integer; begin I + 1 end.
+91	":=" expected	85	var I: Integer; begin I, 1 end.
+91	":=" expected	122	var R: record X: Integer end; begin R.X end.
+91	":=" expected	142	var R: record X: Integer end; begin R.X(1) end.
+91	":=" expected	91	var A: array[1..2] of Integer; begin A[1] end.
+91	":=" expected	91	var A: array[1..2] of Integer; begin A[1] = 1 end.
+91	":=" expected	91	var P: ^Integer; begin P^ end.
+91	":=" expected	91	var P: ^Integer; begin P^ = 1 end.
+121	Invalid qualifier	75	var P: ^Integer; begin P^.X := 1 end.
+121	Invalid qualifier	65	var P: ^Integer; begin P^^ := 1 end.
+121	Invalid qualifier	26	var P: ^Integer; begin P^[1] := 1 end.
+26	Type mismatch	65	var P: Pointer; I: Integer; begin I := P^ end.
+64	Cannot Read or Write variables of this type	65	var P: Pointer; begin WriteLn(P^) end.
+26	Type mismatch	26	procedure P(var X); var I: Integer; begin I := X end; begin end.
+64	Cannot Read or Write variables of this type	64	procedure P(var X); begin WriteLn(X) end; begin end.
+41	Operand types do not match operator	41	procedure P(var X); begin if X = X then end; begin end.
+104	Ordinal variable expected	104	procedure P(var X); begin Inc(X) end; begin end.
+121	Invalid qualifier	75	procedure P(var X); begin X.Y := 1 end; begin end.
+26	Type mismatch	65	var P: Pointer; procedure Q(X: Integer); begin end; begin Q(P^) end.
+85	";" expected	89	function F: Integer; begin F := 1 end; begin F(1) := 2 end.
+121	Invalid qualifier	75	function F: Integer; begin F := 1 end; begin F.X := 2 end.
+121	Invalid qualifier	65	var I: Integer; begin I^ end.
+121	Invalid qualifier	65	var I: Integer; J: Integer; begin J := I^ end.
+121	Invalid qualifier	26	var I: Integer; J: Integer; begin J := I[1] end.
+85	";" expected	142	var I: Integer; J: Integer; begin J := I(1) end.
+121	Invalid qualifier	75	var I: Integer; J: Integer; begin J := I.X end.
+121	Invalid qualifier	26	var S: string; C: Char; begin C := S[1, 2] end.
+26	Type mismatch	38	var S: string; C: Char; begin C := S['a'] end.
+26	Type mismatch	38	var S: string; C: Char; begin C := S[True] end.
+26	Type mismatch	26	var A: array[Char] of Integer; begin A[1] := 1 end.
+26	Type mismatch	26	var A: array[1..2] of Integer; begin A[1.5] := 1 end.
+26	Type mismatch	38	var P: PChar; C: Char; begin C := P['a'] end.
+150	Method identifier expected	42	type T = object X: Integer; end; begin T.X := 1 end.
+88	"(" expected	42	type T = record X: Integer; end; begin T.X := 1 end.
+143	Invalid procedure or function reference	42	type T = object procedure M; end; procedure T.M; begin end; begin T.M end.
+143	Invalid procedure or function reference	42	type T = object procedure M; end; procedure T.M; begin end; var I: Integer; begin I := T.M end.
+150	Method identifier expected	42	type T = object procedure M; end; procedure T.M; begin end; begin T.Z end.
+44	Field identifier expected	3	type T = object procedure M; end; var O: T; procedure T.M; begin end; begin O.Z end.
+44	Field identifier expected	3	type T = object procedure M; end; var O: T; procedure T.M; begin end; begin O.Z(1) end.
+85	";" expected	89	type T = object procedure M; end; var O: T; procedure T.M; begin end; begin O.M(1) end.
+88	"(" expected	88	type T = object procedure M(X: Integer); end; var O: T; procedure T.M; begin end; begin O.M end.
+42	Error in expression	87	type T = object procedure M(X: Integer); end; var O: T; procedure T.M; begin end; begin O.M() end.
+143	Invalid procedure or function reference	143	type T = object procedure M; end; var O: T; I: Integer; procedure T.M; begin end; begin I := O.M end.
+85	";" expected	20	type T = object procedure M; end; var O: T; procedure T.M; begin end; begin O.M := 1 end.
+150	Method identifier expected	150	type T = object procedure M; end; U = object(T) procedure M; end; procedure T.M; begin end; procedure U.M; begin inherited Z end; begin end.
+150	Method identifier expected	150	type T = object X: Integer; end; U = object(T) procedure M; end; procedure U.M; begin inherited X := 1 end; begin end.
+150	Method identifier expected	150	type T = object X: Integer; end; U = object(T) procedure M; end; procedure U.M; begin inherited M end; begin end.
+119	No inherited methods are accessible here	150	procedure P; begin inherited P end; begin end.
+119	No inherited methods are accessible here	150	type T = object procedure M; end; procedure T.M; var I: Integer; begin I := inherited M end; begin end.
+143	Invalid procedure or function reference	143	type T = object procedure M; end; var O: T; procedure T.M; begin end; begin WriteLn(O.M) end.
+43	Illegal assignment	26	var A, B: file; begin A := B end.
+43	Illegal assignment	26	var A, B: file of Byte; begin A := B end.
+0		0	var A, B: record F: Text end; begin A := B end.
+0		0	var A, B: array[1..2] of Text; begin A := B end.
+126	Files must be var parameters	126	procedure P(X: Text); begin end; begin end.
+0		63	type T = file of record F: Text end; begin end.
+24	File components may not be files or objects	0	type O = object end; T = file of O; begin end.
+0		63	type T = file of array[1..2] of file; begin end.
+99	File types are not allowed here	63	const C: file of Byte = 1; begin end.
+99	File types are not allowed here	26	const C: record F: Text end = (F: 1); begin end.
+99	File types are not allowed here	26	const C: array[1..2] of Text = (1, 2); begin end.
+133	Cannot evaluate this expression	31	var I: Integer; const C: Integer = I; begin end.
+133	Cannot evaluate this expression	31	var I: Integer; const C = I + 1; begin end.
+133	Cannot evaluate this expression	31	function F: Integer; begin F := 1 end; const C = F; begin end.
+88	"(" expected	88	const C = Length; begin end.
+67	String expression expected	26	const C = Length(5); begin end.
+133	Cannot evaluate this expression	31	const C = Copy('abc', 1, 1); begin end.
+42	Error in expression	143	const C = WriteLn; begin end.
+88	"(" expected	42	const C = Integer; begin end.
+0		0	const C = Round(1.5); begin end.
+133	Cannot evaluate this expression	31	const C = Sqrt(4); begin end.
+3	Unknown identifier	3	var V: 1..Nix; begin end.
+133	Cannot evaluate this expression	31	var I: Integer; V: 1..I; begin end.
+133	Cannot evaluate this expression	31	var I: Integer; V: array[1..I] of Byte; begin end.
+133	Cannot evaluate this expression	31	var I: Integer; V: string[I]; begin end.
+30	Integer constant expected	30	var V: string['a']; begin end.
+30	Integer constant expected	30	var V: string[1.5]; begin end.
+26	Type mismatch	26	var V: 1..'a'; begin end.
+27	Invalid subrange base type	27	var V: 1.5..2; begin end.
+21	Error in type	31	var I: Integer; V: I..5; begin end.
+21	Error in type	12	var I: Integer; V: I; begin end.
+95	".." expected	12	const C = 5; var V: C; begin end.
+12	Type identifier expected	12	const C = 5; procedure P(X: C); begin end; begin end.
+19	Undefined type in pointer definition (V)	12	var V: ^Integer; W: ^V; begin end.
+19	Undefined type in pointer definition (C)	12	const C = 5; var W: ^C; begin end.
+12	Type identifier expected	12	procedure P(X: array of 5); begin end; begin end.
+12	Type identifier expected	12	procedure P(X: ^Integer); begin end; begin end.
+12	Type identifier expected	12	procedure P(X: 1..5); begin end; begin end.
+12	Type identifier expected	12	function F: 1..5; begin end; begin end.
+12	Type identifier expected	12	function F: ^Integer; begin end; begin end.
+12	Type identifier expected	12	type T = object(5) end; begin end.
+2	Identifier expected	12	type T = ^; begin end.
+0		0	type T = ^string; begin end.
+29	Ordinal type expected	29	type T = set of Real; begin end.
+23	Set base type out of range	23	type T = set of Integer; begin end.
+21	Error in type	21	type T = set of OpenString; begin end.
+21	Error in type	21	type T = file of OpenString; begin end.
+21	Error in type	21	var S: OpenString; begin end.
+21	Error in type	21	type T = OpenString; begin end.
+21	Error in type	21	type T = record S: OpenString end; begin end.
+42	Error in expression	21	var S: string; begin S := OpenString(S) end.
+21	Error in type	21	type T = array[OpenString] of Byte; begin end.
+20	Variable identifier expected	21	begin WriteLn(High(OpenString)) end.
+113	Error in statement	21	begin OpenString := 1 end.
+42	Error in expression	21	begin WriteLn(OpenString) end.
+21	Error in type	21	const C: OpenString = 'a'; begin end.
+20	Variable identifier expected	20	begin WriteLn(SizeOf(WriteLn)) end.
+122	Invalid variable reference	20	procedure Q; begin end; begin WriteLn(SizeOf(Q)) end.
+122	Invalid variable reference	0	function F: Integer; begin F := 1 end; begin WriteLn(SizeOf(F)) end.
+89	")" expected	0	var I: Integer; begin WriteLn(SizeOf(I + 1)) end.
+20	Variable identifier expected	29	begin WriteLn(High(1.5)) end.
+29	Ordinal type expected	29	begin WriteLn(High(Real)) end.
+86	":" expected	86	label 5; begin 5 := 1 end.
+86	":" expected	86	label 5; begin 5 end.
+3	Unknown identifier	86	begin 5 end.
+3	Unknown identifier	3	begin Nix := 1 end.
+85	";" expected	85	procedure Q; begin end; begin Q = 1 end.
+85	";" expected	85	procedure Q; begin end; begin Q + 1 end.
+85	";" expected	85	begin WriteLn = 1 end.
+91	":=" expected	85	var I: Integer; begin I 1 end.
+91	":=" expected	86	var I: Integer; begin I: 1 end.
+85	";" expected	85	function F: Integer; begin F := 1 end; begin F = 1 end.
+42	Error in expression	88	begin Length() end.
+122	Invalid variable reference	122	begin Length('a') end.
+42	Error in expression	88	begin WriteLn(Length()) end.
+88	"(" expected	88	begin Length end.
+20	Variable identifier expected	88	var I: Integer; begin Inc() end.
+42	Error in expression	88	var S: string; begin S := Copy() end.
+122	Invalid variable reference	122	begin Sqrt(4) end.
+122	Invalid variable reference	122	begin Ord('a') end.
+122	Invalid variable reference	122	begin MemAvail end.
+42	Error in expression	143	var I: Integer; begin I := WriteLn end.
+42	Error in expression	143	var I: Integer; begin I := WriteLn(1) end.
+143	Invalid procedure or function reference	143	procedure Q; begin end; var I: Integer; begin I := Q end.
+143	Invalid procedure or function reference	143	procedure Q; begin end; begin WriteLn(Q) end.
+143	Invalid procedure or function reference	143	procedure Q; begin end; begin if Q then end.
+88	"(" expected	42	var I: Integer; begin I := Integer end.
+88	"(" expected	42	var I: Integer; begin if Integer = 1 then end.
+88	"(" expected	42	begin WriteLn(Integer) end.
+85	";" expected	143	const C = 5; var I: Integer; begin I := C(1) end.
+121	Invalid qualifier	26	const C = 5; var I: Integer; begin I := C[1] end.
+121	Invalid qualifier	75	const C = 5; var I: Integer; begin I := C.X end.
+121	Invalid qualifier	0	const C = 'abc'; var D: Char; begin D := C[1] end.
+41	Operand types do not match operator	26	var I: Integer; begin Include(I, 1) end.
+26	Type mismatch	26	var S: set of Byte; begin Include(S, 'a') end.
+41	Operand types do not match operator	26	var S: set of Byte; begin Include(S, 1.5) end.
+20	Variable identifier expected	20	begin Include(5, 1) end.
+20	Variable identifier expected	20	var S: set of Byte; begin Include([1], 1) end.
+41	Operand types do not match operator	26	var S: set of Byte; begin Include(S, 'ab') end.
+20	Variable identifier expected	31	const P: procedure = 5; begin end.
+20	Variable identifier expected	143	const P: procedure = WriteLn; begin end.
+0		0	const P: procedure = nil; begin end.
+133	Cannot evaluate this expression	31	var V: procedure; const P: procedure = V; begin end.
+20	Variable identifier expected	31	const K = 1; P: procedure = K; begin end.
+3	Unknown identifier	31	const P: procedure = Nix; begin end.
+88	"(" expected	31	const P: procedure = Integer; begin end.
+102	String constant expected	26	const C: array[1..2] of Char = 5; begin end.
+0		26	const C: array[1..2] of Char = 'a'; begin end.
+0		0	const C: array[1..1] of Char = 'a'; begin end.
+100	String length mismatch	26	const C: array[1..1] of Char = 'ab'; begin end.
+26	Type mismatch	0	const C: array[1..2] of Char = ('ab'); begin end.
+88	"(" expected	0	const C: array[1..1] of Integer = 5; begin end.
+0		0	const C: array[1..1] of Integer = (5); begin end.
+26	Type mismatch	26	const C: array[1..2] of Integer = (1, 'a'); begin end.
+87	"," expected	26	const C: array[1..2, 1..2] of Integer = ((1, 2)); begin end.
+88	"(" expected	26	const C: array[1..2, 1..2] of Integer = (1, 2); begin end.
+102	String constant expected	26	const C: string = 5; begin end.
+102	String constant expected	26	const C: string = 1.5; begin end.
+102	String constant expected	26	const C: string = True; begin end.
+102	String constant expected	26	const C: string = nil; begin end.
+0		0	const C: string[2] = 'abc'; begin end.
+26	Type mismatch	26	const C: Char = 5; begin end.
+26	Type mismatch	26	const C: Char = 'ab'; begin end.
+26	Type mismatch	26	const C: Real = 'a'; begin end.
+26	Type mismatch	26	const C: Integer = 1.5; begin end.
+26	Type mismatch	26	const C: Boolean = 1; begin end.
+26	Type mismatch	26	const C: set of Byte = 5; begin end.
+26	Type mismatch	26	const C: set of Byte = ['a']; begin end.
+26	Type mismatch	26	const C: ^Integer = 5; begin end.
+26	Type mismatch	26	const C: Pointer = 5; begin end.
+26	Type mismatch	26	const C: PChar = 5; begin end.
+88	"(" expected	26	const C: record X: Integer end = 5; begin end.
+44	Field identifier expected	26	const C: record X: Integer end = (5); begin end.
+26	Type mismatch	26	const C: record X: Integer end = (X: 'a'); begin end.
+86	":" expected	26	const C: record X: Integer end = (X = 1); begin end.
+0		0	const C: record X, Y: Integer end = (X: 1); begin end.
+101	Invalid ordering of fields	5	const C: record X: Integer end = (X: 1; X: 2); begin end.
+0		42	const C: record X: Integer end = (); begin end.
+122	Invalid variable reference	83	var I: Integer; begin WriteLn(@(I + 1) = nil) end.
+122	Invalid variable reference	89	function F: Integer; begin F := 1 end; begin WriteLn(@F(1) = nil) end.
+88	"(" expected	83	var I: Integer; begin WriteLn(@Integer = nil) end.
+20	Variable identifier expected	83	begin WriteLn(@'abc' = nil) end.
+20	Variable identifier expected	83	begin WriteLn(@nil = nil) end.
+0		83	var I: Integer; begin WriteLn(@Byte(I) = nil) end.
+122	Invalid variable reference	83	var I: Integer; begin WriteLn(@Length('a') = nil) end.
+20	Variable identifier expected	20	var I: Integer; begin WriteLn(Addr(5) = nil) end.
+89	")" expected	20	var I: Integer; begin WriteLn(Addr(I + 1) = nil) end.
+20	Variable identifier expected	143	begin WriteLn(Addr(WriteLn) = nil) end.
+20	Variable identifier expected	20	begin WriteLn(Ofs(5)) end.
+20	Variable identifier expected	143	begin WriteLn(Ofs(WriteLn)) end.
+20	Variable identifier expected	20	const C = 5; begin WriteLn(Ofs(C)) end.
+20	Variable identifier expected	20	procedure P(const X); begin end; begin P(5) end.
+89	")" expected	20	procedure P(const X); begin end; var I: Integer; begin P(I + 1) end.
+122	Invalid variable reference	20	function F: Integer; begin F := 1 end; procedure P(const X); begin end; begin P(F) end.
+89	")" expected	20	procedure P(var A: array of Integer); begin end; var I: Integer; begin P(I + 1) end.
+122	Invalid variable reference	20	function F: Integer; begin F := 1 end; procedure P(var A: array of Integer); begin end; begin P(F) end.
+122	Invalid variable reference	20	function F: Integer; begin F := 1 end; procedure P(const A: array of Integer); begin end; begin P(F) end.
+122	Invalid variable reference	26	procedure P(const A: array of Integer); begin end; begin P('a') end.
+0		0	procedure P(const A: array of Char); begin end; begin P('a') end.
+122	Invalid variable reference	20	procedure P(A: array of Integer); begin end; begin P(5) end.
+89	")" expected	20	procedure P(var S: string); begin end; var T: string; begin P(T + 'a') end.
+122	Invalid variable reference	43	procedure P(const S: string); begin S := 'a' end; begin end.
+122	Invalid variable reference	43	procedure P(const S: string); begin S[1] := 'a' end; begin end.
+122	Invalid variable reference	122	procedure P(const A: Integer); begin Inc(A) end; begin end.
+122	Invalid variable reference	43	procedure P(const R); begin R := 1 end; begin end.
+122	Invalid variable reference	43	type R = record X: Integer end; procedure P(const A: R); begin with A do X := 1 end; begin end.
+122	Invalid variable reference	122	type R = record X: Integer end; procedure P(const A: R); begin Inc(A.X) end; begin end.
+0		83	procedure P(const A: Integer); begin if @A = nil then end; begin end.
+2	Identifier expected	17	{$DEFINE} begin end.
+2	Identifier expected	17	{$UNDEF} begin end.
+17	Invalid compiler directive	17	{$IFOPT} begin end. {$ENDIF}
+17	Invalid compiler directive	17	{$IFOPT Q} begin end. {$ENDIF}
+17	Invalid compiler directive	17	{$IFOPT ?+} begin end. {$ENDIF}
+2	Identifier expected	17	{$IFNDEF} begin end. {$ENDIF}
+2	Identifier expected	17	{$IFDEF 5} begin end. {$ENDIF}
+2	Identifier expected	17	{$DEFINE 5} begin end.
+15	File not found (.PAS)	14	{$I} begin end.
+17	Invalid compiler directive	17	{$M} begin end.
+17	Invalid compiler directive	17	{$M a} begin end.
+128	Misplaced conditional directive	17	{$ENDIF} begin end.
+129	ENDIF directive missing	0	{$IFDEF X} {$ELSE} begin end.
+128	Misplaced conditional directive	17	{$IFDEF X} {$ENDIF} {$ENDIF} begin end.
+3	Unknown identifier	3	var X: array[1..2] of Nix; begin end.
+21	Error in type	12	var I: Integer; X: array[1..2] of I; begin end.
+95	".." expected	12	const C = 5; var X: array[1..2] of C; begin end.
+95	".." expected	12	const C = 5; var X: set of C; begin end.
+95	".." expected	12	const C = 5; type T = file of C; begin end.
+95	".." expected	12	const C = 5; type T = record X: C end; begin end.
+95	".." expected	12	const C = 5; type T = C; begin end.
+95	".." expected	12	const C = 5; var X: array[C] of Byte; begin end.
+95	".." expected	95	var X: array[5] of Byte; begin end.
+95	".." expected	95	var X: array[1..2] of 5; begin end.
+21	Error in type	42	var X: ; begin end.
+21	Error in type	42	var X: begin; begin end.
+21	Error in type	12	var X: WriteLn; begin end.
+88	"(" expected	12	var X: Length; begin end.
+21	Error in type	12	procedure Q; begin end; var X: Q; begin end.
+21	Error in type	12	procedure Q; begin end; var X: array[1..2] of Q; begin end.
+3	Unknown identifier	3	procedure Q(X: Nix); begin end; begin end.
+12	Type identifier expected	12	var I: Integer; procedure Q(X: I); begin end; begin end.
+3	Unknown identifier	3	procedure Q(X: array of Nix); begin end; begin end.
+12	Type identifier expected	21	procedure Q(X: array of OpenString); begin end; begin end.
+0		0	procedure Q(X: OpenString); begin end; begin end.
+21	Error in type	21	const Q: array[1..2] of OpenString = ('a', 'b'); begin end.
+21	Error in type	21	type T = object X: OpenString end; begin end.
+21	Error in type	148	type T = object X: object Y: Integer end end; begin end.
+2	Identifier expected	12	type P = ^object X: Integer end; begin end.
+2	Identifier expected	12	type P = ^array[1..2] of Byte; begin end.
+148	Local object types are not allowed	148	procedure Q; type T = object end; begin end; begin end.
+21	Error in type	148	procedure Q; var O: object end; begin end; begin end.
+150	Method identifier expected	3	type T = object end; procedure T.M; begin end; begin end.
+4	Duplicate identifier	147	type T = record X: Integer end; procedure T.M; begin end; begin end.
+85	";" expected	3	procedure Nix.M; begin end; begin end.
+4	Duplicate identifier	147	var I: Integer; procedure I.M; begin end; begin end.
+4	Duplicate identifier	147	type T = object procedure M; end; var X: T; procedure X.M; begin end; begin end.
+131	Header does not match previous definition	131	type T = object function M: Byte; end; procedure T.M; begin end; begin end.
+4	Duplicate identifier	4	type T = object procedure M; procedure M; end; procedure T.M; begin end; begin end.
+4	Duplicate identifier	4	type T = object X: Integer; procedure X; end; begin end.
+37	END expected	5	type T = object private X: Integer; procedure M; Y: Integer; end; begin end.
+97	Invalid FOR control variable	104	var R: record X: Integer end; begin for R := 1 to 2 do end.
+0		104	var B: LongBool; begin for B := False to True do end.
+97	Invalid FOR control variable	104	var S: string; begin for S := 'a' to 'b' do end.
+20	Variable identifier expected	97	const C = 1; begin for C := 1 to 2 do end.
+122	Invalid variable reference	97	function F: Integer; begin F := 1 end; begin for F := 1 to 2 do end.
+88	"(" expected	97	type T = Integer; begin for T := 1 to 2 do end.
+20	Variable identifier expected	97	begin for WriteLn := 1 to 2 do end.
+20	Variable identifier expected	2	begin for 5 := 1 to 2 do end.
+0		91	var A: array[1..2] of Byte; begin for A[1] := 1 to 2 do end.
+97	Invalid FOR control variable	97	procedure P(var I: Integer); begin for I := 1 to 2 do end; begin end.
+97	Invalid FOR control variable	97	procedure P(var I); begin for I := 1 to 2 do end; begin end.
+0		97	var I: Integer; procedure P; begin for I := 1 to 2 do end; begin end.
+97	Invalid FOR control variable	97	procedure P; var I: Integer; procedure Q; begin for I := 1 to 2 do end; begin end; begin end.
+0		97	const C: Integer = 1; begin for C := 1 to 2 do end.
+0		65	var P: Pointer; B: Byte; begin Move(P^, B, 1) end.
+0		65	var P: Pointer; begin FillChar(P^, 1, 0) end.
+0		65	var P: Pointer; procedure Q(var X); begin end; begin Q(P^) end.
+26	Type mismatch	65	var P: Pointer; procedure Q(var X: Byte); begin end; begin Q(P^) end.
+0		65	var P: Pointer; B: Byte; begin B := Byte(P^) end.
+0		65	var P: Pointer; begin Byte(P^) := 1 end.
+104	Ordinal variable expected	65	var P: Pointer; begin Inc(P^) end.
+121	Invalid qualifier	65	var P: Pointer; begin P^.X := 1 end.
+121	Invalid qualifier	65	var P: Pointer; begin P^[1] := 1 end.
+121	Invalid qualifier	75	var P: Pointer; begin P.X := 1 end.
+43	Illegal assignment	65	var P: Pointer; begin P^ end.
+0		65	var P: Pointer; begin WriteLn(SizeOf(P^)) end.
+26	Type mismatch	65	var P: Pointer; begin if P^ = nil then end.
+75	Record or object variable expected	65	var P: Pointer; begin with P^ do end.
+75	Record or object variable expected	75	var P: ^Integer; begin with P^ do end.
+20	Variable identifier expected	2	begin with 5 do end.
+20	Variable identifier expected	75	const C = 5; begin with C do end.
+88	"(" expected	42	type T = record X: Integer end; begin with T do end.
+75	Record or object variable expected	75	function F: Integer; begin F := 1 end; begin with F do end.
+89	")" expected	142	var I: Integer; begin WriteLn(I(1)) end.
+40	Boolean expression expected	142	var I: Integer; begin if I(1) then end.
+40	Boolean expression expected	142	var I: Integer; begin while I(1) do end.
+85	";" expected	142	var I: Integer; begin I := I(1) + 2 end.
+89	")" expected	142	var I: Integer; begin I := (I(1)) end.
+40	Boolean expression expected	142	var I: Integer; begin repeat until I(1) end.
+89	")" expected	89	var I: Integer; begin I := Integer(I, 1) end.
+42	Error in expression	87	var I: Integer; begin Integer() end.
+91	":=" expected	122	var I: Integer; begin Integer(I) end.
+26	Type mismatch	26	var I: Integer; begin Integer(I) := 'a' end.
+26	Type mismatch	26	var F: Text; I: Integer; begin I := F end.
+43	Illegal assignment	26	var F: Text; begin F := 5 end.
+26	Type mismatch	26	var F: Text; procedure P(X: Integer); begin end; begin P(F) end.
+103	Integer or real variable expected	79	var S: string; I: Integer; begin Val('1', S, I) end.
+103	Integer or real variable expected	79	var B: Boolean; I: Integer; begin Val('1', B, I) end.
+87	"," expected	87	var S: string; I: Integer; begin Val(S, I) end.
+20	Variable identifier expected	20	var S: string; I: Integer; begin Val(S, I, 5) end.
+38	Integer expression expected	38	var S: string; I: Integer; begin Str(I:'a', S) end.
+38	Integer expression expected	38	var R: Real; S: string; begin Str(R:1:'a', S) end.
+38	Integer expression expected	38	begin WriteLn(1.5:1:'a') end.
+89	")" expected	135	begin WriteLn(True:1:1) end.
+85	";" expected	85	var I: Integer; begin I := 1:2 end.
+89	")" expected	89	var C: Char; begin C := UpCase(C, 1) end.
+91	":=" expected	142	var A: array[1..2] of Integer; begin A(1) := 1 end.
+42	Error in expression	42	var A: array[1..2] of Integer; begin A[] := 1 end.
+93	"]" or ".)" expected	93	var A: array[1..2] of Integer; begin A[1 := 1 end.
+76	Constant out of range	76	var S: string[5]; begin S[-1] := 'a' end.
+26	Type mismatch	38	var P: PChar; begin P[1.5] := 'a' end.
+152	Constructor identifier expected	152	type T = object constructor Init; end; P = ^T; constructor T.Init; begin end; var Q: P; begin New(Q, 5) end.
+152	Constructor identifier expected	152	type T = object constructor Init; end; P = ^T; constructor T.Init; begin end; var Q: P; begin New(Q, Nix) end.
+89	")" expected	147	var P: ^Integer; begin New(P, Init) end.
+88	"(" expected	20	type P = ^Integer; begin New(P) end.
+0		20	type P = ^Integer; var Q: P; begin Q := New(P) end.
+12	Type identifier expected	143	type P = ^Integer; var Q: P; begin Q := New(Q) end.
+33	Pointer type identifier expected	20	type P = Integer; var Q: ^Integer; begin Q := New(P) end.
+20	Variable identifier expected	147	begin WriteLn(TypeOf(5) = nil) end.
+147	Object type expected	147	type T = object end; begin WriteLn(TypeOf(T) = nil) end.
+154	Fail only allowed within constructors	154	procedure P; begin Fail end; begin end.
+122	Invalid variable reference	20	function F: Integer; begin F := 1 end; procedure P; begin F := 2 end; begin end.
+88	"(" expected	88	function F(X: Integer): Integer; begin F := 1 end; begin F := 2 end.
+12	Type identifier expected	21	function F: OpenString; begin end; begin end.
+21	Error in type	21	var A: array[1..2] of OpenString; begin end.
+17	Invalid compiler directive	917	var I: Integer; begin {$T+} end.
+19	Undefined type in pointer definition (OpenString)	21	type P = ^OpenString; begin end.
+20	Variable identifier expected	21	begin WriteLn(SizeOf(OpenString)) end.
+42	Error in expression	21	const K = 'a'; begin WriteLn(OpenString(K)) end.
+76	Constant out of range	6	var R: Real; begin R := 1e999 end.
+121	Invalid qualifier	75	type PR = ^TR; TR = record X: Integer end; var PP: ^PR; begin PP.X := 1 end.
+133	Cannot evaluate this expression	31	procedure P(var S: string); const C = High(S); begin end; begin end.
+133	Cannot evaluate this expression	31	procedure P(const A: array of Byte); const C = SizeOf(A); begin end; begin end.
+143	Invalid procedure or function reference	83	type T = object procedure M; end; var O: T; P: Pointer; procedure T.M; begin end; begin P := @O.M end.
+150	Method identifier expected	42	type T = object end; var P: Pointer; begin P := @T.M end.
+21	Error in type	21	var X: array[1..2] of OpenString; begin end.
+21	Error in type	21	var X: array[1..2] of array[1..2] of OpenString; begin end.
+91	":=" expected	3	var I: Integer; begin I: I := 1 end.
+35	Label identifier expected	3	var I: Integer; begin goto I end.
+85	";" expected	3	procedure Q; begin Q: end; begin end.
+0		0	const C: Integer = (5); begin end.
+0		0	const C: string = ('ab'); begin end.
+89	")" expected	42	const C: Integer = (1, 2); begin end.
+0		0	const C: Integer = (1 + 2) * 3; begin end.
+0		26	const C: array[1..1] of array[1..2] of Byte = ((1, 2)); begin end.
+102	String constant expected	26	const C: array[1..2] of string[2] = (1, 'a'); begin end.
+88	"(" expected	26	const C: array[1..2] of record X: Byte end = ((X: 1), 5); begin end.
+26	Type mismatch	26	var A: array[1..2] of Char; begin A := 'abc' end.
+26	Type mismatch	26	var A: packed array[1..2] of Char; begin A := 'abc' end.
+20	Variable identifier expected	87	procedure P(var X: Byte); begin end; begin P() end.
+88	"(" expected	143	var F: function(X: Real): Real; begin F := Sqrt end.
+122	Invalid variable reference	143	var F: function: Longint; begin F := MemAvail end.
+20	Variable identifier expected	26	var F: function(X: Real): Real; begin F := 1.5 end.
+26	Type mismatch	26	var F: function(X: Real): Real; I: Integer; begin F := I end.
+20	Variable identifier expected	26	type T = procedure; procedure Q(X: T); begin end; begin Q(5) end.
+20	Variable identifier expected	143	type T = procedure; procedure Q(X: T); begin end; begin Q(WriteLn) end.
+26	Type mismatch	26	type T = procedure; procedure Q(X: T); begin end; var I: Integer; begin Q(I) end.
+88	"(" expected	42	var P: procedure; begin P := Integer end.
+0		0	var I: Integer; begin WriteLn(I + I) end.
+0		0	var I: Integer; begin WriteLn(I div I) end.
+0		0	var I: Integer; begin WriteLn(I and I) end.
+0		0	var I: Integer; begin WriteLn(I < I) end.
+41	Operand types do not match operator	41	var I: Integer; begin WriteLn(I in I) end.
+26	Type mismatch	41	var I: Integer; var B: Boolean; begin WriteLn(I + B) end.
+26	Type mismatch	41	var I: Integer; var B: Boolean; begin WriteLn(I div B) end.
+26	Type mismatch	41	var I: Integer; var B: Boolean; begin WriteLn(I and B) end.
+26	Type mismatch	41	var I: Integer; var B: Boolean; begin WriteLn(I < B) end.
+41	Operand types do not match operator	41	var I: Integer; var B: Boolean; begin WriteLn(I in B) end.
+26	Type mismatch	41	var I: Integer; var S: string; begin WriteLn(I + S) end.
+26	Type mismatch	41	var I: Integer; var S: string; begin WriteLn(I div S) end.
+26	Type mismatch	41	var I: Integer; var S: string; begin WriteLn(I and S) end.
+26	Type mismatch	41	var I: Integer; var S: string; begin WriteLn(I < S) end.
+41	Operand types do not match operator	41	var I: Integer; var S: string; begin WriteLn(I in S) end.
+26	Type mismatch	41	var I: Integer; var Q: ^Byte; begin WriteLn(I + Q) end.
+26	Type mismatch	41	var I: Integer; var Q: ^Byte; begin WriteLn(I div Q) end.
+26	Type mismatch	41	var I: Integer; var Q: ^Byte; begin WriteLn(I and Q) end.
+26	Type mismatch	41	var I: Integer; var Q: ^Byte; begin WriteLn(I < Q) end.
+41	Operand types do not match operator	41	var I: Integer; var Q: ^Byte; begin WriteLn(I in Q) end.
+26	Type mismatch	41	var I: Integer; var G: Pointer; begin WriteLn(I + G) end.
+26	Type mismatch	41	var I: Integer; var G: Pointer; begin WriteLn(I div G) end.
+26	Type mismatch	41	var I: Integer; var G: Pointer; begin WriteLn(I and G) end.
+26	Type mismatch	41	var I: Integer; var G: Pointer; begin WriteLn(I < G) end.
+41	Operand types do not match operator	41	var I: Integer; var G: Pointer; begin WriteLn(I in G) end.
+26	Type mismatch	41	var I: Integer; var N: set of Byte; begin WriteLn(I + N) end.
+26	Type mismatch	41	var I: Integer; var N: set of Byte; begin WriteLn(I div N) end.
+26	Type mismatch	41	var I: Integer; var N: set of Byte; begin WriteLn(I and N) end.
+26	Type mismatch	41	var I: Integer; var N: set of Byte; begin WriteLn(I < N) end.
+0		0	var I: Integer; var N: set of Byte; begin WriteLn(I in N) end.
+26	Type mismatch	41	var I: Integer; var M: set of Char; begin WriteLn(I + M) end.
+26	Type mismatch	41	var I: Integer; var M: set of Char; begin WriteLn(I div M) end.
+26	Type mismatch	41	var I: Integer; var M: set of Char; begin WriteLn(I and M) end.
+26	Type mismatch	41	var I: Integer; var M: set of Char; begin WriteLn(I < M) end.
+26	Type mismatch	41	var I: Integer; var M: set of Char; begin WriteLn(I in M) end.
+26	Type mismatch	41	var I: Integer; var E: (EA, EB); begin WriteLn(I + E) end.
+26	Type mismatch	41	var I: Integer; var E: (EA, EB); begin WriteLn(I div E) end.
+26	Type mismatch	41	var I: Integer; var E: (EA, EB); begin WriteLn(I and E) end.
+26	Type mismatch	41	var I: Integer; var E: (EA, EB); begin WriteLn(I < E) end.
+41	Operand types do not match operator	41	var I: Integer; var E: (EA, EB); begin WriteLn(I in E) end.
+26	Type mismatch	41	var B: Boolean; var I: Integer; begin WriteLn(B + I) end.
+26	Type mismatch	41	var B: Boolean; var I: Integer; begin WriteLn(B div I) end.
+26	Type mismatch	41	var B: Boolean; var I: Integer; begin WriteLn(B and I) end.
+26	Type mismatch	41	var B: Boolean; var I: Integer; begin WriteLn(B < I) end.
+41	Operand types do not match operator	41	var B: Boolean; var I: Integer; begin WriteLn(B in I) end.
+41	Operand types do not match operator	41	var B: Boolean; begin WriteLn(B + B) end.
+41	Operand types do not match operator	41	var B: Boolean; begin WriteLn(B div B) end.
+0		0	var B: Boolean; begin WriteLn(B and B) end.
+0		0	var B: Boolean; begin WriteLn(B < B) end.
+41	Operand types do not match operator	41	var B: Boolean; begin WriteLn(B in B) end.
+26	Type mismatch	41	var B: Boolean; var S: string; begin WriteLn(B + S) end.
+26	Type mismatch	41	var B: Boolean; var S: string; begin WriteLn(B div S) end.
+26	Type mismatch	41	var B: Boolean; var S: string; begin WriteLn(B and S) end.
+26	Type mismatch	41	var B: Boolean; var S: string; begin WriteLn(B < S) end.
+41	Operand types do not match operator	41	var B: Boolean; var S: string; begin WriteLn(B in S) end.
+26	Type mismatch	41	var B: Boolean; var Q: ^Byte; begin WriteLn(B + Q) end.
+26	Type mismatch	41	var B: Boolean; var Q: ^Byte; begin WriteLn(B div Q) end.
+26	Type mismatch	41	var B: Boolean; var Q: ^Byte; begin WriteLn(B and Q) end.
+26	Type mismatch	41	var B: Boolean; var Q: ^Byte; begin WriteLn(B < Q) end.
+41	Operand types do not match operator	41	var B: Boolean; var Q: ^Byte; begin WriteLn(B in Q) end.
+26	Type mismatch	41	var B: Boolean; var G: Pointer; begin WriteLn(B + G) end.
+26	Type mismatch	41	var B: Boolean; var G: Pointer; begin WriteLn(B div G) end.
+26	Type mismatch	41	var B: Boolean; var G: Pointer; begin WriteLn(B and G) end.
+26	Type mismatch	41	var B: Boolean; var G: Pointer; begin WriteLn(B < G) end.
+41	Operand types do not match operator	41	var B: Boolean; var G: Pointer; begin WriteLn(B in G) end.
+26	Type mismatch	41	var B: Boolean; var N: set of Byte; begin WriteLn(B + N) end.
+26	Type mismatch	41	var B: Boolean; var N: set of Byte; begin WriteLn(B div N) end.
+26	Type mismatch	41	var B: Boolean; var N: set of Byte; begin WriteLn(B and N) end.
+26	Type mismatch	41	var B: Boolean; var N: set of Byte; begin WriteLn(B < N) end.
+26	Type mismatch	41	var B: Boolean; var N: set of Byte; begin WriteLn(B in N) end.
+26	Type mismatch	41	var B: Boolean; var M: set of Char; begin WriteLn(B + M) end.
+26	Type mismatch	41	var B: Boolean; var M: set of Char; begin WriteLn(B div M) end.
+26	Type mismatch	41	var B: Boolean; var M: set of Char; begin WriteLn(B and M) end.
+26	Type mismatch	41	var B: Boolean; var M: set of Char; begin WriteLn(B < M) end.
+26	Type mismatch	41	var B: Boolean; var M: set of Char; begin WriteLn(B in M) end.
+26	Type mismatch	41	var B: Boolean; var E: (EA, EB); begin WriteLn(B + E) end.
+26	Type mismatch	41	var B: Boolean; var E: (EA, EB); begin WriteLn(B div E) end.
+26	Type mismatch	41	var B: Boolean; var E: (EA, EB); begin WriteLn(B and E) end.
+26	Type mismatch	41	var B: Boolean; var E: (EA, EB); begin WriteLn(B < E) end.
+41	Operand types do not match operator	41	var B: Boolean; var E: (EA, EB); begin WriteLn(B in E) end.
+26	Type mismatch	41	var S: string; var I: Integer; begin WriteLn(S + I) end.
+26	Type mismatch	41	var S: string; var I: Integer; begin WriteLn(S div I) end.
+26	Type mismatch	41	var S: string; var I: Integer; begin WriteLn(S and I) end.
+26	Type mismatch	41	var S: string; var I: Integer; begin WriteLn(S < I) end.
+41	Operand types do not match operator	41	var S: string; var I: Integer; begin WriteLn(S in I) end.
+26	Type mismatch	41	var S: string; var B: Boolean; begin WriteLn(S + B) end.
+26	Type mismatch	41	var S: string; var B: Boolean; begin WriteLn(S div B) end.
+26	Type mismatch	41	var S: string; var B: Boolean; begin WriteLn(S and B) end.
+26	Type mismatch	41	var S: string; var B: Boolean; begin WriteLn(S < B) end.
+41	Operand types do not match operator	41	var S: string; var B: Boolean; begin WriteLn(S in B) end.
+0		0	var S: string; begin WriteLn(S + S) end.
+41	Operand types do not match operator	41	var S: string; begin WriteLn(S div S) end.
+41	Operand types do not match operator	41	var S: string; begin WriteLn(S and S) end.
+0		0	var S: string; begin WriteLn(S < S) end.
+41	Operand types do not match operator	41	var S: string; begin WriteLn(S in S) end.
+26	Type mismatch	41	var S: string; var Q: ^Byte; begin WriteLn(S + Q) end.
+26	Type mismatch	41	var S: string; var Q: ^Byte; begin WriteLn(S div Q) end.
+26	Type mismatch	41	var S: string; var Q: ^Byte; begin WriteLn(S and Q) end.
+26	Type mismatch	41	var S: string; var Q: ^Byte; begin WriteLn(S < Q) end.
+41	Operand types do not match operator	41	var S: string; var Q: ^Byte; begin WriteLn(S in Q) end.
+26	Type mismatch	41	var S: string; var G: Pointer; begin WriteLn(S + G) end.
+26	Type mismatch	41	var S: string; var G: Pointer; begin WriteLn(S div G) end.
+26	Type mismatch	41	var S: string; var G: Pointer; begin WriteLn(S and G) end.
+26	Type mismatch	41	var S: string; var G: Pointer; begin WriteLn(S < G) end.
+41	Operand types do not match operator	41	var S: string; var G: Pointer; begin WriteLn(S in G) end.
+26	Type mismatch	41	var S: string; var N: set of Byte; begin WriteLn(S + N) end.
+26	Type mismatch	41	var S: string; var N: set of Byte; begin WriteLn(S div N) end.
+26	Type mismatch	41	var S: string; var N: set of Byte; begin WriteLn(S and N) end.
+26	Type mismatch	41	var S: string; var N: set of Byte; begin WriteLn(S < N) end.
+41	Operand types do not match operator	41	var S: string; var N: set of Byte; begin WriteLn(S in N) end.
+26	Type mismatch	41	var S: string; var M: set of Char; begin WriteLn(S + M) end.
+26	Type mismatch	41	var S: string; var M: set of Char; begin WriteLn(S div M) end.
+26	Type mismatch	41	var S: string; var M: set of Char; begin WriteLn(S and M) end.
+26	Type mismatch	41	var S: string; var M: set of Char; begin WriteLn(S < M) end.
+41	Operand types do not match operator	41	var S: string; var M: set of Char; begin WriteLn(S in M) end.
+26	Type mismatch	41	var S: string; var E: (EA, EB); begin WriteLn(S + E) end.
+26	Type mismatch	41	var S: string; var E: (EA, EB); begin WriteLn(S div E) end.
+26	Type mismatch	41	var S: string; var E: (EA, EB); begin WriteLn(S and E) end.
+26	Type mismatch	41	var S: string; var E: (EA, EB); begin WriteLn(S < E) end.
+41	Operand types do not match operator	41	var S: string; var E: (EA, EB); begin WriteLn(S in E) end.
+26	Type mismatch	41	var P: ^Integer; var I: Integer; begin WriteLn(P + I) end.
+26	Type mismatch	41	var P: ^Integer; var I: Integer; begin WriteLn(P div I) end.
+26	Type mismatch	41	var P: ^Integer; var I: Integer; begin WriteLn(P and I) end.
+26	Type mismatch	41	var P: ^Integer; var I: Integer; begin WriteLn(P < I) end.
+41	Operand types do not match operator	41	var P: ^Integer; var I: Integer; begin WriteLn(P in I) end.
+26	Type mismatch	41	var P: ^Integer; var B: Boolean; begin WriteLn(P + B) end.
+26	Type mismatch	41	var P: ^Integer; var B: Boolean; begin WriteLn(P div B) end.
+26	Type mismatch	41	var P: ^Integer; var B: Boolean; begin WriteLn(P and B) end.
+26	Type mismatch	41	var P: ^Integer; var B: Boolean; begin WriteLn(P < B) end.
+41	Operand types do not match operator	41	var P: ^Integer; var B: Boolean; begin WriteLn(P in B) end.
+26	Type mismatch	41	var P: ^Integer; var S: string; begin WriteLn(P + S) end.
+26	Type mismatch	41	var P: ^Integer; var S: string; begin WriteLn(P div S) end.
+26	Type mismatch	41	var P: ^Integer; var S: string; begin WriteLn(P and S) end.
+26	Type mismatch	41	var P: ^Integer; var S: string; begin WriteLn(P < S) end.
+41	Operand types do not match operator	41	var P: ^Integer; var S: string; begin WriteLn(P in S) end.
+26	Type mismatch	41	var P: ^Integer; var Q: ^Byte; begin WriteLn(P + Q) end.
+26	Type mismatch	41	var P: ^Integer; var Q: ^Byte; begin WriteLn(P div Q) end.
+26	Type mismatch	41	var P: ^Integer; var Q: ^Byte; begin WriteLn(P and Q) end.
+26	Type mismatch	41	var P: ^Integer; var Q: ^Byte; begin WriteLn(P < Q) end.
+41	Operand types do not match operator	41	var P: ^Integer; var Q: ^Byte; begin WriteLn(P in Q) end.
+41	Operand types do not match operator	41	var P: ^Integer; var G: Pointer; begin WriteLn(P + G) end.
+41	Operand types do not match operator	41	var P: ^Integer; var G: Pointer; begin WriteLn(P div G) end.
+41	Operand types do not match operator	41	var P: ^Integer; var G: Pointer; begin WriteLn(P and G) end.
+41	Operand types do not match operator	41	var P: ^Integer; var G: Pointer; begin WriteLn(P < G) end.
+41	Operand types do not match operator	41	var P: ^Integer; var G: Pointer; begin WriteLn(P in G) end.
+26	Type mismatch	41	var P: ^Integer; var N: set of Byte; begin WriteLn(P + N) end.
+26	Type mismatch	41	var P: ^Integer; var N: set of Byte; begin WriteLn(P div N) end.
+26	Type mismatch	41	var P: ^Integer; var N: set of Byte; begin WriteLn(P and N) end.
+26	Type mismatch	41	var P: ^Integer; var N: set of Byte; begin WriteLn(P < N) end.
+41	Operand types do not match operator	41	var P: ^Integer; var N: set of Byte; begin WriteLn(P in N) end.
+26	Type mismatch	41	var P: ^Integer; var M: set of Char; begin WriteLn(P + M) end.
+26	Type mismatch	41	var P: ^Integer; var M: set of Char; begin WriteLn(P div M) end.
+26	Type mismatch	41	var P: ^Integer; var M: set of Char; begin WriteLn(P and M) end.
+26	Type mismatch	41	var P: ^Integer; var M: set of Char; begin WriteLn(P < M) end.
+41	Operand types do not match operator	41	var P: ^Integer; var M: set of Char; begin WriteLn(P in M) end.
+26	Type mismatch	41	var P: ^Integer; var E: (EA, EB); begin WriteLn(P + E) end.
+26	Type mismatch	41	var P: ^Integer; var E: (EA, EB); begin WriteLn(P div E) end.
+26	Type mismatch	41	var P: ^Integer; var E: (EA, EB); begin WriteLn(P and E) end.
+26	Type mismatch	41	var P: ^Integer; var E: (EA, EB); begin WriteLn(P < E) end.
+41	Operand types do not match operator	41	var P: ^Integer; var E: (EA, EB); begin WriteLn(P in E) end.
+26	Type mismatch	41	var N: set of Byte; var I: Integer; begin WriteLn(N + I) end.
+26	Type mismatch	41	var N: set of Byte; var I: Integer; begin WriteLn(N div I) end.
+26	Type mismatch	41	var N: set of Byte; var I: Integer; begin WriteLn(N and I) end.
+26	Type mismatch	41	var N: set of Byte; var I: Integer; begin WriteLn(N < I) end.
+41	Operand types do not match operator	41	var N: set of Byte; var I: Integer; begin WriteLn(N in I) end.
+26	Type mismatch	41	var N: set of Byte; var B: Boolean; begin WriteLn(N + B) end.
+26	Type mismatch	41	var N: set of Byte; var B: Boolean; begin WriteLn(N div B) end.
+26	Type mismatch	41	var N: set of Byte; var B: Boolean; begin WriteLn(N and B) end.
+26	Type mismatch	41	var N: set of Byte; var B: Boolean; begin WriteLn(N < B) end.
+41	Operand types do not match operator	41	var N: set of Byte; var B: Boolean; begin WriteLn(N in B) end.
+26	Type mismatch	41	var N: set of Byte; var S: string; begin WriteLn(N + S) end.
+26	Type mismatch	41	var N: set of Byte; var S: string; begin WriteLn(N div S) end.
+26	Type mismatch	41	var N: set of Byte; var S: string; begin WriteLn(N and S) end.
+26	Type mismatch	41	var N: set of Byte; var S: string; begin WriteLn(N < S) end.
+41	Operand types do not match operator	41	var N: set of Byte; var S: string; begin WriteLn(N in S) end.
+26	Type mismatch	41	var N: set of Byte; var Q: ^Byte; begin WriteLn(N + Q) end.
+26	Type mismatch	41	var N: set of Byte; var Q: ^Byte; begin WriteLn(N div Q) end.
+26	Type mismatch	41	var N: set of Byte; var Q: ^Byte; begin WriteLn(N and Q) end.
+26	Type mismatch	41	var N: set of Byte; var Q: ^Byte; begin WriteLn(N < Q) end.
+41	Operand types do not match operator	41	var N: set of Byte; var Q: ^Byte; begin WriteLn(N in Q) end.
+26	Type mismatch	41	var N: set of Byte; var G: Pointer; begin WriteLn(N + G) end.
+26	Type mismatch	41	var N: set of Byte; var G: Pointer; begin WriteLn(N div G) end.
+26	Type mismatch	41	var N: set of Byte; var G: Pointer; begin WriteLn(N and G) end.
+26	Type mismatch	41	var N: set of Byte; var G: Pointer; begin WriteLn(N < G) end.
+41	Operand types do not match operator	41	var N: set of Byte; var G: Pointer; begin WriteLn(N in G) end.
+64	Cannot Read or Write variables of this type	64	var N: set of Byte; begin WriteLn(N + N) end.
+41	Operand types do not match operator	41	var N: set of Byte; begin WriteLn(N div N) end.
+41	Operand types do not match operator	41	var N: set of Byte; begin WriteLn(N and N) end.
+41	Operand types do not match operator	41	var N: set of Byte; begin WriteLn(N < N) end.
+41	Operand types do not match operator	41	var N: set of Byte; begin WriteLn(N in N) end.
+26	Type mismatch	41	var N: set of Byte; var M: set of Char; begin WriteLn(N + M) end.
+26	Type mismatch	41	var N: set of Byte; var M: set of Char; begin WriteLn(N div M) end.
+26	Type mismatch	41	var N: set of Byte; var M: set of Char; begin WriteLn(N and M) end.
+26	Type mismatch	41	var N: set of Byte; var M: set of Char; begin WriteLn(N < M) end.
+41	Operand types do not match operator	41	var N: set of Byte; var M: set of Char; begin WriteLn(N in M) end.
+26	Type mismatch	41	var N: set of Byte; var E: (EA, EB); begin WriteLn(N + E) end.
+26	Type mismatch	41	var N: set of Byte; var E: (EA, EB); begin WriteLn(N div E) end.
+26	Type mismatch	41	var N: set of Byte; var E: (EA, EB); begin WriteLn(N and E) end.
+26	Type mismatch	41	var N: set of Byte; var E: (EA, EB); begin WriteLn(N < E) end.
+41	Operand types do not match operator	41	var N: set of Byte; var E: (EA, EB); begin WriteLn(N in E) end.
+143	Invalid procedure or function reference	41	var F: procedure; var I: Integer; begin WriteLn(F + I) end.
+143	Invalid procedure or function reference	41	var F: procedure; var I: Integer; begin WriteLn(F div I) end.
+143	Invalid procedure or function reference	41	var F: procedure; var I: Integer; begin WriteLn(F and I) end.
+143	Invalid procedure or function reference	41	var F: procedure; var I: Integer; begin WriteLn(F < I) end.
+143	Invalid procedure or function reference	41	var F: procedure; var I: Integer; begin WriteLn(F in I) end.
+143	Invalid procedure or function reference	41	var F: procedure; var B: Boolean; begin WriteLn(F + B) end.
+143	Invalid procedure or function reference	41	var F: procedure; var B: Boolean; begin WriteLn(F div B) end.
+143	Invalid procedure or function reference	41	var F: procedure; var B: Boolean; begin WriteLn(F and B) end.
+143	Invalid procedure or function reference	41	var F: procedure; var B: Boolean; begin WriteLn(F < B) end.
+143	Invalid procedure or function reference	41	var F: procedure; var B: Boolean; begin WriteLn(F in B) end.
+143	Invalid procedure or function reference	41	var F: procedure; var S: string; begin WriteLn(F + S) end.
+143	Invalid procedure or function reference	41	var F: procedure; var S: string; begin WriteLn(F div S) end.
+143	Invalid procedure or function reference	41	var F: procedure; var S: string; begin WriteLn(F and S) end.
+143	Invalid procedure or function reference	41	var F: procedure; var S: string; begin WriteLn(F < S) end.
+143	Invalid procedure or function reference	41	var F: procedure; var S: string; begin WriteLn(F in S) end.
+143	Invalid procedure or function reference	41	var F: procedure; var Q: ^Byte; begin WriteLn(F + Q) end.
+143	Invalid procedure or function reference	41	var F: procedure; var Q: ^Byte; begin WriteLn(F div Q) end.
+143	Invalid procedure or function reference	41	var F: procedure; var Q: ^Byte; begin WriteLn(F and Q) end.
+143	Invalid procedure or function reference	41	var F: procedure; var Q: ^Byte; begin WriteLn(F < Q) end.
+143	Invalid procedure or function reference	41	var F: procedure; var Q: ^Byte; begin WriteLn(F in Q) end.
+143	Invalid procedure or function reference	41	var F: procedure; var G: Pointer; begin WriteLn(F + G) end.
+143	Invalid procedure or function reference	41	var F: procedure; var G: Pointer; begin WriteLn(F div G) end.
+143	Invalid procedure or function reference	41	var F: procedure; var G: Pointer; begin WriteLn(F and G) end.
+143	Invalid procedure or function reference	41	var F: procedure; var G: Pointer; begin WriteLn(F < G) end.
+143	Invalid procedure or function reference	41	var F: procedure; var G: Pointer; begin WriteLn(F in G) end.
+143	Invalid procedure or function reference	41	var F: procedure; var N: set of Byte; begin WriteLn(F + N) end.
+143	Invalid procedure or function reference	41	var F: procedure; var N: set of Byte; begin WriteLn(F div N) end.
+143	Invalid procedure or function reference	41	var F: procedure; var N: set of Byte; begin WriteLn(F and N) end.
+143	Invalid procedure or function reference	41	var F: procedure; var N: set of Byte; begin WriteLn(F < N) end.
+143	Invalid procedure or function reference	41	var F: procedure; var N: set of Byte; begin WriteLn(F in N) end.
+143	Invalid procedure or function reference	41	var F: procedure; var M: set of Char; begin WriteLn(F + M) end.
+143	Invalid procedure or function reference	41	var F: procedure; var M: set of Char; begin WriteLn(F div M) end.
+143	Invalid procedure or function reference	41	var F: procedure; var M: set of Char; begin WriteLn(F and M) end.
+143	Invalid procedure or function reference	41	var F: procedure; var M: set of Char; begin WriteLn(F < M) end.
+143	Invalid procedure or function reference	41	var F: procedure; var M: set of Char; begin WriteLn(F in M) end.
+143	Invalid procedure or function reference	41	var F: procedure; var E: (EA, EB); begin WriteLn(F + E) end.
+143	Invalid procedure or function reference	41	var F: procedure; var E: (EA, EB); begin WriteLn(F div E) end.
+143	Invalid procedure or function reference	41	var F: procedure; var E: (EA, EB); begin WriteLn(F and E) end.
+143	Invalid procedure or function reference	41	var F: procedure; var E: (EA, EB); begin WriteLn(F < E) end.
+143	Invalid procedure or function reference	41	var F: procedure; var E: (EA, EB); begin WriteLn(F in E) end.
+0		0	var I: Integer; begin WriteLn(not I) end.
+0		0	var I: Integer; begin WriteLn(- I) end.
+41	Operand types do not match operator	41	var R: Real; begin WriteLn(not R) end.
+0		0	var R: Real; begin WriteLn(- R) end.
+0		0	var B: Boolean; begin WriteLn(not B) end.
+41	Operand types do not match operator	41	var B: Boolean; begin WriteLn(- B) end.
+41	Operand types do not match operator	41	var C: Char; begin WriteLn(not C) end.
+41	Operand types do not match operator	41	var C: Char; begin WriteLn(- C) end.
+41	Operand types do not match operator	41	var S: string; begin WriteLn(not S) end.
+41	Operand types do not match operator	41	var S: string; begin WriteLn(- S) end.
+41	Operand types do not match operator	41	var P: ^Integer; begin WriteLn(not P) end.
+41	Operand types do not match operator	41	var P: ^Integer; begin WriteLn(- P) end.
+41	Operand types do not match operator	41	var Q: ^Byte; begin WriteLn(not Q) end.
+41	Operand types do not match operator	41	var Q: ^Byte; begin WriteLn(- Q) end.
+41	Operand types do not match operator	41	var G: Pointer; begin WriteLn(not G) end.
+41	Operand types do not match operator	41	var G: Pointer; begin WriteLn(- G) end.
+41	Operand types do not match operator	41	var N: set of Byte; begin WriteLn(not N) end.
+41	Operand types do not match operator	41	var N: set of Byte; begin WriteLn(- N) end.
+41	Operand types do not match operator	41	var M: set of Char; begin WriteLn(not M) end.
+41	Operand types do not match operator	41	var M: set of Char; begin WriteLn(- M) end.
+41	Operand types do not match operator	41	var E: (EA, EB); begin WriteLn(not E) end.
+41	Operand types do not match operator	41	var E: (EA, EB); begin WriteLn(- E) end.
+41	Operand types do not match operator	41	var D: record X: Byte end; begin WriteLn(not D) end.
+41	Operand types do not match operator	41	var D: record X: Byte end; begin WriteLn(- D) end.
+143	Invalid procedure or function reference	41	var F: procedure; begin WriteLn(not F) end.
+143	Invalid procedure or function reference	41	var F: procedure; begin WriteLn(- F) end.

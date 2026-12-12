@@ -45,15 +45,15 @@ func (c *checker) constDecl(d *ast.ConstDecl) {
 	if d.Type == nil {
 		x := c.expr(d.Value)
 		if x.Mode != Constant {
-			c.fail(d.Value.Pos(), source.ErrConstExpected, "")
+			c.fail(d.Value.Pos(), source.ErrCannotEvaluate, "")
 		}
 		c.declare(d.Name, types.NewConst(d.Name.Name, d.Name.Text, d.Name.Pos(), x.Type, x.Val))
 		return
 	}
 	t := c.typeExpr(d.Type)
 	c.resolvePending()
-	if f, ok := t.(*types.File); ok {
-		c.fail(d.Type.Pos(), source.ErrInvalidFileType, "%s", f)
+	if containsFile(t) {
+		c.fail(d.Type.Pos(), source.ErrFileNotAllowed, "")
 	}
 	c.addStatic(d.Name.Pos(), t.Size()) // vor dem Auswerten des Werts
 	val := c.typedConst(t, d.Value)
@@ -64,13 +64,23 @@ func (c *checker) constDecl(d *ast.ConstDecl) {
 
 // typedConst wertet den Wert einer typisierten Konstante für den Typ t aus.
 func (c *checker) typedConst(t types.Type, e ast.Expr) *types.Value {
+	// (5) ist ein Array mit einem Element oder nur ein Wert in Klammern
+	val, isList := e, false
+	if l, ok := e.(*ast.ConstList); ok {
+		if isList = len(l.Elems) > 1; !isList {
+			val = l.Elems[0]
+		}
+	}
 	switch t := t.(type) {
 	case *types.Array:
 		// Ein String passender Länge darf ein packed array of Char belegen.
 		if types.Is(t.Elem, types.Char) {
-			if _, isList := e.(*ast.ConstList); !isList {
-				x := c.expr(e)
-				if x.Mode == Constant && x.Val.Kind == types.VString && int64(len(x.Val.Str)) == t.Len() {
+			if !isList {
+				x := c.expr(val)
+				if x.Mode == Constant && x.Val.Kind == types.VString {
+					if int64(len(x.Val.Str)) != t.Len() {
+						c.fail(e.Pos(), source.ErrStringLenMismatch, "%d characters expected", t.Len())
+					}
 					elems := make([]*types.Value, t.Len())
 					for i := range elems {
 						elems[i] = types.IntVal(int64(x.Val.Str[i]))
@@ -82,12 +92,12 @@ func (c *checker) typedConst(t types.Type, e ast.Expr) *types.Value {
 		// Ein String belegt ein WideChar-Array, wenn seine Länge in
 		// UTF-16-Elementen genau passt (Etappe 27).
 		if types.Is(t.Elem, types.WideChar) {
-			if _, isList := e.(*ast.ConstList); !isList {
-				x := c.expr(e)
+			if !isList {
+				x := c.expr(val)
 				if x.Mode == Constant && x.Val.Kind == types.VString {
 					units := utf16.Encode([]rune(x.Val.Str))
 					if int64(len(units)) != t.Len() {
-						c.fail(e.Pos(), source.ErrTypeMismatch, "%d elements expected", t.Len())
+						c.fail(e.Pos(), source.ErrStringLenMismatch, "%d characters expected", t.Len())
 					}
 					elems := make([]*types.Value, len(units))
 					for i, u := range units {
@@ -97,15 +107,24 @@ func (c *checker) typedConst(t types.Type, e ast.Expr) *types.Value {
 				}
 			}
 		}
-		var elems []ast.Expr
-		switch e := e.(type) {
-		case *ast.ConstList:
-			elems = e.Elems
-		default:
-			elems = []ast.Expr{e} // (5) für ein Array mit einem Element
+		elems := []ast.Expr{e} // 5 für ein Array mit einem Element (TP verlangt die Klammern)
+		l, ok := e.(*ast.ConstList)
+		if ok {
+			elems = l.Elems
 		}
-		if int64(len(elems)) != t.Len() {
-			c.fail(e.Pos(), source.ErrTypeMismatch, "%d elements expected", t.Len())
+		switch n := int64(len(elems)); {
+		case n == t.Len():
+		case !ok && (types.Is(t.Elem, types.Char) || types.Is(t.Elem, types.WideChar)):
+			if isStringish(c.expr(e).Type) { // 'a' ist ein Char (TP füllt mit #0 auf)
+				c.fail(e.Pos(), source.ErrStringLenMismatch, "%d characters expected", t.Len())
+			}
+			c.fail(e.Pos(), source.ErrStringConstExpected, "")
+		case !ok:
+			c.fail(e.Pos(), source.ErrLParenExpected, "%d elements expected", t.Len())
+		case n < t.Len():
+			c.fail(e.Pos(), source.ErrCommaExpected, "%d elements expected", t.Len())
+		default:
+			c.fail(elems[t.Len()].Pos(), source.ErrRParenExpected, "%d elements expected", t.Len())
 		}
 		v := &types.Value{Kind: types.VList}
 		for _, el := range elems {
@@ -117,6 +136,14 @@ func (c *checker) typedConst(t types.Type, e ast.Expr) *types.Value {
 	case *types.Object:
 		// Felder wie bei Records; das VMT-Feld setzt ir (Etappe 22, wie TP 5.5)
 		return c.recordConst(t.Fields, e)
+	}
+	if val != e {
+		return c.typedConst(t, val)
+	}
+	if isList {
+		c.fail(e.(*ast.ConstList).Elems[1].Pos(), source.ErrRParenExpected, "") // nur Arrays haben mehrere Werte
+	}
+	switch t := t.(type) {
 	case *types.ProcType:
 		// Routine der obersten Ebene oder nil (TP 5.0)
 		if _, isNil := e.(*ast.NilLit); isNil {
@@ -125,7 +152,14 @@ func (c *checker) typedConst(t types.Type, e ast.Expr) *types.Value {
 		}
 		p, ok := c.procRef(e, false)
 		if !ok {
-			c.fail(e.Pos(), source.ErrConstExpected, "")
+			code := source.ErrVarIdentExpected
+			switch c.exprOrType(e).Mode {
+			case TypeExpr:
+				code = source.ErrLParenExpected
+			case Variable:
+				code = source.ErrCannotEvaluate
+			}
+			c.fail(e.Pos(), code, "")
 		}
 		c.assignable(t, c.procRefValue(e, p), e)
 		return &types.Value{Kind: types.VProc, Proc: p}
@@ -136,10 +170,13 @@ func (c *checker) typedConst(t types.Type, e ast.Expr) *types.Value {
 		return &types.Value{Kind: types.VProc, Proc: p}
 	}
 	if x.Mode != Constant {
-		c.fail(e.Pos(), source.ErrConstExpected, "")
+		c.fail(e.Pos(), source.ErrCannotEvaluate, "")
 	}
 	if isWide(t) {
 		x = c.wideLiteral(x, e)
+	}
+	if types.IsString(t) && !isStringish(x.Type) {
+		c.fail(e.Pos(), source.ErrStringConstExpected, "")
 	}
 	c.assignable(t, x, e)
 	if types.IsCharPtr(t) && isStringish(x.Type) {
@@ -172,30 +209,43 @@ func (c *checker) addrConst(e ast.Expr) *types.Proc {
 // fields aus.
 func (c *checker) recordConst(fields []*types.Field, e ast.Expr) *types.Value {
 	rc, ok := e.(*ast.RecordConst)
+	if l, isList := e.(*ast.ConstList); isList {
+		// (5) und (X = 1): es fehlt ein Feld bzw. der Doppelpunkt
+		if b, ok := l.Elems[0].(*ast.BinaryExpr); ok && b.Op == lexer.Eq {
+			if id, ok := b.X.(*ast.Ident); ok && c.fieldIndex(fields, id) >= 0 {
+				c.fail(b.OpPos, source.ErrColonExpected, "")
+			}
+		}
+		c.fail(l.Elems[0].Pos(), source.ErrFieldIdentExpected, "")
+	}
 	if !ok {
-		c.fail(e.Pos(), source.ErrTypeMismatch, "record constant expected")
+		c.fail(e.Pos(), source.ErrLParenExpected, "record constant")
 	}
 	v := &types.Value{Kind: types.VRecord, Elems: make([]*types.Value, len(fields))}
 	last := -1
 	for _, fi := range rc.Fields {
-		idx := -1
-		for i, f := range fields {
-			if f.Name == fi.Name.Name && c.visibleField(f) {
-				idx = i
-			}
-		}
+		idx := c.fieldIndex(fields, fi.Name)
 		if idx < 0 {
-			c.fail(fi.Name.Pos(), source.ErrUnknownIdent, "%s", fi.Name.Text)
+			c.fail(fi.Name.Pos(), source.ErrFieldIdentExpected, "%s", fi.Name.Text)
 		}
-		// TP-ANNAHME: Felder müssen in Deklarationsreihenfolge stehen.
-		if idx <= last {
-			c.fail(fi.Name.Pos(), source.ErrSyntax, "fields out of order")
+		if idx <= last { // Felder stehen in der Reihenfolge der Deklaration
+			c.fail(fi.Name.Pos(), source.ErrFieldOrder, "")
 		}
 		last = idx
 		c.info.Fields[fi.Name] = fields[idx]
 		v.Elems[idx] = c.typedConst(fields[idx].Type, fi.Value)
 	}
 	return v
+}
+
+// fieldIndex sucht das sichtbare Feld id in fields; -1, wenn es fehlt.
+func (c *checker) fieldIndex(fields []*types.Field, id *ast.Ident) int {
+	for i, f := range fields {
+		if f.Name == id.Name && c.visibleField(f) {
+			return i
+		}
+	}
+	return -1
 }
 
 // convertConst passt einen Konstantenwert an den Zieltyp an (Ganzzahl nach
@@ -229,13 +279,26 @@ func (c *checker) typeDecl(d *ast.TypeDecl) {
 // deklariert war.
 func (c *checker) resolvePending() {
 	for _, p := range c.pending {
-		p.ptr.Elem = c.namedType(p.name, source.ErrUndefinedPtrType)
+		p.ptr.Elem = c.namedType(p.name, source.ErrUndefinedPtrType, source.ErrUndefinedPtrType)
 	}
 	c.pending = nil
 }
 
-// namedType löst einen Typbezeichner auf; code ist der Fehler für unbekannte Namen.
-func (c *checker) namedType(n *ast.NamedType, code int) types.Type {
+// namedType löst einen Typbezeichner auf; code ist der Fehler für unbekannte
+// Namen, noType der für Namen, die keinen Typ bezeichnen. Mit noType = 0 darf
+// dort jeder Typ stehen: Hinter einer Konstante fehlt dann der Teilbereich
+// (95), alles andere ist Error 21.
+func (c *checker) namedType(n *ast.NamedType, code, noType int) types.Type {
+	fail := func(sym types.Symbol) {
+		_, isConst := sym.(*types.Const)
+		switch {
+		case noType != 0:
+			c.fail(n.Name.Pos(), noType, "")
+		case isConst:
+			c.fail(n.Name.Pos(), source.ErrDotDotExpected, "")
+		}
+		c.fail(n.Name.Pos(), source.ErrInType, "%s", n.Name.Text)
+	}
 	scope := c.scope
 	if n.Unit != nil {
 		u, ok := c.lookup(n.Unit).(*types.Unit)
@@ -252,7 +315,7 @@ func (c *checker) namedType(n *ast.NamedType, code int) types.Type {
 				return tn.Type
 			}
 		}
-		c.fail(n.Name.Pos(), source.ErrTypeIdentExpected, "")
+		fail(sym)
 	}
 	sym, _ := scope.Lookup(n.Name.Name)
 	if sym == nil {
@@ -260,17 +323,28 @@ func (c *checker) namedType(n *ast.NamedType, code int) types.Type {
 	}
 	tn, ok := sym.(*types.TypeName)
 	if !ok {
-		c.fail(n.Name.Pos(), source.ErrTypeIdentExpected, "")
+		fail(sym)
 	}
 	c.info.Uses[n.Name] = tn
 	return tn.Type
 }
 
+// identType prüft einen Typ, für den nur ein Typbezeichner stehen darf
+// (Ergebnis einer Funktion, Element eines offenen Arrays): sonst Error 12.
+func (c *checker) identType(e ast.TypeExpr) types.Type {
+	if n, ok := e.(*ast.NamedType); ok {
+		t := c.namedType(n, source.ErrUnknownIdent, source.ErrTypeIdentExpected)
+		c.noOpenString(t, n.Pos(), source.ErrTypeIdentExpected)
+		return t
+	}
+	return c.typeExpr(e)
+}
+
 func (c *checker) typeExpr(e ast.TypeExpr) types.Type {
 	switch e := e.(type) {
 	case *ast.NamedType:
-		t := c.namedType(e, source.ErrUnknownIdent)
-		c.noOpenString(t, e.Pos())
+		t := c.namedType(e, source.ErrUnknownIdent, 0)
+		c.noOpenString(t, e.Pos(), source.ErrInType)
 		return t
 	case *ast.StringType:
 		if e.Len == nil {
@@ -282,6 +356,10 @@ func (c *checker) typeExpr(e ast.TypeExpr) types.Type {
 		}
 		return &types.String{Max: n}
 	case *ast.SubrangeType:
+		lo := c.expr(e.Lo)
+		if _, ok := e.Lo.(*ast.Ident); ok && lo.Mode != Constant {
+			c.fail(e.Lo.Pos(), source.ErrInType, "") // I..5 beginnt mit keinem Typ
+		}
 		lo, hi := c.constExpr(e.Lo), c.constExpr(e.Hi)
 		// Ist eine Grenze WideChar, wird ein Literal mit einem Zeichen auf der
 		// anderen Seite ebenfalls WideChar, ein Char erweitert.
@@ -390,6 +468,9 @@ func (c *checker) typeExpr(e ast.TypeExpr) types.Type {
 		f := &types.File{Packed: e.Packed, Layout: c.layout}
 		if e.Elem != nil {
 			f.Elem = c.typeExpr(e.Elem)
+			if _, isFile := f.Elem.(*types.File); isFile {
+				c.fail(e.Elem.Pos(), source.ErrFileComponent, "")
+			}
 			if containsFile(f.Elem) {
 				c.fail(e.Elem.Pos(), source.ErrInvalidFileType, "")
 			}
@@ -406,9 +487,8 @@ func (c *checker) typeExpr(e ast.TypeExpr) types.Type {
 		}
 		return &types.ProcType{Sig: sig, IsFunc: e.IsFunc, PtrSize: c.layout.PtrSize}
 	case *ast.ObjectType:
-		// Objekttypen nur direkt in einer Typdeklaration der obersten Ebene
-		// (TP-ANNAHME: auch anonyme Objekttypen sind Error 148)
-		c.fail(e.Pos(), source.ErrLocalObjectType, "")
+		// Objekttypen nur direkt in einer Typdeklaration
+		c.fail(e.Pos(), source.ErrInType, "object type needs a name")
 	case *ast.PointerType:
 		p := &types.Pointer{PtrSize: c.layout.PtrSize}
 		switch el := e.Elem.(type) {
@@ -418,8 +498,8 @@ func (c *checker) typeExpr(e ast.TypeExpr) types.Type {
 			// Bekannte Typen sofort, sonst am Ende des type-Teils auflösen.
 			if sym, _ := c.scope.Lookup(el.Name.Name); el.Unit != nil || sym != nil {
 				if _, isType := sym.(*types.TypeName); isType || el.Unit != nil {
-					p.Elem = c.namedType(el, source.ErrUndefinedPtrType)
-					c.noOpenString(p.Elem, el.Pos())
+					p.Elem = c.namedType(el, source.ErrUndefinedPtrType, source.ErrUndefinedPtrType)
+					c.noOpenString(p.Elem, el.Pos(), source.ErrUndefinedPtrType)
 					return p
 				}
 			}
@@ -499,7 +579,7 @@ func (c *checker) fieldList(r *types.Record, fl *ast.FieldList, off int64, varia
 		}
 	}
 	if v := fl.Variant; v != nil {
-		tagT := c.namedType(v.TagType, source.ErrUnknownIdent)
+		tagT := c.namedType(v.TagType, source.ErrUnknownIdent, source.ErrTypeIdentExpected)
 		if !types.IsOrdinal(tagT) {
 			c.fail(v.TagType.Pos(), source.ErrOrdinalTypeExpected, "")
 		}
@@ -538,7 +618,7 @@ func (c *checker) varDecl(d *ast.VarDecl) {
 	if d.Value != nil {
 		// Anfangswert wie bei typisierten Konstanten (Etappe 19)
 		if containsFile(t) {
-			c.fail(d.Type.Pos(), source.ErrInvalidFileType, "")
+			c.fail(d.Type.Pos(), source.ErrFileNotAllowed, "")
 		}
 		val = c.typedConst(t, d.Value)
 	}
@@ -649,7 +729,7 @@ func (c *checker) paramSig(params []*ast.ParamGroup, result ast.TypeExpr) *types
 		if oa, ok := g.Type.(*ast.OpenArrayType); ok {
 			// offenes Array (Etappe 46). TP-ANNAHME: auch ohne {$P+}; das
 			// Handbuch nennt den Schalter nur im Abschnitt über offene Arrays.
-			elem := c.typeExpr(oa.Elem)
+			elem := c.identType(oa.Elem)
 			if containsFile(elem) && g.Mode != ast.ByVar {
 				c.fail(oa.Elem.Pos(), source.ErrFilesMustBeVar, "")
 			}
@@ -657,7 +737,7 @@ func (c *checker) paramSig(params []*ast.ParamGroup, result ast.TypeExpr) *types
 		} else if n, ok := g.Type.(*ast.NamedType); ok && c.isOpenString(n) {
 			t, openString = types.StringType, true
 		} else if g.Type != nil {
-			t = c.typeExpr(g.Type)
+			t = c.identType(g.Type)
 			if _, isFile := t.(*types.File); isFile && g.Mode != ast.ByVar {
 				c.fail(g.Type.Pos(), source.ErrFilesMustBeVar, "")
 			}
@@ -681,7 +761,7 @@ func (c *checker) paramSig(params []*ast.ParamGroup, result ast.TypeExpr) *types
 	if result != nil {
 		// Wie in Delphi 1.0 sind alle Ergebnistypen außer Dateien erlaubt,
 		// also auch Records, Arrays und Mengen.
-		sig.Result = c.typeExpr(result)
+		sig.Result = c.identType(result)
 		if containsFile(sig.Result) {
 			c.fail(result.Pos(), source.ErrInvalidResultType, "")
 		}
@@ -691,13 +771,13 @@ func (c *checker) paramSig(params []*ast.ParamGroup, result ast.TypeExpr) *types
 
 // isOpenString meldet den Typnamen OpenString der System-Unit (Etappe 47).
 func (c *checker) isOpenString(n *ast.NamedType) bool {
-	return c.namedType(n, source.ErrUnknownIdent) == types.Type(types.OpenString)
+	return c.namedType(n, source.ErrUnknownIdent, source.ErrTypeIdentExpected) == types.Type(types.OpenString)
 }
 
-// noOpenString lehnt OpenString außerhalb von Parameterlisten ab.
-func (c *checker) noOpenString(t types.Type, pos source.Pos) {
+// noOpenString lehnt OpenString außerhalb von Parameterlisten mit code ab.
+func (c *checker) noOpenString(t types.Type, pos source.Pos, code int) {
 	if t == types.Type(types.OpenString) {
-		c.fail(pos, source.ErrInType, "OpenString only allowed for parameters")
+		c.fail(pos, code, "OpenString only allowed for parameters")
 	}
 }
 

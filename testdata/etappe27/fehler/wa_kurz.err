@@ -1,1 +1,1 @@
-etappe27/fehler/wa_kurz.pas(2,36): Error 26: Type mismatch (5 elements expected)
+etappe27/fehler/wa_kurz.pas(2,36): Error 100: String length mismatch (5 characters expected)

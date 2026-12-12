@@ -25,7 +25,7 @@ func (c *checker) callee(fun ast.Expr) (types.Symbol, *ast.Ident) {
 	return nil, nil
 }
 
-func (c *checker) call(e *ast.CallExpr, stmt bool) TypeAndValue {
+func (c *checker) call(e *ast.CallExpr) TypeAndValue {
 	if call, ok := c.methodCallee(e.Fun); ok { // Methode (Etappe 22)
 		c.info.Calls[e] = call
 		c.args(e, call.Proc.Sig.Params)
@@ -44,7 +44,7 @@ func (c *checker) call(e *ast.CallExpr, stmt bool) TypeAndValue {
 		c.info.Calls[e] = &Call{Kind: CallBuiltin, Builtin: s}
 		return c.builtin(id, s, e.Args, e.Rparen)
 	case *types.TypeName:
-		c.noOpenString(s.Type, e.Pos())
+		c.noOpenString(s.Type, e.Pos(), source.ErrInExpression)
 		c.info.Calls[e] = &Call{Kind: CallTypecast, Type: s.Type}
 		return c.typecast(e, s.Type)
 	case *types.Unit, *types.Label, *types.Const:
@@ -54,6 +54,9 @@ func (c *checker) call(e *ast.CallExpr, stmt bool) TypeAndValue {
 	x := c.exprNoCall(e.Fun)
 	pt, ok := x.Type.(*types.ProcType)
 	if !ok || (x.Mode != Variable && x.Mode != Value) {
+		if e == c.stmtCall {
+			c.fail(e.Fun.Pos(), source.ErrAssignExpected, "") // I(1) als Anweisung
+		}
 		c.fail(e.Fun.Pos(), source.ErrProcVarExpected, "")
 	}
 	c.info.Calls[e] = &Call{Kind: CallIndirect, Sig: pt.Sig, Fun: e.Fun}
@@ -65,10 +68,14 @@ func (c *checker) call(e *ast.CallExpr, stmt bool) TypeAndValue {
 }
 
 // argCount prüft die Zahl der Argumente wie TP: zu viele ergibt `")" expected`
-// beim ersten überzähligen, zu wenige `"," expected` vor der Klammer.
+// beim ersten überzähligen, zu wenige `"," expected` vor der Klammer, leere
+// Klammern Error 42, weil dort ein Ausdruck fehlt.
 func (c *checker) argCount(args []ast.Expr, rparen source.Pos, lo, hi int) {
 	if len(args) > hi {
 		c.fail(args[hi].Pos(), source.ErrRParenExpected, "")
+	}
+	if len(args) == 0 && lo > 0 {
+		c.fail(rparen, source.ErrInExpression, "")
 	}
 	if len(args) < lo {
 		c.fail(rparen, source.ErrCommaExpected, "")
@@ -76,30 +83,34 @@ func (c *checker) argCount(args []ast.Expr, rparen source.Pos, lo, hi int) {
 }
 
 func (c *checker) args(e *ast.CallExpr, params []*types.Param) {
+	if len(e.Args) == 0 && len(params) > 0 && params[0].Mode == types.ByVar {
+		c.fail(e.Rparen, source.ErrVarIdentExpected, "")
+	}
 	c.argCount(e.Args, e.Rparen, len(params), len(params))
 	for i, a := range e.Args {
 		p := params[i]
+		next := source.ErrCommaExpected // was hinter dem Argument folgen muss
+		if i == len(params)-1 {
+			next = source.ErrRParenExpected
+		}
 		if oa, ok := p.Type.(*types.OpenArray); ok {
-			c.openArg(p.Mode, oa, a)
+			c.openArg(p.Mode, oa, a, next)
 			continue
 		}
 		switch {
 		case p.Open: // offener String: jede String-Variable (Etappe 47)
-			if x := c.varArg(a); !types.IsString(x.Type) {
+			if x := c.varArg(a, next); !types.IsString(x.Type) {
 				c.fail(a.Pos(), source.ErrTypeMismatch, "")
 			}
 		case p.Mode == types.ByVar:
-			x := c.varArg(a)
+			x := c.varArg(a, next)
 			// {$V-}: jede String-Variable für einen String-Parameter (Etappe 22a)
 			relaxed := !c.strictVar && types.IsString(p.Type) && types.IsString(x.Type)
 			if p.Type != nil && x.Type != p.Type && !objectAssignable(p.Type, x.Type) && !relaxed {
 				c.fail(a.Pos(), source.ErrTypeMismatch, "")
 			}
 		case p.Type == nil: // untypisierter const-Parameter
-			x := c.expr(a)
-			if x.Mode != Variable {
-				c.fail(a.Pos(), source.ErrVarIdentExpected, "")
-			}
+			c.readArg(a, next)
 		default:
 			c.assignable(p.Type, c.operand(p.Type, a), a)
 		}
@@ -111,10 +122,10 @@ func (c *checker) args(e *ast.CallExpr, params []*types.Param) {
 // mit diesem Elementtyp; ohne var auch das Array-Ergebnis einer Funktion und
 // bei Char und WideChar eine Zeichenkettenkonstante. Elementtypen müssen
 // derselbe Typ sein.
-func (c *checker) openArg(mode types.ParamMode, t *types.OpenArray, a ast.Expr) {
+func (c *checker) openArg(mode types.ParamMode, t *types.OpenArray, a ast.Expr, next int) {
 	var x TypeAndValue
 	if mode == types.ByVar {
-		x = c.varArg(a)
+		x = c.varArg(a, next)
 	} else if _, isProc := t.Elem.(*types.ProcType); isProc {
 		x = c.operand(t.Elem, a) // Prozedurvariable, kein Aufruf
 	} else {
@@ -147,23 +158,10 @@ func (c *checker) openArg(mode types.ParamMode, t *types.OpenArray, a ast.Expr) 
 			return
 		}
 	}
-	if x.Mode != Variable && c.isAssignable(t.Elem, x) {
-		// ein Wert vom Elementtyp ist noch keine Variable: Sum(5)
-		c.fail(a.Pos(), source.ErrVarIdentExpected, "")
+	if x.Mode != Variable {
+		c.fail(a.Pos(), source.ErrInvalidVarRef, "") // ein Wert ist keine Variable: Sum(5)
 	}
 	c.fail(a.Pos(), source.ErrTypeMismatch, "")
-}
-
-// varArg prüft ein Argument für einen var-Parameter: eine beschreibbare Variable.
-func (c *checker) varArg(a ast.Expr) TypeAndValue {
-	x := c.exprNoCall(a)
-	if x.Mode != Variable {
-		c.fail(a.Pos(), source.ErrVarIdentExpected, "")
-	}
-	if x.ReadOnly {
-		c.fail(a.Pos(), source.ErrInvalidVarRef, "")
-	}
-	return x
 }
 
 // typecast prüft T(x): Wertumwandlung zwischen Ordinaltypen, zwischen Zeigern
@@ -274,6 +272,8 @@ func (c *checker) stmt(s ast.Stmt) {
 		// Aufrufe eigener Funktionen dürfen als Anweisung stehen, das Ergebnis
 		// wird verworfen (wie {$X+} in TP 6/7 und Delphi, hier immer an). Wie
 		// dort gilt das nicht für die Standardfunktionen der System-Unit.
+		c.stmtHead(s.Call)
+		c.stmtCall, _ = s.Call.(*ast.CallExpr)
 		x := c.exprOrType(s.Call)
 		if pt, ok := x.Type.(*types.ProcType); ok && (x.Mode == Variable || x.Mode == Value) && c.info.Calls[s.Call] == nil {
 			// parameterlose Prozedurvariable als Anweisung: P;
@@ -286,6 +286,9 @@ func (c *checker) stmt(s ast.Stmt) {
 		}
 		switch s.Call.(type) {
 		case *ast.IndexExpr, *ast.DerefExpr:
+			c.fail(s.End, source.ErrAssignExpected, "")
+		}
+		if x.Mode == Variable {
 			c.fail(s.End, source.ErrAssignExpected, "")
 		}
 		if x.Mode != NoValue && !c.isProcCall(s.Call) {
@@ -347,7 +350,7 @@ func (c *checker) stmt(s ast.Stmt) {
 	case *ast.ForStmt:
 		v := c.forVar(s.Var)
 		if !types.IsOrdinal(v.Type) || types.Is(v.Type, types.LongBool) {
-			c.fail(s.Var.Pos(), source.ErrOrdinalVarExpected, "")
+			c.fail(s.Var.Pos(), source.ErrInvalidForVar, "")
 		}
 		c.assignable(v.Type, c.expr(s.From), s.From)
 		c.assignable(v.Type, c.expr(s.To), s.To)
@@ -365,6 +368,9 @@ func (c *checker) stmt(s ast.Stmt) {
 				w.rec = t
 			case *types.Object: // Felder und Methoden (Etappe 22)
 				w.rec, w.obj = t, t
+			}
+			if x.Mode == Constant {
+				c.fail(r.Pos(), source.ErrVarIdentExpected, "")
 			}
 			if w.rec == nil || x.Mode != Variable {
 				c.fail(r.Pos(), source.ErrRecordVarExpected, "")
@@ -413,11 +419,24 @@ func (c *checker) assign(s *ast.AssignStmt) {
 		}
 	}
 	if dst == nil {
+		c.stmtHead(s.Lhs)
+		c.stmtCall, _ = s.Lhs.(*ast.CallExpr)
+		if d, ok := s.Lhs.(*ast.DerefExpr); ok {
+			// P^ := 1 mit P: Pointer
+			if p, ok := c.expr(d.X).Type.(*types.Pointer); ok && p.Elem == nil {
+				c.fail(s.Lhs.Pos(), source.ErrIllegalAssignment, "")
+			}
+		}
 		x := c.exprOrType(s.Lhs)
+		_, isFile := x.Type.(*types.File)
 		switch {
+		case x.Mode == NoValue: // hinter einem Prozeduraufruf ist die Anweisung zu Ende
+			c.fail(s.Lhs.Pos(), source.ErrSemicolonExpected, "")
 		case x.Mode != Variable:
-			c.fail(s.Lhs.Pos(), source.ErrVarIdentExpected, "")
+			c.fail(s.Lhs.Pos(), c.refCode(s.Lhs, x), "")
 		case x.ReadOnly:
+			c.fail(s.Lhs.Pos(), c.readOnlyCode(s.Lhs), "")
+		case isFile || x.Type == untyped:
 			c.fail(s.Lhs.Pos(), source.ErrIllegalAssignment, "")
 		}
 		dst = x.Type
@@ -431,8 +450,24 @@ func (c *checker) forVar(id *ast.Ident) *types.Var {
 	if c.isMember(id) {
 		c.fail(id.Pos(), source.ErrInvalidForVar, "")
 	}
-	v, ok := c.lookup(id).(*types.Var)
-	if !ok || v.ReadOnly || c.readOnly[v] || v.Owner != c.proc ||
+	sym := c.lookup(id)
+	v, ok := sym.(*types.Var)
+	if !ok {
+		code := source.ErrVarIdentExpected
+		switch s := sym.(type) {
+		case *types.TypeName:
+			code = source.ErrLParenExpected
+		case *types.Proc:
+			if s.IsFunc {
+				code = source.ErrInvalidVarRef
+			}
+		}
+		c.fail(id.Pos(), code, "")
+	}
+	if isConstParam(v) {
+		c.fail(id.Pos(), source.ErrInvalidVarRef, "")
+	}
+	if v.ReadOnly || c.readOnly[v] || v.Owner != c.proc ||
 		(v.Kind != types.LocalVar && v.Kind != types.GlobalVar && !(v.Kind == types.ParamVar && v.Mode == types.ByValue)) {
 		c.fail(id.Pos(), source.ErrInvalidForVar, "")
 	}
@@ -488,8 +523,10 @@ func (c *checker) labelSym(id *ast.Ident) *types.Label {
 	sym, sc := c.scope.Lookup(id.Name)
 	l, ok := sym.(*types.Label)
 	switch {
-	case !ok:
+	case sym == nil:
 		c.fail(id.Pos(), source.ErrUnknownIdent, "%s", id.Text)
+	case !ok:
+		c.fail(id.Pos(), source.ErrLabelExpected, "")
 	case sc != c.scope:
 		c.fail(id.Pos(), source.ErrLabelNotInBlock, "")
 	}
@@ -498,6 +535,14 @@ func (c *checker) labelSym(id *ast.Ident) *types.Label {
 }
 
 func (c *checker) label(id *ast.Ident) {
+	if sym, _ := c.scope.Lookup(id.Name); !c.isMember(id) {
+		switch sym.(type) { // I: … ohne Marke I ist eine angefangene Anweisung
+		case *types.Var:
+			c.fail(id.Pos(), source.ErrAssignExpected, "")
+		case *types.Proc:
+			c.fail(id.Pos(), source.ErrSemicolonExpected, "")
+		}
+	}
 	l := c.labelSym(id)
 	if l.Defined {
 		c.fail(id.Pos(), source.ErrLabelDefined, "")

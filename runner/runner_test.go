@@ -88,7 +88,7 @@ func TestRuntimeErrorMessage(t *testing.T) {
 		want string
 	}{
 		{runner.RuntimeError{Code: 200, File: "zahlen.pas", Line: 42, Proc: "Auswerten"}, "Runtime error 200 at zahlen.pas(42) in Auswerten"},
-		{runner.RuntimeError{Code: 2}, "Runtime error 2"},
+		{runner.RuntimeError{Code: 2}, "Runtime error 002"},
 	}
 	for _, tt := range tests {
 		if got := tt.e.Error(); got != tt.want {

@@ -1,1 +1,1 @@
-etappe19/fehler/laenge.pas(3,28): Error 26: Type mismatch (6 elements expected)
+etappe19/fehler/laenge.pas(3,28): Error 100: String length mismatch (6 characters expected)

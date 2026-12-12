@@ -24,8 +24,9 @@ func (p Pos) String() string {
 // Fehlernummern. Sie folgen der Nummerierung von Turbo Pascal; Nummern ab 900
 // sind eigene Fehler von TPWA ohne Entsprechung in TP.
 //
-// TP-ANNAHME: Die Nummern stammen aus der Fehlerliste von Turbo Pascal 7, die
-// für die hier benutzten Fehler mit TP 4.0 übereinstimmen dürfte.
+// Welche Nummer wann gilt, ist mit TP 7.0 gemessen (Etappe 49): die Fälle
+// stehen in testdata/etappe49/tp70_fehler.tsv, die bewussten Ausnahmen in
+// fehlercodes_test.go.
 const (
 	ErrIdentExpected      = 2
 	ErrSyntax             = 5
@@ -37,6 +38,8 @@ const (
 	ErrInvalidFileName    = 14
 	ErrFileNotFound       = 15
 	ErrInvalidDirective   = 17
+	ErrMisplacedCond      = 128
+	ErrEndifMissing       = 129
 	ErrTypeIdentExpected  = 12
 	ErrInType             = 21
 	ErrBeginExpected      = 36
@@ -73,13 +76,14 @@ const (
 	ErrStructTooLarge      = 22
 	ErrDataTooLarge        = 49
 	ErrSetBaseRange        = 23
+	ErrFileComponent       = 24
 	ErrInvalidStringLen    = 25
 	ErrTypeMismatch        = 26
 	ErrInvalidSubrangeBase = 27
 	ErrLowerGtUpper        = 28
 	ErrOrdinalTypeExpected = 29
 	ErrIntConstExpected    = 30
-	ErrConstExpected       = 31
+	ErrPointerTypeExpected = 33
 	ErrInvalidResultType   = 34
 	ErrIntExprExpected     = 38
 	ErrOrdinalExprExpected = 39
@@ -94,9 +98,11 @@ const (
 	ErrCannotReadWrite     = 64
 	ErrPointerVarExpected  = 65
 	ErrStringVarExpected   = 66
+	ErrStringExprExpected  = 67
 	ErrCaseConstType       = 74
 	ErrRecordVarExpected   = 75
 	ErrFileVarExpected     = 77
+	ErrPointerExprExpected = 78
 	ErrNumExprExpected     = 79
 	ErrLabelNotInBlock     = 80
 	ErrLabelDefined        = 81
@@ -104,11 +110,21 @@ const (
 	ErrInvalidAt           = 83
 	ErrInvalidForVar       = 97
 	ErrIntVarExpected      = 98
+	ErrFileNotAllowed      = 99
+	ErrStringLenMismatch   = 100
+	ErrFieldOrder          = 101
+	ErrStringConstExpected = 102
+	ErrNumVarExpected      = 103
 	ErrOrdinalVarExpected  = 104
+	ErrCharExprExpected    = 106
+	ErrNoEnclosingLoop     = 109
+	ErrNoInherited         = 119
 	ErrInvalidQualifier    = 121
 	ErrInvalidVarRef       = 122
 	ErrFilesMustBeVar      = 126
 	ErrHeaderMismatch      = 131
+	ErrCannotEvaluate      = 133
+	ErrLabelExpected       = 35
 	ErrInvalidFormat       = 135
 	ErrProcVarExpected     = 142
 	ErrInvalidProcRef      = 143
@@ -125,7 +141,6 @@ const (
 	ErrInvalidUTF8       = 900
 	ErrNonASCII          = 901
 	ErrNotSupported      = 902
-	ErrBreakOutside      = 903
 	ErrNestingTooDeep    = 904
 	ErrSourceTooLarge    = 905
 	ErrProgramTooLarge   = 906
@@ -135,7 +150,8 @@ const (
 	ErrExternalConflict  = 910
 	ErrOneVarInit        = 911
 	ErrReduceVisibility  = 912
-	// 913 (bis Etappe 48: Konstruktor fehlt) wird nicht neu vergeben
+	// 903 (bis Etappe 48: Break außerhalb einer Schleife, jetzt 109) und 913
+	// (Konstruktor fehlt) werden nicht neu vergeben
 	ErrInvalidResource   = 914
 	ErrDuplicateResource = 915
 	ErrSwitchConflict    = 917
@@ -164,13 +180,12 @@ var messages = map[int]string{
 	ErrRParenExpected:    `")" expected`,
 	ErrEqExpected:        `"=" expected`,
 	ErrAssignExpected:    `":=" expected`,
-	ErrLBrackExpected:    `"[" expected`,
-	ErrRBrackExpected:    `"]" expected`,
+	ErrLBrackExpected:    `"[" or "(." expected`,
+	ErrRBrackExpected:    `"]" or ".)" expected`,
 	ErrDotExpected:       `"." expected`,
 	ErrDotDotExpected:    `".." expected`,
 	ErrInStatement:       "Error in statement",
 	ErrNotSupported:      "Not supported by TPWA",
-	ErrBreakOutside:      "BREAK or CONTINUE outside of loop",
 
 	ErrUnknownIdent:        "Unknown identifier",
 	ErrDuplicateIdent:      "Duplicate identifier",
@@ -179,13 +194,14 @@ var messages = map[int]string{
 	ErrStructTooLarge:      "Structure too large",
 	ErrDataTooLarge:        "Data segment too large",
 	ErrSetBaseRange:        "Set base type out of range",
+	ErrFileComponent:       "File components may not be files or objects",
 	ErrInvalidStringLen:    "Invalid string length",
 	ErrTypeMismatch:        "Type mismatch",
 	ErrInvalidSubrangeBase: "Invalid subrange base type",
 	ErrLowerGtUpper:        "Lower bound greater than upper bound",
 	ErrOrdinalTypeExpected: "Ordinal type expected",
 	ErrIntConstExpected:    "Integer constant expected",
-	ErrConstExpected:       "Constant expected",
+	ErrPointerTypeExpected: "Pointer type identifier expected",
 	ErrInvalidResultType:   "Invalid function result type",
 	ErrIntExprExpected:     "Integer expression expected",
 	ErrOrdinalExprExpected: "Ordinal expression expected",
@@ -194,17 +210,31 @@ var messages = map[int]string{
 	ErrIllegalAssignment:   "Illegal assignment",
 	ErrFieldIdentExpected:  "Field identifier expected",
 	ErrUndefinedForward:    "Undefined forward",
-	ErrInvalidTypecast:     "Invalid typecast",
+	ErrInvalidTypecast:     "Invalid type cast",
 	ErrDivisionByZero:      "Division by zero",
 	ErrInvalidFileType:     "Invalid file type",
 	ErrCannotReadWrite:     "Cannot Read or Write variables of this type",
 	ErrPointerVarExpected:  "Pointer variable expected",
 	ErrStringVarExpected:   "String variable expected",
-	ErrCaseConstType:       "Constant and case types do not match",
-	ErrRecordVarExpected:   "Record variable expected",
+	ErrStringExprExpected:  "String expression expected",
+	ErrCaseConstType:       "Constant and CASE types do not match",
+	ErrRecordVarExpected:   "Record or object variable expected",
 	ErrFileVarExpected:     "File variable expected",
+	ErrPointerExprExpected: "Pointer expression expected",
+	ErrFileNotAllowed:      "File types are not allowed here",
+	ErrStringLenMismatch:   "String length mismatch",
+	ErrFieldOrder:          "Invalid ordering of fields",
+	ErrStringConstExpected: "String constant expected",
+	ErrNumVarExpected:      "Integer or real variable expected",
+	ErrCharExprExpected:    "Character expression expected",
+	ErrNoEnclosingLoop:     "No enclosing FOR, WHILE, or REPEAT statement",
+	ErrNoInherited:         "No inherited methods are accessible here",
+	ErrCannotEvaluate:      "Cannot evaluate this expression",
+	ErrMisplacedCond:       "Misplaced conditional directive",
+	ErrEndifMissing:        "ENDIF directive missing",
 	ErrNumExprExpected:     "Integer or real expression expected",
 	ErrLabelNotInBlock:     "Label not within current block",
+	ErrLabelExpected:       "Label identifier expected",
 	ErrLabelDefined:        "Label already defined",
 	ErrUndefinedLabel:      "Undefined label in preceding statement part",
 	ErrInvalidAt:           "Invalid @ argument",
@@ -216,7 +246,7 @@ var messages = map[int]string{
 	ErrFilesMustBeVar:      "Files must be var parameters",
 	ErrHeaderMismatch:      "Header does not match previous definition",
 	ErrInvalidFormat:       "Invalid format specifier",
-	ErrProcVarExpected:     "Procedure or function variable expected",
+	ErrProcVarExpected:     "Pointer or procedural variable expected",
 	ErrInvalidProcRef:      "Invalid procedure or function reference",
 	ErrObjectTypeExpected:  "Object type expected",
 	ErrLocalObjectType:     "Local object types are not allowed",

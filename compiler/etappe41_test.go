@@ -59,10 +59,10 @@ func TestSwitchConflict(t *testing.T) {
 			"u.pas": "unit U;\ninterface\n{$T+}\nimplementation\n{$T+}\nend.\n"},
 			Options{}, ""},
 		{"T im Deklarationsteil", map[string]string{"p.pas": "program P;\nvar I: Integer;\n{$T+}\nbegin end.\n"},
-			Options{}, "p.pas(3,1): Error 917: Switch conflict ({$T+} in or after the declaration part)"},
+			Options{}, "p.pas(3,1): Error 17: Invalid compiler directive ({$T+} in or after the declaration part)"},
 		{"T im Implementation-Teil", map[string]string{"p.pas": "program P;\nuses U;\nbegin end.\n",
 			"u.pas": "unit U;\ninterface\nimplementation\n{$T+}\nend.\n"},
-			Options{}, "u.pas(4,1): Error 917: Switch conflict ({$T+} in or after the declaration part)"},
+			Options{}, "u.pas(4,1): Error 17: Invalid compiler directive ({$T+} in or after the declaration part)"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
