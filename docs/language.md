@@ -423,6 +423,59 @@ end.
 - Feste Adressen (`absolute $0040:$0049`) sind Error 902
   (**Abweichung:** es gibt keinen DOS-Speicher).
 
+### Offene Array-Parameter
+
+Ein Parameter `array of T` nimmt Arrays jeder Länge an, wie in TP 7:
+
+```pascal
+function Summe(const A: array of Real): Real;
+var
+  I: Integer;
+  S: Real;
+begin
+  S := 0;
+  for I := 0 to High(A) do S := S + A[I];
+  Summe := S
+end;
+
+var
+  Liste: array[1..7] of Real;
+  X: Real;
+begin
+  WriteLn(Summe(Liste):0:2);      { alle sieben Elemente }
+  WriteLn(Summe(X):0:2)           { eine Variable vom Typ T: ein Element }
+end.
+```
+
+- **Formaler Parameter:** `[var|const] Name: array of T`, `T` ist ein
+  Typbezeichner oder `string` (sonst Error 12; `array of const` gibt es
+  nicht). Erlaubt in Routinen, Methoden und prozeduralen Typen, nicht bei
+  `external`, `stdcall` und `cdecl` (Error 909). Elemente mit Dateien nur
+  mit `var` (Error 126).
+- **Im Rumpf** läuft der Index von 0 bis `High(A)`, gleich wie das
+  übergebene Array deklariert ist. `Low(A)` ist die Konstante 0; `High(A)`
+  (`Integer`) und `SizeOf(A)` (`Cardinal`) stehen erst zur Laufzeit fest und
+  sind als Konstante Error 31. Erlaubt sind außerdem `for … in`, `@A`,
+  `absolute A`, `FillChar(A, SizeOf(A), 0)` und die Weitergabe als offenes
+  Array. Als Ganzes lässt sich `A` nicht zuweisen und nicht als gewöhnliches
+  Array übergeben (Error 26).
+- **Aktueller Parameter:** ein Array mit Elementtyp `T` (derselbe Typ, sonst
+  Error 26), eine einzelne Variable vom Typ `T` oder ein offener
+  Array-Parameter. Ist `T` selbst ein Array, zählt eine Variable vom Typ `T`
+  als ein Element. Andere Ausdrücke vom Typ `T` (`Summe(5)`) sind Error 20.
+  Ohne `var` geht auch das Array-Ergebnis einer Funktion.
+- **Zeichenkettenkonstanten** passen ohne `var` zu `array of Char` (ein
+  Element je Byte) und zu `array of WideChar` (eigene Erweiterung; ein
+  Element je UTF-16-Einheit: `'Größe'` sind 5, ein Zeichen ab U+10000 sind
+  2). Ein Nullzeichen am Ende zählt nicht mit; `''` ist ein Element `#0`.
+  Eine `string`-Variable passt nicht (Error 26).
+- **Wertparameter** kopiert die aufgerufene Routine bei jedem Aufruf auf den
+  Stack. Reicht er nicht, ist das Laufzeitfehler 202 mit der Zeile der
+  Deklaration. Große Arrays besser mit `const` übergeben.
+- **Index:** Eine Konstante unter 0 ist Error 76. Mit `{$R+}` ist jeder
+  Zugriff außerhalb 0..`High(A)` Laufzeitfehler 201, ohne `{$R+}` prüft wie
+  in TP nichts. `{$P}` bleibt ohne Wirkung, offene Arrays gelten immer.
+
 ## Objekte
 
 TPWA kennt die objektorientierte Programmierung von Turbo Pascal 6.0: die
@@ -1071,7 +1124,7 @@ Mit einer `Char`-Laufvariable läuft `for c in s` weiter über die Bytes.
 | `Hi(N): Byte` | Bits 8..15: `Hi($1234)` = `$12`. |
 | `Lo(N): Byte` | Bits 0..7: `Lo($1234)` = `$34`. |
 | `Swap(N)` | Tauscht die beiden unteren Bytes: `Swap($1234)` = `$3412`. |
-| `Low(X)`, `High(X)` | Kleinster bzw. größter Wert eines Ordinaltyps, die Indexgrenzen eines Arrays, bei Strings 0 und die deklarierte Länge. Argument ist ein Typ oder eine Variable (Erweiterung aus TP 7). |
+| `Low(X)`, `High(X)` | Kleinster bzw. größter Wert eines Ordinaltyps, die Indexgrenzen eines Arrays, bei Strings 0 und die deklarierte Länge; bei einem [offenen Array-Parameter](#offene-array-parameter) 0 und der letzte Index, `High` dann zur Laufzeit. Argument ist ein Typ oder eine Variable (Erweiterung aus TP 7). |
 
 ### Speicher und Zeiger
 
@@ -1088,7 +1141,7 @@ Mit einer `Char`-Laufvariable läuft `for c in s` weiter über die Bytes.
 | `Release(var P: Pointer)` | Gibt alles frei, was nach dem zugehörigen `Mark` angelegt wurde. |
 | `MemAvail: Cardinal` | Freier Heap-Speicher insgesamt in Byte bis zur Obergrenze: `heapmax` aus `{$M stack,heapmax}` bzw. `{$M stack,heapmin,heapmax}`, höchstens der verfügbare Bereich (unter `wasip1` knapp 4 GB, unter `win32` die beim Start gelungene Reserve, ohne `heapmax` 256 MB, unter `win64` 4 GB). Unter `win32` kostet die Reserve Adressraum: `heapmax` über etwa 1 GB lässt DLLs und Windows wenig Platz, eine zu große Reserve wird halbiert. |
 | `MaxAvail: Cardinal` | Größter zusammenhängender freier Block in Byte (mit derselben Obergrenze wie `MemAvail`). |
-| `SizeOf(X): Cardinal` | Größe eines Typs oder einer Variablen in Byte (siehe Tabelle der Typen; `string` = 256). Bei Objekten mit VMT ist `SizeOf(X)` die Größe des tatsächlichen Typs. |
+| `SizeOf(X): Cardinal` | Größe eines Typs oder einer Variablen in Byte (siehe Tabelle der Typen; `string` = 256). Bei Objekten mit VMT ist `SizeOf(X)` die Größe des tatsächlichen Typs, bei einem offenen Array-Parameter die des übergebenen Arrays. |
 | `TypeOf(X): Pointer` | Adresse der VMT eines Objekttyps bzw. VMT-Feld einer Objektvariable (TP 5.5). |
 | `Fail` | Nur in Konstruktoren: beendet ihn mit `False` (TP 6.0, [Objekte](#objekte)). |
 | `FillChar(var X; Count: Cardinal; Wert)` | Füllt `Count` Bytes ab `X` mit `Wert` (Byte oder `Char`). |
@@ -1673,7 +1726,7 @@ stehen in `IOResult`.
 | 106 | Ungültiges Zahlenformat beim Lesen |
 | 200 | Division durch 0 (auch bei Gleitkomma) |
 | 201 | Bereichsfehler, nur mit `{$R+}` |
-| 202 | Stapelüberlauf (zu tiefe Rekursion) |
+| 202 | Stapelüberlauf (zu tiefe Rekursion, zu große Kopie eines offenen Array-Wertparameters) |
 | 203 | Heap erschöpft, auch `heapmin` aus `{$M}` nicht zu bekommen |
 | 204 | `Dispose` oder `FreeMem` mit `nil`; `Dispose`, `FreeMem`, `StrDispose` oder `WStrDispose` mit einer Adresse außerhalb des Heaps |
 | 207 | Ungültige Gleitkommaoperation (`Sqrt` negativ, `Ln` ≤ 0, Überlauf bei `Trunc`/`Round`), auch `Low(LongInt) div -1` und `Low(Int64) div -1` |

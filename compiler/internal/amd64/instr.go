@@ -51,6 +51,8 @@ func (g *gen) instr(in ir.Instr) {
 			return
 		}
 		g.callHelper3("$memset", in.Dst, in.Val, in.N)
+	case ir.StackCopy:
+		g.stackCopy(in)
 	case ir.SetOp:
 		g.setOp(in)
 	case ir.Call:
@@ -97,6 +99,41 @@ func (g *gen) instr(in ir.Instr) {
 	default:
 		g.unsupported(fmt.Sprintf("statement %T", in))
 	}
+}
+
+// stackCopy legt die Kopie eines Wertparameters array of T auf den Stack
+// (Etappe 46), oberhalb des Ausgabebereichs, der an rsp bleiben muss. Am
+// Anfang des Rumpfs ist kein Register belegt; was der Prolog von den
+// Parameterregistern gemerkt hat, gilt danach nicht mehr. Der Epilog rechnet
+// rsp aus rbp zurück.
+func (g *gen) stackCopy(in ir.StackCopy) {
+	a := &g.a
+	n := g.eval(in.N)
+	g.fix(n, R8)
+	g.release(n)
+	g.forgetAll()
+	limit := RipSym(dataSym, int32(g.stackLimitOff))
+	// auf 16 Byte runden; mehr als der freie Rest?
+	a.Lea(RAX, At(R8, 15))
+	a.AluRI64(AND, RAX, -16)
+	a.MovRR64(RCX, RSP)
+	a.AluRM64(SUB, RCX, limit)
+	a.AluRR64(CMP, RCX, RAX)
+	a.Jcc(CondB, g.overflow)
+	// jede Seite der Reihe nach berühren (Schutzseite des Stacks)
+	a.MovRR64(RCX, RSP)
+	a.AluRR64(SUB, RSP, RAX)
+	probe := a.NewLabel()
+	a.Bind(probe)
+	a.TestMR32(At(RCX, 0), RCX)
+	a.AluRI64(SUB, RCX, 4096)
+	a.AluRR64(CMP, RCX, RSP)
+	a.Jcc(CondAE, probe)
+	m := At(RBP, g.fr.off[in.Var])
+	a.Lea(RCX, At(RSP, g.fr.outBytes))
+	a.Load64(RDX, m)
+	a.Store64(m, RCX)
+	a.Call(g.helper("$memmove"))
 }
 
 // args wertet die Argumente eines Aufrufs von links nach rechts aus: die

@@ -84,6 +84,8 @@ func (g *gen) instr(in ir.Instr) {
 		if keep {
 			a.PopR(EDI)
 		}
+	case ir.StackCopy:
+		g.stackCopy(in)
 	case ir.SetOp:
 		g.setOp(in)
 	case ir.Call:
@@ -122,6 +124,44 @@ func (g *gen) instr(in ir.Instr) {
 	default:
 		g.unsupported(fmt.Sprintf("statement %T", in))
 	}
+}
+
+// stackCopy legt die Kopie eines Wertparameters array of T auf den Stack
+// (Etappe 46), unter den Frame und die gesicherten Register. Am Anfang des
+// Rumpfs ist außer Registervariablen kein Register belegt. Der Epilog
+// rechnet esp aus ebp zurück.
+func (g *gen) stackCopy(in ir.StackCopy) {
+	a := &g.a
+	n := g.eval(in.N)
+	g.fix(n, ECX)
+	g.release(n)
+	g.forgetAll()
+	// auf 4 Byte runden; mehr als der freie Rest?
+	a.Lea(EAX, At(ECX, 3))
+	a.AluRI(AND, EAX, -4)
+	a.MovRR(EDX, ESP)
+	a.AluRM(SUB, EDX, Abs(g.stackLimit))
+	a.AluRR(CMP, EDX, EAX)
+	a.Jcc(CondB, g.overflow)
+	// jede Seite der Reihe nach berühren (Schutzseite des Stacks)
+	a.MovRR(EDX, ESP)
+	a.AluRR(SUB, ESP, EAX)
+	probe := a.NewLabel()
+	a.Bind(probe)
+	a.TestMR(At(EDX, 0), EDX)
+	a.AluRI(SUB, EDX, 4096)
+	a.AluRR(CMP, EDX, ESP)
+	a.Jcc(CondAE, probe)
+	m := At(EBP, g.fr.off[in.Var])
+	a.MovRR(EDX, ESP)
+	a.PushR(ESI)
+	a.PushR(EDI)
+	a.MovRR(EDI, EDX)
+	a.Load(ESI, m)
+	a.Call(g.helper("$memmove"))
+	a.PopR(EDI)
+	a.PopR(ESI)
+	a.Store(m, ESP)
 }
 
 // copyAround kopiert wie Copy, wenn esi oder edi Registervariablen sind:

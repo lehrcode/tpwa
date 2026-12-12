@@ -394,7 +394,12 @@ func (s *fnState) builtin(at ast.Node, b *types.Builtin, args []ast.Expr) Expr {
 	case check.BDispose:
 		s.disposeObject(args)
 		return nil
-	case check.BSizeOf: // nur bei Objekten mit VMT nicht konstant (Etappe 22)
+	case check.BHigh: // nur bei offenen Arrays nicht konstant (Etappe 46)
+		return s.openHigh(args[0])
+	case check.BSizeOf: // nur bei Objekten mit VMT und offenen Arrays nicht konstant
+		if oa, open := s.typeOf(args[0]).(*types.OpenArray); open {
+			return s.openSize(s.openHigh(args[0]), oa)
+		}
 		obj := s.typeOf(args[0]).(*types.Object)
 		return s.dynSize(s.keep(s.designator(args[0])), obj)
 	case check.BTypeOf:

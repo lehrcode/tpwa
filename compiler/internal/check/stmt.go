@@ -78,6 +78,10 @@ func (c *checker) args(e *ast.CallExpr, params []*types.Param) {
 	c.argCount(e.Args, e.Rparen, len(params), len(params))
 	for i, a := range e.Args {
 		p := params[i]
+		if oa, ok := p.Type.(*types.OpenArray); ok {
+			c.openArg(p.Mode, oa, a)
+			continue
+		}
 		switch {
 		case p.Mode == types.ByVar:
 			x := c.varArg(a)
@@ -95,6 +99,54 @@ func (c *checker) args(e *ast.CallExpr, params []*types.Param) {
 			c.assignable(p.Type, c.operand(p.Type, a), a)
 		}
 	}
+}
+
+// openArg prüft ein Argument für einen offenen Array-Parameter (Etappe 46):
+// eine Variable vom Elementtyp (ein Element), ein Array oder offenes Array
+// mit diesem Elementtyp; ohne var auch das Array-Ergebnis einer Funktion und
+// bei Char und WideChar eine Zeichenkettenkonstante. Elementtypen müssen
+// derselbe Typ sein.
+func (c *checker) openArg(mode types.ParamMode, t *types.OpenArray, a ast.Expr) {
+	var x TypeAndValue
+	if mode == types.ByVar {
+		x = c.varArg(a)
+	} else if _, isProc := t.Elem.(*types.ProcType); isProc {
+		x = c.operand(t.Elem, a) // Prozedurvariable, kein Aufruf
+	} else {
+		x = c.expr(a)
+	}
+	if x.Mode == Constant && isStringish(x.Type) {
+		switch t.Elem {
+		case types.Char:
+			c.pcharLit(a, strValue(x))
+			return
+		case types.WideChar:
+			s := strValue(x)
+			if types.Is(x.Type, types.Char) {
+				s = WideString(x.Val.Int) // über den Code, wie sonst auch
+			}
+			c.pwideLit(a, s)
+			return
+		}
+	}
+	if x.Type == t.Elem && x.Mode == Variable {
+		return // ein Element, auch wenn T selbst ein Array ist
+	}
+	switch xt := x.Type.(type) {
+	case *types.OpenArray:
+		if xt.Elem == t.Elem {
+			return
+		}
+	case *types.Array:
+		if xt.Elem == t.Elem {
+			return
+		}
+	}
+	if x.Mode != Variable && c.isAssignable(t.Elem, x) {
+		// ein Wert vom Elementtyp ist noch keine Variable: Sum(5)
+		c.fail(a.Pos(), source.ErrVarIdentExpected, "")
+	}
+	c.fail(a.Pos(), source.ErrTypeMismatch, "")
 }
 
 // varArg prüft ein Argument für einen var-Parameter: eine beschreibbare Variable.
@@ -388,6 +440,8 @@ func (c *checker) forIn(s *ast.ForInStmt) {
 	var elem types.Type
 	switch t := x.Type.(type) {
 	case *types.Array:
+		elem = t.Elem
+	case *types.OpenArray:
 		elem = t.Elem
 	case *types.String:
 		// Mit WideChar-Laufvariable läuft die Schleife über die Zeichen

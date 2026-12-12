@@ -67,7 +67,9 @@ func (d dumper) variable(indent int, v *types.Var) {
 	size := ""
 	if v.Type != nil {
 		t = v.Type.String()
-		size = fmt.Sprintf(" (size %d)", v.Type.Size())
+		if _, open := v.Type.(*types.OpenArray); !open {
+			size = fmt.Sprintf(" (size %d)", v.Type.Size())
+		}
 	}
 	switch v.Kind {
 	case types.TypedConst:

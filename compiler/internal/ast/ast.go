@@ -266,6 +266,13 @@ type ArrayType struct {
 	Elem   TypeExpr
 }
 
+// OpenArrayType ist array of Elem als Typ eines Parameters (offenes Array,
+// Etappe 46).
+type OpenArrayType struct {
+	Base
+	Elem TypeExpr
+}
+
 // RecordType ist [packed] record ... end.
 type RecordType struct {
 	Base
@@ -355,17 +362,18 @@ type ObjectType struct {
 	Methods []*ProcDecl
 }
 
-func (*ObjectType) typeNode()   {}
-func (*NamedType) typeNode()    {}
-func (*ProcType) typeNode()     {}
-func (*StringType) typeNode()   {}
-func (*SubrangeType) typeNode() {}
-func (*EnumType) typeNode()     {}
-func (*ArrayType) typeNode()    {}
-func (*RecordType) typeNode()   {}
-func (*SetType) typeNode()      {}
-func (*FileType) typeNode()     {}
-func (*PointerType) typeNode()  {}
+func (*ObjectType) typeNode()    {}
+func (*NamedType) typeNode()     {}
+func (*ProcType) typeNode()      {}
+func (*StringType) typeNode()    {}
+func (*SubrangeType) typeNode()  {}
+func (*EnumType) typeNode()      {}
+func (*OpenArrayType) typeNode() {}
+func (*ArrayType) typeNode()     {}
+func (*RecordType) typeNode()    {}
+func (*SetType) typeNode()       {}
+func (*FileType) typeNode()      {}
+func (*PointerType) typeNode()   {}
 
 // ---------------------------------------------------------------------------
 // Deklarationen

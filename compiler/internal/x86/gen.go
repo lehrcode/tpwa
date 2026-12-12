@@ -142,9 +142,11 @@ type gen struct {
 	pending map[*ir.Var]*val
 	ret     Label
 	nextID  int
-	curPos  int        // gewünschte Stelle (ir.Block.PosID, ir.Line.ID)
-	cache   cacheState // gemerkte Werte (cache.go)
-	depth   map[*ir.Block]int
+	curPos  int // gewünschte Stelle (ir.Block.PosID, ir.Line.ID)
+	// overflow: Stelle am Ende der Funktion, die Fehler 202 meldet
+	overflow Label
+	cache    cacheState // gemerkte Werte (cache.go)
+	depth    map[*ir.Block]int
 }
 
 // pcMark ist ein Eintrag der Tabelle von Code-Adressen zu Stellen: ab der
@@ -366,7 +368,6 @@ func (g *gen) function(fn *ir.Func) {
 	// (Fehler 202 an der Deklaration); das Hauptprogramm setzt die Grenze.
 	// Die reservierten Bereiche füllt das Ende von function(); mit
 	// Optimierung bleibt davon nur das Nötige (Etappe 33).
-	var overflow Label
 	checkRes := -1
 	if fn == g.m.Main {
 		a.Lea(EAX, At(EBP, -int32(g.m.StackSize)+stackMargin(g.m.StackSize)))
@@ -374,8 +375,8 @@ func (g *gen) function(fn *ir.Func) {
 	} else {
 		checkRes = a.Reserve(7) // lea eax, [esp-Frame]
 		a.AluRM(CMP, EAX, Abs(g.stackLimit))
-		overflow = a.NewLabel()
-		a.Jcc(CondB, overflow)
+		g.overflow = a.NewLabel()
+		a.Jcc(CondB, g.overflow)
 	}
 	subRes := a.Reserve(6)   // sub esp, Frame
 	probeRes := a.Reserve(5) // jmp zur Prüfung der Stackseiten
@@ -464,7 +465,7 @@ func (g *gen) function(fn *ir.Func) {
 			short = []byte{0x8D, 0x44, 0x24, byte(int8(d))}
 		}
 		g.fillReserve(checkRes, long, short)
-		a.Bind(overflow)
+		a.Bind(g.overflow)
 		// Exit-Prozeduren und Meldung laufen im Rest des Stacks ohne
 		// weitere Prüfung (unter wasip1 wird der Schatten-Stack frei)
 		a.StoreI(Abs(g.stackLimit), 0)

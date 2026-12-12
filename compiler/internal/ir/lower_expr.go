@@ -731,6 +731,15 @@ func (s *fnState) placeW(e ast.Expr, write bool) Expr {
 				t = types.Char
 				continue
 			}
+			if oa, ok := t.(*types.OpenArray); ok {
+				if tv := s.l.info.Types[ie]; tv.Mode == check.Constant && !s.rangeChecks() {
+					base = s.l.addrAddConst(base, tv.Val.Int*oa.Elem.Size())
+				} else {
+					base = s.l.addrAdd(base, s.l.addrMulConst(s.openIndex(ie, e.X), oa.Elem.Size()))
+				}
+				t = oa.Elem
+				continue
+			}
 			arr := t.(*types.Array)
 			size := arr.Elem.Size()
 			if tv := s.l.info.Types[ie]; tv.Mode == check.Constant {
@@ -903,6 +912,10 @@ func (s *fnState) emitIndirect(call *check.Call, args []ast.Expr, dst *Var) {
 		}
 	}
 	for i, prm := range call.Sig.Params {
+		if oa, open := prm.Type.(*types.OpenArray); open {
+			in = append(in, s.openArg(args[i], oa)...)
+			continue
+		}
 		a := s.arg(args[i], prm.Mode, prm.Type)
 		if s.l.opts.Windows && call.Sig.Conv != types.ConvDefault {
 			a = toBoundary(a, s.l.boundaryVT(prm.Type, prm.Mode))
@@ -935,6 +948,10 @@ func (s *fnState) emitCall(p *types.Proc, args []ast.Expr, dst *Var) {
 		dst = nil
 	}
 	for i, prm := range p.Sig.Params {
+		if oa, open := prm.Type.(*types.OpenArray); open {
+			in = append(in, s.openArg(args[i], oa)...)
+			continue
+		}
 		a := s.arg(args[i], prm.Mode, prm.Type)
 		if s.l.opts.Windows && p.Sig.Conv != types.ConvDefault {
 			a = toBoundary(a, s.l.boundaryVT(prm.Type, prm.Mode))

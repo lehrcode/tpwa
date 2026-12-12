@@ -1,0 +1,10 @@
+type TV = TV (size 4, align 4)
+type TO1 = object (size 4, align 4)
+  vmt @0 (1 slots)
+  constructor Init
+  procedure M(A: array of Byte) [virtual 0]
+function F(var A: array of Real; B: array of LongInt): LongInt [level 1]
+  result Result: LongInt (size 4)
+  param var A: array of Real
+  param B: array of LongInt
+  const L = 0: LongInt

@@ -392,6 +392,9 @@ func (c *checker) builtin(id *ast.Ident, b *types.Builtin, args []ast.Expr, rpar
 		if o, ok := x.Type.(*types.Object); ok && o.HasVMT() && x.Mode != TypeExpr {
 			return val(c.layout.Cardinal) // tatsächliche Größe aus der VMT (Etappe 22)
 		}
+		if _, open := x.Type.(*types.OpenArray); open {
+			return val(c.layout.Cardinal) // Größe des übergebenen Arrays (Etappe 46)
+		}
 		return TypeAndValue{Mode: Constant, Type: c.layout.Cardinal, Val: types.IntVal(x.Type.Size())}
 	case BTypeOf:
 		count(1, 1)
@@ -742,7 +745,8 @@ func (c *checker) read(args []ast.Expr, ln bool) {
 }
 
 // lowHigh wertet Low(x)/High(x) für Ordinaltypen, Arrays und Strings aus;
-// das Ergebnis ist immer eine Konstante (Erweiterung aus TP 7).
+// das Ergebnis ist eine Konstante, außer High eines offenen Arrays
+// (Erweiterung aus TP 7).
 func (c *checker) lowHigh(e ast.Expr, high bool) TypeAndValue {
 	x := c.exprOrType(e)
 	pick := func(lo, hi int64) int64 {
@@ -754,6 +758,12 @@ func (c *checker) lowHigh(e ast.Expr, high bool) TypeAndValue {
 	switch t := x.Type.(type) {
 	case *types.Array:
 		return TypeAndValue{Mode: Constant, Type: t.Index, Val: types.IntVal(pick(t.Lo, t.Hi))}
+	case *types.OpenArray:
+		// Low ist 0, High kennt erst die Laufzeit (Etappe 46)
+		if high {
+			return TypeAndValue{Mode: Value, Type: c.layout.Integer}
+		}
+		return TypeAndValue{Mode: Constant, Type: c.layout.Integer, Val: types.IntVal(0)}
 	case *types.String:
 		return TypeAndValue{Mode: Constant, Type: types.LongInt, Val: types.IntVal(pick(0, t.Max))}
 	}

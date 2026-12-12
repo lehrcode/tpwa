@@ -495,7 +495,11 @@ func (p *parser) params() []*ast.ParamGroup {
 		g.Names = p.identList()
 		if g.Mode == ast.ByValue || p.tok.Kind == lexer.Colon {
 			p.expect(lexer.Colon)
-			g.Type = p.paramType()
+			if p.tok.Kind == lexer.Array {
+				g.Type = p.openArray()
+			} else {
+				g.Type = p.paramType()
+			}
 		}
 		gs = append(gs, g)
 		if !p.got(lexer.Semicolon) {
@@ -504,6 +508,27 @@ func (p *parser) params() []*ast.ParamGroup {
 	}
 	p.expect(lexer.RParen)
 	return gs
+}
+
+// openArray liest array of T als Typ eines Parameters (TP 7, Etappe 46); T
+// ist ein Typbezeichner oder string.
+func (p *parser) openArray() ast.TypeExpr {
+	t := &ast.OpenArrayType{Base: ast.At(p.tok.Pos)}
+	p.next()
+	p.check(lexer.Of)
+	p.nextType()
+	if p.tok.Kind != lexer.StringKw {
+		p.checkType()
+	}
+	t.Elem = p.paramType()
+	return t
+}
+
+// checkType verlangt einen Typbezeichner (Error 12).
+func (p *parser) checkType() {
+	if p.tok.Kind != lexer.Ident {
+		p.failHere(source.ErrTypeIdentExpected)
+	}
 }
 
 // paramType liest den Typ eines Parameters oder Funktionsergebnisses: nur

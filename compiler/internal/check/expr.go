@@ -205,6 +205,9 @@ func (c *checker) isAssignable(dst types.Type, x TypeAndValue) bool {
 	if _, isFile := dst.(*types.File); isFile || src == untyped || dst == untyped {
 		return false
 	}
+	if _, open := dst.(*types.OpenArray); open {
+		return false // offene Arrays nur als Parameter, nie als Ganzes zuweisbar
+	}
 	if dst == src {
 		return true
 	}
@@ -646,6 +649,14 @@ func (c *checker) index(e *ast.IndexExpr) TypeAndValue {
 		case *types.Array:
 			i := c.expr(ie)
 			c.assignable(a.Index, i, ie)
+			t = a.Elem
+		case *types.OpenArray:
+			// 0..High, geprüft nur mit {$R+} zur Laufzeit (Etappe 46)
+			i := c.expr(ie)
+			c.assignable(c.layout.Integer, i, ie)
+			if i.Mode == Constant && i.Val.Int < 0 && !i.Val.U64 {
+				c.fail(ie.Pos(), source.ErrConstOutOfRange, "")
+			}
 			t = a.Elem
 		case *types.Pointer:
 			// P[I] auf PChar: Byte an Versatz I (Etappe 19), auch schreibbar;

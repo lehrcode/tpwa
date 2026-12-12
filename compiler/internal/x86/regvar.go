@@ -81,6 +81,8 @@ func usesI64(fn *ir.Func) bool {
 				expr(in.Dst)
 				expr(in.Val)
 				expr(in.N)
+			case ir.StackCopy:
+				expr(in.N)
 			case ir.SetOp:
 				expr(in.Dst)
 				expr(in.A)

@@ -1,0 +1,9 @@
+(program offen
+  (type tp (procedure-type (params (const (a b) (openarray string)))))
+  (procedure p
+    (params
+      (var (a) (openarray real))
+      (value (b) (openarray system.byte))
+      (value (c) longint))
+    (begin (:= (index a (call high a)) (index b 0))))
+  (begin (empty)))

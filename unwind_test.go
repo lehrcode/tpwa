@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 	"testing/fstest"
 
@@ -70,6 +71,8 @@ begin WriteLn(Alle(10):0:0) end.
 		{"testdata/win64/argumente.pas", nil, 0},
 		{"gross.pas", big, 0},
 		{"regs.pas", regs, 17},
+		{"testdata/etappe46/offen_register.pas", nil, 0},
+		{"testdata/etappe46/offen.pas", nil, 0},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -83,7 +86,10 @@ begin WriteLn(Alle(10):0:0) end.
 				if err != nil {
 					t.Fatal(err)
 				}
-				n := checkUnwind(t, res.Exe)
+				n, copies := checkUnwind(t, res.Exe)
+				if want := strings.Contains(c.name, "offen"); want != (copies > 0) {
+					t.Errorf("%d Routinen mit Kopie auf dem Stack", copies)
+				}
 				if !noOpt && c.maxSaves > 0 && n != c.maxSaves {
 					t.Errorf("höchstens %d gesicherte Register in einer Routine, erwartet %d", n, c.maxSaves)
 				}
@@ -93,8 +99,11 @@ begin WriteLn(Alle(10):0:0) end.
 }
 
 // checkUnwind prüft .pdata und .xdata einer PE32+-Datei gegen den Code.
-// Geliefert wird die größte Zahl gesicherter Register einer Routine.
-func checkUnwind(t *testing.T, exe []byte) (maxSaves int) {
+// Geliefert werden die größte Zahl gesicherter Register einer Routine und die
+// Zahl der Routinen, die Kopien offener Arrays auf den Stack legen (sub rsp,
+// rax; Etappe 46): Sie brauchen rbp als Frame-Register und dürfen deshalb
+// keine Register sichern.
+func checkUnwind(t *testing.T, exe []byte) (maxSaves, copies int) {
 	t.Helper()
 	f, err := pe.NewFile(bytes.NewReader(exe))
 	if err != nil {
@@ -178,6 +187,12 @@ func checkUnwind(t *testing.T, exe []byte) (maxSaves int) {
 		// gesicherte Register hinter sub rsp
 		saves, savesEnd := prologSaves(fn, subEnd, size)
 		maxSaves = max(maxSaves, len(saves))
+		if bytes.Contains(fn, []byte{0x48, 0x29, 0xC4}) {
+			copies++
+			if len(saves) > 0 {
+				t.Errorf("Routine %#x: Kopie auf dem Stack und %d gesicherte Register", begin, len(saves))
+			}
+		}
 		wantFrame := byte(0x05)
 		if len(saves) > 0 {
 			wantFrame = 0
@@ -217,7 +232,7 @@ func checkUnwind(t *testing.T, exe []byte) (maxSaves int) {
 	if framed == 0 || leaf == 0 {
 		t.Errorf("%d Routinen mit Frame, %d ohne: erwartet beide Arten", framed, leaf)
 	}
-	return maxSaves
+	return maxSaves, copies
 }
 
 // prologSaves liest die Sicherungen hinter sub rsp (ab at): mov [rbp+d],

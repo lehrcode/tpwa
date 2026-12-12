@@ -204,8 +204,10 @@ func (g *generator) layout(f *ir.Func) {
 			}
 		}
 	}
-	if size == 0 && f.HasNested {
-		size = 16 // innere Prozeduren brauchen eine Frame-Adresse
+	if size == 0 && (f.HasNested || f.HasStackCopy) {
+		// innere Prozeduren brauchen eine Frame-Adresse, StackCopy das
+		// Zurücksetzen des Stacks beim Rücksprung
+		size = 16
 	}
 	g.frameSize[f] = types.AlignTo(size, 16)
 }
@@ -602,6 +604,43 @@ func (fg *funcGen) set(v *ir.Var, push func()) {
 	fg.storeOp(v.Mem, off)
 }
 
+// stackCopy legt die Kopie eines Wertparameters array of T auf den
+// Schatten-Stack, auf 16 Byte gerundet (Etappe 46). ret gibt sie mit dem
+// Frame frei.
+func (fg *funcGen) stackCopy(in ir.StackCopy) {
+	c := &fg.code
+	size := func() {
+		fg.expr(in.N)
+		c.I32Const(15)
+		c.Op(wasm.OpI32Add)
+		c.I32Const(-16)
+		c.Op(wasm.OpI32And)
+	}
+	// mehr als der freie Rest? (so läuft der Vergleich nicht über)
+	size()
+	c.Index(wasm.OpGlobalGet, globalSP)
+	c.I32Const(int32(fg.g.stackBase))
+	c.Op(wasm.OpI32Sub, wasm.OpI32GtU)
+	c.Block(wasm.OpIf, wasm.BlockEmpty)
+	fg.trap(ir.Trap{Code: ir.ErrStackOver, Pos: fg.fn.Pos, PosID: fg.fn.PosID, KeepPos: fg.fn.RTL})
+	c.Op(wasm.OpEnd)
+	c.Index(wasm.OpGlobalGet, globalSP)
+	size()
+	c.Op(wasm.OpI32Sub)
+	c.Index(wasm.OpGlobalSet, globalSP)
+	c.Index(wasm.OpGlobalGet, globalSP)
+	fg.addrOf(in.Var)
+	fg.expr(in.N)
+	c.MemoryCopy()
+	c.Index(wasm.OpGlobalGet, globalSP)
+	c.Index(wasm.OpLocalSet, fg.local[in.Var])
+	if off, ok := fg.g.spill[in.Var]; ok { // für innere Prozeduren
+		c.Index(wasm.OpLocalGet, fg.fp)
+		c.Index(wasm.OpGlobalGet, globalSP)
+		c.Mem(wasm.OpI32Store, 2, uint32(off))
+	}
+}
+
 func (fg *funcGen) instr(in ir.Instr) {
 	c := &fg.code
 	switch in := in.(type) {
@@ -621,6 +660,8 @@ func (fg *funcGen) instr(in ir.Instr) {
 		fg.expr(in.Val)
 		fg.expr(in.N)
 		c.MemoryFill()
+	case ir.StackCopy:
+		fg.stackCopy(in)
 	case ir.SetOp:
 		op := map[ir.SetOpKind]uint32{ir.SetUnion: wasm.SimdV128Or, ir.SetInter: wasm.SimdV128And, ir.SetDiff: wasm.SimdV128AndNot}[in.Op]
 		for half := uint32(0); half < 32; half += 16 {

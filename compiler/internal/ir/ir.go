@@ -408,6 +408,17 @@ type Fill struct {
 	Dst, Val, N Expr
 }
 
+// StackCopy kopiert einen Wertparameter array of T auf den Stack (Etappe
+// 46): N Byte belegen, den Inhalt der übergebenen Adresse von Var (Indirect,
+// Parameter der Funktion) dorthin kopieren und Var auf die Kopie zeigen
+// lassen. Freigegeben wird mit dem Frame. Reicht der Stack nicht, bricht das
+// Programm mit 202 an der Deklaration der Routine ab. Steht nur am Anfang
+// des Rumpfs, vor jeder Anweisung; N liest nur Wertparameter.
+type StackCopy struct {
+	Var *Var
+	N   Expr
+}
+
 // SetOpKind ist eine Mengenoperation.
 type SetOpKind int
 
@@ -498,8 +509,11 @@ func (s Set) String() string { return fmt.Sprintf("%s := %s", s.Var.Name, s.Val)
 func (s Store) String() string {
 	return fmt.Sprintf("store%d(%s+%d) := %s", s.Mem, s.Addr, s.Off, s.Val)
 }
-func (c Copy) String() string  { return fmt.Sprintf("copy(%s, %s, %s)", c.Dst, c.Src, c.N) }
-func (f Fill) String() string  { return fmt.Sprintf("fill(%s, %s, %s)", f.Dst, f.Val, f.N) }
+func (c Copy) String() string { return fmt.Sprintf("copy(%s, %s, %s)", c.Dst, c.Src, c.N) }
+func (f Fill) String() string { return fmt.Sprintf("fill(%s, %s, %s)", f.Dst, f.Val, f.N) }
+func (s StackCopy) String() string {
+	return fmt.Sprintf("%s := stackcopy(%s)", s.Var.Name, s.N)
+}
 func (s SetOp) String() string { return fmt.Sprintf("setop%d(%s, %s, %s)", s.Op, s.Dst, s.A, s.B) }
 func (g Grow) String() string  { return fmt.Sprintf("%s := grow(%s)", g.Dst.Name, g.Pages) }
 func (l Line) String() string  { return fmt.Sprintf("line %d:%d", l.Pos.File, l.Pos.Line) }
@@ -658,7 +672,10 @@ type Func struct {
 	// HasGoto: Der Kontrollfluss kann irreduzibel sein; die Funktion wird als
 	// Dispatch-Schleife übersetzt.
 	HasGoto bool
-	Params  []*Var // WASM-Parameter in Reihenfolge
+	// HasStackCopy: Der Rumpf enthält StackCopy; die Funktion braucht einen
+	// Frame, und ihr Stackzeiger liegt nicht fest unter der Frame-Adresse.
+	HasStackCopy bool
+	Params       []*Var // WASM-Parameter in Reihenfolge
 	// Result ist die Ergebnisvariable: skalar → Rückgabewert; Aggregat →
 	// Indirect über den versteckten ersten Parameter.
 	Result *Var

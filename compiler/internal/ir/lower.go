@@ -86,6 +86,7 @@ func Lower(prog *ast.Program, system *ast.Unit, info *check.Info, opts Options) 
 		sets:    map[[4]uint64]int64{},
 		files:   map[string]int{},
 		copyIns: map[*Func][]copyIn{},
+		highs:   map[*types.Var]*Var{},
 		hosts:   map[string]*Host{},
 		externs: map[*types.Proc]*Host{},
 		table:   map[*types.Proc]int32{},
@@ -240,6 +241,7 @@ type lowerer struct {
 	sets    map[[4]uint64]int64
 	files   map[string]int
 	copyIns map[*Func][]copyIn
+	highs   map[*types.Var]*Var   // High offener Array-Parameter (Etappe 46)
 	hosts   map[string]*Host      // Importe nach Modul + "\x00" + Name
 	externs map[*types.Proc]*Host // external-Routinen
 	rtlMode bool                  // es werden Routinen einer Laufzeit-Unit angelegt
@@ -540,6 +542,8 @@ func checkSupported(t types.Type, pos source.Pos) {
 	switch t := t.(type) {
 	case *types.Array:
 		checkSupported(t.Elem, pos)
+	case *types.OpenArray:
+		checkSupported(t.Elem, pos)
 	case *types.Record:
 		for _, f := range t.Fields {
 			checkSupported(f.Type, pos)
@@ -654,6 +658,11 @@ func (l *lowerer) funcSig(sig *types.Signature) *FuncSig {
 		}
 	}
 	for _, p := range sig.Params {
+		if _, open := p.Type.(*types.OpenArray); open { // Adresse und High
+			high, _, _ := l.scalar(l.m.Layout.Integer)
+			params = append(params, l.m.AddrVT, high)
+			continue
+		}
 		vt, _, ok := l.scalar(p.Type)
 		if p.Mode == types.ByVar || p.Type == nil || !ok {
 			vt = l.m.AddrVT
@@ -885,6 +894,15 @@ func (l *lowerer) newFunc(p *types.Proc, parent *Func, name string) *Func {
 			checkSupported(prm.Type, p.Pos())
 		}
 		v := l.pascalVar(prm.Var)
+		if _, open := prm.Type.(*types.OpenArray); open {
+			// offenes Array (Etappe 46): Adresse des ersten Elements und High;
+			// bei Wertparametern kopiert der Rumpf (openCopies)
+			v.Storage = Indirect
+			param(v)
+			l.highs[prm.Var] = param(l.newVar("$high"+prm.Name, l.m.Layout.Integer))
+			l.vars[prm.Var] = v
+			continue
+		}
 		switch {
 		case prm.Mode == types.ByVar || prm.Type == nil || (!v.Scalar && prm.Mode == types.ByConst):
 			v.Storage = Indirect
@@ -969,6 +987,7 @@ func (l *lowerer) body(f *Func, p *types.Proc, stmts []ast.Stmt) {
 			s.emit(Call{Fn: init, Pos: f.Pos})
 		}
 	}
+	s.openCopies(p)
 	for _, ci := range l.copyIns[f] {
 		if ci.dst.Scalar {
 			s.emit(Set{Var: ci.dst, Val: Get{Var: ci.src}})
@@ -1426,29 +1445,38 @@ func (s *fnState) forIn(st *ast.ForInStmt) {
 	var elemAddr func() Expr
 	var skip func() Expr // nicht 0: Element überspringen (Mengen)
 	decode := false      // String zeichenweise (WideChar-Laufvariable, UTF8Next)
-	if _, ok := coll.(*types.Array); !ok {
-		if _, ok := coll.(*types.Set); !ok && types.Is(v.t, types.WideChar) {
-			decode = true
-		}
+	switch coll.(type) {
+	case *types.Array, *types.OpenArray, *types.Set:
+	default:
+		decode = types.Is(v.t, types.WideChar)
 	}
 	wideIdx := decode && s.l.wide()
 	if wideIdx {
 		idx = s.temp(s.l.m.Layout.Integer)
 		end = s.temp(s.l.m.Layout.Integer)
 	}
-	switch t := coll.(type) {
-	case *types.Array:
+	overArray := func(elem types.Type, high Expr) {
 		s.emit(Set{Var: base, Val: s.designator(st.In)})
 		s.emit(Set{Var: idx, Val: IntConst{V: 0}})
-		s.emit(Set{Var: end, Val: IntConst{V: int32(t.Len() - 1)}})
-		elemT = t.Elem
+		s.emit(Set{Var: end, Val: high})
+		elemT = elem
 		elemAddr = func() Expr {
 			off := Expr(Get{Var: idx})
 			if s.l.wide() {
 				off = Un{Op: ExtS64, X: off}
 			}
-			return s.l.addrAdd(Get{Var: base}, s.l.addrMulConst(off, t.Elem.Size()))
+			return s.l.addrAdd(Get{Var: base}, s.l.addrMulConst(off, elem.Size()))
 		}
+	}
+	switch t := coll.(type) {
+	case *types.Array:
+		overArray(t.Elem, IntConst{V: int32(t.Len() - 1)})
+	case *types.OpenArray:
+		high := s.openHigh(st.In)
+		if high.VT() == I64 { // höchstens 2 GB, also auch so viele Elemente
+			high = Un{Op: WrapL, X: high}
+		}
+		overArray(t.Elem, high)
 	case *types.Set:
 		// Über eine Kopie der Menge, damit der Rumpf sie ändern darf.
 		cp := s.temp(t)

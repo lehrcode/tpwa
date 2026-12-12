@@ -13,7 +13,8 @@ ausdrücklich genannt. Einzelheiten zu jeder Änderung stehen in
 ## [Unreleased]
 
 Etappe 45: `case` mit Sprungtabellen.
-Etappe 46: `library`/`exports` entfernt, `absolute` auf Variablen.
+Etappe 46: `library`/`exports` entfernt, `absolute` auf Variablen, offene
+Array-Parameter.
 
 ### Hinzugefügt
 
@@ -22,6 +23,11 @@ Etappe 46: `library`/`exports` entfernt, `absolute` auf Variablen.
   typisierte Konstanten (schreibgeschützt) und Variablen anderer Units
   ([docs/language.md](docs/language.md#variablen-überlagern-absolute)).
   Feste Adressen bleiben Error 902.
+- Offene Array-Parameter wie in Turbo Pascal 7.0: `A: array of T` als Wert-,
+  `var`- und `const`-Parameter, auch in Methoden und prozeduralen Typen, mit
+  `High(A)` und `SizeOf(A)` zur Laufzeit. Zeichenkettenkonstanten passen zu
+  `array of Char` und (eigene Erweiterung) `array of WideChar`
+  ([docs/language.md](docs/language.md#offene-array-parameter)).
 
 ### Entfernt
 

@@ -263,6 +263,8 @@ func typeSx(t TypeExpr) sx {
 			idx[i] = typeSx(it)
 		}
 		return l(packed(t.Packed, "array"), la("", idx), typeSx(t.Elem))
+	case *OpenArrayType:
+		return l("openarray", typeSx(t.Elem))
 	case *RecordType:
 		return la(packed(t.Packed, "record"), fieldsSx(t.Fields))
 	case *SetType:

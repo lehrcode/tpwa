@@ -214,6 +214,9 @@ func visitVars(b *ir.Block, f func(v *ir.Var, addr bool)) {
 			exprs(in.Dst, in.Src, in.N)
 		case ir.Fill:
 			exprs(in.Dst, in.Val, in.N)
+		case ir.StackCopy:
+			f(in.Var, true)
+			expr(in.N)
 		case ir.SetOp:
 			exprs(in.Dst, in.A, in.B)
 		case ir.Grow:

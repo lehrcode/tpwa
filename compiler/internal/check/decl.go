@@ -616,7 +616,15 @@ func (c *checker) paramSig(params []*ast.ParamGroup, result ast.TypeExpr) *types
 	sig := &types.Signature{}
 	for _, g := range params {
 		var t types.Type
-		if g.Type != nil {
+		if oa, ok := g.Type.(*ast.OpenArrayType); ok {
+			// offenes Array (Etappe 46). TP-ANNAHME: auch ohne {$P+}; das
+			// Handbuch nennt den Schalter nur im Abschnitt über offene Arrays.
+			elem := c.typeExpr(oa.Elem)
+			if containsFile(elem) && g.Mode != ast.ByVar {
+				c.fail(oa.Elem.Pos(), source.ErrFilesMustBeVar, "")
+			}
+			t = &types.OpenArray{Elem: elem}
+		} else if g.Type != nil {
 			t = c.typeExpr(g.Type)
 			if _, isFile := t.(*types.File); isFile && g.Mode != ast.ByVar {
 				c.fail(g.Type.Pos(), source.ErrFilesMustBeVar, "")
@@ -647,7 +655,7 @@ func sameSig(a, b *types.Signature) bool {
 	}
 	for i := range a.Params {
 		p, q := a.Params[i], b.Params[i]
-		if p.Mode != q.Mode || p.Type != q.Type || lower(p.Name) != lower(q.Name) {
+		if p.Mode != q.Mode || !types.Identical(p.Type, q.Type) || lower(p.Name) != lower(q.Name) {
 			return false
 		}
 	}
@@ -766,6 +774,9 @@ func (c *checker) boundaryKind(t types.Type, mode types.ParamMode) (byte, bool) 
 	addr := byte('i')
 	if c.layout.PtrSize == 8 {
 		addr = 'I'
+	}
+	if _, open := t.(*types.OpenArray); open {
+		return 0, false // zwei Werte, Adresse und High (Etappe 46)
 	}
 	if mode == types.ByVar || t == nil {
 		return addr, true

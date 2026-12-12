@@ -358,6 +358,31 @@ func (a *Array) Size() int64     { return a.Len() * a.Elem.Size() }
 func (a *Array) Align() int64    { return a.Elem.Align() }
 func (a *Array) ElemSize() int64 { return a.Elem.Size() }
 
+// OpenArray ist der Typ eines offenen Array-Parameters (array of T, TP 7,
+// Etappe 46). Er kommt nur bei Parametern vor; wie viele Elemente es sind,
+// steht erst zur Laufzeit fest. Jede Deklaration hat ein eigenes Objekt,
+// verglichen wird mit Identical.
+type OpenArray struct {
+	Elem Type
+}
+
+func (a *OpenArray) String() string { return "array of " + a.Elem.String() }
+
+// Size ist -1: Ein offenes Array hat keine feste Größe (SizeOf rechnet zur
+// Laufzeit). Niemand darf damit Speicher anlegen oder Größen vergleichen.
+func (a *OpenArray) Size() int64  { return -1 }
+func (a *OpenArray) Align() int64 { return a.Elem.Align() }
+
+// Identical meldet, ob a und b als Parametertypen derselbe Typ sind.
+func Identical(a, b Type) bool {
+	if a == b {
+		return true
+	}
+	x, ok := a.(*OpenArray)
+	y, ok2 := b.(*OpenArray)
+	return ok && ok2 && x.Elem == y.Elem
+}
+
 // Field ist ein Recordfeld mit Offset.
 type Field struct {
 	Name    string // normalisiert
@@ -703,7 +728,7 @@ func SameProcSig(a, b *Signature) bool {
 		return false
 	}
 	for i := range a.Params {
-		if a.Params[i].Mode != b.Params[i].Mode || a.Params[i].Type != b.Params[i].Type {
+		if a.Params[i].Mode != b.Params[i].Mode || !Identical(a.Params[i].Type, b.Params[i].Type) {
 			return false
 		}
 	}

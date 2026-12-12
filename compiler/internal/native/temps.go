@@ -43,6 +43,9 @@ func (c *TempCounts) Instr(in ir.Instr) {
 		c.Expr(in.Dst, in.Src, in.N)
 	case ir.Fill:
 		c.Expr(in.Dst, in.Val, in.N)
+	case ir.StackCopy:
+		c.Addr[in.Var] = true
+		c.Expr(in.N)
 	case ir.SetOp:
 		c.Expr(in.Dst, in.A, in.B)
 	case ir.Grow:

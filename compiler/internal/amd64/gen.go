@@ -179,8 +179,10 @@ type gen struct {
 	ret        Label
 	nextID     int
 	curPos     int
-	cache      cacheState
-	depth      map[*ir.Block]int
+	// overflow: Stelle am Ende der Funktion, die Fehler 202 meldet
+	overflow Label
+	cache    cacheState
+	depth    map[*ir.Block]int
 	// prefer ist das Register, das alloc zuerst nimmt, wenn es frei ist:
 	// beim Auswerten eines Arguments sein Argumentregister (Etappe 37)
 	prefer  Reg
@@ -286,7 +288,12 @@ func (g *gen) layout(fn *ir.Func) *frame {
 	}
 	if !g.opts.NoOptimize && fn.Host == nil {
 		fr.forward = native.ForwardTemps(fn, true)
-		fr.reg, fr.xreg = g.regVars(fn, fr.forward)
+		// Mit Kopien auf dem Stack (StackCopy, Etappe 46) liegt rsp nicht
+		// fest: Die Unwind-Daten brauchen rbp als Frame-Register, und das geht
+		// nur ohne gesicherte Register.
+		if !fn.HasStackCopy {
+			fr.reg, fr.xreg = g.regVars(fn, fr.forward)
+		}
 	}
 	// Plätze für die gesicherten Register oben im Frame (xmm auf 16 Byte
 	// ausgerichtet; rbp ist es)
@@ -482,14 +489,13 @@ func (g *gen) function(fn *ir.Func) {
 
 	// Stackprüfung nach sub rsp (der Frame ist noch unbenutzt); das
 	// Hauptprogramm setzt die Grenze.
-	var overflow Label
 	if fn == g.m.Main {
 		a.Lea(RAX, At(RBP, -int32(g.m.StackSize)+stackMargin(g.m.StackSize)))
 		a.Store64(RipSym(dataSym, int32(g.stackLimitOff)), RAX)
 	} else {
 		a.AluRM64(CMP, RSP, RipSym(dataSym, int32(g.stackLimitOff)))
-		overflow = a.NewLabel()
-		a.Jcc(CondB, overflow)
+		g.overflow = a.NewLabel()
+		a.Jcc(CondB, g.overflow)
 	}
 	// Stack-Proben ab 4 KB Framegröße (wird am Ende eingetragen)
 	probeRes := a.Reserve(5)
@@ -613,7 +619,7 @@ func (g *gen) function(fn *ir.Func) {
 	// Stapelüberlauf außerhalb der Reihe: Exit-Prozeduren und Meldung laufen
 	// im Rest des Stacks ohne weitere Prüfung
 	if fn != g.m.Main {
-		a.Bind(overflow)
+		a.Bind(g.overflow)
 		a.StoreI64(RipSym(dataSym, int32(g.stackLimitOff)), 0)
 		if !fn.RTL {
 			g.setPos(fn.PosID)
