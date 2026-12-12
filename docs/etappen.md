@@ -6366,3 +6366,146 @@ Reference“, S. 222) und `@@P` („Language Guide“, S. 79), für alle Ziele. 
 **Tests:** `testdata/etappe48` (Programme und Fehlerfälle),
 `45_typisiertes_at` (Parser), Fälle für `T` in `TestSwitchConflict`. Ohne
 `{$T+}` sind alle Programme auf allen Zielen byte-gleich zu vorher.
+
+## Messungen am echten TP 7.0 (Dez 12, 2026)
+
+Vorarbeit für Etappe 49 (Schritt 1 von Abschnitt 2) und Prüfung der
+`// TP-ANNAHME`-Stellen, soweit sie sich messen ließen. Am Compiler und an
+der Laufzeit ist dabei nichts geändert; die Kommentare im Code nennen die
+Stellen weiter `TP-ANNAHME`.
+
+**Aufbau:** TPC aus dem deutschen TP 7.0 in DOSBox 0.74-3, ohne Fenster
+(`SDL_VIDEODRIVER=dummy`), je Programm eine eigene DOSBox. Grenzen: Quellzeilen
+höchstens 127 Zeichen (sonst Error 11), Dateinamen 8.3, `Integer` mit 16 Bit,
+Prozedurvariablen und Exit-Prozeduren brauchen `far` oder `{$F+}`. Dateisystem
+und `DosError` stammen von DOSBox und belegen nichts über MS-DOS (etwa
+`DosError` 22272 bei `GetFTime` auf eine geschlossene Datei).
+
+**Objekte:** Ergebnisse und Folgen für die Regel stehen in PLAN.md,
+Etappe 49, Abschnitt 2. Kurz: Das VMT-Feld des Ziels bleibt bei jeder
+Objektzuweisung stehen, auch bei gleichem Typ; die Größe der Kopie kommt aus
+der VMT des Ziels; ein Wertparameter bekommt immer die VMT seines Typs.
+
+**Bestätigte Annahmen:**
+
+- `Copy`, `Delete` und `Insert` mit Index außerhalb des Strings; `Val` mit
+  Leerzeichen, Vorzeichen, `$hex` und der Stelle in `Code`; Zahlen lesen am
+  Dateiende (0); `^a` = `^A`.
+- `ExitCode` im Hauptprogramm zählt nicht; `RunError` ohne Parameter ist 0.
+- `Comp` rundet zur geraden Zahl, Überlauf ergibt `$8000000000000000`.
+- `PChar` gleich `nil` schreibt nichts, `StrPos` mit leerem `Str2` ist `nil`.
+- `$80000000` und `$FFFFFFFF` sind negative `LongInt`-Werte.
+- Doppelte `case`-Marken sind erlaubt; offene Arrays gehen ohne `{$P+}`.
+- `FileMode` 0 und 1: Zugriff in der falschen Richtung ist E/A-Fehler 5.
+- `PackTime` mit Jahren vor 1980 und nach 2107; `TextMode` mit unbekanntem
+  Modus wie `CO80`; `GotoXY` außerhalb des Fensters tut nichts (TPWA kennt
+  dessen Größe nicht).
+- `{$R+}`: Zuweisung, Index, Wertparameter, `Read`, `Inc` und `Dec`.
+
+**Anderes Verhalten als TPWA:**
+
+| Thema | TP 7.0 | TPWA |
+| --- | --- | --- |
+| `Chr`, `Succ`, `Pred` im Ausdruck mit `{$R+}` | keine Prüfung | 201 |
+| Konstanten `Chr(256)`, `Succ(letzter Wert)` | 0 bzw. nächste Ordnungszahl | Error 76 |
+| `for B := 1 to 300` (Grenzen als Variable, `B: Byte`) mit `{$R+}` | 201 | keine Prüfung |
+| `I in S`, `[I]` mit `I` = 300 und `{$R+}` | 201 (nur gegen 0..255) | keine Prüfung |
+| `300 in [44]` mit `{$R-}` (Wert in einer Variable) | `True` (auf 8 Bit gekürzt) | `False` |
+| `Succ(B)`, `Pred(B)` mit `B: Byte` = 255 bzw. 0 | 0 bzw. 255 | 256 bzw. −1 |
+| `Val` für Real mit `.5`, `5.`, `.` | 0,5, 5 und 0, `Code` = 0 | `Code` = 1, 3, 1 |
+| `Val` mit `2147483648` für `LongInt` | `Code` = 11 | `Code` = 10 |
+| Lesen/Schreiben auf geschlossener Textdatei | 104/105 | 103 |
+| `Close` ohne `Assign` | 103 | 102 |
+| `SetTextBuf` mit noch nicht geschriebener Ausgabe | geht verloren | wird vorher geschrieben (Absicht) |
+| `Swap($12345678)` | `$7856` | `$12347856` |
+| `GetMem(P, 0)` | `P = nil` | `P` ungleich `nil` |
+| `Random` mit `{$N+}` | um 0,5 versetzt gegenüber `{$N-}` | wie `{$N-}` |
+| Real-Ausgabe mit `{$N+}` | `1.00000000000000E+0000` | wie `{$N-}`: `1.0000000000E+00` |
+| Meldung | `Runtime error 002` | `Runtime error 2` |
+| `A, B: Byte absolute X` | erlaubt | Error 85 |
+| `@X` (untypisiert, offenes Array), `@@P` mit `{$T+}` an `^Integer` | Error 26 | erlaubt (`Pointer`) |
+| `@` auf eine verschachtelte Routine | erlaubt | Error 143 |
+| virtuelle Methoden ohne Konstruktor | erlaubt | Error 913 |
+| virtuelle Methode wird `private` | erlaubt | Error 912 (Absicht) |
+| Record-Konstante ohne erste Felder `(Y: 1)` | Error 101 | erlaubt |
+| `case`-Marke außerhalb des Selektortyps | Error 112 | erlaubt |
+| `Low(5)` | Error 20 | erlaubt |
+
+**Andere Fehlernummern:**
+
+| Fall | TP 7.0 | TPWA |
+| --- | --- | --- |
+| Operanden passen nicht zueinander (`I = B`, `I + B`) | 26 | 41 |
+| Operator passt nicht zum Typ (`S * S`) | 41 | 41 |
+| unbekanntes Feld `R.Z` | 44 | 3 |
+| `P.Name` mit einem Zeiger `P` | 121 | 75 (Etappe 49: erlaubt) |
+| `with P do` mit einem Zeiger `P` | 75 | 75 (Etappe 49: erlaubt) |
+| Zuweisung an einen `const`-Parameter | 122 | 43 |
+| `Break` außerhalb einer Schleife | 109 | 903 |
+| Felder einer Record-Konstante in falscher Reihenfolge | 101 | 5 |
+| fehlplatziertes `{$ELSE}`/`{$ENDIF}` | 128 | 17 |
+| fehlendes `{$ENDIF}` | 129 | 10 |
+| Feld nach einer Methode | 37 | 5 |
+| anonymer Objekttyp | 21 | 148 |
+| `P = nil`, `P = Q` mit Prozedurvariablen | 143 | 41 |
+| `@WriteLn` | 20 | 143 |
+| `High(S)` als Konstante bei offenem Parameter | 133 | 31 |
+
+Die vollständige Liste (298 Einzelfälle mit der Nummer von TP und der von
+TPWA in Etappe 48) steht in
+[testdata/etappe49/tp70_fehler.tsv](../testdata/etappe49/tp70_fehler.tsv):
+199 Nummern stimmen überein.
+
+**Heap:**
+
+- `HeapError` zeigt anfangs auf eine Routine der Laufzeit (nicht `nil`);
+  `HeapError := nil` führt beim nächsten Fehlschlag zum Absturz.
+- Ergebnis 0: Runtime error 203; 1: `nil`; alles andere (gemessen 2, 7, −1):
+  neuer Versuch, bei Misserfolg neuer Aufruf.
+- Aufruf mit `Size = 0` nach jedem Block, der oben am Heap angefügt wird,
+  nicht bei einem aus der Freiliste.
+- `New(P, Init(Arg))` mit Ergebnis 1: `Arg` wird ausgewertet, der Rumpf des
+  Konstruktors läuft nicht, `P` ist `nil`. `StrNew` liefert `nil`. `Halt` in
+  der Funktion geht.
+- `GetMem(P, 0)` und `New` für einen leeren Record setzen `P` auf `nil`;
+  `FreeMem(P, 0)` tut nichts, auch bei einer ungültigen Adresse.
+  `FreeMem(nil, 10)` und `Dispose(nil)` sind Runtime error 204.
+
+**`Val`:** Bei Real dürfen die Ziffern vor und nach dem Punkt fehlen (`.5`,
+`5.`, `5.e2` = 500, `.` und `.e2` = 0), auch bei `Read`. `Code` bei Überlauf
+eines `LongInt`: `2147483648` 11, `-2147483649` 12, `4294967295` und
+`99999999999` 10, `21474836480000` 11, `0002147483648` 14, `$1000000000` 10.
+
+**Objekte und Adressen:** Typen mit virtuellen Methoden ohne Konstruktor
+sind erlaubt, `SizeOf` zählt das VMT-Feld mit, ein Nachfahr darf den
+Konstruktor nachreichen; ein virtueller Aufruf ohne Konstruktor ist mit `{$R+}`
+Runtime error 210. `@` auf eine verschachtelte Routine liefert auch mit
+`{$T+}` und in typisierten Konstanten einen `Pointer`, gleich bei jedem
+Aufruf der äußeren Routine. Unbekannte und fremde private Methoden sind bei
+`@Typ.Methode` Error 150, hinter `Obj.` Error 44.
+
+**E/A-Fehler** (`IOResult`):
+
+| Fall | TP 7.0 | TPWA |
+| --- | --- | --- |
+| Textdatei ohne `Assign`: `Reset`, `Rewrite` | 102 | 102 |
+| Textdatei ohne `Assign`: `Read` / `Write` / `Close` | 104 / 105 / 103 | 102 |
+| Textdatei geschlossen: `Read`, `Eof`, `Eoln` / `Write` | 104 / 105 | 103 |
+| Textdatei geschlossen: `Close`, `Flush` | 103 | 103 |
+| `Flush` auf eine mit `Reset` geöffnete Textdatei | 0 | 105 |
+| typisierte Datei ohne `Assign`: `Read`, `Close`, `Seek`, `FilePos` | 103 | 102 |
+| typisierte Datei geschlossen: alle Zugriffe | 103 | 103 |
+
+**Vergleich mit `testdata/`:** 467 Programme (ohne `windows/` und `win64/`)
+liefen durch TPC. Von den 258 Programmen mit `.out` übersetzt TP 129, die
+übrigen benutzen Erweiterungen; 65 davon liefern dieselbe Ausgabe. Die
+durchgesehenen Unterschiede stammen neben den Fällen oben von 16 Bit,
+DOS-Pfaden, schreibbaren Literalen, der fehlenden `nil`-Prüfung und
+Exit-Prozeduren ohne `far`. Nicht einzeln durchgesehen sind die Programme zu
+`Crt`, Tastatur, `Exec` und Verzeichnissen.
+
+**Folgen:** Etappe 49 gleicht an TP an: Objektkopien, `@` auf Methoden und
+verschachtelte Routinen, virtuelle Methoden ohne Konstruktor, `HeapError`,
+`GetMem(P, 0)`, `Val` und die Fehlercodes (PLAN.md). Für die übrigen
+Unterschiede (Bereichsprüfung von `Chr`, `Succ`, `for` und Mengen, `Swap` mit
+`LongInt`, mehrere Namen vor `absolute`, `{$N+}`) ist nichts entschieden.

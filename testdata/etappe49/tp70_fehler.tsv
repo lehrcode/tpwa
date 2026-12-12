@@ -1,0 +1,301 @@
+# Compilerfehler von TP 7.0 (TPC in DOSBox, Dez 12, 2026), Referenz für Etappe 49, Abschnitt 7.
+# Spalten: Nummer von TP 7.0, Text von TP 7.0, Nummer von TPWA in Etappe 48, Programm. 0 = wird übersetzt.
+# "end; " steht für "end;" mit Zeilenende (TPC nimmt höchstens 127 Zeichen je Zeile).
+91	":=" expected	142	var I: Integer; begin I(1) end.
+91	":=" expected	142	var I: Integer; begin I() end.
+42	Error in expression	87	procedure P(X: Integer); begin end; begin P() end.
+88	"(" expected	88	procedure P(X: Integer); begin end; begin P end.
+89	")" expected	89	procedure P(X: Integer); begin end; begin P(1, 2) end.
+87	"," expected	87	procedure P(X, Y: Integer); begin end; begin P(1) end.
+85	";" expected	89	procedure P; begin end; begin P(1) end.
+42	Error in expression	87	var I: Integer; begin I := Integer() end.
+20	Variable identifier expected	20	procedure P(var X: Integer); begin end; begin P(5) end.
+89	")" expected	20	procedure P(var X: Integer); begin end; var I: Integer; begin P(I + 1) end.
+26	Type mismatch	26	procedure P(var X: Integer); begin end; var B: Byte; begin P(B) end.
+20	Variable identifier expected	20	procedure P(var X: string); begin end; begin P('a') end.
+20	Variable identifier expected	20	const C = 5; procedure P(var X: Integer); begin end; begin P(C) end.
+122	Invalid variable reference	20	function F: Integer; begin F := 1 end; procedure P(var X: Integer); begin end; begin P(F) end.
+20	Variable identifier expected	20	procedure P(var A: array of Integer); begin end; begin P(5) end.
+122	Invalid variable reference	20	procedure P(const A: array of Integer); begin end; begin P(5) end.
+122	Invalid variable reference	20	procedure P(const A: array of Integer); begin end; var I: Integer; begin P(I + 1) end.
+26	Type mismatch	26	procedure P(const A: array of Integer); begin end; var S: string; begin P(S) end.
+122	Invalid variable reference	43	procedure P(const A: array of Integer); begin A[0] := 1 end; begin end.
+122	Invalid variable reference	43	procedure P(const A: Integer); begin A := 1 end; begin end.
+122	Invalid variable reference	43	type R = record X: Integer end; procedure P(const A: R); begin A.X := 1 end; begin end.
+122	Invalid variable reference	122	procedure P(const A: Integer); begin Read(A) end; begin end.
+122	Invalid variable reference	122	procedure P(const A: Integer); procedure Q(var Z: Integer); begin end; begin Q(A) end; begin end.
+122	Invalid variable reference	97	procedure P(const A: Integer); begin for A := 1 to 2 do end; begin end.
+113	Error in statement	20	const C = 5; begin C := 1 end.
+3	Unknown identifier	86	begin 5 := 1 end.
+122	Invalid variable reference	20	function F: Integer; begin F := 1 end; begin F := 2 end.
+88	"(" expected	20	type T = Integer; begin T := 2 end.
+85	";" expected	20	procedure Q; begin end; begin Q := 2 end.
+121	Invalid qualifier	75	var P: ^Integer; begin P.X := 1 end.
+121	Invalid qualifier	75	var A: array[1..2] of Integer; begin A.X := 1 end.
+121	Invalid qualifier	26	var R: record X: Integer end; begin R[1] := 1 end.
+121	Invalid qualifier	26	var I: Integer; begin I[1] := 1 end.
+121	Invalid qualifier	65	var I: Integer; begin I^ := 1 end.
+121	Invalid qualifier	26	var P: ^Integer; begin P[1] := 1 end.
+26	Type mismatch	26	var A: array[1..2] of Integer; begin A['a'] := 1 end.
+76	Constant out of range	76	var A: array[1..2] of Integer; begin A[3] := 1 end.
+121	Invalid qualifier	26	var A: array[1..2] of Integer; begin A[1, 2] := 1 end.
+44	Field identifier expected	3	var R: record X: Integer end; begin R.Y := 1 end.
+75	Record or object variable expected	75	var I: Integer; begin with I do end.
+75	Record or object variable expected	75	var P: ^Integer; begin with P do end.
+21	Error in type	148	var O: object X: Integer end; begin end.
+148	Local object types are not allowed	148	procedure P; type T = object X: Integer end; begin end; begin end.
+44	Field identifier expected	3	type T = object procedure M; end; procedure T.M; begin end; var O: T; begin O.Z end.
+150	Method identifier expected	3	type T = object procedure M; end; procedure T.N; begin end; begin end.
+37	END expected	5	type T = object procedure M; X: Integer; end; begin end.
+59	Undefined forward (T.M)	59	type T = object procedure M; end; begin end.
+26	Type mismatch	26	var I: Integer; B: Boolean; begin B := I end.
+26	Type mismatch	41	var I: Integer; B: Boolean; begin B := I = B end.
+26	Type mismatch	41	var I: Integer; B: Boolean; begin I := I + B end.
+26	Type mismatch	41	var I: Integer; S: string; begin S := S + I end.
+26	Type mismatch	41	var I: Integer; S: string; begin I := S * I end.
+41	Operand types do not match operator	41	var S: string; begin S := S - S end.
+41	Operand types do not match operator	41	var B: Boolean; begin B := B + B end.
+41	Operand types do not match operator	41	var B: Boolean; begin B := -B end.
+41	Operand types do not match operator	41	var R: Real; begin R := not R end.
+41	Operand types do not match operator	41	var R: Real; begin R := R mod R end.
+41	Operand types do not match operator	41	var R: Real; I: Integer; begin I := R div 2 end.
+26	Type mismatch	41	var B: Boolean; I: Integer; begin B := B and I end.
+41	Operand types do not match operator	41	var S: set of Byte; I: Integer; begin if S in S then end.
+26	Type mismatch	41	var S: set of Byte; begin if 'a' in S then end.
+41	Operand types do not match operator	41	var S: set of Byte; begin if S < S then end.
+41	Operand types do not match operator	41	var P, Q: ^Integer; begin if P < Q then end.
+26	Type mismatch	41	var P: ^Integer; Q: ^Byte; begin if P = Q then end.
+26	Type mismatch	26	var P: ^Integer; Q: ^Byte; begin P := Q end.
+41	Operand types do not match operator	41	var R: record X: Integer end; begin if R = R then end.
+40	Boolean expression expected	40	var I: Integer; begin if I then end.
+40	Boolean expression expected	40	var I: Integer; begin while I do end.
+40	Boolean expression expected	40	var I: Integer; begin repeat until I end.
+39	Ordinal expression expected	39	var S: string; begin case S of 'a': end end.
+74	Constant and CASE types do not match	74	var I: Integer; begin case I of 'a': end end.
+133	Cannot evaluate this expression	31	var I: Integer; J: Integer; begin case I of J: end end.
+97	Invalid FOR control variable	104	var R: Real; begin for R := 1 to 2 do end.
+26	Type mismatch	26	var I: Integer; begin for I := 'a' to 'b' do end.
+0		91	var R: record X: Integer end; begin for R.X := 1 to 2 do end.
+3	Unknown identifier	3	begin for I := 1 to 2 do end.
+91	":=" expected	91	var I: Integer; begin for I = 1 to 2 do end.
+58	TO or DOWNTO expected	58	var I: Integer; begin for I := 1 do end.
+50	DO expected	50	var I: Integer; begin for I := 1 to 2 end.
+57	THEN expected	57	var I: Integer; begin if I = 1 I := 2 end.
+50	DO expected	50	var I: Integer; begin while I = 1 I := 2 end.
+85	";" expected	85	var I: Integer; begin repeat I := 1 end.
+54	OF expected	54	var I: Integer; begin case I 1: end end.
+3	Unknown identifier	3	begin goto 1 end.
+82	Undefined label in preceding statement part (0001)	82	label 1; begin goto 1 end.
+81	Label already defined	81	label 1; begin 1: 1: end.
+3	Unknown identifier	3	begin 1: end.
+4	Duplicate identifier (0001)	4	label 1, 1; begin end.
+4	Duplicate identifier (I)	4	var I, I: Integer; begin end.
+3	Unknown identifier	3	var X: Nix; begin end.
+95	".." expected	95	var X: 5; begin end.
+28	Lower bound greater than upper bound	28	var X: 5..1; begin end.
+26	Type mismatch	26	var X: 'a'..5; begin end.
+27	Invalid subrange base type	27	var X: 1.5..2; begin end.
+25	Invalid string length	25	var X: string[0]; begin end.
+25	Invalid string length	25	var X: string[256]; begin end.
+23	Set base type out of range	23	var X: set of Integer; begin end.
+23	Set base type out of range	23	var X: set of 0..300; begin end.
+29	Ordinal type expected	29	var X: set of Real; begin end.
+29	Ordinal type expected	29	var X: array[Real] of Byte; begin end.
+93	"]" or ".)" expected	93	var X: array[1..2 of Byte; begin end.
+92	"[" or "(." expected	92	var X: array 1..2] of Byte; begin end.
+54	OF expected	54	var X: array[1..2] Byte; begin end.
+2	Identifier expected	12	var X: ^5; begin end.
+19	Undefined type in pointer definition (Nix)	19	type P = ^Nix; begin end.
+4	Duplicate identifier (A)	4	type T = (A, A); begin end.
+2	Identifier expected	2	type T = (A, 5); begin end.
+89	")" expected	89	type T = (A B); begin end.
+37	END expected	37	type T = record X: Integer; begin end.
+86	":" expected	86	type T = record X Integer end; begin end.
+24	File components may not be files or objects	63	type T = file of Text; begin end.
+24	File components may not be files or objects	63	type T = file of file; begin end.
+85	";" expected	85	type T = Integer begin end.
+3	Unknown identifier	3	const C = X; begin end.
+133	Cannot evaluate this expression	31	var V: Integer; const C = V; begin end.
+90	"=" expected	90	const C := 1; begin end.
+26	Type mismatch	26	const C: Integer = 'a'; begin end.
+89	")" expected	26	const C: array[1..2] of Integer = (1, 2, 3); begin end.
+87	"," expected	26	const C: array[1..2] of Integer = (1); begin end.
+88	"(" expected	26	const C: array[1..2] of Integer = 1; begin end.
+102	String constant expected	26	const C: string[2] = 5; begin end.
+100	String length mismatch	26	const C: array[1..2] of Char = 'abc'; begin end.
+44	Field identifier expected	3	const C: record X: Integer end = (Y: 1); begin end.
+101	Invalid ordering of fields	5	const C: record X, Y: Integer end = (Y: 1; X: 2); begin end.
+99	File types are not allowed here	63	const C: Text = 5; begin end.
+62	Division by zero	62	const C = 1 div 0; begin end.
+62	Division by zero	62	var I: Integer; begin I := 1 mod 0 end.
+76	Constant out of range	76	var B: Byte; begin B := 256 end.
+76	Constant out of range	76	var B: Byte; begin B := -1 end.
+76	Constant out of range	76	var B: ShortInt; begin B := 128 end.
+7	Error in integer constant	76	begin WriteLn(99999999999999999999999) end.
+7	Error in integer constant	7	begin WriteLn($) end.
+7	Error in integer constant	0	begin WriteLn($1FFFFFFFF) end.
+0		6	begin WriteLn(1e) end.
+76	Constant out of range	6	begin WriteLn(1e999) end.
+8	String constant exceeds line	8	begin WriteLn('abc) end.
+7	Error in integer constant	7	begin WriteLn(#) end.
+0		0	begin WriteLn(#256) end.
+89	")" expected	89	begin WriteLn(1 end.
+42	Error in expression	42	begin WriteLn(1, end.
+42	Error in expression	42	begin WriteLn(1 +) end.
+89	")" expected	89	begin WriteLn(1 2) end.
+38	Integer expression expected	38	begin WriteLn(1:'a') end.
+89	")" expected	135	begin WriteLn('a':1:2) end.
+89	")" expected	135	begin WriteLn(1:2:3) end.
+64	Cannot Read or Write variables of this type	64	var R: record X: Integer end; begin WriteLn(R) end.
+64	Cannot Read or Write variables of this type	64	type T = (A, B); begin WriteLn(A) end.
+64	Cannot Read or Write variables of this type	64	var P: ^Integer; begin WriteLn(P) end.
+64	Cannot Read or Write variables of this type	64	var B: Boolean; begin Read(B) end.
+20	Variable identifier expected	20	begin Read(5) end.
+64	Cannot Read or Write variables of this type	64	var S: set of Byte; begin Read(S) end.
+20	Variable identifier expected	0	var F: file of Byte; begin Write(F, 5) end.
+26	Type mismatch	26	var F: file of Byte; S: string; begin Write(F, S) end.
+63	Invalid file type	63	var F: file of Byte; begin WriteLn(F) end.
+63	Invalid file type	63	var F: file; B: Byte; begin Read(F, B) end.
+63	Invalid file type	63	var F: file of Byte; begin BlockRead(F, F, 1) end.
+77	File variable expected	77	var I: Integer; begin Reset(I) end.
+63	Invalid file type	63	var T: Text; begin Seek(T, 1) end.
+43	Illegal assignment	26	var T: Text; U: Text; begin T := U end.
+126	Files must be var parameters	126	procedure P(T: Text); begin end; begin end.
+34	Invalid function result type	34	function F: Text; begin end; begin end.
+34	Invalid function result type	0	type T = record X: Integer end; function F: T; begin end; begin end.
+86	":" expected	86	function F; begin end; begin end.
+12	Type identifier expected	12	function F: array[1..2] of Byte; begin end; begin end.
+54	OF expected	54	procedure P(X: array[1..2] of Byte); begin end; begin end.
+89	")" expected	89	procedure P(X: string[5]); begin end; begin end.
+2	Identifier expected	2	procedure P(X: Integer; begin end; begin end.
+59	Undefined forward (P)	59	procedure P; forward; begin end.
+131	Header does not match previous definition	131	procedure P; forward; procedure P(X: Integer); begin end; begin end.
+131	Header does not match previous definition	131	procedure P(X: Integer); forward; procedure P(X: Byte); begin end; begin end.
+4	Duplicate identifier	4	procedure P; begin end; procedure P; begin end; begin end.
+65	Pointer variable expected	65	var I: Integer; begin New(I) end.
+78	Pointer expression expected	65	var I: Integer; begin Dispose(I) end.
+65	Pointer variable expected	65	var I: Integer; begin GetMem(I, 5) end.
+87	"," expected	87	var P: ^Integer; begin GetMem(P) end.
+38	Integer expression expected	38	var P: ^Integer; begin GetMem(P, 'a') end.
+38	Integer expression expected	38	var I: Integer; begin Inc(I, 'a') end.
+20	Variable identifier expected	20	begin Inc(5) end.
+104	Ordinal variable expected	104	var R: Real; begin Inc(R) end.
+67	String expression expected	26	var S: string; begin S := Copy(5, 1, 1) end.
+87	"," expected	87	var S: string; begin S := Copy(S, 1) end.
+20	Variable identifier expected	20	var S: string; begin Delete('a', 1, 1) end.
+103	Integer or real variable expected	79	var S: string; I: Integer; begin Val(S, S, I) end.
+98	Integer variable expected	98	var S: string; I: Integer; R: Real; begin Val(S, I, R) end.
+66	String variable expected	66	var I: Integer; begin Str(5, I) end.
+79	Integer or real expression expected	79	var S: string; begin Str('a', S) end.
+39	Ordinal expression expected	39	begin WriteLn(Ord(1.5)) end.
+38	Integer expression expected	38	begin WriteLn(Chr('a')) end.
+39	Ordinal expression expected	39	begin WriteLn(Succ(1.5)) end.
+79	Integer or real expression expected	79	begin WriteLn(Abs('a')) end.
+79	Integer or real expression expected	79	begin WriteLn(Sqrt('a')) end.
+79	Integer or real expression expected	79	begin WriteLn(Round('a')) end.
+67	String expression expected	26	begin WriteLn(Length(5)) end.
+106	Character expression expected	26	begin WriteLn(UpCase('ab')) end.
+38	Integer expression expected	38	begin WriteLn(Odd(1.5)) end.
+20	Variable identifier expected	0	begin WriteLn(SizeOf(5)) end.
+20	Variable identifier expected	0	begin WriteLn(High(5)) end.
+29	Ordinal type expected	29	var R: Real; begin WriteLn(High(R)) end.
+3	Unknown identifier	3	begin WriteLn(Nix) end.
+3	Unknown identifier	3	begin Nix end.
+3	Unknown identifier	3	begin Nix.X := 1 end.
+3	Unknown identifier	3	begin WriteLn(Nix.X) end.
+15	File not found (NIX.TPU)	15	uses Nix; begin end.
+2	Identifier expected	2	uses begin end.
+4	Duplicate identifier (Crt)	4	uses Crt, Crt; begin end.
+2	Identifier expected	2	program; begin end.
+85	";" expected	85	program X begin end.
+10	Unexpected end of file	10	begin end
+85	";" expected	85	begin begin end.
+85	";" expected	85	begin if True then else else end.
+113	Error in statement	113	begin ; else end.
+85	";" expected	85	begin begin end else end.
+94	"." expected	94	begin end; begin end.
+113	Error in statement	113	begin ) end.
+85	";" expected	85	begin WriteLn(1)) end.
+85	";" expected	85	begin WriteLn 1 end.
+91	":=" expected	85	var I: Integer; begin I = 1 end.
+42	Error in expression	42	var I: Integer; begin I := end.
+3	Unknown identifier	3	var I: Integer; begin I := 1; J := 2 end.
+89	")" expected	89	var I: Integer; begin I := (1 end.
+26	Type mismatch	26	var I: Integer; begin I := [1] end.
+26	Type mismatch	26	var S: set of 1..9; begin S := [1, 'a'] end.
+39	Ordinal expression expected	39	var S: set of 1..9; begin S := [1.5] end.
+42	Error in expression	42	var S: set of 1..9; begin S := [1..] end.
+26	Type mismatch	26	var S: set of Char; T: set of Byte; begin S := T end.
+61	Invalid type cast	61	var I: Integer; begin I := Integer('ab') end.
+61	Invalid type cast	61	type T = array[1..2] of Byte; var I: LongInt; begin T(I)[1] := 1 end.
+122	Invalid variable reference	20	var I: Integer; begin Byte(I + 1) := 1 end.
+61	Invalid type cast	61	begin WriteLn(Byte(1.5)) end.
+20	Variable identifier expected	26	var P: procedure; begin P := 5 end.
+20	Variable identifier expected	143	var P: procedure; begin P := WriteLn end.
+26	Type mismatch	26	{$F+} procedure Q(X: Integer); begin end; var P: procedure; begin P := Q end.
+26	Type mismatch	26	{$F+} function Q: Integer; begin Q := 1 end; var P: procedure; begin P := Q end.
+26	Type mismatch	26	{$F+} procedure Q(var X: Integer); begin end; var P: procedure(X: Integer); begin P := Q end.
+88	"(" expected	88	var P: procedure(X: Integer); begin P end.
+143	Invalid procedure or function reference	41	var P, Q: procedure; begin if P = Q then end.
+143	Invalid procedure or function reference	41	var P: procedure; begin if P = nil then end.
+88	"(" expected	143	const P: function(X: Real): Real = Sqrt; begin end.
+20	Variable identifier expected	83	begin WriteLn(@5 = nil) end.
+20	Variable identifier expected	143	begin WriteLn(@WriteLn = nil) end.
+122	Invalid variable reference	83	procedure Q; begin end; begin if @@Q = nil then end.
+122	Invalid variable reference	83	var I: Integer; begin if @@I = nil then end.
+20	Variable identifier expected	83	const C = 5; begin if @C = nil then end.
+109	No enclosing FOR, WHILE, or REPEAT statement	903	begin Break end.
+109	No enclosing FOR, WHILE, or REPEAT statement	903	begin Continue end.
+109	No enclosing FOR, WHILE, or REPEAT statement	89	begin Break(1) end.
+128	Misplaced conditional directive	17	{$ELSE} begin end.
+129	ENDIF directive missing	10	{$IFDEF X} begin end.
+0		0	begin end. {$IFDEF X}
+0		17	{$IFDEF X} {$ELSE} {$ELSE} {$ENDIF} begin end.
+15	File not found (NIX.INC)	15	{$I nix.inc} begin end.
+17	Invalid compiler directive	0	{$Z+} begin end.
+0		0	{$R*} begin end.
+2	Identifier expected	17	{$IFDEF} begin end.
+17	Invalid compiler directive	0	{$M 1} begin end.
+17	Invalid compiler directive	0	{$M 99999999,0,0} begin end.
+10	Unexpected end of file	10	{ offen begin end.
+10	Unexpected end of file	10	(* offen begin end.
+5	Syntax error	5	begin ! end.
+5	Syntax error	5	begin WriteLn(1 ? 2) end.
+2	Identifier expected	2	var begin: Integer; begin end.
+2	Identifier expected	2	var 5: Integer; begin end.
+151	Virtual constructors are not allowed	151	type T = object constructor I; virtual; end; begin end.
+149	VIRTUAL expected	913	type T = object procedure M; virtual; end; U = object(T) procedure M; end; begin end.
+131	Header does not match previous definition	913	type T = object procedure M; virtual; end; U = object(T) procedure M(X: Byte); virtual; end; begin end.
+147	Object type expected	147	type T = object(Integer) end; begin end.
+3	Unknown identifier	3	type T = object(Nix) end; begin end.
+4	Duplicate identifier (X)	4	type T = object X: Byte; end; U = object(T) X: Byte; end; begin end.
+152	Constructor identifier expected	152	type T = object X: Byte; end; P = ^T; var Q: P; begin New(Q, Init) end.
+36	BEGIN expected	36	type T = object X: Byte; procedure M; end; procedure T.M; begin end; P = ^T; begin end.
+152	Constructor identifier expected	152	type P = ^T; T = object procedure M; end; procedure T.M; begin end; var Q: P; begin New(Q, M) end.
+153	Destructor identifier expected	153	type P = ^T; T = object procedure M; end; procedure T.M; begin end; var Q: P; begin Dispose(Q, M) end.
+154	Fail only allowed within constructors	154	begin Fail end.
+119	No inherited methods are accessible here	150	begin inherited X end.
+119	No inherited methods are accessible here	150	type T = object procedure M; end; procedure T.M; begin inherited M end; begin end.
+147	Object type expected	147	var I: Integer; begin WriteLn(TypeOf(I) = nil) end.
+147	Object type expected	147	type T = object X: Byte; end; var O: T; begin WriteLn(TypeOf(O) = nil) end.
+26	Type mismatch	26	type T = object X: Byte; end; U = object(T) end; var A: T; B: U; begin B := A end.
+88	"(" expected	42	type P = ^T; T = object procedure M; end; procedure T.M; begin end; begin P.M end.
+43	Illegal assignment	65	var P: Pointer; begin P^ := 1 end.
+3	Unknown identifier	3	var A: Byte absolute Nix; begin end.
+86	":" expected	902	var A: Byte absolute 5; begin end.
+43	Illegal assignment	26	procedure P(var X); begin X := 1 end; begin end.
+86	":" expected	86	procedure P(X); begin end; begin end.
+88	"(" expected	88	function F(X: Integer): Integer; begin F := 1 end; begin WriteLn(F) end.
+26	Type mismatch	26	var A, B: array[1..2] of Integer; C: array[1..2] of Integer; begin A := C end.
+143	Invalid procedure or function reference	143	procedure P; procedure Q; begin end; var R: procedure; begin R := Q end; begin end.
+0		0	var I: 1..5; begin case I of 7: end end.
+74	Constant and CASE types do not match	74	var C: Char; begin case C of 'ab': end end.
+76	Constant out of range	76	var S: string; begin S[300] := 'a' end.
+76	Constant out of range	76	var S: string[5]; begin S[6] := 'a' end.
+22	Structure too large	0	var X: array[0..40000] of Integer; begin end.
+76	Constant out of range	76	const C: Byte = 300; begin end.
+26	Type mismatch	26	var P: PChar; begin P := 5 end.
+26	Type mismatch	26	var R: Real; begin R := 'a' end.
+26	Type mismatch	26	var R: Real; I: Integer; begin I := R end.
+26	Type mismatch	26	var C: Char; begin C := 'ab' end.
+26	Type mismatch	26	var C: Char; S: string; begin C := S end.
