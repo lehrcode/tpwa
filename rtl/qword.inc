@@ -18,70 +18,14 @@ begin
   _WriteStr(F, _StrQWord(V, Width), 0)
 end;
 
-{ Val fuer QWord: [Leerzeichen] [+] [$] Ziffern, dezimal bis
-  18446744073709551615, hexadezimal bis 16 Ziffern. Code ist bei einem
-  ungueltigen Zeichen dessen Position, bei Ueberlauf oder einem negativen
-  Wert die Laenge von S (wie bei LongWord). }
+{ Val fuer QWord: dezimal bis 18446744073709551615, hexadezimal bis 16
+  Ziffern. TP-ANNAHME: Wie bei LongWord ist ein negativer Wert ein
+  Ueberlauf. }
 function _ValQWord(const S: string; var Code: Integer): QWord;
 var
-  I, N, D, Base, Digits: LongInt;
-  V: QWord;
   Neg: Boolean;
 begin
-  _ValQWord := 0;
-  Code := 0;
-  N := Length(S);
-  I := SkipSign(S, Neg);
-  Base := 10;
-  if (I <= N) and (S[I] = '$') then
-  begin
-    Base := 16;
-    Inc(I)
-  end;
-  if I > N then
-  begin
-    Code := I;
-    Exit
-  end;
-  V := 0;
-  Digits := 0;
-  while I <= N do
-  begin
-    D := Digit(S[I]);
-    if (D < 0) or (D >= Base) then
-    begin
-      Code := I;
-      Exit
-    end;
-    if Base = 16 then
-    begin
-      if (V <> 0) or (D <> 0) then
-        Inc(Digits);
-      if Digits > 16 then
-      begin
-        Code := N;
-        Exit
-      end;
-      V := (V shl 4) or QWord(D)
-    end
-    else
-    begin
-      if V > (High(QWord) - QWord(D)) div 10 then
-      begin
-        Code := N;
-        Exit
-      end;
-      V := V * 10 + QWord(D)
-    end;
-    Inc(I)
-  end;
-  { TP-ANNAHME: wie bei LongWord ist ein negativer Wert ein Ueberlauf. }
-  if Neg and (V <> 0) then
-  begin
-    Code := N;
-    Exit
-  end;
-  _ValQWord := V
+  _ValQWord := ValMagnitude(S, Code, Neg, High(QWord), 0, 16)
 end;
 
 function _ReadQWord(var F: TTextRec): QWord;

@@ -926,17 +926,22 @@ begin
   SkipSign := I
 end;
 
-{ Val fuer Ganzzahlen: [Leerzeichen] [Vorzeichen] [$] Ziffern. Dezimal muss
-  der Wert in Int64 passen, hexadezimal duerfen bis 16 Ziffern das
-  Vorzeichenbit setzen ($FFFFFFFFFFFFFFFF = -1). Code ist bei einem
-  ungueltigen Zeichen dessen Position, bei Ueberlauf die Laenge von S. }
-function _ValInt64(const S: string; var Code: Integer): Int64;
+{ Liest eine Ganzzahl fuer Val: [Leerzeichen] [Vorzeichen] [$] Ziffern. Das
+  Ergebnis ist der Betrag; MaxPos und MaxNeg begrenzen ihn fuer positive und
+  negative Zahlen. Hexadezimal zaehlen nur die Ziffern ohne fuehrende Nullen,
+  hoechstens HexDigits ($FFFFFFFF = -1 bei LongInt), und MaxNeg = 0 verbietet
+  negative Werte. Code ist bei einem ungueltigen Zeichen dessen Position. Bei
+  Ueberlauf ist es wie in TP 7 (Etappe 49) die Position der Ziffer, wenn schon
+  das Zehnfache des bisherigen Werts zu gross ist oder es eine Hexziffer zu
+  viel ist, und die Position dahinter, wenn erst das Ergebnis mit dieser
+  Ziffer nicht passt. }
+function ValMagnitude(const S: string; var Code: Integer; var Neg: Boolean;
+  MaxPos, MaxNeg: QWord; HexDigits: LongInt): QWord;
 var
   I, N, D, Base, Digits: LongInt;
-  V: Int64;
-  Neg: Boolean;
+  V, Limit, Limit10: QWord;
 begin
-  _ValInt64 := 0;
+  ValMagnitude := 0;
   Code := 0;
   N := Length(S);
   I := SkipSign(S, Neg);
@@ -951,7 +956,11 @@ begin
     Code := I;
     Exit
   end;
-  V := 0;   { dezimal negativ aufgebaut, damit Low(Int64) hineinpasst }
+  Limit := MaxPos;
+  if Neg then
+    Limit := MaxNeg;
+  Limit10 := Limit div 10;
+  V := 0;
   Digits := 0;
   while I <= N do
   begin
@@ -965,37 +974,37 @@ begin
     begin
       if (V <> 0) or (D <> 0) then
         Inc(Digits);
-      if Digits > 16 then
-      begin
-        Code := N;
-        Exit
-      end;
-      V := (V shl 4) or D
+      if Digits > HexDigits then
+        Code := I
+      else if (Digits > 0) and (Limit = 0) then
+        Code := I + 1;
+      V := (V shl 4) or QWord(D)
     end
+    else if V > Limit10 then
+      Code := I
     else
     begin
-      if V < (Low(Int64) + D) div 10 then
-      begin
-        Code := N;
-        Exit
-      end;
-      V := V * 10 - D
+      V := V * 10;
+      if QWord(D) > Limit - V then
+        Code := I + 1;
+      V := V + QWord(D)
     end;
+    if Code <> 0 then
+      Exit;
     Inc(I)
   end;
-  if Base = 10 then
-  begin
-    if not Neg then
-    begin
-      if V = Low(Int64) then
-      begin
-        Code := N;
-        Exit
-      end;
-      V := -V
-    end
-  end
-  else if Neg then
+  ValMagnitude := V
+end;
+
+{ Val fuer Int64: dezimal im Bereich von Int64, hexadezimal bis 16 Ziffern
+  ($FFFFFFFFFFFFFFFF = -1). }
+function _ValInt64(const S: string; var Code: Integer): Int64;
+var
+  V: Int64;
+  Neg: Boolean;
+begin
+  V := Int64(ValMagnitude(S, Code, Neg, $7FFFFFFFFFFFFFFF, $8000000000000000, 16));
+  if Neg then
     V := -V;
   _ValInt64 := V
 end;
@@ -1004,40 +1013,22 @@ end;
   hexadezimal bis 8 Ziffern ($FFFFFFFF = -1). }
 function _ValInt(const S: string; var Code: Integer): LongInt;
 var
-  V: Int64;
+  V: LongInt;
   Neg: Boolean;
 begin
-  _ValInt := 0;
-  V := _ValInt64(S, Code);
-  if Code <> 0 then
-    Exit;
-  if S[SkipSign(S, Neg)] = '$' then
-  begin
-    if (V > 4294967295) or (V < -4294967295) then
-      Code := Length(S)
-    else
-      _ValInt := V     { untere 32 Bit }
-  end
-  else if (V < -2147483648) or (V > MaxLongInt) then
-    Code := Length(S)
-  else
-    _ValInt := V
+  V := LongInt(ValMagnitude(S, Code, Neg, MaxLongInt, 2147483648, 8));
+  if Neg then
+    V := -V;
+  _ValInt := V
 end;
 
-{ Val fuer LongWord (Etappe 27): 0..4294967295, auch hexadezimal; sonst
-  Code wie bei LongInt. }
+{ Val fuer LongWord (Etappe 27): 0..4294967295, auch hexadezimal.
+  TP-ANNAHME: Ein negativer Wert ist ein Ueberlauf. }
 function _ValLongWord(const S: string; var Code: Integer): LongInt;
 var
-  V: Int64;
+  Neg: Boolean;
 begin
-  _ValLongWord := 0;
-  V := _ValInt64(S, Code);
-  if Code <> 0 then
-    Exit;
-  if (V < 0) or (V > 4294967295) then
-    Code := Length(S)
-  else
-    _ValLongWord := V     { untere 32 Bit }
+  _ValLongWord := LongInt(ValMagnitude(S, Code, Neg, 4294967295, 0, 8))
 end;
 
 function Pow10(N: LongInt): Real;
@@ -1058,7 +1049,9 @@ begin
   Pow10 := R
 end;
 
-{ Val fuer Real: [Vorzeichen] Ziffern [. Ziffern] [E [Vorzeichen] Ziffern]. }
+{ Val fuer Real: [Vorzeichen] Ziffern [. Ziffern] [E [Vorzeichen] Ziffern].
+  Wie in TP duerfen die Ziffern vor und hinter dem Punkt fehlen, auch beide
+  ('.5', '5.', '.' = 0; Etappe 49). }
 function _ValReal(const S: string; var Code: Integer): Real;
 var
   I, N, Scale, E, D: LongInt;
@@ -1069,7 +1062,7 @@ begin
   Code := 0;
   N := Length(S);
   I := SkipSign(S, Neg);
-  if (I > N) or (Digit(S[I]) < 0) or (Digit(S[I]) > 9) then
+  if (I > N) or ((S[I] < '0') or (S[I] > '9')) and (S[I] <> '.') then
   begin
     Code := I;
     Exit
@@ -1084,11 +1077,6 @@ begin
   if (I <= N) and (S[I] = '.') then
   begin
     Inc(I);
-    if (I > N) or (S[I] < '0') or (S[I] > '9') then
-    begin
-      Code := I;
-      Exit
-    end;
     while (I <= N) and (S[I] >= '0') and (S[I] <= '9') do
     begin
       M := M * 10 + (Ord(S[I]) - Ord('0'));
