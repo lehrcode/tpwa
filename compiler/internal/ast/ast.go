@@ -504,19 +504,23 @@ type CompoundStmt struct {
 // EmptyStmt ist die leere Anweisung.
 type EmptyStmt struct{ StmtBase }
 
-// AssignStmt ist lhs := rhs.
+// AssignStmt ist lhs := rhs. Paren: lhs steht ganz in Klammern, (I) := 1
+// (Etappe 51).
 type AssignStmt struct {
 	StmtBase
 	Lhs, Rhs Expr
+	Paren    bool
 }
 
 // CallStmt ist ein Prozeduraufruf (Ident, SelectorExpr oder CallExpr; über
 // eine Prozedurvariable auch IndexExpr oder DerefExpr). End ist die Stelle
-// des Tokens nach dem Aufruf.
+// des Tokens nach dem Aufruf. Paren: Call steht ganz in Klammern; das ist
+// immer ein Fehler, dessen Nummer die Typprüfung bestimmt (Etappe 51).
 type CallStmt struct {
 	StmtBase
-	Call Expr
-	End  source.Pos
+	Call  Expr
+	End   source.Pos
+	Paren bool
 }
 
 // IfStmt ist if Cond then Then [else Else].

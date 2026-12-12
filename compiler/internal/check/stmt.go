@@ -172,19 +172,30 @@ func (c *checker) openArg(mode types.ParamMode, t *types.OpenArray, a ast.Expr, 
 // win64 auch ganzzahlige Konstanten mit 4 Byte); sonst Variablenumwandlung
 // bei gleicher Größe.
 func (c *checker) typecast(e *ast.CallExpr, t types.Type) TypeAndValue {
+	_, tPtr := t.(*types.Pointer)
+	_, tProc := t.(*types.ProcType)
+	if len(e.Args) == 0 && !tPtr && !types.IsOrdinal(t) {
+		c.fail(e.Rparen, source.ErrVarIdentExpected, "") // in andere Typen nur Variablen
+	}
 	c.argCount(e.Args, e.Rparen, 1, 1)
 	a := e.Args[0]
-	x := c.expr(a)
+	if _, ok := a.(*ast.BinaryExpr); ok && tProc {
+		c.refArg(a, source.ErrRParenExpected) // TProc(P + 1)
+	}
+	x := c.exprNoCall(a)
+	// Eine Funktionsvariable ist in TRec(F) und TProc(F) die Variable selbst,
+	// in LongInt(F) und Pointer(F) ihr Aufruf (Etappe 51).
+	if _, ok := x.Type.(*types.ProcType); ok && !tProc &&
+		(tPtr || types.IsOrdinal(t) || x.Mode != Variable || x.Type.Size() != t.Size()) {
+		x = c.autoCall(a, x)
+	}
 	if x.Mode == Variable && (x.Type == untyped || (x.Type.Size() == t.Size() && !types.IsOrdinal(t) && !types.IsOrdinal(x.Type))) {
 		return TypeAndValue{Mode: Variable, Type: t, ReadOnly: x.ReadOnly}
 	}
-	_, tPtr := t.(*types.Pointer)
 	_, xPtr := x.Type.(*types.Pointer)
 	xPtr = xPtr || x.Type == types.Nil
 	// Pointer ↔ prozeduraler Typ wie Zeiger untereinander (TP 5.0: TProc(P))
-	if _, ok := t.(*types.ProcType); ok {
-		tPtr = true
-	}
+	tPtr = tPtr || tProc
 	if _, ok := x.Type.(*types.ProcType); ok {
 		xPtr = true
 	}
@@ -278,16 +289,20 @@ func (c *checker) stmt(s ast.Stmt) {
 		// Aufrufe eigener Funktionen dürfen als Anweisung stehen, das Ergebnis
 		// wird verworfen (wie {$X+} in TP 6/7 und Delphi, hier immer an). Wie
 		// dort gilt das nicht für die Standardfunktionen der System-Unit.
+		if s.Paren {
+			c.parenStmt(s)
+			break
+		}
 		c.stmtHead(s.Call)
 		c.stmtCall = headCall(s.Call)
 		x := c.exprOrType(s.Call)
-		if pt, ok := x.Type.(*types.ProcType); ok && (x.Mode == Variable || x.Mode == Value) && c.info.Calls[s.Call] == nil {
+		old := c.info.Calls[s.Call]
+		if pt, ok := x.Type.(*types.ProcType); ok && (x.Mode == Variable || x.Mode == Value) && (old == nil || old.Kind == CallTypecast) {
 			// parameterlose Prozedurvariable als Anweisung: P;
 			if len(pt.Sig.Params) > 0 {
 				c.fail(s.End, source.ErrLParenExpected, "")
 			}
-			c.info.Calls[s.Call] = &Call{Kind: CallIndirect, Sig: pt.Sig, Fun: s.Call}
-			c.record(s.Call, TypeAndValue{Mode: Value, Type: pt.Sig.Result})
+			c.callProcVar(s.Call, x, pt)
 			break
 		}
 		if x.Type == untyped {
@@ -369,7 +384,7 @@ func (c *checker) stmt(s ast.Stmt) {
 	case *ast.WithStmt:
 		n := len(c.withs)
 		for i := range s.Records {
-			x := c.autoDeref(&s.Records[i], c.expr(s.Records[i]))
+			x := c.autoDeref(&s.Records[i], c.autoCall(s.Records[i], c.exprNoCall(s.Records[i])))
 			r := s.Records[i]
 			w := withEntry{expr: r, readOnly: x.ReadOnly}
 			switch t := x.Type.(type) {
@@ -379,7 +394,11 @@ func (c *checker) stmt(s ast.Stmt) {
 				w.rec, w.obj = t, t
 			}
 			if x.Mode == Constant {
-				c.fail(r.Pos(), source.ErrVarIdentExpected, "")
+				code := source.ErrInvalidVarRef // (5)
+				if _, ok := r.(*ast.Ident); ok {
+					code = source.ErrVarIdentExpected
+				}
+				c.fail(r.Pos(), code, "")
 			}
 			if w.rec == nil || x.Mode != Variable {
 				c.fail(r.Pos(), source.ErrRecordVarExpected, "")
@@ -401,6 +420,26 @@ func (c *checker) stmt(s ast.Stmt) {
 	}
 }
 
+// parenHead prüft einen Ausdruck, der ganz in Klammern am Anfang einer
+// Anweisung steht (Etappe 51). TP nimmt dort nur Variablen.
+func (c *checker) parenHead(e ast.Expr) TypeAndValue {
+	x := c.exprNoCall(e)
+	if pt, ok := x.Type.(*types.ProcType); ok && !pt.IsFunc {
+		c.fail(e.Pos(), source.ErrInvalidProcRef, "")
+	} else if x.Mode != Variable || ok {
+		c.fail(e.Pos(), source.ErrInvalidVarRef, "")
+	}
+	return x
+}
+
+// parenStmt meldet eine Anweisung, die nur aus einer Klammer besteht: (I).
+func (c *checker) parenStmt(s *ast.CallStmt) {
+	if x := c.parenHead(s.Call); x.Type == untyped {
+		c.fail(s.Call.Pos(), source.ErrIllegalAssignment, "")
+	}
+	c.fail(s.End, source.ErrAssignExpected, "")
+}
+
 // isProcCall meldet, ob e ein Aufruf einer eigenen Prozedur oder Funktion ist.
 func (c *checker) isProcCall(e ast.Expr) bool {
 	key := e
@@ -414,7 +453,7 @@ func (c *checker) isProcCall(e ast.Expr) bool {
 func (c *checker) assign(s *ast.AssignStmt) {
 	var dst types.Type
 	// Zuweisung an den Funktionsnamen setzt das Ergebnis.
-	if id, ok := s.Lhs.(*ast.Ident); ok {
+	if id, ok := s.Lhs.(*ast.Ident); ok && !s.Paren {
 		if m, isMember := c.memberLookup(id); isMember {
 			// Zuweisung an den Namen der Methodenfunktion in ihrem Rumpf
 			if p := methodProc(m); p != nil && p.IsFunc && c.enclosed[p] {
@@ -428,9 +467,14 @@ func (c *checker) assign(s *ast.AssignStmt) {
 		}
 	}
 	if dst == nil {
-		c.stmtHead(s.Lhs)
-		c.stmtCall = headCall(s.Lhs)
-		x := c.exprOrType(s.Lhs)
+		var x TypeAndValue
+		if s.Paren {
+			x = c.parenHead(s.Lhs)
+		} else {
+			c.stmtHead(s.Lhs)
+			c.stmtCall = headCall(s.Lhs)
+			x = c.exprOrType(s.Lhs)
+		}
 		_, isFile := x.Type.(*types.File)
 		switch {
 		case x.Mode == NoValue: // hinter einem Prozeduraufruf ist die Anweisung zu Ende

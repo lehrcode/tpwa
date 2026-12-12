@@ -17,7 +17,7 @@ Etappe 46: `library`/`exports` entfernt, `absolute` auf Variablen, offene
 Array-Parameter. Etappe 47: offene String-Parameter. Etappe 48: typisierter
 `@`-Operator `{$T+}`. Etappe 49: automatische Dereferenzierung, Objekte, Heap
 und Fehlercodes wie Turbo Pascal 7.0. Etappe 50: `P^` mit `Pointer` und
-`New(PTyp)`.
+`New(PTyp)`. Etappe 51: Selektoren hinter Klammern, Aufruf über Umwandlungen.
 
 ### Hinzugefügt
 
@@ -62,6 +62,11 @@ und Fehlercodes wie Turbo Pascal 7.0. Etappe 50: `P^` mit `Pointer` und
 - `P := New(PTyp)` als Funktion ohne Konstruktor.
 - `string` als Typname in Ausdrücken: `SizeOf(string)`, `High(string)`,
   `string(X)`.
+- Selektoren hinter Klammern und Klammern am Anfang einer Anweisung wie in
+  Turbo Pascal: `(P + 1)^ := 'X'`, `(@I)^`, `(R).X`, `(I) := 1`
+  ([docs/language.md](docs/language.md#klammern-um-variablen)).
+- `TProc(P);` und `I := TFunc(P)` rufen die Routine auf, auf die `P` zeigt
+  (bisher nur `TProc(P)()`).
 
 ### Entfernt
 
@@ -75,6 +80,9 @@ und Fehlercodes wie Turbo Pascal 7.0. Etappe 50: `P^` mit `Pointer` und
 
 ### Geändert
 
+- **Inkompatibel:** `LongInt(TFunc(P))` und `Pointer(TFunc(P))` rufen wie in
+  Turbo Pascal die Funktion auf und wandeln ihr Ergebnis um; bisher lieferten
+  sie die Adresse (dafür `@TFunc(P)`).
 - **Inkompatibel:** Compilerfehler tragen die Nummern und Texte von Turbo
   Pascal 7.0, am Original gemessen, etwa 133 statt 31 (Variable in einem
   Konstantenausdruck), 109 statt 903 (`Break` außerhalb einer Schleife), 44
@@ -105,6 +113,11 @@ und Fehlercodes wie Turbo Pascal 7.0. Etappe 50: `P^` mit `Pointer` und
   die Marken nacheinander zu vergleichen. An der Bedeutung ändert sich
   nichts. Ein Interpreter mit 40 Befehlen läuft unter `win32` und `win64`
   je nach Programm 1,7- bis 3,8-mal so schnell.
+
+### Behoben
+
+- Die Umwandlung einer Funktionsvariable in einen anderen prozeduralen Typ
+  (`G := TFunc(F)`) rief `F` auf und nahm das Ergebnis als Adresse.
 
 ## [0.13.0] - 2026-12-10
 

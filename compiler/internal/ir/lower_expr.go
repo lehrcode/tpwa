@@ -326,7 +326,11 @@ func (s *fnState) unary(e *ast.UnaryExpr) Expr {
 // procValue liefert den Wert einer Prozedurvariable (Tabellenindex), ohne
 // sie aufzurufen, auch wenn der Ausdruck selbst ein Aufruf ohne Klammern ist.
 func (s *fnState) procValue(e ast.Expr) Expr {
-	switch e.(type) {
+	switch e := e.(type) {
+	case *ast.CallExpr: // Umwandlung, die selbst aufgerufen wird (Etappe 51)
+		if call := s.l.info.Calls[e]; call.Cast != nil {
+			return s.typecast(e, *call.Cast)
+		}
 	case *ast.Ident, *ast.SelectorExpr:
 		if s.l.info.Fields[selIdent(e)] == nil {
 			if v, ok := s.directVar(e); ok && v.Scalar {
@@ -782,8 +786,9 @@ func (s *fnState) untypedDeref(e ast.Expr) bool {
 	if !ok {
 		return false
 	}
-	p, ok := s.typeOf(d.X).(*types.Pointer)
-	return ok && p.Elem == nil
+	t := s.typeOf(d.X)
+	p, ok := t.(*types.Pointer)
+	return ok && p.Elem == nil || t == types.Nil
 }
 
 // refAddr ist designatorW, prüft aber auch bei P^ mit P: Pointer den Zeiger.

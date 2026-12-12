@@ -54,6 +54,10 @@ type Call struct {
 	// selbst).
 	Sig *types.Signature
 	Fun ast.Expr
+	// Cast ist Typ und Art der Umwandlung, wenn sie selbst ohne Klammern
+	// aufgerufen wird: TProc(P); und B := TFunc(P) (Kind CallIndirect, Fun ist
+	// die Umwandlung, Etappe 51).
+	Cast *TypeAndValue
 	// Methodenaufrufe (Etappe 22, Kind CallProc): Method ist die Methode,
 	// Recv der Ausdruck mit dem Objekt (bei Aufrufen ohne Präfix der
 	// with-Ausdruck bzw. Info.Self der Methode; nil bei New und Dispose).

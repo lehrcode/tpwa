@@ -1,5 +1,5 @@
 # Compilerfehler von TP 7.0 (TPC in DOSBox, Dez 12, 2026), Referenz für Etappe 49, Abschnitt 7.
-# Spalten: Nummer von TP 7.0, Text von TP 7.0, Nummer von TPWA in Etappe 48 (ab den Fällen aus Etappe 50: Etappe 49), Programm. 0 = wird übersetzt.
+# Spalten: Nummer von TP 7.0, Text von TP 7.0, Nummer von TPWA in Etappe 48 (bei den Fällen aus Etappe 50 und 51: in der Etappe davor), Programm. 0 = wird übersetzt.
 # "end; " steht für "end;" mit Zeilenende (TPC nimmt höchstens 127 Zeichen je Zeile).
 91	":=" expected	142	var I: Integer; begin I(1) end.
 91	":=" expected	142	var I: Integer; begin I() end.
@@ -1267,3 +1267,349 @@
 61	Invalid type cast	61	var P: ^Byte; begin P := Pointer(1.5) end.
 61	Invalid type cast	61	var P: ^Byte; begin P := Pointer('abc') end.
 89	")" expected	42	var S: string; begin S := string(S + S) end.
+0		0	var I: Integer; begin WriteLn((I)) end.
+0		89	var P: ^Integer; begin WriteLn((P)^) end.
+0		89	var P: ^Integer; begin WriteLn(((P))^) end.
+0		113	var P: ^Integer; begin (P)^ := 1 end.
+0		113	var I: Integer; begin (I) := 1 end.
+43	Illegal assignment	113	var I: Integer; begin (@I)^ := 1 end.
+0		89	var I: Integer; begin Integer((@I)^) := 1 end.
+0		89	var I: Integer; begin I := Integer((@I)^) end.
+0		89	{$T+} var I: Integer; begin WriteLn((@I)^) end.
+0		85	{$T+} var I: Integer; begin I := (@I)^ + 1 end.
+0		89	var R: record X: Integer end; begin WriteLn((R).X) end.
+121	Invalid qualifier	89	var P: ^Integer; R: record X: Integer end; begin WriteLn((@R)^.X) end.
+0		89	{$T+} type T = record X: Integer end; var R: T; begin WriteLn((@R)^.X) end.
+0		89	var A: array[1..2] of Integer; begin WriteLn((A)[1]) end.
+0		89	var S: string; begin WriteLn((S)[1]) end.
+121	Invalid qualifier	89	var S: string; begin WriteLn((S + 'a')[1]) end.
+121	Invalid qualifier	89	begin WriteLn(('abc')[1]) end.
+121	Invalid qualifier	89	begin WriteLn('abc'[1]) end.
+121	Invalid qualifier	89	const C = 'abc'; begin WriteLn((C)[1]) end.
+0		89	var P: PChar; begin WriteLn((P + 1)^) end.
+0		89	var P: PChar; begin WriteLn((P + 1)[2]) end.
+0		113	var P: PChar; begin (P + 1)^ := 'a' end.
+0		89	var P: PChar; begin WriteLn((P)[1]) end.
+0		89	var P: PChar; begin WriteLn(P^, (P + 1)^, (1 + P)^) end.
+0		89	var P: PChar; procedure Q(var C: Char); begin end; begin Q((P + 1)^) end.
+0		89	var P: PChar; begin Inc((P + 1)^) end.
+0		89	var P: PChar; begin FillChar((P + 1)^, 1, 0) end.
+0		89	var P: PChar; begin Move((P + 1)^, (P + 2)^, 5) end.
+0		85	var P: PChar; X: Pointer; begin X := @(P + 1)^ end.
+0		0	var I: Integer; X: Pointer; begin X := @(I) end.
+0		0	var I: Integer; procedure Q(var C: Integer); begin end; begin Q((I)) end.
+0		0	var I: Integer; begin Inc((I)) end.
+0		0	var I: Integer; begin FillChar((I), 1, 0) end.
+0		89	var P: ^Integer; procedure Q(var C: Integer); begin end; begin Q((P)^) end.
+0		0	var P: ^Integer; begin New((P)) end.
+0		0	var I: Integer; begin Read((I)) end.
+0		89	var P: ^Integer; begin Read((P)^) end.
+0		20	type T = record X: Integer end; var P: ^T; begin with (P)^ do X := 1 end.
+0		20	type T = record X: Integer end; var R: T; begin with (R) do X := 1 end.
+0		113	type T = object X: Integer; procedure M; end; var O: T; procedure T.M; begin end; begin (O).M end.
+0		89	type T = object X: Integer; function M: Integer; end; var O: T; function T.M; begin M := 1 end; begin WriteLn((O).M) end.
+121	Invalid qualifier	89	type T = object X: Integer; function M: Integer; end; var O: T; function T.M; begin M := 1 end; begin WriteLn((@O)^.M) end.
+0		0	type F = function: Integer; var G: F; I: Integer; begin I := (G) end.
+88	"(" expected	85	type F = function(X: Integer): Integer; var G: F; I: Integer; begin I := (G)(1) end.
+122	Invalid variable reference	0	type F = function: Integer; var G: F; P: Pointer; begin P := @(G) end.
+0		0	function H: Integer; begin H := 1 end; var I: Integer; begin I := (H) end.
+88	"(" expected	85	function H(X: Integer): Integer; begin H := 1 end; var I: Integer; begin I := (H)(1) end.
+121	Invalid qualifier	89	var I: Integer; begin WriteLn((I + 1)^) end.
+121	Invalid qualifier	89	var I: Integer; begin WriteLn((I).X) end.
+121	Invalid qualifier	89	var I: Integer; begin WriteLn((I)[1]) end.
+89	")" expected	89	var I: Integer; begin WriteLn((I)(1)) end.
+121	Invalid qualifier	89	var I: Integer; begin WriteLn((5)^) end.
+121	Invalid qualifier	89	var S: set of Byte; begin WriteLn((S)^) end.
+64	Cannot Read or Write variables of this type	89	begin WriteLn((nil)^) end.
+0		89	begin FillChar((nil)^, 1, 0) end.
+0		89	var P: Pointer; begin FillChar((P)^, 1, 0) end.
+64	Cannot Read or Write variables of this type	89	var P: Pointer; begin WriteLn((P)^) end.
+0		89	var P: Pointer; begin Byte((P)^) := 1 end.
+0		89	type T = record X: Integer end; PT = ^T; var P: Pointer; begin WriteLn((PT(P))^.X) end.
+0		89	type T = record X: Integer end; PT = ^T; function F: PT; begin F := nil end; begin WriteLn((F)^.X) end.
+0		57	var P: ^Integer; begin if (P)^ = 1 then end.
+0		89	var P: ^Integer; begin WriteLn(-(P)^) end.
+0		57	var B: ^Boolean; begin if not (B)^ then end.
+0		93	var P: ^Integer; A: array[1..2] of Byte; begin A[(P)^] := 1 end.
+0		54	var P: ^Integer; begin case (P)^ of 1: end end.
+97	Invalid FOR control variable	20	var P: ^Integer; begin for (P)^ := 1 to 2 do end.
+0		0	const C: Pointer = (nil); begin end.
+0		0	const K = (5); begin end.
+121	Invalid qualifier	85	const K = ('abc')[1]; begin end.
+0		0	var I: Integer; begin WriteLn((I):5) end.
+0		89	var P: ^Integer; begin WriteLn((P)^:5) end.
+0		0	var P: PChar; begin WriteLn(PChar(P + 1)^) end.
+0		0	var I: Integer; begin WriteLn(SizeOf((I))) end.
+0		89	var P: ^Integer; begin WriteLn(SizeOf((P)^)) end.
+0		89	var P: PChar; begin WriteLn(SizeOf((P + 1)^)) end.
+0		89	var P: PChar; begin WriteLn(Ofs((P + 1)^)) end.
+64	Cannot Read or Write variables of this type	89	var I: Integer; begin WriteLn((@I)^) end.
+121	Invalid qualifier	121	var I: Integer; begin WriteLn(@I^) end.
+121	Invalid qualifier	121	{$T+} var I: Integer; begin WriteLn(@I^) end.
+0		89	{$T+} var I: Integer; procedure Q(var X: Integer); begin end; begin Q((@I)^) end.
+0		0	var P: ^Integer; begin Dispose((P)) end.
+0		0	var P: ^Integer; X: Pointer; begin X := (P) end.
+0		0	type T = array[1..2] of Integer; var A, B: T; begin A := (B) end.
+0		91	type T = procedure; var P: Pointer; begin T((P)) end.
+143	Invalid procedure or function reference	113	type T = procedure; var P: Pointer; begin (T(P)) end.
+0		91	type T = procedure; var P: Pointer; begin T(P^); T(P) end.
+20	Variable identifier expected	122	type T = procedure; begin T(nil) end.
+122	Invalid variable reference	122	type T = procedure; begin T(Ptr(0, 1)) end.
+0		122	type T = procedure; var L: LongInt; begin T(L) end.
+61	Invalid type cast	122	type T = procedure; var I: Integer; begin T(I) end.
+0		91	type T = procedure; var A: array[1..2] of Pointer; begin T(A[1]) end.
+88	"(" expected	88	type T = procedure; begin T end.
+143	Invalid procedure or function reference	40	type T = procedure; var P: Pointer; begin if T(P) then end.
+143	Invalid procedure or function reference	64	type T = procedure; var P: Pointer; begin WriteLn(T(P)) end.
+0		143	type T = function: Integer; var P: Pointer; I: Integer; begin I := T(P) + 1 end.
+0		143	type T = function: Integer; var P: Pointer; I: Integer; begin if T(P) = 1 then end.
+0		26	type T = function: Integer; var P: Pointer; I: Integer; begin for I := T(P) to T(P) do end.
+0		39	type T = function: Integer; var P: Pointer; I: Integer; begin case T(P) of 1: end end.
+0		40	type T = function: Boolean; var P: Pointer; I: Integer; begin while T(P) do end.
+0		143	type T = function: Boolean; var P: Pointer; I: Integer; begin if not T(P) then end.
+0		26	type T = function: Integer; var P: Pointer; procedure Q(X: Integer); begin end; begin Q(T(P)) end.
+0		0	type T = function: Integer; var P: Pointer; procedure Q(X: T); begin end; begin Q(T(P)) end.
+0		0	type T = function: Integer; var P: Pointer; procedure Q(var X: T); begin end; begin Q(T(P)) end.
+0		0	type T = function: Integer; var P: Pointer; procedure Q(var X); begin end; begin Q(T(P)) end.
+0		0	type T = function: Integer; var P: Pointer; procedure Q(const X: T); begin end; begin Q(T(P)) end.
+0		0	type T = function: Integer; var P, X: Pointer; begin X := @T(P) end.
+26	Type mismatch	26	type T = function: Integer; var P, X: Pointer; begin X := T(P) end.
+0		0	type T = function: Integer; var P: Pointer; G: T; begin G := T(P) end.
+0		0	type T = function: Integer; var P: Pointer; begin if @T(P) = nil then end.
+0		0	type T = function: Integer; var P: Pointer; begin if Assigned(T(P)) then end.
+0		0	type T = function: Integer; var P: Pointer; begin T(P) := nil end.
+0		0	type T = function: Integer; var P: Pointer; G: T; begin T(P) := G end.
+89	")" expected	0	type T = function: Integer; var P: Pointer; begin WriteLn(SizeOf(T(P))) end.
+0		0	type T = function: Integer; var P: Pointer; L: LongInt; begin L := LongInt(T(P)) end.
+0		61	type T = function: Integer; var P: Pointer; B: Byte; begin B := Byte(T(P)) end.
+0		121	type R = record X: Integer end; PR = ^R; T = function: PR; var P: Pointer; I: Integer; begin I := T(P)^.X end.
+0		121	type R = record X: Integer end; PR = ^R; T = function: PR; var P: Pointer; begin T(P)^.X := 1 end.
+0		64	type T = function: string; var P: Pointer; begin WriteLn(T(P)) end.
+121	Invalid qualifier	121	type T = function: string; var P: Pointer; begin WriteLn(T(P)[1]) end.
+0		67	type T = function: string; var P: Pointer; begin WriteLn(Length(T(P))) end.
+0		143	type T = function: string; var P: Pointer; S: string; begin S := T(P) + 'a' end.
+0		91	type T = function: string; U = function: string; var P: Pointer; begin U(T(P)) end.
+0		122	type T = function: Integer; var G: T; begin T(G) end.
+0		26	type T = function: Integer; U = function: Integer; var G: T; I: Integer; begin I := U(G) end.
+85	";" expected	0	type T = function: Integer; var P: Pointer; I: Integer; begin I := T(P)() end.
+88	"(" expected	91	type T = procedure(X: Integer); var P: Pointer; begin T(P) end.
+88	"(" expected	26	type T = function(X: Integer): Integer; var P: Pointer; I: Integer; begin I := T(P) end.
+0		0	type T = function(X: Integer): Integer; var P: Pointer; G: T; begin G := T(P) end.
+0		0	type T = procedure; var P: Pointer; begin T(P) := nil end.
+85	";" expected	85	type T = procedure; var P: Pointer; begin T(P) + 1 end.
+85	";" expected	121	type T = procedure; var P: Pointer; begin T(P)^ end.
+85	";" expected	85	type T = procedure; var P: Pointer; begin T(P) = 1 end.
+85	";" expected	121	type T = procedure; var P: Pointer; begin T(P).X end.
+0		0	type T = procedure; var P: ^T; begin P^ end.
+0		0	type T = procedure; PT = ^T; var P: Pointer; begin PT(P)^ end.
+0		0	type T = function: Integer; PT = ^T; var P: Pointer; I: Integer; begin I := PT(P)^ end.
+122	Invalid variable reference	91	{$X-} type T = function: Integer; var P: Pointer; begin T(P) end.
+20	Variable identifier expected	79	type T = function: Integer; var P: Pointer; begin Str(T(P), 5) end.
+0		79	type T = function: Integer; var P: Pointer; S: string; begin Str(T(P), S) end.
+0		26	type T = function: Integer; var P: Pointer; A: array[1..2] of Byte; begin A[T(P)] := 1 end.
+20	Variable identifier expected	133	type T = function: Integer; const K = T(nil); begin end.
+143	Invalid procedure or function reference	113	procedure H; begin end; begin (H) end.
+143	Invalid procedure or function reference	113	procedure H(X: Byte); begin end; begin (H)(1) end.
+143	Invalid procedure or function reference	113	procedure H(X: Byte); begin end; begin (H(1)) end.
+122	Invalid variable reference	113	function F: Integer; begin F := 1 end; begin (F) end.
+122	Invalid variable reference	113	function F(X: Byte): Integer; begin F := 1 end; begin (F(1)) end.
+0		113	var I: Integer; begin ((I)) := 1 end.
+122	Invalid variable reference	113	var I: Integer; begin (I + 1) := 1 end.
+122	Invalid variable reference	113	begin (5) end.
+122	Invalid variable reference	113	begin (5) := 1 end.
+42	Error in expression	113	begin () end.
+91	":=" expected	113	var I: Integer; begin (I) end.
+42	Error in expression	113	begin (WriteLn) end.
+42	Error in expression	113	begin (WriteLn(1)) end.
+122	Invalid variable reference	113	begin ('a') end.
+122	Invalid variable reference	113	begin (nil) end.
+43	Illegal assignment	113	begin (nil)^ := 1 end.
+3	Unknown identifier	113	begin (X) := 1 end.
+3	Unknown identifier	113	begin (X) end.
+122	Invalid variable reference	113	const C = 5; begin (C) := 1 end.
+0		113	const C: Integer = 5; begin (C) := 1 end.
+88	"(" expected	113	begin (Integer) := 1 end.
+89	")" expected	113	var I: Integer; begin (I := 1) end.
+91	":=" expected	113	var I: Integer; begin (I) = 1 end.
+122	Invalid variable reference	113	var I: Integer; begin (I = 1) end.
+89	")" expected	113	var I: Integer; begin (I: 1 end.
+89	")" expected	113	var I: Integer; begin (I end.
+122	Invalid variable reference	113	var I: Integer; begin (-I) := 1 end.
+143	Invalid procedure or function reference	113	var P: procedure; begin (P) end.
+143	Invalid procedure or function reference	113	var P: procedure(X: Byte); begin (P)(1) end.
+143	Invalid procedure or function reference	113	var P: procedure(X: Byte); begin (P) end.
+122	Invalid variable reference	113	var P: function: Byte; begin (P) end.
+91	":=" expected	113	var P: ^Byte; begin (P)^ end.
+43	Illegal assignment	113	var P: Pointer; begin (P)^ end.
+0		113	var A: array[1..2] of Byte; begin (A)[1] := 1 end.
+0		113	var A: array[1..2] of Byte; begin (A[1]) := 1 end.
+0		113	var R: record X: Byte end; begin (R).X := 1 end.
+0		113	var R: record X: Byte end; begin (R.X) := 1 end.
+0		113	var S: string; begin (S)[1] := 'a' end.
+0		0	var I: Integer; begin Integer((I)) := 1 end.
+0		113	var I: Integer; begin (Integer(I)) := 1 end.
+0		113	var I: Integer; begin (Word(I)) := 1 end.
+122	Invalid variable reference	113	function F: Integer; begin (F) := 1 end; begin end.
+0		113	type T = object procedure M; procedure N; end; procedure T.M; begin end; procedure T.N; begin (Self).M end; begin end.
+143	Invalid procedure or function reference	113	type T = object procedure M; end; U = object(T) procedure M; end; procedure T.M; begin end; procedure U.M; begin (inherited M) end; begin end.
+143	Invalid procedure or function reference	113	type T = object procedure M; end; var O: T; procedure T.M; begin end; begin (O.M) end.
+0		113	type T = object X: Integer; end; PT = ^T; var P: PT; begin (P)^.X := 1 end.
+121	Invalid qualifier	113	type T = object X: Integer; end; PT = ^T; var P: PT; begin (P).X := 1 end.
+121	Invalid qualifier	89	type T = record X: Integer end; PT = ^T; var P: PT; begin WriteLn((P).X) end.
+75	Record or object variable expected	20	type T = record X: Integer end; PT = ^T; var P: PT; begin with (P) do X := 1 end.
+121	Invalid qualifier	0	type T = record X: Integer end; PT = ^T; var P: PT; begin WriteLn(PT(P).X) end.
+0		113	type T = record X: Integer end; PT = ^T; function F: PT; begin F := nil end; begin (F)^.X := 1 end.
+0		0	type T = record X: Integer end; PT = ^T; function F: PT; begin F := nil end; begin F^.X := 1 end.
+121	Invalid qualifier	89	function F: string; begin F := 'a' end; begin WriteLn((F)[1]) end.
+0		89	const A: array[1..2] of Integer = (1, 2); begin WriteLn((A)[1]) end.
+0		89	const S: string = 'abc'; begin WriteLn((S)[1]) end.
+121	Invalid qualifier	85	var C: Char; begin C := ('abc')[1] end.
+121	Invalid qualifier	85	var C: Char; begin C := 'abc'[1] end.
+89	")" expected	89	begin WriteLn('a'^) end.
+121	Invalid qualifier	89	begin WriteLn(5^) end.
+89	")" expected	89	begin WriteLn(5.X) end.
+121	Invalid qualifier	89	begin WriteLn([1][1]) end.
+121	Invalid qualifier	89	begin WriteLn([1]^) end.
+121	Invalid qualifier	89	begin WriteLn(nil.X) end.
+121	Invalid qualifier	89	begin WriteLn(nil[1]) end.
+121	Invalid qualifier	121	var I: Integer; begin WriteLn(-I^) end.
+0		0	var P: ^Integer; begin WriteLn(-P^) end.
+41	Operand types do not match operator	89	var P: ^Integer; begin WriteLn((-P)^) end.
+0		89	var P: PChar; begin WriteLn((P - 1)^) end.
+0		0	var P: PChar; begin WriteLn(PChar(P)[1]) end.
+121	Invalid qualifier	89	var P: PChar; begin WriteLn((P + 1).X) end.
+0		113	var P: PChar; begin (P + 1)[0] := 'a' end.
+91	":=" expected	91	var P: PChar; begin P + 1 := nil end.
+122	Invalid variable reference	113	var P: PChar; begin (P + 1) := nil end.
+35	Label identifier expected	2	var I: Integer; begin goto (1) end.
+0		20	var I: Integer; begin for (I) := 1 to 2 do end.
+122	Invalid variable reference	20	var I: Integer; begin for (I + 1) := 1 to 2 do end.
+0		20	var R: record X: Byte end; begin with (R), R do X := 1 end.
+26	Type mismatch	20	var R: record X: Byte end; begin with (R + 1) do X := 1 end.
+122	Invalid variable reference	20	begin with (5) do end.
+42	Error in expression	20	begin with () do end.
+20	Variable identifier expected	20	begin with nil^ do end.
+65	Pointer variable expected	89	var P: ^Integer; begin New((P)^) end.
+0		0	var F: Text; begin WriteLn((F), 1) end.
+0		0	var F: Text; begin Assign((F), 'a'); Reset((F)); Close((F)) end.
+0		89	var F: Text; P: ^Text; begin WriteLn((P)^, 1) end.
+0		89	var P: ^Byte; begin WriteLn(@(P)^ = nil) end.
+0		89	var P: ^Byte; X: Pointer; begin X := Addr((P)^) end.
+26	Type mismatch	89	var P: ^Byte; begin WriteLn((@P)^ = nil) end.
+26	Type mismatch	26	var A: array[1..2] of Char; P: PChar; begin P := (A) end.
+0		0	var P: PChar; begin P := ('abc') end.
+0		0	var P: PChar; begin P := ('a' + 'b') end.
+0		0	type T = function: LongInt; var P: Pointer; L: LongInt; begin L := LongInt(T(P)) end.
+0		0	type T = function: Integer; var G: T; L: LongInt; begin L := LongInt(G) end.
+0		0	type T = function: Integer; var G: T; B: Byte; begin B := Byte(G) end.
+0		0	type T = function: Integer; var G: T; P: Pointer; begin P := Pointer(G) end.
+0		0	type T = function: Pointer; var G: T; P: Pointer; begin P := Pointer(G) end.
+122	Invalid variable reference	122	type T = function: Integer; var G: T; begin LongInt(G) := 1 end.
+0		0	type T = function: Integer; U = function(X: Byte): Integer; var G: T; H: U; begin H := U(G) end.
+0		0	type T = function: Integer; U = function(X: Byte): Integer; var G: T; I: Integer; begin I := U(G)(1) end.
+0		0	type T = procedure; U = procedure(X: Byte); var G: T; begin U(G)(1) end.
+0		91	type T = procedure; U = procedure(X: Byte); var G: U; begin T(G) end.
+122	Invalid variable reference	122	type T = procedure; function F: Pointer; begin F := nil end; begin T(F) end.
+0		0	type T = procedure; PT = ^T; var P: Pointer; begin PT(P)^; PT(@P)^ end.
+0		0	type T = procedure; R = record A: T end; PR = ^R; var P: Pointer; begin PR(P)^.A end.
+0		91	type T = procedure; var X: array[1..4] of Byte; begin T(X) end.
+61	Invalid type cast	61	type T = procedure; var X: array[1..5] of Byte; begin T(X) end.
+0		91	type T = procedure; const C: Pointer = nil; begin T(C) end.
+0		91	type T = procedure; procedure Q(const P: Pointer); begin T(P) end; begin end.
+20	Variable identifier expected	64	type T = function: Integer; begin WriteLn(T(nil)) end.
+122	Invalid variable reference	64	type T = function: Integer; function F: Pointer; begin F := nil end; begin WriteLn(T(F)) end.
+104	Ordinal variable expected	104	type T = function: Integer; var P: Pointer; begin Inc(T(P)) end.
+0		39	type T = function: Integer; var P: Pointer; I: Integer; begin I := Ord(T(P)) end.
+0		143	type T = function: Integer; var P: Pointer; I: Integer; begin I := -T(P) end.
+0		26	type T = function: Integer; var P: Pointer; I: Integer; begin I := (T(P)) end.
+0		39	type T = function: Integer; var P: Pointer; S: set of Byte; begin S := [T(P)] end.
+0		121	type T = function: PChar; var P: Pointer; begin WriteLn(T(P)^) end.
+0		121	type T = function: PChar; var P: Pointer; begin WriteLn(T(P)[1]) end.
+0		143	type T = function: PChar; var P: Pointer; begin WriteLn(T(P) + 1) end.
+0		61	type T = function: Integer; B4 = array[1..4] of Byte; var G: T; X: B4; begin X := B4(G) end.
+0		61	type T = function: Integer; B4 = array[1..4] of Byte; var G: T; begin WriteLn(B4(G)[1]) end.
+0		61	type T = function: Integer; B4 = array[1..4] of Byte; var G: T; begin B4(G)[1] := 1 end.
+0		0	type T = function: Integer; B4 = array[1..4] of Byte; var P: Pointer; begin B4(T(P))[1] := 1 end.
+0		0	type T = procedure; B4 = array[1..4] of Byte; var G: T; begin B4(G)[1] := 1 end.
+143	Invalid procedure or function reference	0	type T = procedure; var G: T; P: Pointer; begin P := Pointer(G) end.
+143	Invalid procedure or function reference	0	type T = procedure; var G: T; L: LongInt; begin L := LongInt(G) end.
+143	Invalid procedure or function reference	0	type T = procedure; var G: T; begin Pointer(G) := nil end.
+122	Invalid variable reference	122	type T = function: Integer; var G: T; begin Pointer(G) := nil end.
+0		0	type T = function: Integer; var G: T; begin FillChar(G, SizeOf(G), 0) end.
+0		0	type T = function: Integer; var G: T; P: Pointer; begin P := Pointer(@G) end.
+0		0	type T = function: Integer; var P: Pointer; begin FillChar(T(P), 4, 0) end.
+0		143	type T = function: Integer; var P: Pointer; begin if T(P) in [1] then end.
+0		64	type T = function: Integer; var P: Pointer; begin WriteLn(T(P):5) end.
+0		64	type T = function: Real; var P: Pointer; begin WriteLn(T(P):5:2, Trunc(T(P))) end.
+0		26	type T = function: Integer; var P: Pointer; A: array[1..9] of Byte; begin WriteLn(A[T(P)]) end.
+0		38	type T = function: Integer; var P: Pointer; begin GetMem(P, T(P)) end.
+0		38	type T = function: Integer; var P: Pointer; begin Halt(T(P)) end.
+66	String variable expected	66	type T = function: Integer; var P: Pointer; begin Delete(T(P), 1, 1) end.
+0		38	type T = function: Integer; var P: Pointer; S: string; begin S := Copy(S, T(P), T(P)) end.
+0		39	type T = function: Integer; var P: Pointer; I: Integer; begin I := Succ(T(P)) end.
+0		79	type T = function: Integer; var P: Pointer; I: Integer; begin I := Abs(T(P)) end.
+0		0	type T = function: Integer; var P: Pointer; I: Integer; begin I := Integer(T(P)) end.
+61	Invalid type cast	0	type R = record X: Integer end; T = function: Integer; var P: Pointer; begin with R(T(P)) do end.
+75	Record or object variable expected	75	type T = function: Integer; var P: Pointer; begin with T(P) do end.
+20	Variable identifier expected	122	type T = function: Integer; begin T(nil) end.
+89	")" expected	89	type T = procedure; var P: Pointer; begin T(P^ end.
+89	")" expected	89	type T = procedure; var P: Pointer; begin T(P, P) end.
+20	Variable identifier expected	42	type T = procedure; var P: Pointer; begin T() end.
+89	")" expected	26	type T = procedure; var P: Pointer; begin T(P + 1) end.
+0		91	type T = procedure; var P: ^Byte; begin T(P) end.
+0		91	type T = procedure; var P: PChar; begin T(P) end.
+0		91	type T = procedure; var P: Pointer; begin if True then T(P) else T(P) end.
+143	Invalid procedure or function reference	91	type T = procedure; var P: Pointer; begin repeat T(P) until T(P) end.
+0		89	type T = procedure; var P: Pointer; begin T((P)^) end.
+61	Invalid type cast	61	type T = procedure; var P: ^Byte; begin T(P^) end.
+0		91	type T = procedure; var P: ^Pointer; begin T(P^) end.
+121	Invalid qualifier	89	begin WriteLn('a'.X) end.
+89	")" expected	89	begin WriteLn('abc'^) end.
+121	Invalid qualifier	89	begin WriteLn(5[1]) end.
+121	Invalid qualifier	89	begin WriteLn(1.5^) end.
+121	Invalid qualifier	89	begin WriteLn(1.5[1]) end.
+121	Invalid qualifier	89	begin WriteLn(1.5.X) end.
+121	Invalid qualifier	89	begin WriteLn([1].X) end.
+64	Cannot Read or Write variables of this type	89	begin WriteLn(nil^) end.
+121	Invalid qualifier	89	begin WriteLn(#65[1]) end.
+143	Invalid procedure or function reference	26	var P: procedure; I: Integer; begin I := P end.
+143	Invalid procedure or function reference	64	var P: procedure; begin WriteLn(P) end.
+143	Invalid procedure or function reference	40	var P: procedure; begin if P then end.
+143	Invalid procedure or function reference	143	var P: procedure; I: Integer; begin I := P + 1 end.
+143	Invalid procedure or function reference	26	var P: procedure; procedure Q(I: Integer); begin end; begin Q(P) end.
+143	Invalid procedure or function reference	39	var P: procedure; begin case P of 1: end end.
+143	Invalid procedure or function reference	26	var P: procedure; A: array[1..2] of Byte; begin A[P] := 1 end.
+85	";" expected	121	var P: procedure; begin P^ end.
+85	";" expected	121	var P: procedure; begin P^ := 1 end.
+143	Invalid procedure or function reference	121	var P: procedure; begin WriteLn(P^) end.
+143	Invalid procedure or function reference	121	var P: procedure; begin WriteLn(P.X) end.
+143	Invalid procedure or function reference	121	var P: procedure; begin WriteLn(P[1]) end.
+143	Invalid procedure or function reference	143	var P: procedure; begin WriteLn(-P) end.
+143	Invalid procedure or function reference	39	var P: procedure; begin WriteLn(Ord(P)) end.
+104	Ordinal variable expected	104	var P: procedure; begin Inc(P) end.
+75	Record or object variable expected	75	var P: procedure; begin with P do end.
+143	Invalid procedure or function reference	26	var P: procedure; X: Pointer; begin X := P end.
+88	"(" expected	26	var P: function(X: Byte): Byte; I: Integer; begin I := P end.
+88	"(" expected	64	var P: function(X: Byte): Byte; begin WriteLn(P) end.
+88	"(" expected	143	var P: function(X: Byte): Byte; begin if P = 1 then end.
+88	"(" expected	40	var P: function(X: Byte): Byte; begin if P then end.
+88	"(" expected	39	var P: function(X: Byte): Byte; I: Integer; begin I := Ord(P) end.
+88	"(" expected	26	var P: function(X: Byte): Byte; X: Pointer; begin X := P end.
+88	"(" expected	0	var P: function(X: Byte): Byte; X: Pointer; begin X := Pointer(P) end.
+88	"(" expected	26	var P: function(X: Byte): Byte; procedure Q(I: Integer); begin end; begin Q(P) end.
+88	"(" expected	121	var P: function(X: Byte): Byte; begin WriteLn(P^) end.
+88	"(" expected	121	var P: function(X: Byte): Byte; begin WriteLn(P[1]) end.
+143	Invalid procedure or function reference	113	var P: procedure; begin (P) := nil end.
+143	Invalid procedure or function reference	113	var P, Q: procedure; begin (P) := Q end.
+143	Invalid procedure or function reference	113	procedure H; begin end; begin (H) := 1 end.
+143	Invalid procedure or function reference	0	var P: procedure; procedure Q(var X); begin end; begin Q((P)) end.
+0		0	var P: procedure; procedure Q(const X); begin end; begin Q(P) end.
+0		0	var P, Q: procedure; begin Move(P, Q, 4) end.
+143	Invalid procedure or function reference	64	var P: procedure; F: Text; begin WriteLn(F, P) end.
+143	Invalid procedure or function reference	39	var P: procedure; S: set of Byte; begin S := [P] end.
+97	Invalid FOR control variable	97	var P: procedure; begin for P := 1 to 2 do end.
+0		0	var P: procedure; begin WriteLn(SizeOf(P), Seg(P), Ofs(P)) end.
+43	Illegal assignment	113	var P: Pointer; begin (P^) end.
+43	Illegal assignment	113	var P: Pointer; begin (P^) := 1 end.
+122	Invalid variable reference	113	var P: function: Byte; begin (P) := nil end.
+26	Type mismatch	57	var P: ^Byte; begin if (P = nil) and (P)^ = 1 then end.

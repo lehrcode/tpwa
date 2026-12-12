@@ -169,6 +169,10 @@ func (c *checker) stmtHead(e ast.Expr) {
 		if !s.IsFunc && parent != nil && !called {
 			c.fail(id.Pos(), source.ErrSemicolonExpected, "")
 		}
+	case *types.Var:
+		if pt, ok := s.Type.(*types.ProcType); ok && !pt.IsFunc && parent != nil && !called {
+			c.fail(id.Pos(), source.ErrSemicolonExpected, "") // P^ mit P: procedure
+		}
 	case *types.Builtin:
 		if !s.Unsupported && !s.IsFunc && parent != nil && !called {
 			c.fail(id.Pos(), source.ErrSemicolonExpected, "")

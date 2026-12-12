@@ -7098,9 +7098,49 @@ selbst. In `ir` trennt `untypedDeref` die Zeigerprüfung vom Ausdruck
 überein. `tp70_fehler.tsv` hat 233 Fälle mehr (1266). Alle 999 Übersetzungen
 bestehender Programme sind byte-gleich.
 
-**Dabei gefunden, nicht entschieden:** TP ruft eine Umwandlung in einen
-prozeduralen Typ ohne Parameter direkt auf (`TProc(P);`, `B := TFunc(P)`),
-und es nimmt `(@I)^` an.
+**Dabei gefunden:** TP ruft eine Umwandlung in einen prozeduralen Typ ohne
+Parameter direkt auf (`TProc(P);`, `B := TFunc(P)`), und es nimmt `(@I)^` an
+(seit Etappe 51 auch TPWA).
+
+## Etappe 51: Klammern und Aufruf über Umwandlungen wie TP 7.0 ✅
+
+**Ziel:** Die beiden Lücken aus Etappe 50 schließen, für alle Ziele. Grundlage
+sind Messungen am echten TP 7.0 (Dez 12, 2026, rund 350 Einzelfälle und drei
+Laufzeitprogramme).
+
+**Erledigt (Dez 12, 2026).**
+
+**1. Klammern** sind in TP durchsichtig: `(X)` ist dieselbe Variable wie `X`,
+und dahinter gehen die Selektoren `^`, `[…]` und `.Name`, auch am Anfang einer
+Anweisung, in `with` und als Laufvariable. Ein Aufruf `(F)(1)` geht nicht. Eine
+Anweisung, die nur aus einer Klammer besteht, ist immer ein Fehler: 91 bei
+einer Variable, sonst 122 oder 143.
+
+**2. Aufruf über Umwandlungen:** `TProc(X)` ist wie eine Prozedurvariable. Sie
+wird als Anweisung und im Ausdruck aufgerufen, außer wo der prozedurale Wert
+gemeint ist (Ziel mit prozeduralem Typ, `@`, `Assigned`, `SizeOf`). `X` muss
+dabei eine Variable sein (20/122). `LongInt(TFunc(X))` ruft auf; bisher lieferte
+TPWA die Adresse.
+
+**Zusätzlich:** Prozeduren in einem Ausdruck sind 143, Funktionsvariablen mit
+Parametern 88 (bisher je nach Stelle 26, 39, 40 oder 64). Selektoren hinter
+Literalen sind 121.
+
+**Behoben:** `G := TFunc(F)` mit einer Funktionsvariable `F` rief `F` auf und
+nahm das Ergebnis als Adresse.
+
+**Umsetzung:** Der Parser liest Klammern und Selektoren in `operand`; im AST
+kommen Klammern weiterhin nicht vor, nur Anweisungen merken sich `Paren`. Der
+Knoten `TProc(P)` ist zugleich Umwandlung und Aufruf: `Call.Cast` hält Typ und
+Art der Umwandlung, `Info.Types` den Typ des Ergebnisses.
+
+**Tests:** `testdata/etappe51`; die Ausgaben von `klammern`, `umwandlung` und
+`formen` stimmen mit TP 7.0 überein. `tp70_fehler.tsv` hat 346 Fälle mehr
+(1612). Alle übersetzbaren Programme bis Etappe 50 sind byte-gleich.
+
+**Dabei gefunden, nicht entschieden:** `array[1..SizeOf(Pointer)]` ist unter
+`win64` Error 29, weil `SizeOf` dort `QWord` liefert und 64-Bit-Typen keine
+Indextypen sind.
 
 ## Messungen am echten TP 7.0 (Dez 12, 2026)
 

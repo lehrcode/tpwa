@@ -326,7 +326,16 @@ func (c *checker) record(e ast.Expr, x TypeAndValue) TypeAndValue {
 // wie in TP 5.0; wo der prozedurale Wert selbst gemeint ist, gilt
 // exprNoCall bzw. operand.
 func (c *checker) expr(e ast.Expr) TypeAndValue {
-	return c.autoCall(e, c.exprNoCall(e))
+	x := c.exprNoCall(e)
+	if pt, ok := x.Type.(*types.ProcType); ok {
+		switch {
+		case !pt.IsFunc:
+			c.fail(e.Pos(), source.ErrInvalidProcRef, "") // eine Prozedur hat keinen Wert
+		case len(pt.Sig.Params) > 0:
+			c.fail(e.Pos(), source.ErrLParenExpected, "")
+		}
+	}
+	return c.autoCall(e, x)
 }
 
 // exprNoCall ist expr ohne den Aufruf parameterloser Funktionsvariablen.
@@ -353,10 +362,25 @@ func (c *checker) autoCall(e ast.Expr, x TypeAndValue) TypeAndValue {
 	// Schon ein anderer Aufruf (Funktion mit prozeduralem Ergebnis)? Ein
 	// früherer autoCall desselben Knotens zählt nicht: Manche Argumente
 	// werden zweimal geprüft (Write erkennt erst die Datei).
-	if call := c.info.Calls[e]; call != nil && (call.Kind != CallIndirect || call.Fun != e) {
+	if call := c.info.Calls[e]; call != nil && call.Kind != CallTypecast && (call.Kind != CallIndirect || call.Fun != e) {
 		return x
 	}
-	c.info.Calls[e] = &Call{Kind: CallIndirect, Sig: pt.Sig, Fun: e}
+	return c.callProcVar(e, x, pt)
+}
+
+// callProcVar trägt den Aufruf der Prozedurvariable e (Ergebnis x) ohne
+// Klammern ein. e kann auch eine Umwandlung sein, TProc(P) (Etappe 51); wie
+// in TP muss ihr Argument dann eine Variable sein.
+func (c *checker) callProcVar(e ast.Expr, x TypeAndValue, pt *types.ProcType) TypeAndValue {
+	call := &Call{Kind: CallIndirect, Sig: pt.Sig, Fun: e}
+	if old := c.info.Calls[e]; old != nil && old.Kind == CallTypecast {
+		arg := e.(*ast.CallExpr).Args[0]
+		if ax := c.info.Types[arg]; ax.Mode != Variable {
+			c.fail(arg.Pos(), c.refCode(arg, ax), "")
+		}
+		call.Cast = &x
+	}
+	c.info.Calls[e] = call
 	return c.record(e, TypeAndValue{Mode: Value, Type: pt.Sig.Result})
 }
 
@@ -533,11 +557,12 @@ func (c *checker) exprOrType(e ast.Expr) TypeAndValue {
 		return c.record(e, c.inheritedOperand(e))
 	case *ast.DerefExpr:
 		x := c.expr(e.X)
-		p, ok := x.Type.(*types.Pointer)
-		if !ok {
+		var t types.Type
+		if p, ok := x.Type.(*types.Pointer); ok {
+			t = p.Elem
+		} else if x.Type != types.Nil { // (nil)^ ist wie P^ mit P: Pointer
 			c.fail(e.X.Pos(), source.ErrInvalidQualifier, "")
 		}
-		t := p.Elem
 		if t == nil {
 			t = untyped // P^ mit P: Pointer wie ein untypisierter Parameter (Etappe 50)
 		}
@@ -763,6 +788,12 @@ func (c *checker) methodSelector(e *ast.SelectorExpr, call *Call) TypeAndValue {
 func (c *checker) index(e *ast.IndexExpr) TypeAndValue {
 	x := c.expr(e.X)
 	t := x.Type
+	switch e.X.(type) {
+	case *ast.BinaryExpr, *ast.StrLit: // (S + 'a')[1], ('abc')[1]
+		if !types.IsCharPtr(t) {
+			c.fail(e.X.Pos(), source.ErrInvalidQualifier, "")
+		}
+	}
 	for _, ie := range e.Indices {
 		switch a := t.(type) {
 		case *types.Array:

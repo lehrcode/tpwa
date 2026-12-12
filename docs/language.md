@@ -266,6 +266,14 @@ end.
   wandelt zurück. Ein Aufruf über `nil` ergibt Laufzeitfehler 216. Die
   Adresse der Variable `P` selbst liefert `@@P` (TP 7), ebenfalls als
   `Pointer`.
+- **Aufruf über eine Umwandlung** wie in TP: `TProc(X)` verhält sich wie eine
+  Prozedurvariable. `TProc(X);` ruft auf, `I := TFunc(X) + 1` ebenso, mit
+  Parametern `TBinOp(X)(1, 2)`; `F := TFunc(X)` und `@TFunc(X)` rufen nicht
+  auf. Ohne Klammern aufrufen lässt sich nur die Umwandlung einer Variable
+  (`TProc(nil)` ist Error 20, `TProc(Suche('x'))` Error 122; dafür
+  `TProc(Suche('x'))()` schreiben).
+- `LongInt(F)` und `Pointer(F)` rufen eine Funktionsvariable `F` ohne Parameter
+  auf und wandeln ihr Ergebnis um; ihren Wert liefert `@F`.
 - **Adressen von Methoden und verschachtelten Routinen** wie in TP 7:
   `@Typ.Methode` (auch `@Unit.Typ.Methode` und `Addr(…)`) und `@Innen` mit
   einer verschachtelten Routine `Innen` sind immer ein `Pointer`, auch mit
@@ -318,6 +326,32 @@ end.
   Für Speicher ohne Typ sind `GetMem` und `FreeMem` gedacht.
 - Mit `nil` ist ein Zugriff Laufzeitfehler 216, außer bei der Länge 0
   (`GetMem(P, 0)` liefert `nil`).
+
+### Klammern um Variablen
+
+Klammern ändern an einer Variable nichts, und hinter einer Klammer sind
+Selektoren erlaubt, wie in TP:
+
+```pascal
+var
+  P: PChar;
+  I: Integer;
+  Z: array[0..3] of Char;
+begin
+  Z[0] := 'a'; Z[1] := 'b'; Z[2] := 'c'; Z[3] := #0;
+  P := Z;
+  (P + 1)^ := 'X';              { auch am Anfang einer Anweisung }
+  WriteLn(P, (P + 1)[1]);       { aXcc }
+  (I) := 5;
+  WriteLn(Integer((@I)^))       { 5 }
+end.
+```
+
+`(@I)^` hat ohne `{$T+}` keinen Typ, daher die Umwandlung. Der Ausdruck in der
+Klammer muss den Selektor erlauben: `(I + 1)^`,
+`(S + 'a')[1]` und `('abc')[1]` sind Error 121. Eine Zuweisung an einen Wert
+in Klammern ist Error 122 (`(I + 1) := 1`), ein Aufruf in Klammern als
+Anweisung Error 122 oder 143 (`(P);`).
 
 ### Automatische Dereferenzierung
 
@@ -1872,7 +1906,7 @@ mit `File`, `Line`, `Col`, `Code` und `Msg`.
 | 88 | "(" expected | auch eine Prozedurvariable mit Parametern ohne Argumente, ein Typname als Anweisung |
 | 89 | ")" expected | auch zu viele Argumente oder Werte, `P(I + 1)` an einen `var`-Parameter, `Exit(Wert)` außerhalb einer Funktion |
 | 90 | "=" expected | |
-| 91 | ":=" expected | auch `I = 1` oder `I(1)` als Anweisung |
+| 91 | ":=" expected | auch `I = 1`, `I(1)` oder `(I)` als Anweisung |
 | 92 | "[" or "(." expected | |
 | 93 | "]" or ".)" expected | |
 | 94 | "." expected | |
@@ -1889,7 +1923,7 @@ mit `File`, `Line`, `Col`, `Code` und `Msg`.
 | 109 | No enclosing FOR, WHILE, or REPEAT statement | `Break` oder `Continue` außerhalb einer Schleife |
 | 113 | Error in statement | Anweisung beginnt mit einer Konstante |
 | 119 | No inherited methods are accessible here | `inherited` ohne Vorfahren |
-| 121 | Invalid qualifier | `I^`, `I[1]` oder `I.X` mit einem Typ, der das nicht hat |
+| 121 | Invalid qualifier | `I^`, `I[1]` oder `I.X` mit einem Typ, der das nicht hat; ein Selektor hinter einer Konstante (`'abc'[1]`) |
 | 122 | Invalid variable reference | Funktionsergebnis oder Umwandlung, wo eine Variable stehen muss; Schreiben in einen `const`-Parameter; Standardfunktion als Anweisung; `@@Routine` |
 | 126 | Files must be var parameters | |
 | 128 | Misplaced conditional directive | `{$ELSE}`/`{$ENDIF}` ohne `{$IFDEF}` |
@@ -1898,7 +1932,7 @@ mit `File`, `Line`, `Col`, `Code` und `Msg`.
 | 133 | Cannot evaluate this expression | Variable oder typisierte Konstante in einem Konstantenausdruck, als `case`-Marke; `High` und `SizeOf` offener Parameter |
 | 135 | Invalid format specifier | |
 | 142 | Pointer or procedural variable expected | `Assigned` |
-| 143 | Invalid procedure or function reference | verschachtelte Routine als prozeduraler Wert, `P = Q` und `P = nil` mit Prozedurvariablen, `@Obj.Methode` |
+| 143 | Invalid procedure or function reference | verschachtelte Routine als prozeduraler Wert, `P = Q` und `P = nil` mit Prozedurvariablen, eine Prozedurvariable als Wert (`I := P`), `@Obj.Methode` |
 | 147 | Object type expected | |
 | 148 | Local object types are not allowed | |
 | 149 | VIRTUAL expected | |

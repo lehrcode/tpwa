@@ -534,9 +534,9 @@ func (p *parser) openArray() ast.TypeExpr {
 	return t
 }
 
-// checkVar verlangt den Anfang einer Variable (Error 20).
+// checkVar verlangt den Anfang einer Variable, auch in Klammern (Error 20).
 func (p *parser) checkVar() {
-	if p.tok.Kind != lexer.Ident && p.tok.Kind != lexer.Inherited && p.tok.Kind != lexer.StringKw {
+	if p.tok.Kind != lexer.Ident && p.tok.Kind != lexer.Inherited && p.tok.Kind != lexer.StringKw && p.tok.Kind != lexer.LParen {
 		p.failHere(source.ErrVarIdentExpected)
 	}
 }
@@ -935,7 +935,7 @@ func (p *parser) stmt() ast.Stmt {
 	case lexer.For:
 		p.next()
 		p.checkVar()
-		v := p.ident()
+		v := p.forVar()
 		if p.got(lexer.In) {
 			s := &ast.ForInStmt{StmtBase: base, Var: v, In: p.expr()}
 			p.expect(lexer.Do)
@@ -970,7 +970,7 @@ func (p *parser) stmt() ast.Stmt {
 	case lexer.Goto:
 		p.next()
 		return &ast.GotoStmt{StmtBase: base, Label: p.label()}
-	case lexer.Ident, lexer.Inherited, lexer.StringKw:
+	case lexer.Ident, lexer.Inherited, lexer.StringKw, lexer.LParen:
 		if p.isDirective("asm") {
 			// asm ist in TPWA ein normaler Bezeichner; folgt nichts, was
 			// eine Anweisung fortsetzt, ist es eine asm-Anweisung (TP 6.0)
@@ -981,9 +981,17 @@ func (p *parser) stmt() ast.Stmt {
 				p.fail(p.tok.Pos, source.ErrNotSupported, "asm")
 			}
 		}
-		x := p.designator()
+		x, paren := p.operand()
 		if p.got(lexer.Assign) {
-			return &ast.AssignStmt{StmtBase: base, Lhs: x, Rhs: p.expr()}
+			return &ast.AssignStmt{StmtBase: base, Lhs: x, Rhs: p.expr(), Paren: paren}
+		}
+		if paren { // (I), (H), (I = 1): keine Anweisung, siehe checker.parenStmt
+			switch p.tok.Kind {
+			case lexer.Semicolon, lexer.End, lexer.Else, lexer.Until:
+			default:
+				p.failHere(source.ErrAssignExpected) // (I) = 1
+			}
+			return &ast.CallStmt{StmtBase: base, Call: x, End: p.tok.Pos, Paren: true}
 		}
 		switch x.(type) {
 		case *ast.Ident, *ast.SelectorExpr:
@@ -1014,6 +1022,26 @@ func (p *parser) stmt() ast.Stmt {
 	}
 	p.failHere(source.ErrInStatement)
 	return nil
+}
+
+// forVar liest die Laufvariable einer for-Anweisung, auch in Klammern
+// (Etappe 51).
+func (p *parser) forVar() *ast.Ident {
+	if p.tok.Kind != lexer.LParen {
+		return p.ident()
+	}
+	pos := p.tok.Pos
+	x := p.designator()
+	id, ok := x.(*ast.Ident)
+	if !ok {
+		code := source.ErrInvalidVarRef // (I + 1)
+		switch x.(type) {
+		case *ast.SelectorExpr, *ast.IndexExpr, *ast.DerefExpr:
+			code = source.ErrInvalidForVar
+		}
+		p.fail(pos, code, "")
+	}
+	return id
 }
 
 func (p *parser) caseStmt(base ast.StmtBase) ast.Stmt {
@@ -1116,34 +1144,47 @@ func (p *parser) factor() ast.Expr {
 	case lexer.Int:
 		x := &ast.IntLit{Base: ast.At(pos), Text: p.tok.Text}
 		p.next()
-		return x
+		return p.literal(x)
 	case lexer.Real:
 		x := &ast.RealLit{Base: ast.At(pos), Text: p.tok.Text}
 		p.next()
-		return x
+		return p.literal(x)
 	case lexer.String:
 		x := &ast.StrLit{Base: ast.At(pos), Value: p.tok.Value, CodePoint: p.tok.CodePoint}
 		p.next()
-		return x
+		return p.literal(x)
 	case lexer.Nil:
 		p.next()
-		return &ast.NilLit{Base: ast.At(pos)}
+		return p.literal(&ast.NilLit{Base: ast.At(pos)})
 	case lexer.LBrack:
-		return p.setLit()
-	case lexer.LParen:
-		p.next()
-		x := p.expr()
-		p.expect(lexer.RParen)
-		return x
+		return p.literal(p.setLit())
 	case lexer.Not, lexer.Minus, lexer.Plus, lexer.At:
 		op := p.tok.Kind
 		p.next()
 		return &ast.UnaryExpr{Base: ast.At(pos), Op: op, X: p.factor(), TypedAt: op == lexer.At && p.lx.Switch('T')}
-	case lexer.Ident, lexer.Inherited, lexer.StringKw:
+	case lexer.Ident, lexer.Inherited, lexer.StringKw, lexer.LParen:
 		return p.designator()
 	}
 	p.failHere(source.ErrInExpression)
 	return nil
+}
+
+// literal liefert das Literal x; ein Selektor dahinter ('abc'[1]) ist Error
+// 121 wie in TP.
+func (p *parser) literal(x ast.Expr) ast.Expr {
+	ok := true
+	switch p.tok.Kind {
+	case lexer.LBrack:
+		ok = false
+	case lexer.Caret: // 'a'^ ist für TP zu Ende
+		_, ok = x.(*ast.StrLit)
+	case lexer.Dot:
+		_, ok = x.(*ast.IntLit) // ebenso 5.X
+	}
+	if !ok {
+		p.failHere(source.ErrInvalidQualifier)
+	}
+	return x
 }
 
 func (p *parser) setLit() ast.Expr {
@@ -1168,11 +1209,22 @@ func (p *parser) setLit() ast.Expr {
 
 // designator liest Bezeichner mit Selektoren: a.b, a[i], p^, f(x); auch
 // inherited Name (Etappe 22) und das reservierte Wort string als Typname, für
-// string(X) und SizeOf(string) (Etappe 50).
+// string(X) und SizeOf(string) (Etappe 50). Am Anfang kann auch ein Ausdruck
+// in Klammern stehen: (P + 1)^, (R).X (Etappe 51).
 func (p *parser) designator() ast.Expr {
+	x, _ := p.operand()
+	return x
+}
+
+// operand ist designator und meldet außerdem, ob der Ausdruck nur aus einer
+// Klammer ohne Selektoren besteht. Im Baum kommen Klammern nicht vor; ein
+// Aufruf (F)(1) ist wie in TP nicht erlaubt.
+func (p *parser) operand() (x ast.Expr, paren bool) {
 	start := p.tok.Pos
-	var x ast.Expr
 	switch {
+	case p.got(lexer.LParen):
+		x, paren = p.expr(), true
+		p.expect(lexer.RParen)
 	case p.got(lexer.Inherited):
 		x = &ast.InheritedExpr{Base: ast.At(start), Name: p.ident()}
 	case p.got(lexer.StringKw):
@@ -1203,6 +1255,9 @@ func (p *parser) designator() ast.Expr {
 			p.next()
 			x = &ast.DerefExpr{Base: ast.At(start), X: x}
 		case lexer.LParen:
+			if paren {
+				return x, paren
+			}
 			p.next()
 			c := &ast.CallExpr{Base: ast.At(start), Fun: x}
 			if p.tok.Kind != lexer.RParen { // leere Klammern: Aufruf ohne Argumente (Etappe 28)
@@ -1215,8 +1270,9 @@ func (p *parser) designator() ast.Expr {
 			p.expect(lexer.RParen)
 			x = c
 		default:
-			return x
+			return x, paren
 		}
+		paren = false
 	}
 }
 
