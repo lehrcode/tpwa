@@ -6073,9 +6073,9 @@ nur an dieser Stelle.
 
 | Fall | Ergebnis |
 | --- | --- |
-| mehrere Namen (`A, B: Byte absolute X`) | Error 85 (`";" expected`) an `absolute`; das Handbuch erlaubt nur einen Namen (`// TP-ANNAHME`: Nummer) |
+| mehrere Namen (`A, B: Byte absolute X`) | Error 85 (`";" expected`) an `absolute`; das Handbuch erlaubt nur einen Namen (seit Etappe 52 erlaubt, wie gemessen) |
 | zusätzlich ein Anfangswert (`absolute X = 5`) | Error 85 |
-| Ziel ist keine Variable (Konstante, Typ, Funktion, Feld, Unit) | Error 20 |
+| Ziel ist keine Variable (Konstante, Typ, Funktion, Feld, Unit) | Error 20 (seit Etappe 52 die Nummern von TP) |
 | Ziel unbekannt | Error 3 |
 | Zahl oder `Segment:Offset` | Error 902 |
 
@@ -7138,9 +7138,43 @@ Art der Umwandlung, `Info.Types` den Typ des Ergebnisses.
 `formen` stimmen mit TP 7.0 überein. `tp70_fehler.tsv` hat 346 Fälle mehr
 (1612). Alle übersetzbaren Programme bis Etappe 50 sind byte-gleich.
 
-**Dabei gefunden, nicht entschieden:** `array[1..SizeOf(Pointer)]` ist unter
-`win64` Error 29, weil `SizeOf` dort `QWord` liefert und 64-Bit-Typen keine
-Indextypen sind.
+**Dabei gefunden:** `array[1..SizeOf(Pointer)]` ist unter `win64` Error 29,
+weil `SizeOf` dort `QWord` liefert (behoben in Etappe 52).
+
+## Etappe 52: `SizeOf` als Arraygrenze unter `win64`, mehrere Namen vor `absolute` ✅
+
+**Ziel:** Die Lücke aus Etappe 51 schließen und `absolute` an TP 7.0 angleichen
+(68 gemessene Einzelfälle, Dez 12, 2026).
+
+**Erledigt (Dez 12, 2026).**
+
+**1. Teilbereiche:** `array[1..SizeOf(Pointer)]` war unter `win64` Error 29,
+weil `SizeOf` dort `QWord` liefert (`Length` `Int64`) und Teilbereiche einen
+32-Bit-Basistyp haben. Jetzt zählt bei den Grenzen der Wert: `QWord`-Konstanten
+bis `High(LongWord)` gelten als `LongWord`, `Int64`-Konstanten im Bereich von
+`LongInt` als `LongInt`. Ein Teilbereich hat damit auf allen Zielen denselben
+Basistyp und dieselbe Größe. Die Regel gilt überall, also ist auch
+`Int64(1)..5` erlaubt. Größere Grenzen bleiben Error 29 bzw. 76, `Int64` und
+`QWord` selbst sind weiterhin keine Indextypen.
+
+**2. `absolute` mit mehreren Namen:** `A, B: Word absolute X` legt alle Namen
+auf `X`. Die Annahme aus Etappe 46 (Error 85) war falsch.
+
+**3. Fehlernummern hinter `absolute`** wie TP statt einheitlich 20: ganzzahlige
+Konstante 86, andere 30, Typ 88, Prozedur 143, Funktion 133 oder 88, Feld 85,
+fehlender Name 42. Feste Adressen bleiben 902.
+
+**Umsetzung:** `check.subrangeBound` vor der Bildung des Teilbereichs; für
+`absolute` nur eine Schleife in `varDecl`, `ir` kannte schon mehrere
+Überlagerungen derselben Variable.
+
+**Tests:** `testdata/etappe52`; die Ausgabe von `namen` stimmt mit TP 7.0
+überein (ohne die Überlagerung, die größer ist als ihr Ziel und in TP fremde
+Variablen überschreibt). `tp70_fehler.tsv` hat 68 Fälle mehr (1680).
+Alle übersetzbaren Programme bis Etappe 51 sind byte-gleich.
+
+**Dabei gefunden, nicht entschieden:** TP erlaubt in Methoden auch Felder als
+Ziel (`var A: Byte absolute Feld`).
 
 ## Messungen am echten TP 7.0 (Dez 12, 2026)
 
@@ -7283,4 +7317,5 @@ Exit-Prozeduren ohne `far`. Nicht einzeln durchgesehen sind die Programme zu
 verschachtelte Routinen, virtuelle Methoden ohne Konstruktor, `HeapError`,
 `GetMem(P, 0)`, `Val` und die Fehlercodes. Für die übrigen
 Unterschiede (Bereichsprüfung von `Chr`, `Succ`, `for` und Mengen, `Swap` mit
-`LongInt`, mehrere Namen vor `absolute`, `{$N+}`) ist nichts entschieden.
+`LongInt`, `{$N+}`) ist nichts entschieden; mehrere Namen vor `absolute`
+gehen seit Etappe 52.

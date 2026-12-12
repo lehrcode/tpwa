@@ -383,18 +383,18 @@ func (p *parser) varSection() []ast.Decl {
 }
 
 // absolute liest absolute [Unit.]Variable hinter dem Typ einer Variable
-// (Etappe 46). Feste Adressen (absolute $0040:$0049) gibt es nicht (902).
+// (Etappe 46), auch hinter mehreren Namen (Etappe 52). Feste Adressen (absolute $0040:$0049) gibt es nicht (902).
 func (p *parser) absolute(d *ast.VarDecl) {
-	if len(d.Names) > 1 {
-		// TP-ANNAHME: Das Handbuch erlaubt nur einen Namen je Deklaration,
-		// nennt aber keine Fehlernummer.
-		p.failHere(source.ErrSemicolonExpected)
-	}
 	pos := p.tok.Pos
 	p.next()
 	switch p.tok.Kind {
+	case lexer.Ident:
 	case lexer.Int, lexer.Minus, lexer.Plus, lexer.LParen:
 		p.fail(pos, source.ErrNotSupported, "absolute")
+	case lexer.String, lexer.Nil:
+		p.failHere(source.ErrIntConstExpected)
+	default:
+		p.failHere(source.ErrInExpression)
 	}
 	var x ast.Expr = p.ident()
 	if p.tok.Kind == lexer.Dot {

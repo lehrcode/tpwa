@@ -18,6 +18,7 @@ Array-Parameter. Etappe 47: offene String-Parameter. Etappe 48: typisierter
 `@`-Operator `{$T+}`. Etappe 49: automatische Dereferenzierung, Objekte, Heap
 und Fehlercodes wie Turbo Pascal 7.0. Etappe 50: `P^` mit `Pointer` und
 `New(PTyp)`. Etappe 51: Selektoren hinter Klammern, Aufruf über Umwandlungen.
+Etappe 52: `SizeOf` als Arraygrenze unter `win64`, mehrere Namen vor `absolute`.
 
 ### Hinzugefügt
 
@@ -67,6 +68,7 @@ und Fehlercodes wie Turbo Pascal 7.0. Etappe 50: `P^` mit `Pointer` und
   ([docs/language.md](docs/language.md#klammern-um-variablen)).
 - `TProc(P);` und `I := TFunc(P)` rufen die Routine auf, auf die `P` zeigt
   (bisher nur `TProc(P)()`).
+- Mehrere Namen vor `absolute`: `A, B: Word absolute X` (bisher Error 85).
 
 ### Entfernt
 
@@ -116,6 +118,9 @@ und Fehlercodes wie Turbo Pascal 7.0. Etappe 50: `P^` mit `Pointer` und
 
 ### Behoben
 
+- Unter `win64` waren `array[1..SizeOf(Pointer)]`, `1..Length('abc')` und
+  andere Teilbereiche mit 64-Bit-Konstanten Error 29. Jetzt zählt auf allen
+  Zielen der Wert der Grenze, der in 32 Bit passen muss.
 - Die Umwandlung einer Funktionsvariable in einen anderen prozeduralen Typ
   (`G := TFunc(F)`) rief `F` auf und nahm das Ergebnis als Adresse.
 

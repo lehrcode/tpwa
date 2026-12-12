@@ -127,7 +127,7 @@ Namen `UInt64` gibt es nicht. Gemischte Ausdrücke:
   ist Error 76 (`High(QWord) + 1`, `Q := -1`).
 - `Ord`, `Succ`, `Pred`, `Inc`, `Dec`, `Odd`, `Abs` (ohne Wirkung), `Low`,
   `High`, `for` (auch bis `High(QWord)`) und `case` gehen; als Index von
-  Arrays, Basis von Mengen und in Teilbereichen nicht (wie `Int64`).
+  Arrays und Basis von Mengen nicht (wie `Int64`).
   `Write`, `Read`, `Str` und `Val` arbeiten ohne Vorzeichen (`Val` meldet
   negative Werte als Fehler).
 - An der Grenze zu `external`-Routinen wie `Int64`.
@@ -151,7 +151,10 @@ bleibt es bei 32 Bit (`MaxLongInt + 1` als `LongInt`-Ausdruck läuft also
 schneiden ab. `Int64` geht in `Write`, `Read`, `Str`, `Val`, `Inc`, `Dec`,
 `Abs`, `Sqr`, `Odd`, `Succ`, `Pred`, `Ord`, `Low`, `High` und als
 `for`-Laufvariable und als `case`-Selektor, aber nicht als
-Array-Index, Mengen- oder Teilbereichs-Basistyp. Dezimalkonstanten über
+Array-Index, Mengen- oder Teilbereichs-Basistyp. Als Grenze eines
+Teilbereichs ist eine Konstante vom Typ `Int64` oder `QWord` erlaubt, wenn ihr
+Wert in `LongInt` bzw. `LongWord` passt; `array[1..SizeOf(Pointer)]` und
+`1..Length('abc')` gehen also auf allen Zielen. Dezimalkonstanten über
 `MaxLongInt` (bis `High(Int64)`) und Hexkonstanten mit 9 bis 16 Ziffern
 sind `Int64`. `Trunc` und `Round` liefern `Integer` (auf 32-Bit-Zielen
 `LongInt`).
@@ -507,12 +510,14 @@ begin
 end.
 ```
 
-- **Form:** `Name: Typ absolute [Unit.]Variable;`, global, im `interface`
-  und lokal, nur ein Name je Deklaration und ohne Anfangswert (sonst
-  Error 85). `absolute` bleibt ein gewöhnlicher Bezeichner.
+- **Form:** `Name, …: Typ absolute [Unit.]Variable;`, global, im `interface`
+  und lokal, ohne Anfangswert (sonst Error 85). Mehrere Namen
+  (`A, B: Word absolute X`) liegen alle auf derselben Variable, nicht
+  hintereinander. `absolute` bleibt ein gewöhnlicher Bezeichner.
 - **Ziel** ist eine Variable, ein Parameter jeder Art, `Result`, `Self`,
-  eine typisierte Konstante oder eine andere Überlagerung. Felder, Elemente,
-  Konstanten, Typen und Routinen sind Error 20. Das Ziel wird aufgelöst,
+  eine typisierte Konstante oder eine andere Überlagerung. Alles andere ist
+  ein Fehler, mit den Nummern von TP: Felder und Elemente 85, Konstanten 86
+  oder 30, Typen 88, Routinen 143, 133 oder 88. Das Ziel wird aufgelöst,
   bevor der neue Name gilt.
 - Bei `var`- und untypisierten Parametern liegt die Überlagerung auf der
   übergebenen Variable, nicht auf der Adresse:
@@ -1858,7 +1863,7 @@ mit `File`, `Line`, `Col`, `Code` und `Msg`.
 | 26 | Type mismatch | auch Operanden unverträglicher Typen (`I + B`), `var`-Argumente, deren Typ nicht genau passt, und prozedurale Werte anderer Aufrufkonvention |
 | 27 | Invalid subrange base type | |
 | 28 | Lower bound greater than upper bound | |
-| 29 | Ordinal type expected | auch `Int64` und `QWord` als Index- oder Mengenbasistyp |
+| 29 | Ordinal type expected | auch `Int64` und `QWord` als Index- oder Mengenbasistyp und Teilbereichsgrenzen, die nicht in 32 Bit passen |
 | 30 | Integer constant expected | |
 | 33 | Pointer type identifier expected | |
 | 34 | Invalid function result type | Dateien als Ergebnis |

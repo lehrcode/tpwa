@@ -310,7 +310,7 @@ Eine Prozedur mit `goto` wird als Dispatch-Schleife übersetzt (`loop` + `br_tab
 
 ## Etappen mit Akzeptanzkriterien
 
-Zweiundfünfzig Etappen (0 bis 51). Jede endet mit grünen Tests und einem Commit; die nächste beginnt erst danach. Nach jeder Etappe kurz berichten und auf Freigabe warten.
+Dreiundfünfzig Etappen (0 bis 52). Jede endet mit grünen Tests und einem Commit; die nächste beginnt erst danach. Nach jeder Etappe kurz berichten und auf Freigabe warten.
 
 Erledigte Etappen stehen mit allen Entscheidungen, Umsetzungsnotizen und Tests in
 [docs/etappen.md](docs/etappen.md); hier bleibt nur die Übersicht. Was dort
@@ -372,6 +372,7 @@ festgelegt wurde, gilt weiter, soweit die Abschnitte oben oder
 | 49 | Automatische Dereferenzierung; Objektkopien, `@` auf Methoden, `HeapError`, `Val` und Fehlercodes wie TP 7.0 | unveröffentlicht |
 | 50 | `P^` mit `Pointer`, `New(PTyp)` und `string` in Ausdrücken wie TP 7.0 | unveröffentlicht |
 | 51 | Selektoren hinter Klammern, Aufruf über Umwandlungen (`TProc(P);`) wie TP 7.0 | unveröffentlicht |
+| 52 | Teilbereiche mit 64-Bit-Konstanten (`array[1..SizeOf(Pointer)]` unter `win64`), mehrere Namen vor `absolute` | unveröffentlicht |
 
 ### Etappen 23–26: Natives Ziel `win32` (x86-32, PE) ✅
 

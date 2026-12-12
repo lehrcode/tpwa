@@ -63,6 +63,11 @@ var tp70Ausnahmen = []struct {
 	}},
 	{"feste Adressen gibt es in TPWA nicht", []tp70Fall{
 		{902, `var A: Byte absolute 5; begin end.`},
+		{902, `var A, B: Integer absolute 5; begin end.`},
+		{902, `var A, B: Integer absolute $40:$49; begin end.`},
+		{902, `var A: Integer absolute (5); begin end.`},
+		{902, `var X: Byte; A: Byte absolute (X); begin end.`},
+		{902, `label 1; var A: Integer absolute 1; begin end.`},
 	}},
 	{"TP liest I und vermisst das Zeichen, das im Zusammenhang folgt; TPWA meldet immer 142", []tp70Fall{
 		{142, `var I: Integer; J: Integer; begin J := I(1) end.`},
@@ -178,9 +183,23 @@ var tp70Ausnahmen = []struct {
 	}},
 	{"typisierte Konstanten sind in TPWA schreibgeschützt", []tp70Fall{
 		{43, `const C: Integer = 5; begin (C) := 1 end.`},
+		{43, `const C: Integer = 5; var A, B: Integer absolute C; begin A := 1 end.`},
 	}},
 	{"Funktionsaufrufe als Anweisung sind in TPWA immer erlaubt, {$X-} wirkt nicht", []tp70Fall{
 		{0, `{$X-} type T = function: Integer; var P: Pointer; begin T(P) end.`},
+	}},
+	{"das Ziel von absolute wird in TPWA aufgelöst, bevor der neue Name gilt", []tp70Fall{
+		{3, `var A, B: Integer absolute A; begin end.`},
+		{3, `var A, B: Integer absolute B; begin end.`},
+		{3, `var A: Integer absolute A; begin end.`},
+		{3, `var A: Integer absolute A.X; begin end.`},
+		{0, `var A: Integer; procedure P; var A: Byte absolute A; begin end; begin end.`},
+		{0, `var A: Integer; procedure P; var B, A: Byte absolute A; begin end; begin end.`},
+	}},
+	{"hinter absolute nimmt TPWA nur Variablen, keine Felder über Self", []tp70Fall{
+		{20, `var A: Integer absolute System; begin end.`},
+		{42, `var A: Integer absolute string; begin end.`},
+		{20, `type O = object X: Byte; procedure M; end; procedure O.M; var A: Byte absolute X; begin end; begin end.`},
 	}},
 }
 

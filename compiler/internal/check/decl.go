@@ -371,6 +371,7 @@ func (c *checker) typeExpr(e ast.TypeExpr) types.Type {
 		if !types.IsOrdinal(lo.Type) || !types.IsOrdinal(hi.Type) {
 			c.fail(e.Pos(), source.ErrInvalidSubrangeBase, "")
 		}
+		lo, hi = subrangeBound(lo), subrangeBound(hi)
 		// Teilbereich von LongWord (Etappe 27): eine Grenze ist LongWord, oder
 		// die Obergrenze liegt über MaxLongInt und die Untergrenze nicht unter 0
 		// (0..$FFFFFFFF, 3000000000..4000000000).
@@ -510,6 +511,21 @@ func (c *checker) typeExpr(e ast.TypeExpr) types.Type {
 	panic("check: unbekannter Typausdruck")
 }
 
+// subrangeBound gibt der Grenze x eines Teilbereichs mit einem 64-Bit-Typ den
+// 32-Bit-Typ mit gleichem Vorzeichen, wenn ihr Wert hineinpasst (Etappe 52).
+// So gelten SizeOf und Length, die unter Layout64 QWord bzw. Int64 liefern,
+// als Grenze wie auf den 32-Bit-Zielen: array[1..SizeOf(Pointer)].
+func subrangeBound(x TypeAndValue) TypeAndValue {
+	v := x.Val
+	switch {
+	case types.IsQWord(x.Type) && v.Int >= 0 && v.Int <= types.MaxLongWord:
+		x.Type = types.LongWord
+	case types.IsInt64(x.Type) && types.InRange(types.LongInt, v.Int):
+		x.Type = types.LongInt
+	}
+	return x
+}
+
 func (c *checker) arrayType(e *ast.ArrayType, dim int) types.Type {
 	idx := c.typeExpr(e.Index[dim])
 	if !types.IsOrdinal(idx) || types.Is64BitInt(idx) || types.Is(idx, types.LongBool) {
@@ -625,11 +641,12 @@ func (c *checker) varDecl(d *ast.VarDecl) {
 	if d.Absolute != nil {
 		// Das Ziel wird aufgelöst, bevor der neue Name gilt (Etappe 46)
 		to := c.absoluteTarget(d.Absolute)
-		id := d.Names[0]
-		v := types.NewVar(id.Name, id.Text, id.Pos(), kind, t)
-		v.Owner, v.ReadOnly = c.proc, to.ReadOnly
-		c.overlay(v, to)
-		c.declare(id, v)
+		for _, id := range d.Names { // alle liegen auf to (Etappe 52)
+			v := types.NewVar(id.Name, id.Text, id.Pos(), kind, t)
+			v.Owner, v.ReadOnly = c.proc, to.ReadOnly
+			c.overlay(v, to)
+			c.declare(id, v)
+		}
 		return
 	}
 	for _, id := range d.Names {
@@ -644,7 +661,9 @@ func (c *checker) varDecl(d *ast.VarDecl) {
 
 // absoluteTarget löst das Ziel von absolute auf: eine Variable, ein
 // Parameter oder eine typisierte Konstante, auch Unit.Variable (Etappe 46).
-// Felder und alles andere sind Error 20.
+// Alles andere hat die Nummern von TP, das hinter absolute auch eine
+// konstante Adresse Segment:Offset liest (Etappe 52); Felder über Self gibt es
+// in TPWA nicht (20).
 func (c *checker) absoluteTarget(e ast.Expr) *types.Var {
 	var sym types.Symbol
 	switch e := e.(type) {
@@ -655,15 +674,44 @@ func (c *checker) absoluteTarget(e ast.Expr) *types.Var {
 	case *ast.SelectorExpr:
 		s, ok := c.qualified(e)
 		if x := e.X.(*ast.Ident); !ok && !c.isMember(x) {
-			c.lookup(x) // unbekannt: Error 3
+			if _, isVar := c.lookup(x).(*types.Var); isVar { // unbekannt: Error 3
+				c.fail(e.Sel.Pos(), source.ErrSemicolonExpected, "") // Feld R.X
+			}
 		}
 		sym = s
 	}
-	v, ok := sym.(*types.Var)
-	if !ok {
-		c.fail(e.Pos(), source.ErrVarIdentExpected, "")
+	code := source.ErrVarIdentExpected
+	switch s := sym.(type) {
+	case *types.Var:
+		return s
+	case *types.Const:
+		code = source.ErrIntConstExpected
+		if types.IsInteger(s.Type) {
+			code = source.ErrColonExpected
+		}
+	case *types.TypeName:
+		code = source.ErrLParenExpected
+	case *types.Proc:
+		switch {
+		case !s.IsFunc:
+			code = source.ErrInvalidProcRef
+		case len(s.Sig.Params) > 0:
+			code = source.ErrLParenExpected
+		default:
+			code = source.ErrCannotEvaluate
+		}
+	case *types.Builtin:
+		switch {
+		case !s.IsFunc:
+			code = source.ErrInExpression
+		case noArgs[s.ID]:
+			code = source.ErrCannotEvaluate
+		default:
+			code = source.ErrLParenExpected
+		}
 	}
-	return v
+	c.fail(e.Pos(), code, "")
+	return nil
 }
 
 // overlay legt v auf to und zählt den Platz mit, um den eine größere

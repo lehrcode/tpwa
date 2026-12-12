@@ -1,5 +1,5 @@
 # Compilerfehler von TP 7.0 (TPC in DOSBox, Dez 12, 2026), Referenz für Etappe 49, Abschnitt 7.
-# Spalten: Nummer von TP 7.0, Text von TP 7.0, Nummer von TPWA in Etappe 48 (bei den Fällen aus Etappe 50 und 51: in der Etappe davor), Programm. 0 = wird übersetzt.
+# Spalten: Nummer von TP 7.0, Text von TP 7.0, Nummer von TPWA in Etappe 48 (bei den Fällen ab Etappe 50: in der Etappe davor), Programm. 0 = wird übersetzt.
 # "end; " steht für "end;" mit Zeilenende (TPC nimmt höchstens 127 Zeichen je Zeile).
 91	":=" expected	142	var I: Integer; begin I(1) end.
 91	":=" expected	142	var I: Integer; begin I() end.
@@ -1613,3 +1613,71 @@
 43	Illegal assignment	113	var P: Pointer; begin (P^) := 1 end.
 122	Invalid variable reference	113	var P: function: Byte; begin (P) := nil end.
 26	Type mismatch	57	var P: ^Byte; begin if (P = nil) and (P)^ = 1 then end.
+0		85	var X: LongInt; A, B: Integer absolute X; begin end.
+0		85	var X: LongInt; A, B, C: Integer absolute X; begin A := 1; B := 2; C := A + B end.
+42	Error in expression	85	var A, B: Integer absolute A; begin end.
+42	Error in expression	85	var A, B: Integer absolute B; begin end.
+42	Error in expression	3	var A: Integer absolute A; begin end.
+3	Unknown identifier	85	var A, B: Integer absolute Y; begin end.
+4	Duplicate identifier (A)	85	var X: LongInt; A, A: Integer absolute X; begin end.
+85	";" expected	85	var X: LongInt; A, B: Integer absolute X, C: Byte; begin end.
+86	":" expected	85	var A, B: Integer absolute 5; begin end.
+0		85	var A, B: Integer absolute $40:$49; begin end.
+0		85	procedure P(var X: Byte; Y: LongInt); var A, B: Byte absolute X; C, D: LongInt absolute Y; begin A := B end; begin end.
+0		85	const C: Integer = 5; var A, B: Integer absolute C; begin A := 1 end.
+86	":" expected	85	const C = 5; var A, B: Integer absolute C; begin end.
+88	"(" expected	85	type T = Integer; var A, B: Integer absolute T; begin end.
+0		85	var X: LongInt; A, B: array[1..4] of Byte absolute X; begin A[1] := B[2] end.
+0		85	var X: LongInt; A, B: string absolute X; begin end.
+85	";" expected	85	var R: record X: Byte end; A, B: Byte absolute R.X; begin end.
+85	";" expected	85	var X: LongInt; A, B: Integer absolute X = 5; begin end.
+0		85	var X: LongInt; Y: Integer absolute X; A, B: Integer absolute Y; begin A := B end.
+0		85	var X: LongInt; A, B: record F: Byte end absolute X; begin A.F := 1 end.
+143	Invalid procedure or function reference	85	procedure P; begin end; var A, B: Integer absolute P; begin end.
+42	Error in expression	85	var X: LongInt; A, B: Integer absolute; begin end.
+86	":" expected	86	var X: LongInt; A, B absolute X; begin end.
+86	":" expected	86	var X: LongInt; A, B: Integer; absolute X; begin end.
+4	Duplicate identifier (X)	85	var X: LongInt; A, X: Integer absolute X; begin end.
+86	":" expected	20	const C = 5; var A: Integer absolute C; begin end.
+30	Integer constant expected	20	const C = 'a'; var A: Integer absolute C; begin end.
+30	Integer constant expected	20	const C = 'abc'; var A: Integer absolute C; begin end.
+30	Integer constant expected	20	const C = 1.5; var A: Integer absolute C; begin end.
+88	"(" expected	20	type T = Integer; var A: Integer absolute T; begin end.
+143	Invalid procedure or function reference	20	procedure P; begin end; var A: Integer absolute P; begin end.
+133	Cannot evaluate this expression	20	function F: Integer; begin F := 1 end; var A: Integer absolute F; begin end.
+133	Cannot evaluate this expression	20	function F: Integer; var A: Integer absolute F; begin A := 1 end; begin end.
+88	"(" expected	20	function F(X: Byte): Integer; begin F := 1 end; var A: Integer absolute F; begin end.
+42	Error in expression	20	var A: Integer absolute WriteLn; begin end.
+88	"(" expected	20	var A: Integer absolute Length; begin end.
+133	Cannot evaluate this expression	20	var A: Integer absolute Random; begin end.
+86	":" expected	20	var A: Integer absolute MaxInt; begin end.
+88	"(" expected	20	var A: Integer absolute Integer; begin end.
+0		0	var A: Integer absolute Output; begin end.
+94	"." expected	20	var A: Integer absolute System; begin end.
+0		0	var A: Integer absolute System.Output; begin end.
+3	Unknown identifier	3	var A: Integer absolute System.Nix; begin end.
+42	Error in expression	20	var A: Integer absolute System.WriteLn; begin end.
+42	Error in expression	2	var A: Integer absolute; begin end.
+42	Error in expression	2	var A: Integer absolute begin end.
+30	Integer constant expected	2	var A: Integer absolute 'x'; begin end.
+30	Integer constant expected	2	var A: Integer absolute nil; begin end.
+88	"(" expected	2	var A: Integer absolute string; begin end.
+85	";" expected	20	var R: record X: Byte end; A: Byte absolute R.X; begin end.
+85	";" expected	85	var R: array[1..2] of Byte; A: Byte absolute R[1]; begin end.
+85	";" expected	85	var X: Byte; A: Byte absolute X, B: Byte; begin end.
+42	Error in expression	0	var A: Integer; procedure P; var A: Byte absolute A; begin end; begin end.
+42	Error in expression	85	var A: Integer; procedure P; var B, A: Byte absolute A; begin end; begin end.
+86	":" expected	902	var A: Integer absolute (5); begin end.
+133	Cannot evaluate this expression	902	var X: Byte; A: Byte absolute (X); begin end.
+42	Error in expression	3	var A: Integer absolute A.X; begin end.
+30	Integer constant expected	20	type E = (E1, E2); var A: E absolute E1; begin end.
+0		0	var A: Text absolute Output; begin WriteLn(A, 'x') end.
+0		85	var X: Byte; A, B: file absolute X; begin end.
+0		0	var X: Byte; A: Byte absolute X; B: Byte absolute A; begin end.
+0		20	type O = object X: Byte; procedure M; end; procedure O.M; var A: Byte absolute X; begin end; begin end.
+0		0	type O = object X: Byte; procedure M; end; procedure O.M; var A: O absolute Self; begin end; begin end.
+0		85	type O = object X: Byte; procedure M; end; procedure O.M; var A, B: O absolute Self; begin end; begin end.
+86	":" expected	902	label 1; var A: Integer absolute 1; begin end.
+28	Lower bound greater than upper bound	28	type B = 1..-5; begin end.
+26	Type mismatch	26	type B = 'a'..5; begin end.
+27	Invalid subrange base type	27	type B = 1.5..2; begin end.

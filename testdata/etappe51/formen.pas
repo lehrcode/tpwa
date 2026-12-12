@@ -10,7 +10,7 @@ type
   TRec = record X, Y: Integer end;
   PRec = ^TRec;
   TGet = function: PRec;
-  TBytes = array[1..{$IFDEF CPU64}8{$ELSE}4{$ENDIF}] of Byte;
+  TBytes = array[1..SizeOf(Pointer)] of Byte;
   TObj = object
     F: Pointer;
     function Run: Integer;
