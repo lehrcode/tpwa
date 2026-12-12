@@ -14,7 +14,8 @@ ausdrücklich genannt. Einzelheiten zu jeder Änderung stehen in
 
 Etappe 45: `case` mit Sprungtabellen.
 Etappe 46: `library`/`exports` entfernt, `absolute` auf Variablen, offene
-Array-Parameter. Etappe 47: offene String-Parameter.
+Array-Parameter. Etappe 47: offene String-Parameter. Etappe 48: typisierter
+`@`-Operator `{$T+}`.
 
 ### Hinzugefügt
 
@@ -34,6 +35,12 @@ Array-Parameter. Etappe 47: offene String-Parameter.
   `{$P+}` ([docs/language.md](docs/language.md#offene-string-parameter)).
   Mit `{$V-}` konnte ein `string[10]` bisher länger als 10 werden.
   `High(S)` eines solchen Parameters ist keine Konstante mehr.
+- Typisierter `@`-Operator wie in Turbo Pascal 7.0: Mit `{$T+}` ist `@X` ein
+  Zeiger auf den Typ von `X` statt ein `Pointer`, falsche Zuweisungen sind
+  Error 26. Der Schalter gilt je Programm oder Unit und muss vor dem
+  Deklarationsteil stehen (sonst Error 917,
+  [docs/language.md](docs/language.md#schalter)).
+- `@@P` liefert die Adresse einer Prozedurvariable (bisher Error 83).
 
 ### Entfernt
 

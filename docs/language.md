@@ -263,7 +263,9 @@ end.
   (`P;`, auch `A[1];` oder `R.P;`).
 - `nil` ist erlaubt; geprüft wird mit `@P = nil`, denn `@P` liefert den Wert
   als `Pointer`. `@Name` ist ein `Pointer` auf die Routine, `TProc(Ptr)`
-  wandelt zurück. Ein Aufruf über `nil` ergibt Laufzeitfehler 216.
+  wandelt zurück. Ein Aufruf über `nil` ergibt Laufzeitfehler 216. Die
+  Adresse der Variable `P` selbst liefert `@@P` (TP 7), ebenfalls als
+  `Pointer`.
 - Typisierte Konstanten dürfen Routinen enthalten:
   `const Ops: array[1..2] of TBinOp = (Plus, Minus);`.
 - **Leere Klammern** (wie in Delphi): Routinen ohne Parameter
@@ -801,7 +803,7 @@ einer Liste: `{$I-,R+}`. Die Vorgaben sind die von TP 6.0; abweichend sind
 | `P` | `+` | (TP 7, dort `-`) offene Parameter | ohne Wirkung: [offene Strings](#offene-string-parameter) und [Arrays](#offene-array-parameter) gelten immer |
 | `R` | `-` | Bereichsprüfung | wie TP, aber für das ganze Programm (siehe unten); `{$R+}` wirkt wie `-rangechecks` |
 | `S` | `+` | Stapelprüfung | ohne Wirkung: Der Stapel wird immer geprüft (Laufzeitfehler 202) |
-| `T` | `-` | (TP 7) typisierter `@`-Operator | ohne Wirkung: `@X` ist immer ein `Pointer` |
+| `T` | `-` | (TP 7) typisierter `@`-Operator | wie TP 7, je Programm oder Unit (siehe unten): Mit `{$T+}` ist `@X` ein `^T` statt ein `Pointer` |
 | `V` | `+` | strenge Prüfung von String-`var`-Parametern | wie TP, je Anweisung: Mit `{$V-}` nimmt auch ein `var`-Parameter mit eigenem Typ (`string[20]`) jede String-Variable; [`var S: string`](#offene-string-parameter) nimmt sie immer |
 | `X` | `+` | erweiterte Syntax | ohne Wirkung: Eigene Funktionen dürfen immer als Anweisung stehen |
 
@@ -821,6 +823,35 @@ Die Optionen der Kommandozeile `-noopt`, `-nolines` und `-rangechecks` (Go:
 Eine Direktive, die einer gesetzten Option widerspricht (`{$O+}` mit
 `-noopt`, `{$D+}` mit `-nolines`, `{$R-}` mit `-rangechecks`), ist Error 917,
 in der Hauptdatei wie in Units und auch in einer Schalterliste.
+
+**Typisierter `@`-Operator mit `{$T+}`:** Ohne den Schalter ist `@X` ein
+`Pointer` und passt zu jedem Zeigertyp. Mit `{$T+}` hat `@X` den Typ `^T`,
+wobei `T` der Typ der Variable `X` ist, und passt nur noch zu Zeigern auf
+`T` (und zu `Pointer`):
+
+```pascal
+program Typisiert;
+{$T+}
+var
+  I: Integer;
+  P: ^Integer;
+  C: ^Char;
+begin
+  P := @I;
+  C := @I;         { Error 26 }
+  C := Pointer(@I) { Umwandlung bleibt möglich }
+end.
+```
+
+- Wie bei anderen Zeigern passt die Adresse eines Objekts auch zu einem
+  Zeiger auf seinen Vorfahren, und ein `^Char` ist ein [PChar](#pchar)
+  (`P := @Buf[0]`; `@Buf` ist ein Zeiger auf das Array).
+- `@` auf Routinen und Prozedurvariablen, `@@P` und `Addr(X)` liefern immer
+  einen `Pointer`, ebenso `@` auf untypisierte und offene Array-Parameter.
+- Der Schalter gilt für das Programm oder die Unit, in der er steht.
+  Maßgeblich ist der Stand vor dem Deklarationsteil, also spätestens nach
+  `uses` (in Units nach dem `uses` des Interface-Teils). Ein Wechsel danach
+  ist Error 917.
 
 **Bereichsprüfung mit `{$R+}`:** Ein Verstoß beendet das Programm mit
 Laufzeitfehler 201 an der Stelle. Geprüft werden:
@@ -1184,7 +1215,7 @@ Mit einer `Char`-Laufvariable läuft `for c in s` weiter über die Bytes.
 | `Fail` | Nur in Konstruktoren: beendet ihn mit `False` (TP 6.0, [Objekte](#objekte)). |
 | `FillChar(var X; Count: Cardinal; Wert)` | Füllt `Count` Bytes ab `X` mit `Wert` (Byte oder `Char`). |
 | `Move(var Quelle, Ziel; Count: Cardinal)` | Kopiert `Count` Bytes, auch bei überlappenden Bereichen. |
-| `Addr(X): Pointer` | Adresse von `X`, wie `@X`. |
+| `Addr(X): Pointer` | Adresse von `X`, wie `@X`, aber auch mit [`{$T+}`](#schalter) ein `Pointer`. |
 | `Ofs(X): Cardinal` | Adresse von `X` als vorzeichenlose Zahl. |
 | `Seg(X): Word` | Immer 0 (es gibt keine Segmente). |
 | `Ptr(Seg, Ofs): Pointer` | Zeiger auf die Adresse `Ofs`; `Seg` wird ignoriert. |
@@ -1734,7 +1765,7 @@ mit `File`, `Line`, `Col`, `Code` und `Msg`.
 | 913 | Object type with virtual methods needs a constructor | |
 | 914 | Invalid resource file | etwa eine 16-Bit-`.res` aus Windows 3.x |
 | 915 | Duplicate resource | |
-| 917 | Switch conflict | ein Schalter widerspricht einer Option oder ändert sich nach dem Programmkopf |
+| 917 | Switch conflict | ein Schalter widerspricht einer Option, oder er ändert sich zu spät: `O`, `D`, `R` nach dem Programmkopf, `T` im oder nach dem Deklarationsteil |
 
 ### Laufzeitfehler
 

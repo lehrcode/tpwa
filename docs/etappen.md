@@ -6330,3 +6330,39 @@ genannte Nummer ergeben und alle Tests auf allen Zielen grün sind, auch mit
 kürzenden Routinen, Methoden, Prozedurvariablen, Überlagerung, `{$R+}`,
 Fehler), `testdata/windows/openstr_dll.pas`, Golden `offenstr.sym`. Programme
 ohne solche Parameter sind auf allen Zielen byte-gleich zu vorher.
+
+## Etappe 48: Typisierter `@`-Operator `{$T+}` ✅
+
+**Ziel:** `{$T+}` wie in TP 7.0 („Language Guide“, S. 75, „Programmer's
+Reference“, S. 222) und `@@P` („Language Guide“, S. 79), für alle Ziele. Die
+Überlaufprüfung `{$Q+}` aus TP 7 bleibt weg.
+
+**Erledigt (Dez 12, 2026).**
+
+**Entscheidungen:**
+
+- `@X` ist mit `{$T+}` ein `^T` mit dem Typ der Variable, sonst wie bisher
+  `Pointer`. `@` auf Routinen und Prozedurvariablen sowie `Addr` liefern
+  immer `Pointer`.
+- `{$T}` ist in TP eine globale Direktive: Sie gilt je Programm oder Unit und
+  muss vor dem Deklarationsteil stehen. Ein späterer Wechsel ist Error 917
+  wie bei `O`, `D` und `R` (TP: Error 17), derselbe Stand bleibt erlaubt.
+  Anders als bei diesen dreien hat jede Unit ihren eigenen Stand, weil der
+  Schalter nur die Typprüfung betrifft.
+- `// TP-ANNAHME`: Untypisierte und offene Array-Parameter sowie `@@P`
+  bleiben ein `Pointer`. Das Handbuch sagt dazu nichts, und die lockere
+  Fassung weist kein gültiges Programm ab.
+
+**Umsetzung:**
+
+- Lexer: `FreezeFileSwitches`, vom Parser nach `uses` im Programm und im
+  Interface-Teil gerufen; danach steht der Schalter fest, und der Parser
+  vermerkt ihn am Operator (`ast.UnaryExpr.TypedAt`, im AST-Ausdruck `@T`).
+- Typprüfung: `addrType` bildet den Zeigertyp. Zuweisung, Vergleich,
+  Objektzeiger und `PChar` laufen über die vorhandenen Regeln.
+- `@@P`: `doubleAt` in der Typprüfung; in der IR die Adresse der Variable
+  (`place`), die damit nicht ins Register kommt.
+
+**Tests:** `testdata/etappe48` (Programme und Fehlerfälle),
+`45_typisiertes_at` (Parser), Fälle für `T` in `TestSwitchConflict`. Ohne
+`{$T+}` sind alle Programme auf allen Zielen byte-gleich zu vorher.

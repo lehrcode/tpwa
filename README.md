@@ -49,7 +49,8 @@ end.
   `Dispose(P, Done)` und `TypeOf`; dazu `public` aus TP 7.
 - **Erweiterungen:** `PChar` mit erweiterter Syntax und Unit `Strings` wie
   in TP 7 für Texte über 255 Bytes (Literale schreibgeschützt),
-  offene Array- und String-Parameter (`array of T`, `OpenString`) wie in TP 7,
+  offene Array- und String-Parameter (`array of T`, `OpenString`) und der
+  typisierte `@`-Operator (`{$T+}`) wie in TP 7,
   initialisierte Variablen (`var A: Integer = 5;`), `Int64`,
   Host-Funktionen über `external 'modul'` (aus Go mit
   `runner.Options.Imports`), `Result`, `Break`/`Continue`, `Low`/`High`,

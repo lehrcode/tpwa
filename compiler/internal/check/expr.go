@@ -695,6 +695,9 @@ func (c *checker) index(e *ast.IndexExpr) TypeAndValue {
 
 func (c *checker) unary(e *ast.UnaryExpr) TypeAndValue {
 	if e.Op == lexer.At {
+		if in, ok := e.X.(*ast.UnaryExpr); ok && in.Op == lexer.At {
+			return c.doubleAt(in)
+		}
 		// @Routine: Zeiger auf die Routine; @P mit einer Prozedurvariable:
 		// ihr Wert als Pointer (TP 5.0)
 		if p, ok := c.procRef(e.X); ok {
@@ -708,7 +711,7 @@ func (c *checker) unary(e *ast.UnaryExpr) TypeAndValue {
 		if x.Mode != Variable || x.ReadOnly {
 			c.fail(e.X.Pos(), source.ErrInvalidAt, "")
 		}
-		return TypeAndValue{Mode: Value, Type: c.layout.PointerType}
+		return TypeAndValue{Mode: Value, Type: c.addrType(x.Type, e.TypedAt)}
 	}
 	x := c.expr(e.X)
 	res := TypeAndValue{Mode: Value, Type: x.Type}
@@ -765,6 +768,32 @@ func (c *checker) unary(e *ast.UnaryExpr) TypeAndValue {
 		}
 	}
 	return res
+}
+
+// addrType ist der Typ von @X für eine Variable X vom Typ t: mit {$T+} (TP 7,
+// Etappe 48) ^t, sonst Pointer.
+// TP-ANNAHME: Untypisierte Parameter und offene Arrays haben keinen Typ, auf
+// den ein Zeiger deklariert werden könnte; dort bleibt es beim Pointer.
+func (c *checker) addrType(t types.Type, typed bool) types.Type {
+	if _, open := t.(*types.OpenArray); !typed || open || t == untyped {
+		return c.layout.PointerType
+	}
+	return &types.Pointer{Elem: t, PtrSize: c.layout.PtrSize}
+}
+
+// doubleAt prüft @@P: die Adresse der Prozedurvariable P selbst, während @P
+// ihr Wert ist (TP 7, Etappe 48). in ist der innere Ausdruck @P.
+// TP-ANNAHME: Das Ergebnis ist auch mit {$T+} ein Pointer.
+func (c *checker) doubleAt(in *ast.UnaryExpr) TypeAndValue {
+	if _, ok := c.procRef(in.X); ok {
+		c.fail(in.Pos(), source.ErrInvalidAt, "") // @@Routine
+	}
+	x := c.exprOrType(in.X)
+	if _, isProc := x.Type.(*types.ProcType); !isProc || x.Mode != Variable || x.ReadOnly {
+		c.fail(in.Pos(), source.ErrInvalidAt, "")
+	}
+	c.record(in, TypeAndValue{Mode: Value, Type: c.layout.PointerType})
+	return TypeAndValue{Mode: Value, Type: c.layout.PointerType}
 }
 
 // U32Value liefert den Wert einer Ganzzahlkonstante im LongWord-Zusammenhang

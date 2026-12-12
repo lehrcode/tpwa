@@ -309,6 +309,10 @@ func (s *fnState) unary(e *ast.UnaryExpr) Expr {
 	case lexer.Plus:
 		return s.expr(e.X)
 	}
+	// @@P: Adresse der Prozedurvariable selbst (Etappe 48)
+	if in, ok := e.X.(*ast.UnaryExpr); ok && in.Op == lexer.At {
+		return s.place(in.X)
+	}
 	// @x; @Routine und @P (Prozedurvariable) liefern den Tabellenindex
 	if p := s.l.info.ProcRefs[e.X]; p != nil {
 		return s.l.funcRef(p)

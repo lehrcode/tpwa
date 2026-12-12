@@ -187,6 +187,9 @@ func exprSx(x Expr) sx {
 		}
 		return la("set", kids)
 	case *UnaryExpr:
+		if x.TypedAt {
+			return l(opName(x.Op)+"T", exprSx(x.X))
+		}
 		return l(opName(x.Op), exprSx(x.X))
 	case *BinaryExpr:
 		return l(opName(x.Op), exprSx(x.X), exprSx(x.Y))

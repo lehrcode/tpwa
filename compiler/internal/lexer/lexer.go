@@ -50,7 +50,7 @@ type Lexer struct {
 	cond      source.Conditionals
 	switches  map[byte]bool
 	forced    map[byte]string // Schalter aus der Kommandozeile: Name der Option (Etappe 41)
-	frozen    bool            // Programmkopf gelesen: O, D, R stehen fest
+	frozen    string          // Schalter, die feststehen: O, D, R ab dem Programmkopf, T ab dem Deklarationsteil
 	stackSize int
 	heapMin   uint64     // heapmin aus {$M}, sonst 0
 	heapMax   uint64     // heapmax aus {$M}, gültig mit hasHeap
@@ -66,8 +66,8 @@ type Lexer struct {
 // mit 5.0 dazu) und X von TP 6.0; P (offene Parameter, TP 7) ist an, weil sie
 // immer gelten (Etappe 47), wie die Vorgabe in Delphi; O ist wie in Delphi die Optimierung
 // (Vorgabe an, Etappe 41). Wirkung haben I und V (Etappe 22a) sowie O, D
-// und R (Etappe 41, für das ganze Programm); die übrigen werden nur für
-// {$IFOPT} mitgeführt, {$A-} ändert die Ausrichtung nicht
+// und R (Etappe 41, für das ganze Programm) und T (Etappe 48, je Datei); die
+// übrigen werden nur für {$IFOPT} mitgeführt, {$A-} ändert die Ausrichtung nicht
 // (docs/abweichungen.md).
 var defaultSwitches = map[byte]bool{
 	'A': true, 'B': false, 'D': true, 'E': true, 'F': false, 'I': true, 'L': true,
@@ -77,6 +77,11 @@ var defaultSwitches = map[byte]bool{
 // programSwitches gelten für das ganze Programm (Etappe 41): Maßgeblich ist
 // der Stand in der Hauptdatei nach dem Programmkopf.
 const programSwitches = "ODR"
+
+// fileSwitches gelten für das Programm bzw. die Unit, in der sie stehen
+// (Etappe 48, globale Direktive in TP 7): Maßgeblich ist der Stand vor dem
+// Deklarationsteil.
+const fileSwitches = "T"
 
 // New öffnet die Datei name aus dem Loader. defines sind die bedingten Symbole
 // zu Beginn (siehe source.NewDefines); der Lexer arbeitet auf einer Kopie.
@@ -118,7 +123,12 @@ func (l *Lexer) Force(c byte, on bool, opt string) {
 
 // FreezeSwitches meldet, dass der Programmkopf gelesen ist (der Parser ruft
 // es vor uses): Danach ist eine Direktive, die O, D oder R ändert, Error 917.
-func (l *Lexer) FreezeSwitches() { l.frozen = true }
+func (l *Lexer) FreezeSwitches() { l.frozen += programSwitches }
+
+// FreezeFileSwitches meldet, dass der Deklarationsteil beginnt (der Parser
+// ruft es nach uses in Programm und Interface): Danach ist eine Direktive, die
+// T ändert, Error 917 (Etappe 48).
+func (l *Lexer) FreezeFileSwitches() { l.frozen += fileSwitches }
 
 // Switch liefert den Stand von Schalter c (Großbuchstabe).
 func (l *Lexer) Switch(c byte) bool { return l.switches[c] }
@@ -128,8 +138,12 @@ func (l *Lexer) setSwitch(c byte, on bool, pos source.Pos) error {
 	if opt, ok := l.forced[c]; ok && l.switches[c] != on {
 		return source.Errorf(pos, source.ErrSwitchConflict, "{$%c%s} contradicts %s", c, plusMinus(on), opt)
 	}
-	if l.frozen && strings.IndexByte(programSwitches, c) >= 0 && l.switches[c] != on {
-		return source.Errorf(pos, source.ErrSwitchConflict, "{$%c%s} after the program heading", c, plusMinus(on))
+	if strings.IndexByte(l.frozen, c) >= 0 && l.switches[c] != on {
+		where := "after the program heading"
+		if strings.IndexByte(fileSwitches, c) >= 0 {
+			where = "in or after the declaration part"
+		}
+		return source.Errorf(pos, source.ErrSwitchConflict, "{$%c%s} %s", c, plusMinus(on), where)
 	}
 	l.switches[c] = on
 	return nil

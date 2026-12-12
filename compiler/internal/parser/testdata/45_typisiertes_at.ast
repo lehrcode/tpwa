@@ -1,0 +1,7 @@
+(program typisiertesat
+  (type tproc (procedure-type))
+  (var (i) integer)
+  (var (p) (^ integer))
+  (var (q) tproc)
+  (var (z) pointer)
+  (begin (:= p (@T i)) (:= z (@T (@T q)))))

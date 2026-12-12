@@ -132,6 +132,8 @@ type UnaryExpr struct {
 	Base
 	Op lexer.Kind
 	X  Expr
+	// TypedAt: Operator @ mit {$T+}, das Ergebnis ist typisiert (Etappe 48).
+	TypedAt bool
 }
 
 // BinaryExpr ist ein zweistelliger Operator. Pos ist der Anfang von X,

@@ -228,6 +228,7 @@ func (p *parser) program() *ast.Program {
 	}
 	p.lx.FreezeSwitches() // {$O}, {$D}, {$R} stehen fest (Etappe 41)
 	prog.Uses = p.uses()
+	p.lx.FreezeFileSwitches() // {$T} (Etappe 48)
 	prog.Block = p.block()
 	p.check(lexer.Dot) // nicht weiterlesen: Text danach wird ignoriert
 	return prog
@@ -249,6 +250,7 @@ func (p *parser) unit() *ast.Unit {
 	p.expect(lexer.Semicolon)
 	p.expect(lexer.Interface)
 	u.IntfUses = p.uses()
+	p.lx.FreezeFileSwitches() // {$T} (Etappe 48)
 	u.Intf = p.decls(true)
 	p.expect(lexer.Implementation)
 	u.ImplUses = p.uses()
@@ -1104,7 +1106,7 @@ func (p *parser) factor() ast.Expr {
 	case lexer.Not, lexer.Minus, lexer.Plus, lexer.At:
 		op := p.tok.Kind
 		p.next()
-		return &ast.UnaryExpr{Base: ast.At(pos), Op: op, X: p.factor()}
+		return &ast.UnaryExpr{Base: ast.At(pos), Op: op, X: p.factor(), TypedAt: op == lexer.At && p.lx.Switch('T')}
 	case lexer.Ident, lexer.Inherited:
 		return p.designator()
 	}
