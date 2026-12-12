@@ -521,8 +521,7 @@ func (c *checker) builtin(id *ast.Ident, b *types.Builtin, args []ast.Expr, rpar
 	case BAddr, BOfs, BSeg:
 		count(1, 1)
 		if b.ID == BAddr { // Addr(Routine) und Addr(P) wie @ (TP 5.0)
-			if p, ok := c.procRef(args[0]); ok {
-				c.procRefValue(args[0], p)
+			if c.routineAddr(args[0]) {
 				return val(c.layout.PointerType)
 			}
 		}

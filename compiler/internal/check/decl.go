@@ -4,6 +4,7 @@ import (
 	"unicode/utf16"
 
 	"github.com/lehrcode/tpwa/compiler/internal/ast"
+	"github.com/lehrcode/tpwa/compiler/internal/lexer"
 	"github.com/lehrcode/tpwa/compiler/internal/source"
 	"github.com/lehrcode/tpwa/compiler/internal/types"
 )
@@ -122,7 +123,7 @@ func (c *checker) typedConst(t types.Type, e ast.Expr) *types.Value {
 			c.expr(e)
 			return &types.Value{Kind: types.VNil}
 		}
-		p, ok := c.procRef(e)
+		p, ok := c.procRef(e, false)
 		if !ok {
 			c.fail(e.Pos(), source.ErrConstExpected, "")
 		}
@@ -130,6 +131,10 @@ func (c *checker) typedConst(t types.Type, e ast.Expr) *types.Value {
 		return &types.Value{Kind: types.VProc, Proc: p}
 	}
 	x := c.expr(e)
+	if p := c.addrConst(e); p != nil {
+		c.assignable(t, x, e)
+		return &types.Value{Kind: types.VProc, Proc: p}
+	}
 	if x.Mode != Constant {
 		c.fail(e.Pos(), source.ErrConstExpected, "")
 	}
@@ -144,6 +149,23 @@ func (c *checker) typedConst(t types.Type, e ast.Expr) *types.Value {
 		return types.StrVal(WideString(x.Val.Int))
 	}
 	return convertConst(t, x.Val)
+}
+
+// addrConst liefert die Routine, wenn der schon geprüfte Ausdruck e ihre
+// Adresse ist: @Routine, @Typ.Methode oder dasselbe mit Addr. Sie ist als
+// Wert einer typisierten Konstante erlaubt (TP, Etappe 49).
+func (c *checker) addrConst(e ast.Expr) *types.Proc {
+	switch e := e.(type) {
+	case *ast.UnaryExpr:
+		if e.Op == lexer.At {
+			return c.info.ProcRefs[e.X]
+		}
+	case *ast.CallExpr:
+		if call := c.info.Calls[e]; call != nil && call.Kind == CallBuiltin && call.Builtin.ID == BAddr {
+			return c.info.ProcRefs[e.Args[0]]
+		}
+	}
+	return nil
 }
 
 // recordConst wertet eine Record-Konstante (x: 1; y: 2) für die Felder

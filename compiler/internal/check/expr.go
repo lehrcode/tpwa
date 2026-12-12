@@ -360,16 +360,18 @@ func (c *checker) operand(dst types.Type, e ast.Expr) TypeAndValue {
 	if _, ok := dst.(*types.ProcType); !ok {
 		return c.expr(e)
 	}
-	if p, ok := c.procRef(e); ok {
+	if p, ok := c.procRef(e, false); ok {
 		return c.procRefValue(e, p)
 	}
 	return c.exprNoCall(e)
 }
 
 // procRef meldet, ob e eine Routine als Wert bezeichnet (Bezeichner oder
-// Unit.Name). Erlaubt sind nur Routinen der obersten Ebene; verschachtelte
-// Routinen und Standardroutinen ergeben Error 143, wie in TP.
-func (c *checker) procRef(e ast.Expr) (*types.Proc, bool) {
+// Unit.Name). Als prozeduraler Wert sind nur Routinen der obersten Ebene
+// erlaubt; verschachtelte Routinen und Standardroutinen ergeben Error 143,
+// wie in TP. Mit addr geht es um die Adresse (@, Addr): Sie gibt es auch von
+// verschachtelten Routinen (Etappe 49), von Standardroutinen nicht (Error 20).
+func (c *checker) procRef(e ast.Expr, addr bool) (*types.Proc, bool) {
 	var sym types.Symbol
 	var id *ast.Ident
 	switch e := e.(type) {
@@ -390,16 +392,82 @@ func (c *checker) procRef(e ast.Expr) (*types.Proc, bool) {
 	}
 	switch s := sym.(type) {
 	case *types.Proc:
-		if s.Level > 1 {
+		if s.Level > 1 && !addr {
 			c.fail(id.Pos(), source.ErrInvalidProcRef, "")
 		}
 		c.info.Uses[id] = s
 		c.info.ProcRefs[e] = s
 		return s, true
 	case *types.Builtin:
+		if addr {
+			c.fail(id.Pos(), source.ErrVarIdentExpected, "")
+		}
 		c.fail(id.Pos(), source.ErrInvalidProcRef, "")
 	}
 	return nil, false
+}
+
+// routineAddr meldet, ob der Operand e von @ bzw. Addr eine Routine
+// bezeichnet, und vermerkt sie in Info.ProcRefs: Routinen jeder Ebene und
+// Methoden als Typ.Methode (TP 7, Etappe 49). Der Wert ist immer ein Pointer
+// auf die Implementierung genau dieses Typs, auch bei virtuellen Methoden.
+func (c *checker) routineAddr(e ast.Expr) bool {
+	p, ok := c.methodRef(e)
+	if !ok {
+		p, ok = c.procRef(e, true)
+	}
+	if ok {
+		c.procRefValue(e, p)
+	}
+	return ok
+}
+
+// methodRef löst Typ.Methode bzw. Unit.Typ.Methode als Operand von @ auf.
+// Eine Methode einer Instanz (Obj.Methode, im Rumpf einer Methode auch nur
+// Methode) hat wie in TP keine Adresse: Error 143.
+func (c *checker) methodRef(e ast.Expr) (*types.Proc, bool) {
+	if sel, ok := e.(*ast.SelectorExpr); ok {
+		if obj := c.objectTypeName(sel.X); obj != nil {
+			m := obj.Method(sel.Sel.Name)
+			if m == nil || !c.visibleMethod(m) {
+				c.fail(sel.Sel.Pos(), source.ErrMethodExpected, "%s", sel.Sel.Text)
+			}
+			c.info.Uses[sel.Sel] = m.Proc
+			c.info.ProcRefs[e] = m.Proc
+			return m.Proc, true
+		}
+	}
+	if _, ok := c.methodCallee(e); ok {
+		pos := e.Pos()
+		if sel, ok := e.(*ast.SelectorExpr); ok {
+			pos = sel.Sel.Pos()
+		}
+		c.fail(pos, source.ErrInvalidProcRef, "")
+	}
+	return nil, false
+}
+
+// objectTypeName liefert den Objekttyp, wenn e sein Name ist (Typ oder
+// Unit.Typ), sonst nil.
+func (c *checker) objectTypeName(e ast.Expr) *types.Object {
+	var sym types.Symbol
+	switch e := e.(type) {
+	case *ast.Ident:
+		if c.isMember(e) {
+			return nil
+		}
+		sym, _ = c.scope.Lookup(e.Name)
+		if tn, ok := sym.(*types.TypeName); ok {
+			c.info.Uses[e] = tn
+		}
+	case *ast.SelectorExpr:
+		sym, _ = c.qualified(e)
+	}
+	if tn, ok := sym.(*types.TypeName); ok {
+		obj, _ := tn.Type.(*types.Object)
+		return obj
+	}
+	return nil
 }
 
 // procRefValue ist der Wert einer Routine als prozeduraler Typ.
@@ -728,10 +796,9 @@ func (c *checker) unary(e *ast.UnaryExpr) TypeAndValue {
 		if in, ok := e.X.(*ast.UnaryExpr); ok && in.Op == lexer.At {
 			return c.doubleAt(in)
 		}
-		// @Routine: Zeiger auf die Routine; @P mit einer Prozedurvariable:
+		// @Routine, @Typ.Methode: Zeiger auf die Routine; @P mit einer Prozedurvariable:
 		// ihr Wert als Pointer (TP 5.0)
-		if p, ok := c.procRef(e.X); ok {
-			c.procRefValue(e.X, p)
+		if c.routineAddr(e.X) {
 			return TypeAndValue{Mode: Value, Type: c.layout.PointerType}
 		}
 		x := c.exprOrType(e.X)
@@ -815,7 +882,7 @@ func (c *checker) addrType(t types.Type, typed bool) types.Type {
 // ihr Wert ist (TP 7, Etappe 48). in ist der innere Ausdruck @P.
 // TP-ANNAHME: Das Ergebnis ist auch mit {$T+} ein Pointer.
 func (c *checker) doubleAt(in *ast.UnaryExpr) TypeAndValue {
-	if _, ok := c.procRef(in.X); ok {
+	if c.routineAddr(in.X) {
 		c.fail(in.Pos(), source.ErrInvalidAt, "") // @@Routine
 	}
 	x := c.exprOrType(in.X)

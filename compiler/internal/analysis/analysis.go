@@ -9,7 +9,9 @@ import "github.com/lehrcode/tpwa/compiler/internal/ir"
 // die vom Codegenerator selbst aufgerufenen Laufzeitroutinen ErrorExit und
 // ErrorTrap (win32) und jede Routine der Funktionstabelle (ihre Adresse wird genommen; indirekte
 // Aufrufe brauchen deshalb keine eigene Behandlung). Verschachtelte Routinen
-// sind nur über ihre umschließende Routine erreichbar und fallen mit ihr weg.
+// sind nur über ihre umschließende Routine erreichbar und fallen mit ihr weg;
+// steht nur ihre Adresse in der Tabelle (@Innen, Etappe 49), bleibt die
+// umschließende Routine mit im Modul, weil sie den Frame festlegt.
 func Reachable(m *ir.Module) map[*ir.Func]bool {
 	seen := map[*ir.Func]bool{}
 	var work []*ir.Func
@@ -28,6 +30,7 @@ func Reachable(m *ir.Module) map[*ir.Func]bool {
 	for len(work) > 0 {
 		f := work[len(work)-1]
 		work = work[:len(work)-1]
+		add(f.Parent)
 		for _, b := range f.Blocks {
 			for _, in := range b.Instrs {
 				if c, ok := in.(ir.Call); ok {

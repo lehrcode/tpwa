@@ -405,6 +405,9 @@ func (l *lowerer) enqueue(f *Func) {
 	}
 	l.queued[f] = true
 	l.queue = append(l.queue, f)
+	// Die umschließende Routine legt den Frame fest, auf den f zugreift; sie
+	// fehlt sonst, wenn nur @f in einer Konstante steht (Etappe 49).
+	l.enqueue(f.Parent)
 }
 
 // drain übersetzt alle in die Arbeitsliste eingetragenen Rümpfe.
