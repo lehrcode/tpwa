@@ -107,6 +107,23 @@ type Var struct {
 	ReadOnly bool
 	Owner    *Proc  // umschließende Prozedur, nil auf oberster Ebene
 	Val      *Value // Wert typisierter Konstanten, Anfangswert initialisierter Variablen
+	// Absolute ist bei einer Überlagerung (absolute, Etappe 46) die Variable,
+	// auf der sie liegt, bei Ketten die letzte. Sie selbst hat keinen
+	// Speicher; Type, Kind und Owner sind ihre eigenen.
+	Absolute *Var
+	// OverlaySize und OverlayAlign sind Größe und Ausrichtung, die die
+	// Überlagerungen dieser Variable mindestens brauchen (0: keine).
+	OverlaySize, OverlayAlign int64
+}
+
+// Overlay legt v auf die Variable to.
+func (v *Var) Overlay(to *Var) {
+	if to.Absolute != nil {
+		to = to.Absolute
+	}
+	v.Absolute = to
+	to.OverlaySize = max(to.OverlaySize, v.Type.Size())
+	to.OverlayAlign = max(to.OverlayAlign, v.Type.Align())
 }
 
 // Proc ist eine Prozedur oder Funktion.

@@ -697,14 +697,14 @@ func (s *fnState) placeW(e ast.Expr, write bool) Expr {
 		if f, ok := s.l.info.Fields[e]; ok { // Feld über with oder Self (Etappe 22)
 			return s.l.addrAddConst(s.recvAddr(s.l.info.WithRecs[e]), f.Offset)
 		}
-		v, _ := s.directVar(e)
-		return s.l.addrOf(s.addressed(v))
+		v, pos, _ := s.varSym(e)
+		return s.l.addrOf(s.addressed(s.variable(v, pos)))
 	case *ast.SelectorExpr:
 		if f, ok := s.l.info.Fields[e.Sel]; ok {
 			return s.l.addrAddConst(s.addrW(e.X, write), f.Offset)
 		}
-		v, _ := s.directVar(e)
-		return s.l.addrOf(s.addressed(v))
+		v, pos, _ := s.varSym(e)
+		return s.l.addrOf(s.addressed(s.variable(v, pos)))
 	case *ast.IndexExpr:
 		t := s.typeOf(e.X)
 		if types.IsCharPtr(t) {

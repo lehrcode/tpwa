@@ -280,6 +280,7 @@ func (g *gen) layout(fn *ir.Func) *frame {
 		if !v.Scalar {
 			n, al = v.Type.Size(), max(v.Type.Align(), 8)
 		}
+		n, al = max(n, v.MinSize), max(al, v.MinAlign)
 		size = alignUp(size+n, al)
 		fr.off[v] = int32(-size)
 	}

@@ -78,7 +78,11 @@ func (d dumper) variable(indent int, v *types.Var) {
 	case types.ResultVar:
 		d.line(indent, "result %s: %s%s", text(v), t, size)
 	default:
-		d.line(indent, "var %s: %s%s", text(v), t, size)
+		abs := ""
+		if v.Absolute != nil {
+			abs = " absolute " + text(v.Absolute)
+		}
+		d.line(indent, "var %s: %s%s%s", text(v), t, size, abs)
 	}
 }
 

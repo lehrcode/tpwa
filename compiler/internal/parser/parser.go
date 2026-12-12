@@ -178,7 +178,7 @@ func (p *parser) unsupported() {
 		p.fail(p.tok.Pos, source.ErrNotSupported, "inline")
 	}
 	// far, near und assembler (TP 6.0): bewusste Abweichung (Etappe 22a)
-	for _, d := range []string{"absolute", "external", "interrupt", "far", "near", "assembler"} {
+	for _, d := range []string{"external", "interrupt", "far", "near", "assembler"} {
 		if p.isDirective(d) {
 			p.fail(p.tok.Pos, source.ErrNotSupported, "%s", d)
 		}
@@ -355,8 +355,10 @@ func (p *parser) varSection() []ast.Decl {
 		p.check(lexer.Colon)
 		p.nextType()
 		d.Type = p.typeExpr()
-		p.unsupported() // absolute
-		if p.tok.Kind == lexer.Eq {
+		p.unsupported()
+		if p.isDirective("absolute") {
+			p.absolute(d)
+		} else if p.tok.Kind == lexer.Eq {
 			// Anfangswert (Etappe 19): nur für eine Variable je Deklaration
 			if len(d.Names) > 1 {
 				p.failHere(source.ErrOneVarInit)
@@ -368,6 +370,33 @@ func (p *parser) varSection() []ast.Decl {
 		ds = append(ds, d)
 	}
 	return ds
+}
+
+// absolute liest absolute [Unit.]Variable hinter dem Typ einer Variable
+// (Etappe 46). Feste Adressen (absolute $0040:$0049) gibt es nicht (902).
+func (p *parser) absolute(d *ast.VarDecl) {
+	if len(d.Names) > 1 {
+		// TP-ANNAHME: Das Handbuch erlaubt nur einen Namen je Deklaration,
+		// nennt aber keine Fehlernummer.
+		p.failHere(source.ErrSemicolonExpected)
+	}
+	pos := p.tok.Pos
+	p.next()
+	switch p.tok.Kind {
+	case lexer.Int, lexer.Minus, lexer.Plus, lexer.LParen:
+		p.fail(pos, source.ErrNotSupported, "absolute")
+	}
+	var x ast.Expr = p.ident()
+	if p.tok.Kind == lexer.Dot {
+		sel := &ast.SelectorExpr{Base: ast.At(x.Pos()), X: x}
+		p.next()
+		sel.Sel = p.ident()
+		x = sel
+	}
+	if p.tok.Kind == lexer.Colon { // Segment:Offset mit Konstanten
+		p.fail(pos, source.ErrNotSupported, "absolute")
+	}
+	d.Absolute = x
 }
 
 // procKinds ordnet den Schlüsselwörtern die Art der Routine zu.

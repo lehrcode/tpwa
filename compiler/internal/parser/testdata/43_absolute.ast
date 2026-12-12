@@ -1,0 +1,6 @@
+(program absolut
+  (var (w) word)
+  (var (b) byte (absolute w))
+  (var (c) (array ((.. 0 3)) byte) (absolute (. system output)))
+  (var (absolute) byte)
+  (begin (:= absolute b)))

@@ -192,11 +192,7 @@ func (g *generator) layout(f *ir.Func) {
 				v.Storage = ir.Local
 			}
 			if v.Storage == ir.Frame {
-				if v.Scalar {
-					v.Offset = place(v.Mem.Size(), v.Mem.Size())
-				} else {
-					v.Offset = place(v.Type.Size(), v.Type.Align())
-				}
+				v.Offset = place(v.Space())
 			}
 		case ir.Indirect:
 			if v.Addressed {

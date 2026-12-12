@@ -404,6 +404,9 @@ type VarDecl struct {
 	Names []*Ident
 	Type  TypeExpr
 	Value Expr
+	// Absolute ist die Variable, auf der Name liegt (absolute, Etappe 46):
+	// *Ident oder *SelectorExpr (Unit.Variable), sonst nil.
+	Absolute Expr
 }
 
 // ParamMode ist die Übergabeart eines Parameters.

@@ -13,7 +13,15 @@ ausdrücklich genannt. Einzelheiten zu jeder Änderung stehen in
 ## [Unreleased]
 
 Etappe 45: `case` mit Sprungtabellen.
-Etappe 46: `library`/`exports` entfernt.
+Etappe 46: `library`/`exports` entfernt, `absolute` auf Variablen.
+
+### Hinzugefügt
+
+- `absolute` auf eine Variable wie in Turbo Pascal:
+  `Laenge: Byte absolute Text;`, auch auf Parameter, `Result`, `Self`,
+  typisierte Konstanten (schreibgeschützt) und Variablen anderer Units
+  ([docs/language.md](docs/language.md#variablen-überlagern-absolute)).
+  Feste Adressen bleiben Error 902.
 
 ### Entfernt
 

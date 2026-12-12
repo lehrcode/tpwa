@@ -272,7 +272,10 @@ type checker struct {
 	units              map[string]*unitState
 
 	staticData, maxStaticData int64 // statische Daten bisher und Grenze (<0: keine)
-	ctx                       context.Context
+	// overlaid ist je globaler Variable der Platz, den ihre Überlagerungen
+	// (absolute, Etappe 46) brauchen, soweit in staticData gezählt.
+	overlaid map[*types.Var]int64
+	ctx      context.Context
 
 	inSystem bool              // die System-Unit wird geprüft
 	imports  map[string]string // Modul + "\x00" + Name → WASM-Signatur der external-Routinen

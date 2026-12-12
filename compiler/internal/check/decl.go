@@ -517,6 +517,16 @@ func (c *checker) varDecl(d *ast.VarDecl) {
 		}
 		val = c.typedConst(t, d.Value)
 	}
+	if d.Absolute != nil {
+		// Das Ziel wird aufgelöst, bevor der neue Name gilt (Etappe 46)
+		to := c.absoluteTarget(d.Absolute)
+		id := d.Names[0]
+		v := types.NewVar(id.Name, id.Text, id.Pos(), kind, t)
+		v.Owner, v.ReadOnly = c.proc, to.ReadOnly
+		c.overlay(v, to)
+		c.declare(id, v)
+		return
+	}
 	for _, id := range d.Names {
 		if kind == types.GlobalVar {
 			c.addStatic(id.Pos(), t.Size())
@@ -524,6 +534,48 @@ func (c *checker) varDecl(d *ast.VarDecl) {
 		v := types.NewVar(id.Name, id.Text, id.Pos(), kind, t)
 		v.Owner, v.Val = c.proc, val
 		c.declare(id, v)
+	}
+}
+
+// absoluteTarget löst das Ziel von absolute auf: eine Variable, ein
+// Parameter oder eine typisierte Konstante, auch Unit.Variable (Etappe 46).
+// Felder und alles andere sind Error 20.
+func (c *checker) absoluteTarget(e ast.Expr) *types.Var {
+	var sym types.Symbol
+	switch e := e.(type) {
+	case *ast.Ident:
+		if !c.isMember(e) {
+			sym = c.lookup(e)
+		}
+	case *ast.SelectorExpr:
+		s, ok := c.qualified(e)
+		if x := e.X.(*ast.Ident); !ok && !c.isMember(x) {
+			c.lookup(x) // unbekannt: Error 3
+		}
+		sym = s
+	}
+	v, ok := sym.(*types.Var)
+	if !ok {
+		c.fail(e.Pos(), source.ErrVarIdentExpected, "")
+	}
+	return v
+}
+
+// overlay legt v auf to und zählt den Platz mit, um den eine größere
+// Überlagerung globale Daten vergrößert.
+func (c *checker) overlay(v, to *types.Var) {
+	v.Overlay(to)
+	root := v.Absolute
+	if root.Owner != nil || root.Type == nil {
+		return
+	}
+	if c.overlaid == nil {
+		c.overlaid = map[*types.Var]int64{}
+	}
+	had := max(root.Type.Size(), c.overlaid[root])
+	if size := v.Type.Size(); size > had {
+		c.addStatic(v.Pos(), size-had)
+		c.overlaid[root] = size
 	}
 }
 

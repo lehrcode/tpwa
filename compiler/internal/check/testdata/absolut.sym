@@ -1,0 +1,10 @@
+const K: LongInt = 1 (size 4)
+var L: LongInt (size 4)
+var B: Byte (size 1) absolute L
+var C: array[0..7] of Byte (size 8) absolute L
+procedure P(var X; W: Word) [level 1]
+  param var X: untyped
+  param W: Word (size 2)
+  var F: array[0..9] of Byte (size 10) absolute X
+  var H: Byte (size 1) absolute W
+  var M: Byte (size 1) absolute K

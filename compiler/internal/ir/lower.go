@@ -555,6 +555,13 @@ func (l *lowerer) newVar(name string, t types.Type) *Var {
 	return v
 }
 
+// pascalVar legt die Variable zu v an, mit dem Platz für Überlagerungen.
+func (l *lowerer) pascalVar(v *types.Var) *Var {
+	iv := l.newVar(v.Text(), v.Type)
+	iv.MinSize, iv.MinAlign = v.OverlaySize, v.OverlayAlign
+	return iv
+}
+
 // addrVar ist ein Hilfswert, der eine Adresse hält.
 func (l *lowerer) addrVar(name string) *Var {
 	return &Var{Name: name, Type: l.m.Layout.Cardinal, Scalar: true, VT: l.m.AddrVT, Mem: l.m.AddrMem, Param: -1}
@@ -671,10 +678,15 @@ func (l *lowerer) sig(params, results []ValType) *FuncSig {
 // liefert seine Adresse. Prozedurale Werte darin stehen als Tabellenindex
 // in den Daten und in Module.CodeRefs (Etappe 24).
 func (l *lowerer) allocValue(t types.Type, v *types.Value) int64 {
+	return l.allocValueIn(t, v, t.Size(), t.Align())
+}
+
+// allocValueIn ist allocValue mit einem größeren Platz (Var.Space).
+func (l *lowerer) allocValueIn(t types.Type, v *types.Value, size, align int64) int64 {
 	l.encRefs = l.encRefs[:0]
 	b := make([]byte, t.Size())
 	l.put(b, 0, t, v)
-	a := l.alloc(t.Size(), t.Align(), b)
+	a := l.alloc(size, align, b)
 	for _, off := range l.encRefs {
 		l.m.CodeRefs = append(l.m.CodeRefs, a+off)
 	}
@@ -769,25 +781,30 @@ func (l *lowerer) declare(s *types.Scope, parent *Func, prefix string) {
 	for _, sym := range s.Order {
 		switch sym := sym.(type) {
 		case *types.Var:
+			if sym.Absolute != nil {
+				continue // liegt auf einer anderen Variable (Etappe 46)
+			}
 			switch sym.Kind {
 			case types.GlobalVar:
 				checkSupported(sym.Type, sym.Pos())
-				v := l.newVar(sym.Text(), sym.Type)
+				v := l.pascalVar(sym)
 				v.Storage = Global
+				size, align := v.Space()
 				if sym.Val != nil {
 					// mit Anfangswert im Datensegment, beschreibbar (Etappe 19)
-					v.Offset = l.allocValue(sym.Type, sym.Val)
+					v.Offset = l.allocValueIn(sym.Type, sym.Val, size, align)
 				} else {
-					v.Offset = l.allocBSS(sym.Type.Size(), sym.Type.Align())
+					v.Offset = l.allocBSS(size, align)
 					l.bss = append(l.bss, v)
 				}
 				l.vars[sym] = v
 				l.m.Globals = append(l.m.Globals, v)
 			case types.TypedConst:
 				checkSupported(sym.Type, sym.Pos())
-				v := l.newVar(sym.Text(), sym.Type)
+				v := l.pascalVar(sym)
 				v.Storage = Global
-				v.Offset = l.allocValue(sym.Type, sym.Val)
+				size, align := v.Space()
+				v.Offset = l.allocValueIn(sym.Type, sym.Val, size, align)
 				l.vars[sym] = v
 				l.m.Globals = append(l.m.Globals, v)
 			}
@@ -842,7 +859,7 @@ func (l *lowerer) newFunc(p *types.Proc, parent *Func, name string) *Func {
 	}
 	if p.IsFunc {
 		checkSupported(p.Sig.Result, p.Pos())
-		r := l.newVar("Result", p.Sig.Result)
+		r := l.pascalVar(p.Result)
 		if r.Scalar {
 			f.NewVar(r)
 		} else {
@@ -867,7 +884,7 @@ func (l *lowerer) newFunc(p *types.Proc, parent *Func, name string) *Func {
 		if prm.Type != nil {
 			checkSupported(prm.Type, p.Pos())
 		}
-		v := l.newVar(prm.Name, prm.Type)
+		v := l.pascalVar(prm.Var)
 		switch {
 		case prm.Mode == types.ByVar || prm.Type == nil || (!v.Scalar && prm.Mode == types.ByConst):
 			v.Storage = Indirect
@@ -877,6 +894,12 @@ func (l *lowerer) newFunc(p *types.Proc, parent *Func, name string) *Func {
 			src := param(l.addrVar("$" + prm.Name))
 			f.NewVar(v)
 			l.copyIns[f] = append(l.copyIns[f], copyIn{dst: v, src: src})
+		case v.MinSize > v.Size():
+			// Der Platz des Parameters reicht für eine Überlagerung nicht
+			// (absolute, Etappe 46): eigene Variable, der Prolog kopiert
+			src := param(l.newVar("$"+prm.Name, prm.Type))
+			f.NewVar(v)
+			l.copyIns[f] = append(l.copyIns[f], copyIn{dst: v, src: src})
 		default:
 			param(v)
 		}
@@ -884,10 +907,20 @@ func (l *lowerer) newFunc(p *types.Proc, parent *Func, name string) *Func {
 	}
 	if p.Scope != nil {
 		for _, sym := range p.Scope.Order {
-			if v, ok := sym.(*types.Var); ok && v.Kind == types.LocalVar {
-				checkSupported(v.Type, v.Pos())
-				l.vars[v] = f.NewVar(l.newVar(v.Text(), v.Type))
+			v, ok := sym.(*types.Var)
+			if !ok || v.Kind != types.LocalVar {
+				continue
 			}
+			if v.Absolute != nil {
+				// Überlagerung (Etappe 46): Ihr Ziel liegt im Speicher, nie in
+				// einem Register oder WASM-Local
+				if root := l.vars[v.Absolute]; root.Scalar && root.Storage != Global && root.Storage != Indirect {
+					root.Addressed = true
+				}
+				continue
+			}
+			checkSupported(v.Type, v.Pos())
+			l.vars[v] = f.NewVar(l.pascalVar(v))
 		}
 		l.declare(p.Scope, f, name)
 	}
@@ -937,7 +970,9 @@ func (l *lowerer) body(f *Func, p *types.Proc, stmts []ast.Stmt) {
 		}
 	}
 	for _, ci := range l.copyIns[f] {
-		if st, ok := ci.dst.Type.(*types.String); ok {
+		if ci.dst.Scalar {
+			s.emit(Set{Var: ci.dst, Val: Get{Var: ci.src}})
+		} else if st, ok := ci.dst.Type.(*types.String); ok {
 			s.callRtl("_StrAssign", nil, l.addrOf(ci.dst), Get{Var: ci.src}, IntConst{V: int32(st.Max)})
 		} else {
 			s.emit(Copy{Dst: l.addrOf(ci.dst), Src: Get{Var: ci.src}, N: l.addrConst(ci.dst.Type.Size())})
@@ -1060,6 +1095,9 @@ func itoa(i int) string {
 // variable liefert die IR-Variable zu einer Pascal-Variable. Gehört sie einer
 // umschließenden Prozedur, muss sie im Frame liegen (Zugriff über Static Link).
 func (s *fnState) variable(v *types.Var, pos source.Pos) *Var {
+	if v.Absolute != nil {
+		v = v.Absolute // der Speicher einer Überlagerung (Etappe 46)
+	}
 	iv, ok := s.l.vars[v]
 	if !ok {
 		panic("ir: Variable " + v.Name() + " nicht angelegt")
@@ -1252,50 +1290,98 @@ func (s *fnState) assignTo(t types.Type, dst Expr, v *Var, rhs ast.Expr) {
 }
 
 // directVar liefert die Variable, wenn e ein einfacher Variablenbezeichner
-// (ohne with-Feld) ist.
+// (ohne with-Feld) ist. Überlagerungen (absolute) zählen nicht dazu: Auf sie
+// geht jeder Zugriff über die Adresse ihres Ziels.
 func (s *fnState) directVar(e ast.Expr) (*Var, bool) {
+	v, pos, ok := s.varSym(e)
+	if !ok || v.Absolute != nil {
+		return nil, false
+	}
+	return s.variable(v, pos), true
+}
+
+// varSym liefert die Pascal-Variable zu einem einfachen Bezeichner.
+func (s *fnState) varSym(e ast.Expr) (*types.Var, source.Pos, bool) {
 	var id *ast.Ident
 	switch e := e.(type) {
 	case *ast.Ident:
 		id = e
 	case *ast.SelectorExpr:
 		if _, isField := s.l.info.Fields[e.Sel]; isField {
-			return nil, false
+			return nil, source.Pos{}, false
 		}
 		id = e.Sel
 	default:
-		return nil, false
+		return nil, source.Pos{}, false
 	}
 	if _, isField := s.l.info.Fields[id]; isField {
-		return nil, false
+		return nil, source.Pos{}, false
 	}
 	v, ok := s.l.info.Uses[id].(*types.Var)
 	if !ok {
-		return nil, false
+		return nil, source.Pos{}, false
 	}
-	return s.variable(v, id.Pos()), true
+	return v, id.Pos(), true
+}
+
+// loopVar ist die Laufvariable einer for-Schleife. Eine Überlagerung
+// (absolute, Etappe 46) wird über die Adresse ihres Ziels gelesen und
+// geschrieben, sonst direkt.
+type loopVar struct {
+	s    *fnState
+	v    *Var       // Variable im Speicher, bei Überlagerungen das Ziel
+	t    types.Type // Typ der Laufvariable
+	vt   ValType
+	mem  MemType
+	over bool
+	// scalar: einfacher Typ (bei for … in auch Aggregate)
+	scalar bool
+}
+
+func (s *fnState) loopVar(id *ast.Ident) loopVar {
+	tv := s.l.info.Uses[id].(*types.Var)
+	lv := loopVar{s: s, v: s.variable(tv, id.Pos()), t: tv.Type, over: tv.Absolute != nil}
+	lv.vt, lv.mem, lv.scalar = s.l.scalar(tv.Type)
+	return lv
+}
+
+func (lv loopVar) addr() Expr { return lv.s.l.addrOf(lv.s.addressed(lv.v)) }
+
+func (lv loopVar) get() Expr {
+	if lv.over {
+		return Load{Addr: lv.addr(), Mem: lv.mem}
+	}
+	return Get{Var: lv.v}
+}
+
+func (lv loopVar) set(val Expr) {
+	if lv.over {
+		lv.s.emit(Store{Addr: lv.addr(), Mem: lv.mem, Val: val})
+		return
+	}
+	lv.s.emit(Set{Var: lv.v, Val: val})
 }
 
 func (s *fnState) forStmt(st *ast.ForStmt) {
 	at := s.at
-	v := s.variable(s.l.info.Uses[st.Var].(*types.Var), st.Var.Pos())
+	v := s.loopVar(st.Var)
 	// Anfangswert und Grenze in dieser Reihenfolge auswerten, dann zuweisen
 	// (for I := 1 to I + 5 sieht das alte I). Konstanten brauchen keine
 	// Hilfsvariable (Etappe 33).
-	from := s.forBound(s.value(st.From, v.Type), v.Type)
-	end := s.forBound(s.value(st.To, v.Type), v.Type)
-	s.emit(Set{Var: v, Val: from})
+	from := s.forBound(s.value(st.From, v.t), v.t)
+	end := s.forBound(s.value(st.To, v.t), v.t)
+	v.set(from)
 	body, incr, step, exit := s.fn.NewBlock(), s.fn.NewBlock(), s.fn.NewBlock(), s.fn.NewBlock()
 	cmp, inc, eq := LeI, AddI, EqI
 	if st.Down {
 		cmp, inc = GeI, SubI
 	}
-	if types.IsLongWord(v.Type) { // ohne Vorzeichen (Etappe 27)
+	if types.IsLongWord(v.t) { // ohne Vorzeichen (Etappe 27)
 		cmp = unsignedOps[cmp]
 	}
 	var one Expr = IntConst{V: 1}
-	if v.VT == I64 {
-		if types.IsQWord(v.Type) {
+	if v.vt == I64 {
+		if types.IsQWord(v.t) {
 			cmp = unsignedLongOps[cmp]
 		} else {
 			cmp = Long(cmp)
@@ -1309,9 +1395,9 @@ func (s *fnState) forStmt(st *ast.ForStmt) {
 	s.cur = incr
 	s.at = at
 	s.mark()
-	s.branch(Bin{Op: eq, X: Get{Var: v}, Y: end}, exit, step)
+	s.branch(Bin{Op: eq, X: v.get(), Y: end}, exit, step)
 	s.cur = step
-	s.emit(Set{Var: v, Val: Bin{Op: inc, X: Get{Var: v}, Y: one}})
+	v.set(Bin{Op: inc, X: v.get(), Y: one})
 	s.jump(body)
 	s.cur = exit
 }
@@ -1331,7 +1417,7 @@ func (s *fnState) forBound(e Expr, t types.Type) Expr {
 // forIn läuft über Array-Elemente, String-Zeichen oder Mengenelemente.
 func (s *fnState) forIn(st *ast.ForInStmt) {
 	at := s.at
-	v := s.variable(s.l.info.Uses[st.Var].(*types.Var), st.Var.Pos())
+	v := s.loopVar(st.Var)
 	coll := s.typeOf(st.In)
 	idx := s.temp(types.LongInt)
 	end := s.temp(types.LongInt)
@@ -1341,7 +1427,7 @@ func (s *fnState) forIn(st *ast.ForInStmt) {
 	var skip func() Expr // nicht 0: Element überspringen (Mengen)
 	decode := false      // String zeichenweise (WideChar-Laufvariable, UTF8Next)
 	if _, ok := coll.(*types.Array); !ok {
-		if _, ok := coll.(*types.Set); !ok && types.Is(v.Type, types.WideChar) {
+		if _, ok := coll.(*types.Set); !ok && types.Is(v.t, types.WideChar) {
 			decode = true
 		}
 	}
@@ -1374,7 +1460,7 @@ func (s *fnState) forIn(st *ast.ForInStmt) {
 		}
 		s.emit(Set{Var: idx, Val: IntConst{V: int32(max(lo, 0))}})
 		s.emit(Set{Var: end, Val: IntConst{V: int32(min(hi, 255))}})
-		elemT = v.Type
+		elemT = v.t
 		skip = func() Expr { return Un{Op: EqzI, X: s.bitTest(Get{Var: base}, Get{Var: idx})} }
 	default: // String oder Char
 		s.emit(Set{Var: base, Val: s.strAddr(st.In)})
@@ -1410,18 +1496,18 @@ func (s *fnState) forIn(st *ast.ForInStmt) {
 		s.branch(skip(), next, take)
 		s.cur = take
 		var val Expr = Get{Var: idx}
-		if v.VT == I64 {
+		if v.vt == I64 {
 			val = Un{Op: ExtS64, X: val}
 		}
-		s.emit(Set{Var: v, Val: val})
+		v.set(val)
 	} else if decode {
 		w := s.rtlValue("UTF8Next", types.WideChar, Get{Var: base}, s.l.addrOf(s.addressed(idx)))
-		s.emit(Set{Var: v, Val: s.coerce(w, types.WideChar, v.Type)})
-	} else if v.Scalar {
+		v.set(s.coerce(w, types.WideChar, v.t))
+	} else if v.scalar {
 		_, mem, _ := s.l.scalar(elemT)
-		s.emit(Set{Var: v, Val: s.coerce(Load{Addr: elemAddr(), Mem: mem}, elemT, v.Type)})
+		v.set(s.coerce(Load{Addr: elemAddr(), Mem: mem}, elemT, v.t))
 	} else {
-		s.emit(Copy{Dst: s.l.addrOf(v), Src: elemAddr(), N: s.l.addrConst(elemT.Size())})
+		s.emit(Copy{Dst: s.l.addrOf(v.v), Src: elemAddr(), N: s.l.addrConst(elemT.Size())})
 	}
 	s.loop(exit, next, func() { s.stmt(st.Body) })
 	s.jump(next)

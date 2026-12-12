@@ -381,6 +381,48 @@ in verschachtelten Routinen (eigene Erweiterung). Werte müssen konstant
 sein; Dateivariablen haben keinen Anfangswert. Ein lokales `PChar` mit
 Literal setzt nur den Zeiger; der Text bleibt schreibgeschützt.
 
+### Variablen überlagern: `absolute`
+
+`absolute` legt eine Variable auf den Speicher einer anderen, wie in TP:
+
+```pascal
+program StringAbsolutBeispiel;
+var
+  Text   : string[20];
+  Laenge : Byte absolute Text;                  { Text[0] }
+  Bytes  : array[0..20] of Byte absolute Text;
+begin
+  Text := 'Hallo';
+  WriteLn(Laenge, ' ', Bytes[1]);               { 5 72 }
+  Laenge := 2;
+  WriteLn(Text)                                 { Ha }
+end.
+```
+
+- **Form:** `Name: Typ absolute [Unit.]Variable;`, global, im `interface`
+  und lokal, nur ein Name je Deklaration und ohne Anfangswert (sonst
+  Error 85). `absolute` bleibt ein gewöhnlicher Bezeichner.
+- **Ziel** ist eine Variable, ein Parameter jeder Art, `Result`, `Self`,
+  eine typisierte Konstante oder eine andere Überlagerung. Felder, Elemente,
+  Konstanten, Typen und Routinen sind Error 20. Das Ziel wird aufgelöst,
+  bevor der neue Name gilt.
+- Bei `var`- und untypisierten Parametern liegt die Überlagerung auf der
+  übergebenen Variable, nicht auf der Adresse:
+  `procedure Null(var X); var B: array[0..1000] of Byte absolute X;`.
+- **Schreibschutz:** Auf einer typisierten Konstante oder einem
+  `const`-Parameter ist auch die Überlagerung schreibgeschützt.
+- **Größe:** Ist die Überlagerung größer als ihr Ziel, bekommt das Ziel
+  entsprechend mehr Platz; andere Variablen sind also nie betroffen. `SizeOf`
+  des Ziels ändert sich nicht. Das geht nicht, wo das Ziel anderswo liegt
+  (per Adresse übergebene Parameter, `Self`, strukturiertes `Result`): Dort
+  darf das Programm nur so weit schreiben, wie die Variable reicht.
+- Was man über eine Überlagerung sieht, folgt dem Speicherlayout von TPWA:
+  Größen und Ausrichtung wie oben, jeder `string[n]` hat 256 Byte, jede Menge
+  32 Byte, die Bytes liegen mit dem niederwertigen zuerst. **Abweichung:**
+  Nebeneinander deklarierte Variablen müssen nicht nebeneinander liegen.
+- Feste Adressen (`absolute $0040:$0049`) sind Error 902
+  (**Abweichung:** es gibt keinen DOS-Speicher).
+
 ## Objekte
 
 TPWA kennt die objektorientierte Programmierung von Turbo Pascal 6.0: die
@@ -1587,7 +1629,7 @@ mit `File`, `Line`, `Col`, `Code` und `Msg`.
 | 154 | Fail only allowed within constructors | |
 | 900 | Source file is not valid UTF-8 | mit dem Hinweis auf `iconv -f CP437 -t UTF-8` |
 | 901 | Invalid character; identifiers and symbols must be ASCII | |
-| 902 | Not supported by TPWA | `asm`, `absolute`, `interrupt`, `inline`, `far`, `near`, `assembler`, `external` ohne Modulname, Bezeichner des DOS-Speichermodells |
+| 902 | Not supported by TPWA | `asm`, `absolute` mit fester Adresse, `interrupt`, `inline`, `far`, `near`, `assembler`, `external` ohne Modulname, Bezeichner des DOS-Speichermodells |
 | 903 | BREAK or CONTINUE outside of loop | |
 | 904 | Nesting too deep | `Limits.MaxDepth` (Vorgabe 500) |
 | 905 | Source too large | `Limits.MaxSourceBytes` (16 MB), `MaxIncludes` (1000) oder `MaxResourceBytes` (16 MB) |

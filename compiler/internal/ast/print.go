@@ -335,6 +335,9 @@ func declSx(d Decl) sx {
 		if d.Value != nil {
 			return l("var", la("", idents(d.Names)), typeSx(d.Type), exprSx(d.Value))
 		}
+		if d.Absolute != nil {
+			return l("var", la("", idents(d.Names)), typeSx(d.Type), l("absolute", exprSx(d.Absolute)))
+		}
 		return l("var", la("", idents(d.Names)), typeSx(d.Type))
 	case *ProcDecl:
 		head := [...]string{"procedure", "function", "constructor", "destructor"}[d.Kind]

@@ -229,6 +229,7 @@ func (g *gen) layout(fn *ir.Func) *frame {
 		case v.Mem.Size() == 8:
 			n, al = 8, 8
 		}
+		n, al = max(n, v.MinSize), max(al, v.MinAlign)
 		size = alignUp(size+n, al)
 		fr.off[v] = int32(-size)
 	}

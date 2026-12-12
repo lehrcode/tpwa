@@ -96,6 +96,9 @@ type Var struct {
 	Owner *Func
 	// Init sind die Anfangsbytes globaler typisierter Konstanten.
 	Init []byte
+	// MinSize und MinAlign sind Größe und Ausrichtung, die eine Überlagerung
+	// der Variable mindestens braucht (absolute, Etappe 46), sonst 0.
+	MinSize, MinAlign int64
 }
 
 func (v *Var) String() string { return v.Name }
@@ -106,6 +109,16 @@ func (v *Var) Size() int64 {
 		return v.Mem.Size()
 	}
 	return v.Type.Size()
+}
+
+// Space ist der Platz, den die Variable im Speicher belegt: Größe und
+// Ausrichtung, für eine größere Überlagerung (absolute) vergrößert.
+func (v *Var) Space() (size, align int64) {
+	size, align = v.Size(), v.Size()
+	if !v.Scalar {
+		align = v.Type.Align()
+	}
+	return max(size, v.MinSize), max(align, v.MinAlign, 1)
 }
 
 // ---------------------------------------------------------------------------
