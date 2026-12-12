@@ -105,6 +105,7 @@ const (
 	ErrInvalidForVar       = 97
 	ErrIntVarExpected      = 98
 	ErrOrdinalVarExpected  = 104
+	ErrInvalidQualifier    = 121
 	ErrInvalidVarRef       = 122
 	ErrFilesMustBeVar      = 126
 	ErrHeaderMismatch      = 131
@@ -210,6 +211,7 @@ var messages = map[int]string{
 	ErrInvalidForVar:       "Invalid FOR control variable",
 	ErrIntVarExpected:      "Integer variable expected",
 	ErrOrdinalVarExpected:  "Ordinal variable expected",
+	ErrInvalidQualifier:    "Invalid qualifier",
 	ErrInvalidVarRef:       "Invalid variable reference",
 	ErrFilesMustBeVar:      "Files must be var parameters",
 	ErrHeaderMismatch:      "Header does not match previous definition",

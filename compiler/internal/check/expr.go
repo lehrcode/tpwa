@@ -604,7 +604,7 @@ func (c *checker) selector(e *ast.SelectorExpr) TypeAndValue {
 	if call, ok := c.ancestorCall(e); ok { // Vorfahr.Methode (Etappe 22)
 		return c.methodSelector(e, call)
 	}
-	x := c.expr(e.X)
+	x := c.autoDeref(&e.X, c.expr(e.X))
 	var f *types.Field
 	switch t := x.Type.(type) {
 	case *types.Record:
@@ -620,10 +620,13 @@ func (c *checker) selector(e *ast.SelectorExpr) TypeAndValue {
 			f = nil
 		}
 	default:
-		c.fail(e.X.Pos(), source.ErrRecordVarExpected, "")
+		if p, ok := x.Type.(*types.Pointer); ok && derefType(p.Elem) != nil {
+			c.fail(e.X.Pos(), source.ErrInvalidQualifier, "use ^") // Zeiger auf einen Zeiger: nur eine Ebene
+		}
+		c.fail(e.X.Pos(), source.ErrInvalidQualifier, "")
 	}
 	if f == nil {
-		c.fail(e.Sel.Pos(), source.ErrUnknownIdent, "%s", e.Sel.Text)
+		c.fail(e.Sel.Pos(), source.ErrFieldIdentExpected, "%s", e.Sel.Text)
 	}
 	c.info.Fields[e.Sel] = f
 	mode := x.Mode
@@ -631,6 +634,33 @@ func (c *checker) selector(e *ast.SelectorExpr) TypeAndValue {
 		mode = Value
 	}
 	return TypeAndValue{Mode: mode, Type: f.Type, ReadOnly: x.ReadOnly}
+}
+
+// derefType liefert den Record- oder Objekttyp, auf den der Zeigertyp t zeigt,
+// sonst nil.
+func derefType(t types.Type) types.Type {
+	if p, ok := t.(*types.Pointer); ok {
+		switch p.Elem.(type) {
+		case *types.Record, *types.Object:
+			return p.Elem
+		}
+	}
+	return nil
+}
+
+// autoDeref setzt die automatische Dereferenzierung um (Etappe 49): Ist *e
+// (schon geprüft, Ergebnis x) ein Zeiger auf einen Record oder ein Objekt,
+// wird daraus *e^, mit dem Typ in Info wie bei einem geschriebenen ^. So
+// gelten P.Feld, P.Methode und with P do ohne ^; spätere Stufen sehen nur
+// den DerefExpr. Es ist höchstens eine Ebene.
+func (c *checker) autoDeref(e *ast.Expr, x TypeAndValue) TypeAndValue {
+	t := derefType(x.Type)
+	if t == nil || x.Mode == TypeExpr {
+		return x
+	}
+	d := &ast.DerefExpr{Base: ast.At((*e).Pos()), X: *e}
+	*e = d
+	return c.record(d, TypeAndValue{Mode: Variable, Type: t})
 }
 
 // methodSelector bewertet Obj.Methode bzw. Vorfahr.Methode ohne Klammern.

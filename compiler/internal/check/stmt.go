@@ -356,8 +356,9 @@ func (c *checker) stmt(s ast.Stmt) {
 		c.forIn(s)
 	case *ast.WithStmt:
 		n := len(c.withs)
-		for _, r := range s.Records {
-			x := c.expr(r)
+		for i := range s.Records {
+			x := c.autoDeref(&s.Records[i], c.expr(s.Records[i]))
+			r := s.Records[i]
 			w := withEntry{expr: r, readOnly: x.ReadOnly}
 			switch t := x.Type.(type) {
 			case *types.Record:

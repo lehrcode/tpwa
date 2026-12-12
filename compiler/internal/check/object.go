@@ -344,10 +344,13 @@ func (c *checker) methodCallee(fun ast.Expr) (*Call, bool) {
 			return call, true
 		}
 		x := c.exprOrType(f.X)
+		if x.Mode != TypeExpr {
+			x = c.autoDeref(&f.X, c.autoCall(f.X, x))
+		}
 		if obj, ok := x.Type.(*types.Object); ok && x.Mode != TypeExpr {
 			if m := obj.Method(f.Sel.Name); m != nil {
 				if !c.visibleMethod(m) {
-					c.fail(f.Sel.Pos(), source.ErrUnknownIdent, "%s", f.Sel.Text)
+					c.fail(f.Sel.Pos(), source.ErrFieldIdentExpected, "%s", f.Sel.Text)
 				}
 				return &Call{Kind: CallProc, Proc: m.Proc, Method: m, Recv: f.X, VMT: obj}, true
 			}
