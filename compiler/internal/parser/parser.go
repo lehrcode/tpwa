@@ -1,4 +1,4 @@
-// Package parser ist ein Recursive-Descent-Parser für Turbo Pascal 5.0 samt
+// Package parser ist ein Recursive-Descent-Parser für Turbo Pascal 7.0 samt
 // den Erweiterungen aus PLAN.md. Er bricht beim ersten Fehler ab.
 package parser
 

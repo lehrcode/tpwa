@@ -114,9 +114,9 @@ func (s *fnState) checkBounds(x Expr, from types.Type, lo, hi int64, toQ bool) E
 }
 
 // rangedType meldet Teilbereiche und Aufzählungen: Für sie prüfen Succ,
-// Pred, Inc und Dec mit {$R+} das Ergebnis (TP-ANNAHME: TP 6.0 prüft hier
-// wie bei einer Zuweisung; bei Ganzzahltypen wäre es ein Überlauf, den erst
-// {$Q} aus TP 7 prüft).
+// Pred, Inc und Dec mit {$R+} das Ergebnis (TP-ANNAHME: TP 7.0 prüft hier
+// wie bei einer Zuweisung; bei Ganzzahltypen wäre es ein Überlauf, den
+// {$Q+} prüft).
 func (s *fnState) rangedType(t types.Type) bool {
 	if !s.rangeChecks() || types.IsBool(t) || types.Is64BitInt(t) {
 		return false

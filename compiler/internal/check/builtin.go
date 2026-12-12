@@ -106,7 +106,7 @@ func (c *checker) builtin(id *ast.Ident, b *types.Builtin, args []ast.Expr, rpar
 		}
 		return none
 	case BAssigned:
-		// Assigned(P) für Zeiger und Prozedurvariablen (BP 7, Etappe 29)
+		// Assigned(P) für Zeiger und Prozedurvariablen (TP 7, Etappe 29)
 		count(1, 1)
 		x := c.exprOrType(args[0])
 		_, isPtr := x.Type.(*types.Pointer)

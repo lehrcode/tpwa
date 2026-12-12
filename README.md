@@ -1,6 +1,6 @@
 # Turbo Pascal WebAssembly (TPWA)
 
-Ein Compiler für Turbo Pascal 6.0 (mit einigen Erweiterungen aus TP 7 und
+Ein Compiler für Turbo Pascal 7.0 (mit einigen Erweiterungen aus
 Delphi) nach WebAssembly und Windows (`win32` und `win64`), geschrieben in Go.
 Die Laufzeit ist selbst in Pascal geschrieben. Übersetzte Programme laufen als
 WASI-Preview-1-Modul (Ziel `wasip1`, z. B. mit wazero oder Node.js) oder als
@@ -35,34 +35,33 @@ end.
 
 ## Umfang
 
-- **Sprache:** Turbo Pascal 6.0 mit Units, `goto`, Mengen, Zeigern,
+- **Sprache:** Turbo Pascal 7.0 mit Units, `goto`, Mengen, Zeigern,
   typisierten Konstanten und prozeduralen Typen (`type TFunc = function(X:
   Real): Real`, Funktionsparameter, Tabellen von Routinen); Exit-Prozeduren
   über `ExitProc`, auch nach Laufzeitfehlern, und `RunError`. `Comp` ist wie
   in TP eine 64-Bit-Ganzzahl im Speicher. `Integer` hat 32 Bit (unter `win64`
   64 Bit), `Word` und `SmallInt` 16 Bit wie in TP. Bereichsprüfung mit
   `{$R+}`, E/A-Prüfung mit `{$I-}`/`IOResult`, Heap-Fehler über
-  `HeapError`; Fehlernummern wie in TP 7.0. Nicht dabei sind `asm`,
-  `far`/`near` und Turbo Vision.
+  `HeapError`; Fehlernummern wie in TP 7.0. Dazu die Neuerungen von TP 7:
+  `Break`/`Continue`, `Low`/`High`, `Include`/`Exclude`, `Assigned`,
+  `LongBool`, `const`-Parameter, offene Array- und String-Parameter
+  (`array of T`, `OpenString`), der typisierte `@`-Operator (`{$T+}`) sowie
+  `PChar` mit erweiterter Syntax und Unit `Strings` für Texte über 255 Bytes
+  (Literale schreibgeschützt). Nicht dabei sind `asm`, `far`/`near`,
+  dynamische Methoden (`virtual 100`), die Überlaufprüfung `{$Q+}` und Turbo
+  Vision.
 - **Objekte** ([docs/language.md](docs/language.md#objekte)): `object`-Typen mit
   Vererbung, statischen und virtuellen Methoden, Konstruktoren und
-  Destruktoren, `inherited`, `private`, `Fail`, `New(P, Init(…))`,
-  `Dispose(P, Done)` und `TypeOf`; dazu `public` aus TP 7.
-- **Erweiterungen:** `PChar` mit erweiterter Syntax und Unit `Strings` wie
-  in TP 7 für Texte über 255 Bytes (Literale schreibgeschützt),
-  offene Array- und String-Parameter (`array of T`, `OpenString`) und der
-  typisierte `@`-Operator (`{$T+}`) wie in TP 7,
-  automatische Dereferenzierung (`P.Feld` statt `P^.Feld`),
+  Destruktoren, `inherited`, `private`/`public`, `Fail`, `New(P, Init(…))`,
+  `Dispose(P, Done)` und `TypeOf`.
+- **Erweiterungen:** automatische Dereferenzierung (`P.Feld` statt `P^.Feld`),
   initialisierte Variablen (`var A: Integer = 5;`), `Int64`,
   Host-Funktionen über `external 'modul'` (aus Go mit
-  `runner.Options.Imports`), `Result`, `Break`/`Continue`, `Low`/`High`,
-  `const`-Parameter, `for … in`, Funktionen mit Record- oder
+  `runner.Options.Imports`), `Result`, `for … in`, Funktionen mit Record- oder
   Array-Ergebnis, `SmallInt`, `WideChar`, `LongWord` (32 Bit ohne
   Vorzeichen), `QWord` (64 Bit ohne Vorzeichen) und `PWideChar` mit
-  Literalen und Unit `WideStrUtils`;
-  leere Klammern `P()` wie in Delphi; `LongBool`, `Exit(Wert)`,
-  `Assigned`, `Include`/`Exclude` und Aufzählungen mit festen Werten;
-  `Integer` und `Cardinal` sind plattformabhängig (auf 32-Bit-Zielen
+  Literalen und Unit `WideStrUtils`; leere Klammern `P()` wie in Delphi;
+  `Exit(Wert)` und Aufzählungen mit festen Werten; `Integer` und `Cardinal` sind plattformabhängig (auf 32-Bit-Zielen
   `LongInt` und `LongWord`, wie in Delphi).
 - **Unicode:** Texte sind UTF-8, `string` bleibt der ShortString mit 255
   Bytes. Ein `WideChar` hält ein Zeichen bis U+FFFF (`W := 'ä'`,
@@ -316,7 +315,7 @@ mit Speichergrenze und automatischem Neustart betreiben.
 | Datei | Inhalt |
 | --- | --- |
 | [docs/language.md](docs/language.md) | Referenz für Programmierer: Typen, Objekte, externe Routinen, Direktiven und Schalter, vordefinierte Symbole, die Units System, Crt, Dos, Strings, WideStrUtils und Windows, alle Compiler- und Laufzeitfehler |
-| [docs/abweichungen.md](docs/abweichungen.md) | Wo und warum TPWA von Turbo Pascal 6.0 abweicht, nach Themen |
+| [docs/abweichungen.md](docs/abweichungen.md) | Wo und warum TPWA von Turbo Pascal 7.0 abweicht, nach Themen |
 | [CHANGELOG.md](CHANGELOG.md) | Änderungen je Version |
 | [PLAN.md](PLAN.md) | Sprachumfang, Erweiterungen, Typabbildung, Speichermodell, Architektur, offene Etappen |
 | [docs/etappen.md](docs/etappen.md) | Erledigte Etappen mit allen Entscheidungen |

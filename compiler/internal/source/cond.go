@@ -19,10 +19,11 @@ func NewDefines(syms ...string) Defines {
 }
 
 // Predefined sind die Symbole, die in jeder Übersetzung definiert sind.
-// VER60 wie in Turbo Pascal 6.0 (bis Etappe 15 VER40, bis Etappe 22 VER50);
+// VER70 wie in Turbo Pascal 7.0 (bis Etappe 15 VER40, bis Etappe 22 VER50, bis
+// Version 0.13.0 VER60);
 // TPWA kennzeichnet diesen Compiler. MSDOS und CPU86 fehlen bewusst, weil die
 // DOS-spezifischen Teile nicht existieren.
-var Predefined = []string{"VER60", "TPWA"}
+var Predefined = []string{"VER70", "TPWA"}
 
 // Define setzt ein Symbol.
 func (d Defines) Define(s string) { d[strings.ToUpper(s)] = true }

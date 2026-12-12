@@ -105,7 +105,7 @@ const (
 	BSetTextBuf // Etappe 22a
 	BInclude    // Etappe 29 (TP 7)
 	BExclude
-	BAssigned // Etappe 29 (BP 7, Delphi)
+	BAssigned // Etappe 29 (TP 7)
 	bUnsupported
 )
 

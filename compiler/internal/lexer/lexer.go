@@ -62,8 +62,8 @@ type Lexer struct {
 	prev      Kind
 }
 
-// defaultSwitches sind die Voreinstellungen der Schalter von TP 5.0 (A kam
-// mit 5.0 dazu) und X von TP 6.0; P (offene Parameter, TP 7) ist an, weil sie
+// defaultSwitches sind die Voreinstellungen der Schalter von TP 7.0 (an
+// TPC gemessen); abweichend ist P (offene Parameter, dort aus) an, weil sie
 // immer gelten (Etappe 47), wie die Vorgabe in Delphi; O ist wie in Delphi die Optimierung
 // (Vorgabe an, Etappe 41). Wirkung haben I und V (Etappe 22a) sowie O, D
 // und R (Etappe 41, für das ganze Programm) und T (Etappe 48, je Datei); die

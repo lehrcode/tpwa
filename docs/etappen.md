@@ -7176,6 +7176,17 @@ Alle übersetzbaren Programme bis Etappe 51 sind byte-gleich.
 **Dabei gefunden, nicht entschieden:** TP erlaubt in Methoden auch Felder als
 Ziel (`var A: Byte absolute Feld`).
 
+### Nachtrag: Maßstab Turbo Pascal 7.0 (Version 0.14.0)
+
+Mit den Etappen 46 bis 52 ist der Maßstab Turbo Pascal 7.0 statt 6.0. Die Doku
+ist umgestellt, das vordefinierte Symbol heißt `VER70` statt `VER60`
+(gemessen: TP 7.0 setzt `VER70`, `MSDOS`, `CPU86` und `CPU87`, kein `VER60`).
+Vorgaben der Schalter in TPC 7.0: `A+ B- D+ E+ F- G- I+ L+ N- O- P- Q- R- S+
+T- V+ X+ Y+`. Von TP 7.0 fehlen weiter, jetzt als Abweichung genannt:
+dynamische Methoden (`virtual N`), `{$Q+}`, `ByteBool`/`WordBool`, die Unit
+`WinDos`, ein `Char`-Array als Operand von `+`/`-` (`Buf + 7`), und
+`{$IFOPT}` auf `G`, `Q` und `Y` ohne vorheriges Setzen (Error 17).
+
 ## Messungen am echten TP 7.0 (Dez 12, 2026)
 
 Vorarbeit für Etappe 49 (Schritt 1 von Abschnitt 2) und Prüfung der

@@ -1,10 +1,10 @@
 # CLAUDE.md – Turbo Pascal WebAssembly (TPWA)
 
-Turbo-Pascal-6.0-Compiler (plus einige TP-7-/Delphi-Erweiterungen) nach WebAssembly (`wasip1`) und Windows (`win32`), geschrieben in Go.
+Turbo-Pascal-7.0-Compiler (plus einige Erweiterungen aus Delphi) nach WebAssembly (`wasip1`) und Windows (`win32`, `win64`), geschrieben in Go.
 Modul `github.com/lehrcode/tpwa`, CLI `pascal` (`build` | `run` | `check` | `serve`).
 
 **Verbindlich ist [PLAN.md](PLAN.md).** Diese Datei fasst nur die Arbeitsregeln und die Typabbildung zusammen;
-bei Widerspruch gilt PLAN.md. Abweichungen von TP 6.0 stehen in `docs/abweichungen.md` (nach Themen, ohne Verlauf).
+bei Widerspruch gilt PLAN.md. Abweichungen von TP 7.0 stehen in `docs/abweichungen.md` (nach Themen, ohne Verlauf).
 `docs/language.md` ist die Referenz für Programmierer (Typen, Objekte, `external`, Direktiven, vordefinierte
 Symbole, Units, Compiler- und Laufzeitfehler); bei Änderungen an Standardroutinen, `rtl/*.pas`, Direktiven oder Fehlernummern mitpflegen.
 
@@ -23,7 +23,7 @@ Symbole, Units, Compiler- und Laufzeitfehler); bei Änderungen an Standardroutin
 - **Fehlermeldungen:** `datei.pas(zeile,spalte): Error NN: Text`, Abbruch beim ersten Fehler.
 - **Codegenerator mit CFG und auslagerbaren Variablen:** IR immer als CFG; jede Variable muss sich in den Frame auslagern lassen
   (`TestForceFrame`).
-- **Keine eigenmächtigen Spracherweiterungen.** Im Zweifel TP 6.0 nachbilden, Abweichungen in `docs/abweichungen.md`.
+- **Keine eigenmächtigen Spracherweiterungen.** Im Zweifel TP 7.0 nachbilden, Abweichungen in `docs/abweichungen.md`.
 - **Unklares TP-Verhalten:** plausible Annahme treffen, im Code mit `// TP-ANNAHME:` markieren, im Bericht nennen.
 - **Laufzeit in Pascal bevorzugen** (`rtl/*.pas`); Intrinsics in Go/WASM nur, wenn es nicht anders geht.
 - **Sprache im Code:** Bezeichner englisch (Go-Code und `rtl/*.pas`), Kommentare und Doku deutsch. Ausgenommen sind
@@ -66,13 +66,13 @@ Symbole, Units, Compiler- und Laufzeitfehler); bei Änderungen an Standardroutin
 - **Prozeduren:** Skalare ohne Adressbedarf sind WASM-Locals; `var`-Parameter als Adresse; Wertparameter vom Typ
   Record/Array/String/Menge kopiert der Aufgerufene; verschachtelte Prozeduren bekommen einen Static Link als
   ersten Parameter; String-, Record-, Array- und Mengenergebnisse über eine Adresse des Aufrufers.
-- **Erweiterungen** (Tabelle in PLAN.md): `Result`, schreibgeschützte typisierte Konstanten, `Break`/`Continue`,
+- **Sprachmittel aus TP 7 und Erweiterungen** (Tabellen in PLAN.md): `Result`, schreibgeschützte typisierte Konstanten, `Break`/`Continue`,
   `Low`/`High`, `const`-Parameter, `for … in` (mit `WideChar` zeichenweise), Funktionsaufrufe als Anweisung (immer), strukturierte
   Funktionsergebnisse wie Delphi 1.0, `WideChar` (Delphi 2.0), `SmallInt`, `Int64`, `external`, `PChar` mit erweiterter Syntax
   und Unit `Strings` (TP 7), initialisierte Variablen (global wie Delphi, lokal je Aufruf als eigene Erweiterung),
   `public` (TP 7) bei Objekten, `absolute` auf Variablen und offene Array-Parameter `array of T` (TP 7, Etappe 46), offene String-Parameter `var S: string`/`OpenString` (TP 7, immer an, Etappe 47), `stdcall`/`cdecl` und `PWideChar` mit `StringToWideChar`/`WideCharToString`
   (Delphi, Etappe 25), `PWideChar`-Literale und Unit `WideStrUtils`, `LongWord`/`Cardinal` (Etappe 27), leere
-  Klammern `()` und Unit `Windows` (nur win32, `rtl/win32/windows.pas`, Etappe 28), `LongBool`, `Exit(Wert)`,
+  Klammern `()` und Unit `Windows` (nur Windows-Ziele, `rtl/windows/windows.pas`, Etappe 28), `LongBool`, `Exit(Wert)`,
   `Assigned`, `Include`/`Exclude`, Aufzählungen mit festen Werten (Etappe 29), Ressourcen `{$R}`, `{$ICON}`,
   `{$MANIFEST}` (nur win32), `{$INCLUDE}` und `HInstance` (Etappe 30), `QWord`, `case` mit `Int64`/`QWord`,
   `MSWINDOWS` und zeigergroße Typen der Unit `Windows` (Etappe 35), Schalter `{$O-}`/`{$D-}`/`{$R+}` für das ganze Programm
@@ -152,10 +152,10 @@ Ziel: `wasip1` (WASI Preview 1, seit Etappe 20; `wasi` als Alias in CLI, `serve`
 Ziel `win32` (Etappen 23–26): `ir.Module` → `x86.Generate` (Encoder `asm.go`; Codegenerator `gen.go`,
 `expr.go`, `instr.go` mit Wertestapel und Registerzuteilung in `vstack.go`, Hilfsroutinen `runtime.go`; seit Etappe 33
 Relaxation kurzer Sprünge und `Asm.Reserve` in `relax.go`, Blockreihenfolge `blockOrder`, Aufrufergebnisse im Register
-`forward.go`; seit Etappe 34 Registervariablen `ebx`/`esi`/`edi` `regvar.go` (Auswahl `analysis.Regs`/`RegCandidates`),
+`native/temps.go`; seit Etappe 34 Registervariablen `ebx`/`esi`/`edi` `regvar.go` (Auswahl `analysis.Regs`/`RegCandidates`),
 rotierte Schleifen `rotateLoops`, Werte im Block `cache.go`, `div`/`mod` durch Konstanten `divconst.go`, alles nur ohne
 `x86.Options.NoOptimize`; Tabelle der Code-Adressen `pcMarks`/`pcTable` in `.rdata`, ausgewertet von
-`rtl/win32/pcpos.inc`, per `{$I}` in `system.pas`, damit dessen Zeilen gleich bleiben; Aufrufkonvention
+`rtl/windows/pcpos.inc`, per `{$I}` in `system.pas`, damit dessen Zeilen gleich bleiben; Aufrufkonvention
 wie `stdcall`, Gleitkomma SSE2, Ergebnis in `eax`/`edx:eax`/`ST0`) → `obj.File` → `pe.Write` (PE32, `.data` als erster
 Abschnitt an `pe.FirstSectionVA`, daher `ir.Options.DataBase`; `ir.Options.Win32`: Importe aus DLLs, Single/Comp an der
 Grenze, `Func.Conv`/`FuncSig.Cdecl`/`Host.Cdecl`). Laufzeit unter `{$IFDEF WIN32}` über `kernel32.dll` (native Pfade,

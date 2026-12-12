@@ -82,6 +82,10 @@ Etappe 52: `SizeOf` als Arraygrenze unter `win64`, mehrere Namen vor `absolute`.
 
 ### Geändert
 
+- Maßstab ist jetzt Turbo Pascal 7.0 statt 6.0; die Dokumentation ist darauf
+  umgestellt. Was davon fehlt, steht in
+  [docs/abweichungen.md](docs/abweichungen.md#nicht-vorhanden).
+- **Inkompatibel:** Das vordefinierte Symbol heißt `VER70` statt `VER60`.
 - **Inkompatibel:** `LongInt(TFunc(P))` und `Pointer(TFunc(P))` rufen wie in
   Turbo Pascal die Funktion auf und wandeln ihr Ergebnis um; bisher lieferten
   sie die Adresse (dafür `@TFunc(P)`).

@@ -1,13 +1,14 @@
-// Package compiler übersetzt Turbo-Pascal-6.0-Quelltext in ein
-// WebAssembly-Modul (Ziel wasip1) oder ein Windows-Programm (Ziel win32).
+// Package compiler übersetzt Turbo-Pascal-7.0-Quelltext in ein
+// WebAssembly-Modul (Ziel wasip1) oder ein Windows-Programm (Ziele win32 und
+// win64).
 //
 // Das Paket nutzt nur die Go-Standardbibliothek und baut auch mit GOOS=js und
 // GOOS=wasip1. Quelltexte werden ausschließlich über Options.FS gelesen, damit
 // sie etwa in einem Server aus dem Speicher kommen können.
 //
 // Die System-Unit (rtl/system.pas, eingebettet über das Paket rtl) wird
-// implizit mitgeprüft und mitübersetzt. Noch nicht übersetzbare Sprachmittel
-// melden Error 902 mit der Etappe, in der sie folgen.
+// implizit mitgeprüft und mitübersetzt. Nicht unterstützte Sprachmittel
+// melden Error 902 (docs/abweichungen.md).
 //
 // # Einbetten in Server
 //

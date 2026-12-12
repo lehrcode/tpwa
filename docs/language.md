@@ -1,10 +1,10 @@
 # Sprache und Units von TPWA
 
 Diese Referenz beschreibt, was ein Programm in TPWA benutzen kann: die Typen
-und Sprachmittel über Turbo Pascal 6.0 hinaus, Objekte, externe Routinen,
+und Sprachmittel, auch über Turbo Pascal 7.0 hinaus, Objekte, externe Routinen,
 die Direktiven, die mitgelieferten Units mit allen Typen,
 Konstanten, Variablen und Routinen sowie alle Fehlermeldungen. Abweichungen
-von Turbo Pascal 6.0 sind mit **Abweichung** markiert und in
+von Turbo Pascal 7.0 sind mit **Abweichung** markiert und in
 [abweichungen.md](abweichungen.md) begründet.
 
 Was hier „unter `win32`“ steht, gilt ebenso für `win64`, wenn nicht
@@ -28,7 +28,7 @@ in `[ ]` sind optional.
 | Typ | Wertebereich | Größe |
 | --- | --- | --- |
 | `Boolean` | `False`, `True` | 1 Byte |
-| `LongBool` | `False`, `True`; jeder Wert ungleich 0 ist `True` (aus Delphi, für `BOOL` der Windows-API, siehe unten) | 4 Byte |
+| `LongBool` | `False`, `True`; jeder Wert ungleich 0 ist `True` (wie in TP 7, für `BOOL` der Windows-API, siehe unten) | 4 Byte |
 | `Char` | ein Byte, `#0`..`#255` | 1 Byte |
 | `WideChar` | ein Unicode-Zeichen, `#0`..`#$FFFF` (siehe unten; aus Delphi) | 2 Byte |
 | `ShortInt` | −128..127 | 1 Byte |
@@ -403,7 +403,8 @@ begin
   StrCopy(Buf, P);          { null-basiertes Char-Array als PChar }
   StrCat(Buf, ', Welt');
   WriteLn(Buf, ' ', StrLen(Buf));   { Hallo, Welt 11 }
-  P := Buf + 7;             { Zeigerarithmetik in Bytes }
+  P := Buf;
+  P := P + 7;               { Zeigerarithmetik in Bytes }
   WriteLn(P, ' ', P - Buf, ' ', P[0])   { Welt 7 W }
 end.
 ```
@@ -413,9 +414,10 @@ end.
   als UTF-8) und null-basierte `Char`-Arrays (`array[0..N] of Char`). Ein
   `string` nicht: dafür `StrPCopy` und `StrPas`.
 - **`P[I]`** ist das Byte an Versatz `I` (lesen und schreiben, ohne
-  Bereichsprüfung). `P + N`, `N + P`, `P - N` ergeben `PChar`, `P - Q` den
-  Abstand in Bytes (**Abweichung:** `LongInt` statt `Word`), `Inc(P[, N])`
-  und `Dec(P[, N])` verschieben. Das gilt für jeden Zeiger auf `Char`, nicht
+  Bereichsprüfung). `P + N`, `N + P`, `P - N` ergeben `PChar`
+  (**Abweichung:** `P` muss ein `PChar` sein, kein `Char`-Array: `Buf + 7`
+  ist Error 26), `P - Q` den Abstand in Bytes (**Abweichung:** `Integer`
+  statt `Word`), `Inc(P[, N])` und `Dec(P[, N])` verschieben. Das gilt für jeden Zeiger auf `Char`, nicht
   für andere Zeigertypen.
 - **`Write`** schreibt bis `#0`, Breite in Bytes; `nil` schreibt nichts.
   `Read` in ein `PChar` gibt es nicht.
@@ -629,9 +631,9 @@ end.
 
 ## Objekte
 
-TPWA kennt die objektorientierte Programmierung von Turbo Pascal 6.0: die
-Objekte aus TP 5.5 mit `inherited`, `private` und `Fail` aus TP 6.0, dazu
-`public` aus TP 7. Objekte sind Werttypen wie Records: Sie
+TPWA kennt die objektorientierte Programmierung von Turbo Pascal 7.0: die
+Objekte aus TP 5.5 mit `inherited`, `private`, `public` und `Fail`, aber ohne
+dynamische Methoden (`virtual 100`). Objekte sind Werttypen wie Records: Sie
 liegen als Variable im Speicher oder über einen Zeiger auf dem Heap. Es
 gibt keine Klassen im Stil von Delphi.
 
@@ -758,7 +760,7 @@ Das zweite Argument muss ein Konstruktor (Error 152) bzw. Destruktor
 
 ### Sichtbarkeit
 
-Abschnitte `private` (TP 6.0) und `public` (TP 7) dürfen sich beliebig oft
+Abschnitte `private` und `public` dürfen sich beliebig oft
 abwechseln; in jedem stehen erst die Felder, dann die Methoden. Ohne
 Abschnitt am Anfang ist alles `public`.
 
@@ -828,7 +830,8 @@ dürfen auch auf typisierten Konstanten aufgerufen werden.
 
 ### Nicht enthalten
 
-`protected` und `published` (Delphi), `dynamic` (TP 7), Methodenzeiger,
+`protected` und `published` (Delphi), dynamische Methoden (`virtual N` aus
+TP 7, `dynamic` aus Delphi), Methodenzeiger,
 Methoden als Prozedurvariable, `asm`. Objekte und Methoden sind an
 `external` nicht erlaubt (Error 909).
 
@@ -920,10 +923,10 @@ ohne Meldung, so wie Turbo Pascal.
 ### Schalter
 
 Ein Schalter ist ein Buchstabe mit `+` oder `-`. Mehrere Schalter stehen in
-einer Liste: `{$I-,R+}`. Die Vorgaben sind die von TP 6.0; abweichend sind
-`O`, das in TPWA die Optimierung bedeutet, und `P` aus TP 7.
+einer Liste: `{$I-,R+}`. Die Vorgaben sind die von TP 7.0; abweichend sind
+`O`, das in TPWA die Optimierung bedeutet, und `P`.
 
-| Schalter | Vorgabe | TP 6.0 | Wirkung in TPWA |
+| Schalter | Vorgabe | TP 7.0 | Wirkung in TPWA |
 | --- | --- | --- | --- |
 | `A` | `+` | Ausrichtung auf Wortgrenzen | ohne Wirkung: Records und Arrays sind immer natürlich ausgerichtet |
 | `B` | `-` | vollständige Auswertung boolescher Ausdrücke | ohne Wirkung: Boolesche Ausdrücke werden immer kurzgeschlossen |
@@ -934,14 +937,15 @@ einer Liste: `{$I-,R+}`. Die Vorgaben sind die von TP 6.0; abweichend sind
 | `L` | `+` | lokale Symbole | ohne Wirkung |
 | `N` | `-` | Koprozessor | ohne Wirkung; gerechnet wird immer mit `Double` |
 | `O` | `+` | Overlay-Code (dort Vorgabe `-`) | Optimierung wie in Delphi; `{$O-}` wirkt wie `-noopt`, für das ganze Programm |
-| `P` | `+` | (TP 7, dort `-`) offene Parameter | ohne Wirkung: [offene Strings](#offene-string-parameter) und [Arrays](#offene-array-parameter) gelten immer |
+| `P` | `+` | offene String-Parameter (dort Vorgabe `-`) | ohne Wirkung: [offene Strings](#offene-string-parameter) und [Arrays](#offene-array-parameter) gelten immer |
+| `Q` | keine (TP: `-`) | Überlaufprüfung | ohne Wirkung (**Abweichung**): Ganzzahlen laufen ohne Meldung über |
 | `R` | `-` | Bereichsprüfung | wie TP, aber für das ganze Programm (siehe unten); `{$R+}` wirkt wie `-rangechecks` |
 | `S` | `+` | Stapelprüfung | ohne Wirkung: Der Stapel wird immer geprüft (Laufzeitfehler 202) |
-| `T` | `-` | (TP 7) typisierter `@`-Operator | wie TP 7, je Programm oder Unit (siehe unten): Mit `{$T+}` ist `@X` ein `^T` statt ein `Pointer` |
+| `T` | `-` | typisierter `@`-Operator | wie TP, je Programm oder Unit (siehe unten): Mit `{$T+}` ist `@X` ein `^T` statt ein `Pointer` |
 | `V` | `+` | strenge Prüfung von String-`var`-Parametern | wie TP, je Anweisung: Mit `{$V-}` nimmt auch ein `var`-Parameter mit eigenem Typ (`string[20]`) jede String-Variable; [`var S: string`](#offene-string-parameter) nimmt sie immer |
 | `X` | `+` | erweiterte Syntax | ohne Wirkung: Eigene Funktionen dürfen immer als Anweisung stehen |
 
-Andere Buchstaben (`G`, `Q` …) nimmt der Compiler an und führt sie ohne
+Andere Buchstaben (`G`, `Y` …) nimmt der Compiler an und führt sie ohne
 Wirkung mit. `{$IFOPT}` kennt einen solchen Schalter erst, wenn er gesetzt
 wurde, sonst ist es Error 17.
 
@@ -1002,8 +1006,8 @@ Laufzeitfehler 201 an der Stelle. Geprüft werden:
   Teilbereiche und Aufzählungen.
 
 Nicht geprüft werden Typumwandlungen (`Byte(I)` kürzt wie bisher), Zeiger,
-Mengen, `Succ`/`Inc` auf Ganzzahltypen wie `Byte` (das wäre Überlauf, `{$Q}`
-gibt es erst in TP 7), die Grenzen von `for`-Schleifen und die Laufzeit
+Mengen, `Succ`/`Inc` auf Ganzzahltypen wie `Byte` (das wäre Überlauf, `{$Q+}`
+wirkt nicht), die Grenzen von `for`-Schleifen und die Laufzeit
 selbst. Konstante Verstöße sind wie ohne `{$R+}` Error 76.
 
 ### Direktiven mit Parameter
@@ -1036,7 +1040,7 @@ Ein `{$ELSE}` oder `{$ENDIF}` ohne `{$IFDEF}` ist Error 128, ein fehlendes
 
 | Symbol | gesetzt bei |
 | --- | --- |
-| `VER60` | allen Zielen (Turbo Pascal 6.0) |
+| `VER70` | allen Zielen (wie Turbo Pascal 7.0) |
 | `TPWA` | allen Zielen |
 | `WASIP1` | `wasip1` |
 | `MSWINDOWS` | `win32` und `win64` (wie Delphi und Free Pascal) |
@@ -1355,7 +1359,7 @@ Mit einer `Char`-Laufvariable läuft `for c in s` weiter über die Bytes.
 | `Ofs(X): Cardinal` | Adresse von `X` als vorzeichenlose Zahl. |
 | `Seg(X): Word` | Immer 0 (es gibt keine Segmente). |
 | `Ptr(Seg, Ofs): Pointer` | Zeiger auf die Adresse `Ofs`; `Seg` wird ignoriert. |
-| `Assigned(P): Boolean` | `True`, wenn der Zeiger oder die Prozedurvariable `P` nicht `nil` ist (BP 7, Delphi); eine Prozedurvariable wird dabei nicht aufgerufen. |
+| `Assigned(P): Boolean` | `True`, wenn der Zeiger oder die Prozedurvariable `P` nicht `nil` ist (TP 7); eine Prozedurvariable wird dabei nicht aufgerufen. |
 
 Jeder Zugriff über einen `nil`-Zeiger ergibt Laufzeitfehler 216, ebenso
 jedes Schreiben über einen Zeiger in ein `PChar`-Literal (siehe unten).
@@ -1410,8 +1414,8 @@ end.
 | `Halt[(Code: LongInt)]` | Beendet das Programm: setzt `ExitCode` auf `Code` (Standard 0), ruft die Exit-Prozeduren, schreibt `Output` und gibt `ExitCode` als Exit-Code zurück. **Abweichung:** TP nimmt ein `Word` (wie Delphi `Integer`). Windows reicht alle 32 Bit an den Aufrufer weiter, eine Shell unter Unix nur das untere Byte (0..255), wie DOS. |
 | `RunError[(Code: Byte)]` | Beendet das Programm mit Laufzeitfehler `Code` (Standard 0) an der Stelle des Aufrufs. |
 | `Exit[(Wert)]` | Verlässt die aktuelle Prozedur oder Funktion; im Hauptprogramm endet das Programm. In Funktionen setzt `Exit(Wert)` vorher das Ergebnis wie `Result := Wert` (Delphi 2009); sonst ist ein Wert ein Fehler. |
-| `Break` | Verlässt die innerste Schleife (Erweiterung aus TP 7). |
-| `Continue` | Springt zum nächsten Durchlauf der innersten Schleife (Erweiterung aus TP 7). |
+| `Break` | Verlässt die innerste Schleife. |
+| `Continue` | Springt zum nächsten Durchlauf der innersten Schleife. |
 | `ParamCount: Integer` | Anzahl der Kommandozeilenargumente. |
 | `ParamStr(N): string` | Argument `N`; `ParamStr(0)` ist der Programmname (Dateiname ohne `.pas`; unter `win32` wie in TP der volle Pfad der `.exe`), außerhalb des Bereichs `''`. Unter `win32` zerlegt die Laufzeit die Kommandozeile nach den Regeln von `CommandLineToArgvW`. |
 
@@ -1457,6 +1461,11 @@ DOS voraus. Ihre Verwendung ergibt Error 902 (Not supported by TPWA):
 `CSeg`, `DSeg`, `SSeg`, `SPtr`, `PrefixSeg`, `FreePtr`, `FreeMin`,
 `HeapOrg`, `HeapPtr`, `Mem`, `MemW`, `MemL`, `Port`, `PortW`,
 `Intr`, `MsDos`, `OvrHeapOrg`.
+
+Ganz unbekannt (Error 3) sind die übrigen Variablen dieser Art: `HeapEnd`,
+`FreeList`, `StackLimit`, `InOutRes`, `Test8086`, `Test8087`, `SelectorInc`,
+`Seg0040`, `SegA000`, `SegB000`, `SegB800`, `SaveInt00` usw. und `Ovr…`,
+ebenso die Typen `ByteBool` und `WordBool`.
 
 ## Crt
 
@@ -1648,6 +1657,7 @@ Jahreshälfte sind um eine Stunde verschoben.
 | `FindNext(var S: SearchRec)` | Nächster Eintrag; am Ende `DosError` = 18. |
 
 ```pascal
+uses Dos;
 var S: SearchRec;
 begin
   FindFirst('*.pas', 0, S);
