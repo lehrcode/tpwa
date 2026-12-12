@@ -423,6 +423,43 @@ end.
 - Feste Adressen (`absolute $0040:$0049`) sind Error 902
   (**Abweichung:** es gibt keinen DOS-Speicher).
 
+### Offene String-Parameter
+
+Ein `var`-Parameter vom Typ `string` nimmt jede String-Variable und übernimmt
+ihre Maximallänge, wie in TP 7 mit `OpenString` oder `{$P+}`:
+
+```pascal
+procedure Setze(var S: string);       { oder: var S: OpenString }
+begin
+  S := '0123456789ABCDEF'
+end;
+
+var
+  A: string[10];
+  B: string[20];
+begin
+  Setze(A);      { A = '0123456789' }
+  Setze(B)       { B = '0123456789ABCDEF' }
+end.
+```
+
+- **Immer an**, ohne Schalter; `{$P-}` ändert nichts. `OpenString` und
+  `string` bedeuten hier dasselbe, ebenso ein Typname für `string`
+  (`type TName = string`). Ein eigener Typ wie `string[20]` verlangt
+  weiterhin genau diesen Typ (Error 26, außer mit `{$V-}`).
+- **Im Rumpf** ist `Low(S)` 0 und `High(S)` die Maximallänge des Arguments.
+  `High(S)` steht erst zur Laufzeit fest (`Integer`) und ist als Konstante
+  Error 31. Zuweisung, `Insert`, `Str` und `ReadLn` kürzen auf `High(S)`,
+  mit `{$R+}` prüft `S[I]` dagegen. `SizeOf(S)` ist wie bei jedem String 256.
+- **Weitergabe:** an einen anderen offenen String-Parameter mit gleicher
+  Maximallänge.
+- **Wert- und `const`-Parameter** sind nicht offen, auch nicht mit
+  `OpenString`: `High` ist dort 255.
+- **`OpenString`** steht nur in Parameterlisten (sonst Error 21) und ist kein
+  reserviertes Wort, ein eigener Bezeichner darf so heißen.
+- **`external`, `stdcall`, `cdecl`:** `var S: string` ist dort eine einfache
+  Adresse und verlangt den Typ `string`; `OpenString` ist Error 909.
+
 ### Offene Array-Parameter
 
 Ein Parameter `array of T` nimmt Arrays jeder Länge an, wie in TP 7:
@@ -747,8 +784,8 @@ ohne Meldung, so wie Turbo Pascal.
 ### Schalter
 
 Ein Schalter ist ein Buchstabe mit `+` oder `-`. Mehrere Schalter stehen in
-einer Liste: `{$I-,R+}`. Die Vorgaben sind die von TP 6.0; abweichend ist nur
-`O`, das in TPWA die Optimierung bedeutet.
+einer Liste: `{$I-,R+}`. Die Vorgaben sind die von TP 6.0; abweichend sind
+`O`, das in TPWA die Optimierung bedeutet, und `P` aus TP 7.
 
 | Schalter | Vorgabe | TP 6.0 | Wirkung in TPWA |
 | --- | --- | --- | --- |
@@ -761,13 +798,14 @@ einer Liste: `{$I-,R+}`. Die Vorgaben sind die von TP 6.0; abweichend ist nur
 | `L` | `+` | lokale Symbole | ohne Wirkung |
 | `N` | `-` | Koprozessor | ohne Wirkung; gerechnet wird immer mit `Double` |
 | `O` | `+` | Overlay-Code (dort Vorgabe `-`) | Optimierung wie in Delphi; `{$O-}` wirkt wie `-noopt`, für das ganze Programm |
+| `P` | `+` | (TP 7, dort `-`) offene Parameter | ohne Wirkung: [offene Strings](#offene-string-parameter) und [Arrays](#offene-array-parameter) gelten immer |
 | `R` | `-` | Bereichsprüfung | wie TP, aber für das ganze Programm (siehe unten); `{$R+}` wirkt wie `-rangechecks` |
 | `S` | `+` | Stapelprüfung | ohne Wirkung: Der Stapel wird immer geprüft (Laufzeitfehler 202) |
 | `T` | `-` | (TP 7) typisierter `@`-Operator | ohne Wirkung: `@X` ist immer ein `Pointer` |
-| `V` | `+` | strenge Prüfung von String-`var`-Parametern | wie TP, je Anweisung: Mit `{$V-}` nimmt ein `var`-Parameter vom Typ `string` jede String-Variable |
+| `V` | `+` | strenge Prüfung von String-`var`-Parametern | wie TP, je Anweisung: Mit `{$V-}` nimmt auch ein `var`-Parameter mit eigenem Typ (`string[20]`) jede String-Variable; [`var S: string`](#offene-string-parameter) nimmt sie immer |
 | `X` | `+` | erweiterte Syntax | ohne Wirkung: Eigene Funktionen dürfen immer als Anweisung stehen |
 
-Andere Buchstaben (`G`, `P`, `Q` …) nimmt der Compiler an und führt sie ohne
+Andere Buchstaben (`G`, `Q` …) nimmt der Compiler an und führt sie ohne
 Wirkung mit. `{$IFOPT}` kennt einen solchen Schalter erst, wenn er gesetzt
 wurde, sonst ist es Error 17.
 
@@ -1124,7 +1162,7 @@ Mit einer `Char`-Laufvariable läuft `for c in s` weiter über die Bytes.
 | `Hi(N): Byte` | Bits 8..15: `Hi($1234)` = `$12`. |
 | `Lo(N): Byte` | Bits 0..7: `Lo($1234)` = `$34`. |
 | `Swap(N)` | Tauscht die beiden unteren Bytes: `Swap($1234)` = `$3412`. |
-| `Low(X)`, `High(X)` | Kleinster bzw. größter Wert eines Ordinaltyps, die Indexgrenzen eines Arrays, bei Strings 0 und die deklarierte Länge; bei einem [offenen Array-Parameter](#offene-array-parameter) 0 und der letzte Index, `High` dann zur Laufzeit. Argument ist ein Typ oder eine Variable (Erweiterung aus TP 7). |
+| `Low(X)`, `High(X)` | Kleinster bzw. größter Wert eines Ordinaltyps, die Indexgrenzen eines Arrays, bei Strings 0 und die deklarierte Länge; bei einem [offenen Array-Parameter](#offene-array-parameter) 0 und der letzte Index, bei einem [offenen String-Parameter](#offene-string-parameter) 0 und die Maximallänge des Arguments, `High` dann jeweils zur Laufzeit. Argument ist ein Typ oder eine Variable (Erweiterung aus TP 7). |
 
 ### Speicher und Zeiger
 
@@ -1606,7 +1644,7 @@ mit `File`, `Line`, `Col`, `Code` und `Msg`.
 | 17 | Invalid compiler directive | fehlerhafte Direktive, `{$ELSE}`/`{$ENDIF}` ohne `{$IFDEF}`, unbekannter Schalter in `{$IFOPT}`, ungültige Werte in `{$M}` oder `{$APPTYPE}` |
 | 19 | Undefined type in pointer definition | |
 | 20 | Variable identifier expected | |
-| 21 | Error in type | |
+| 21 | Error in type | auch `OpenString` außerhalb einer Parameterliste |
 | 22 | Structure too large | eine Struktur über 2 GB |
 | 23 | Set base type out of range | |
 | 25 | Invalid string length | |

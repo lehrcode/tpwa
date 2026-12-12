@@ -1,0 +1,47 @@
+0123456789 0123456789ABCDEF 0123456789ABCDEF
+<0123456789> 10 0..10 256
+<0123456789ABCDEF> 16 0..20 256
+<0123456789ABCDEF> 16 0..255 256
+<**********> 10 0..10 256
+<#####> 5 0..5 256
+255
+<0123456789> 10 0..10 256
+<xinnen> 6 0..10 256
+<xinneninne> 10 0..10 256
+<01234> 5 0..5 256
+<xinne> 5 0..5 256
+<xinne> 5 0..5 256
+<Donaudampf> 10 0..10 256
+<Donau> 5 0..5 256
+012 12345 01234
+wit
+Feld Feld Feld
+<01234> 5 0..5 256
+a12345678b
+1234567890
+  3.141590|
+Hallo We!
+allo We!
+Q
+Eingabezei
+a1234
+12345
+  3.1|
+Hallo
+allo
+Q
+zweit
+Eingabezei0123456789ABCDEF 255 255 255 zweit C
+1035
+zweiundzwa eins zweiu
+über eine
+5005 zweiu
+9 10 2
+ab
+b.c.d.e.f.g.h.i.j.k.
+b.c.d.e.f.
+Konstrukto Konstru
+<KBasis:Konstru> 14 0..20 256
+<KBasis:Kon> 10 0..10 256
+<Basis> 5 0..5 256
+ab 2

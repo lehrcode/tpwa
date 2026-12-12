@@ -727,7 +727,7 @@ func (s *fnState) placeW(e ast.Expr, write bool) Expr {
 		base := s.addrW(e.X, write)
 		for _, ie := range e.Indices {
 			if st, ok := t.(*types.String); ok {
-				base = s.l.addrAdd(base, s.checkedIndex(ie, 0, int64(st.Max)))
+				base = s.l.addrAdd(base, s.strIndex(ie, e.X, st))
 				t = types.Char
 				continue
 			}
@@ -912,8 +912,8 @@ func (s *fnState) emitIndirect(call *check.Call, args []ast.Expr, dst *Var) {
 		}
 	}
 	for i, prm := range call.Sig.Params {
-		if oa, open := prm.Type.(*types.OpenArray); open {
-			in = append(in, s.openArg(args[i], oa)...)
+		if prm.HasHigh() {
+			in = append(in, s.openParam(args[i], prm)...)
 			continue
 		}
 		a := s.arg(args[i], prm.Mode, prm.Type)
@@ -948,8 +948,8 @@ func (s *fnState) emitCall(p *types.Proc, args []ast.Expr, dst *Var) {
 		dst = nil
 	}
 	for i, prm := range p.Sig.Params {
-		if oa, open := prm.Type.(*types.OpenArray); open {
-			in = append(in, s.openArg(args[i], oa)...)
+		if prm.HasHigh() {
+			in = append(in, s.openParam(args[i], prm)...)
 			continue
 		}
 		a := s.arg(args[i], prm.Mode, prm.Type)

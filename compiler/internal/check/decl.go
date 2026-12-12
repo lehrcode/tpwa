@@ -247,7 +247,9 @@ func (c *checker) namedType(n *ast.NamedType, code int) types.Type {
 func (c *checker) typeExpr(e ast.TypeExpr) types.Type {
 	switch e := e.(type) {
 	case *ast.NamedType:
-		return c.namedType(e, source.ErrUnknownIdent)
+		t := c.namedType(e, source.ErrUnknownIdent)
+		c.noOpenString(t, e.Pos())
+		return t
 	case *ast.StringType:
 		if e.Len == nil {
 			return types.StringType
@@ -395,6 +397,7 @@ func (c *checker) typeExpr(e ast.TypeExpr) types.Type {
 			if sym, _ := c.scope.Lookup(el.Name.Name); el.Unit != nil || sym != nil {
 				if _, isType := sym.(*types.TypeName); isType || el.Unit != nil {
 					p.Elem = c.namedType(el, source.ErrUndefinedPtrType)
+					c.noOpenString(p.Elem, el.Pos())
 					return p
 				}
 			}
@@ -589,13 +592,17 @@ func (c *checker) signature(d *ast.ProcDecl) *types.Signature {
 }
 
 // boundary prüft die Typen an der Grenze zu fremdem Code (external,
-// stdcall/cdecl): nur einfache Typen (909).
+// stdcall/cdecl): nur einfache Typen (909). Fremder Code kennt keine offenen
+// Strings: var S: string ist hier nur eine Adresse (Etappe 47).
 func (c *checker) boundary(sig *types.Signature, param func(int) source.Pos, result func() source.Pos) string {
 	var b []byte
 	for i, prm := range sig.Params {
 		k, ok := c.boundaryKind(prm.Type, prm.Mode)
-		if !ok {
+		if !ok || prm.OpenName {
 			c.fail(param(i), source.ErrExternalType, "")
+		}
+		if prm.Open {
+			prm.Open, prm.Var.Open = false, false
 		}
 		b = append(b, k)
 	}
@@ -616,6 +623,7 @@ func (c *checker) paramSig(params []*ast.ParamGroup, result ast.TypeExpr) *types
 	sig := &types.Signature{}
 	for _, g := range params {
 		var t types.Type
+		openString := false
 		if oa, ok := g.Type.(*ast.OpenArrayType); ok {
 			// offenes Array (Etappe 46). TP-ANNAHME: auch ohne {$P+}; das
 			// Handbuch nennt den Schalter nur im Abschnitt über offene Arrays.
@@ -624,6 +632,8 @@ func (c *checker) paramSig(params []*ast.ParamGroup, result ast.TypeExpr) *types
 				c.fail(oa.Elem.Pos(), source.ErrFilesMustBeVar, "")
 			}
 			t = &types.OpenArray{Elem: elem}
+		} else if n, ok := g.Type.(*ast.NamedType); ok && c.isOpenString(n) {
+			t, openString = types.StringType, true
 		} else if g.Type != nil {
 			t = c.typeExpr(g.Type)
 			if _, isFile := t.(*types.File); isFile && g.Mode != ast.ByVar {
@@ -635,6 +645,14 @@ func (c *checker) paramSig(params []*ast.ParamGroup, result ast.TypeExpr) *types
 			p.Var = types.NewVar(id.Name, id.Text, id.Pos(), types.ParamVar, t)
 			p.Var.Mode = p.Mode
 			p.Var.ReadOnly = p.Mode == types.ByConst
+			// offener String (Etappe 47): var-Parameter vom Typ string oder
+			// OpenString, wie im Handbuch mit {$P+}; als Wert- und
+			// const-Parameter ein gewöhnlicher string. Auch ein Typname für
+			// string (type T = string) zählt, weil er derselbe Typ ist. Die
+			// System-Unit bekommt die Maximallänge als eigenen Parameter.
+			if p.Mode == types.ByVar && t == types.Type(types.StringType) && (openString || !c.inSystem) {
+				p.Open, p.Var.Open, p.OpenName = true, true, openString
+			}
 			sig.Params = append(sig.Params, p)
 		}
 	}
@@ -647,6 +665,18 @@ func (c *checker) paramSig(params []*ast.ParamGroup, result ast.TypeExpr) *types
 		}
 	}
 	return sig
+}
+
+// isOpenString meldet den Typnamen OpenString der System-Unit (Etappe 47).
+func (c *checker) isOpenString(n *ast.NamedType) bool {
+	return c.namedType(n, source.ErrUnknownIdent) == types.Type(types.OpenString)
+}
+
+// noOpenString lehnt OpenString außerhalb von Parameterlisten ab.
+func (c *checker) noOpenString(t types.Type, pos source.Pos) {
+	if t == types.Type(types.OpenString) {
+		c.fail(pos, source.ErrInType, "OpenString only allowed for parameters")
+	}
 }
 
 func sameSig(a, b *types.Signature) bool {

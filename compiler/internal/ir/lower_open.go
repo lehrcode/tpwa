@@ -29,6 +29,45 @@ func (s *fnState) openCopies(p *types.Proc) {
 	}
 }
 
+// openParam liefert Adresse und High für das Argument a eines offenen
+// Parameters (types.Param.HasHigh).
+func (s *fnState) openParam(a ast.Expr, prm *types.Param) []Expr {
+	if oa, ok := prm.Type.(*types.OpenArray); ok {
+		return s.openArg(a, oa)
+	}
+	// offener String (Etappe 47): High ist die Maximallänge der Variable
+	if s.isOpenString(a) {
+		return []Expr{s.place(a), s.openHigh(a)}
+	}
+	return []Expr{s.place(a), s.l.addrConst(s.typeOf(a).(*types.String).Max)}
+}
+
+// isOpenString meldet einen offenen String-Parameter als Variable. Eine
+// Überlagerung (absolute) zählt nicht, für sie gilt ihr eigener Typ.
+func (s *fnState) isOpenString(e ast.Expr) bool {
+	v, _, ok := s.varSym(e)
+	return ok && v.Open
+}
+
+// strLimit liefert die Maximallänge der String-Variable e als LongInt, bei
+// einem offenen String-Parameter die des Arguments.
+func (s *fnState) strLimit(e ast.Expr) Expr {
+	if s.isOpenString(e) {
+		return s.coerce(s.openHigh(e), s.l.m.Layout.Integer, types.LongInt)
+	}
+	return IntConst{V: int32(s.typeOf(e).(*types.String).Max)}
+}
+
+// strIndex liefert den Index e in die String-Variable str vom Typ t, mit
+// {$R+} gegen 0..Maximallänge geprüft.
+func (s *fnState) strIndex(e, str ast.Expr, t *types.String) Expr {
+	tv := s.l.info.Types[e]
+	if !s.rangeChecks() || !s.isOpenString(str) || tv.Mode == check.Constant && tv.Val.Int == 0 {
+		return s.checkedIndex(e, 0, t.Max)
+	}
+	return s.openIndex(e, str)
+}
+
 // openArg liefert Adresse und High für ein Argument eines offenen
 // Array-Parameters (check.openArg).
 func (s *fnState) openArg(a ast.Expr, want *types.OpenArray) []Expr {
@@ -53,7 +92,7 @@ func (s *fnState) openArg(a ast.Expr, want *types.OpenArray) []Expr {
 	return []Expr{s.place(a), s.l.addrConst(0)} // ein Element
 }
 
-// openHigh liefert High des offenen Array-Parameters a.
+// openHigh liefert High des offenen Array- oder String-Parameters a.
 func (s *fnState) openHigh(a ast.Expr) Expr {
 	v, pos, _ := s.varSym(a)
 	s.variable(v, pos)
@@ -69,8 +108,8 @@ func (s *fnState) openSize(high Expr, oa *types.OpenArray) Expr {
 	return s.l.addrMulConst(s.l.addrAddConst(high, 1), oa.Elem.Size())
 }
 
-// openIndex liefert den Index e in das offene Array a als Integer, mit {$R+}
-// gegen High geprüft: ein Vergleich ohne Vorzeichen deckt beide Grenzen ab.
+// openIndex liefert den Index e in das offene Array bzw. den offenen String a
+// als Integer, mit {$R+} gegen High geprüft: ein Vergleich ohne Vorzeichen deckt beide Grenzen ab.
 func (s *fnState) openIndex(e, a ast.Expr) Expr {
 	want := s.l.m.Layout.Integer
 	if !s.rangeChecks() {

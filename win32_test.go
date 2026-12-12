@@ -32,6 +32,7 @@ var win32Skip = map[string]string{
 	"etappe6/parameter":      "ParamStr(0) ist unter win32 der volle Pfad der .exe",
 	"etappe15/umgebung":      "Windows bringt eigene Umgebungsvariablen mit",
 	"etappe17/extern":        "Test-Importe des Hosts (nur wasip1)",
+	"etappe47/importvar":     "Test-Importe des Hosts (nur wasip1)",
 	"etappe42/exec":          "Exec gibt es unter win32; Runtime error 1 nur unter wasip1",
 	"etappe44/ohnetastatur":  "ohne KEYBOARD_IN liest Windows die Konsole bzw. stdin; Runtime error 1 nur unter wasip1",
 	"etappe44/ohnetaste":     "ohne KEYBOARD_IN liest Windows die Konsole bzw. stdin; Runtime error 1 nur unter wasip1",

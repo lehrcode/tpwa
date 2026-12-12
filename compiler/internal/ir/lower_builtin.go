@@ -394,7 +394,7 @@ func (s *fnState) builtin(at ast.Node, b *types.Builtin, args []ast.Expr) Expr {
 	case check.BDispose:
 		s.disposeObject(args)
 		return nil
-	case check.BHigh: // nur bei offenen Arrays nicht konstant (Etappe 46)
+	case check.BHigh: // nur bei offenen Arrays und Strings nicht konstant
 		return s.openHigh(args[0])
 	case check.BSizeOf: // nur bei Objekten mit VMT und offenen Arrays nicht konstant
 		if oa, open := s.typeOf(args[0]).(*types.OpenArray); open {
@@ -475,8 +475,7 @@ func (s *fnState) builtin(at ast.Node, b *types.Builtin, args []ast.Expr) Expr {
 		s.callRtl("_StrDelete", nil, s.target(args[0]), arg(1), arg(2))
 		return nil
 	case check.BInsert:
-		limit := s.typeOf(args[1]).(*types.String).Max
-		s.callRtl("_StrInsert", nil, s.strAddr(args[0]), s.target(args[1]), arg(2), IntConst{V: int32(limit)})
+		s.callRtl("_StrInsert", nil, s.strAddr(args[0]), s.target(args[1]), arg(2), s.strLimit(args[1]))
 		return nil
 	case check.BUpCase:
 		return s.rtlValue("_UpCase", types.Char, arg(0))
@@ -607,8 +606,7 @@ func (s *fnState) checkRange(dst, n Expr) {
 
 // assignString weist die String-Adresse src der String-Variable dst zu.
 func (s *fnState) assignString(dst ast.Expr, src Expr) {
-	limit := s.typeOf(dst).(*types.String).Max
-	s.callRtl("_StrAssign", nil, s.target(dst), src, IntConst{V: int32(limit)})
+	s.callRtl("_StrAssign", nil, s.target(dst), src, s.strLimit(dst))
 }
 
 // storeTo schreibt einen skalaren Wert in die Variable oder das Element e.
@@ -687,7 +685,7 @@ func (s *fnState) read(args []ast.Expr, ln bool) {
 		t := s.typeOf(a)
 		switch {
 		case types.IsString(t):
-			s.callRtl("_ReadStr", nil, f, s.target(a), IntConst{V: int32(t.(*types.String).Max)})
+			s.callRtl("_ReadStr", nil, f, s.target(a), s.strLimit(a))
 		case types.IsReal(t):
 			s.storeTo(a, s.rtlValue("_ReadReal", types.Real, f))
 		case types.Is(t, types.Char):

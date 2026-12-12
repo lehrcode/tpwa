@@ -105,6 +105,7 @@ type Var struct {
 	Type     Type // nil bei untypisierten var-/const-Parametern
 	Mode     ParamMode
 	ReadOnly bool
+	Open     bool   // offener String-Parameter (Param.Open, Etappe 47)
 	Owner    *Proc  // umschließende Prozedur, nil auf oberster Ebene
 	Val      *Value // Wert typisierter Konstanten, Anfangswert initialisierter Variablen
 	// Absolute ist bei einer Überlagerung (absolute, Etappe 46) die Variable,

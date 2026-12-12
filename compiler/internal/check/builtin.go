@@ -744,9 +744,19 @@ func (c *checker) read(args []ast.Expr, ln bool) {
 	}
 }
 
+// isOpenStringVar meldet einen offenen String-Parameter (Etappe 47).
+func (c *checker) isOpenStringVar(e ast.Expr) bool {
+	id, ok := e.(*ast.Ident)
+	if !ok || c.info.Fields[id] != nil {
+		return false
+	}
+	v, ok := c.info.Uses[id].(*types.Var)
+	return ok && v.Open
+}
+
 // lowHigh wertet Low(x)/High(x) für Ordinaltypen, Arrays und Strings aus;
-// das Ergebnis ist eine Konstante, außer High eines offenen Arrays
-// (Erweiterung aus TP 7).
+// das Ergebnis ist eine Konstante, außer High eines offenen Arrays oder
+// offenen String-Parameters (Erweiterung aus TP 7).
 func (c *checker) lowHigh(e ast.Expr, high bool) TypeAndValue {
 	x := c.exprOrType(e)
 	pick := func(lo, hi int64) int64 {
@@ -765,6 +775,9 @@ func (c *checker) lowHigh(e ast.Expr, high bool) TypeAndValue {
 		}
 		return TypeAndValue{Mode: Constant, Type: c.layout.Integer, Val: types.IntVal(0)}
 	case *types.String:
+		if high && c.isOpenStringVar(e) { // Maximallänge des Arguments (Etappe 47)
+			return TypeAndValue{Mode: Value, Type: c.layout.Integer}
+		}
 		return TypeAndValue{Mode: Constant, Type: types.LongInt, Val: types.IntVal(pick(0, t.Max))}
 	}
 	if !types.IsOrdinal(x.Type) || x.Mode == NoValue {

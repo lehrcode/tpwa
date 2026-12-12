@@ -63,14 +63,15 @@ type Lexer struct {
 }
 
 // defaultSwitches sind die Voreinstellungen der Schalter von TP 5.0 (A kam
-// mit 5.0 dazu) und X von TP 6.0; O ist wie in Delphi die Optimierung
+// mit 5.0 dazu) und X von TP 6.0; P (offene Parameter, TP 7) ist an, weil sie
+// immer gelten (Etappe 47), wie die Vorgabe in Delphi; O ist wie in Delphi die Optimierung
 // (Vorgabe an, Etappe 41). Wirkung haben I und V (Etappe 22a) sowie O, D
 // und R (Etappe 41, für das ganze Programm); die übrigen werden nur für
 // {$IFOPT} mitgeführt, {$A-} ändert die Ausrichtung nicht
 // (docs/abweichungen.md).
 var defaultSwitches = map[byte]bool{
 	'A': true, 'B': false, 'D': true, 'E': true, 'F': false, 'I': true, 'L': true,
-	'N': false, 'O': true, 'R': false, 'S': true, 'T': false, 'V': true, 'X': true,
+	'N': false, 'O': true, 'P': true, 'R': false, 'S': true, 'T': false, 'V': true, 'X': true,
 }
 
 // programSwitches gelten für das ganze Programm (Etappe 41): Maßgeblich ist

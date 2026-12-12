@@ -14,7 +14,7 @@ ausdrücklich genannt. Einzelheiten zu jeder Änderung stehen in
 
 Etappe 45: `case` mit Sprungtabellen.
 Etappe 46: `library`/`exports` entfernt, `absolute` auf Variablen, offene
-Array-Parameter.
+Array-Parameter. Etappe 47: offene String-Parameter.
 
 ### Hinzugefügt
 
@@ -28,6 +28,12 @@ Array-Parameter.
   `High(A)` und `SizeOf(A)` zur Laufzeit. Zeichenkettenkonstanten passen zu
   `array of Char` und (eigene Erweiterung) `array of WideChar`
   ([docs/language.md](docs/language.md#offene-array-parameter)).
+- Offene String-Parameter wie in Turbo Pascal 7.0: `var S: string` und
+  `var S: OpenString` nehmen jede String-Variable, `High(S)` ist ihre
+  Maximallänge, und Zuweisungen kürzen darauf. Sie gelten immer, ohne
+  `{$P+}` ([docs/language.md](docs/language.md#offene-string-parameter)).
+  Mit `{$V-}` konnte ein `string[10]` bisher länger als 10 werden.
+  `High(S)` eines solchen Parameters ist keine Konstante mehr.
 
 ### Entfernt
 

@@ -311,7 +311,12 @@ func (s *String) Size() int64  { return 256 }
 func (s *String) Align() int64 { return 1 }
 
 // StringType ist der Typ string (= string[255]).
-var StringType = &String{Max: 255}
+// Der Name steht fest, damit SetName bei type T = string nichts ändert.
+var StringType = &String{named: named{name: "string"}, Max: 255}
+
+// OpenString ist der Typ hinter dem Bezeichner OpenString (TP 7, Etappe 47).
+// Er steht nur in Parameterlisten und wird dort zu StringType.
+var OpenString = &String{named: named{name: "OpenString"}, Max: 255}
 
 // Set ist set of Elem; im Speicher immer 32 Byte (256 Bit).
 type Set struct {
@@ -643,7 +648,21 @@ type Param struct {
 	Name string
 	Mode ParamMode
 	Type Type
-	Var  *Var
+	// Open: offener String-Parameter (OpenString, Etappe 47), ein
+	// var-Parameter vom Typ string, der die Maximallänge des Arguments
+	// übernimmt; so auch in Var.
+	Open bool
+	// OpenName: mit dem Bezeichner OpenString deklariert, an der Grenze zu
+	// fremdem Code also ein Fehler und nicht einfach eine Adresse.
+	OpenName bool
+	Var      *Var
+}
+
+// HasHigh meldet offene Parameter (Arrays und Strings): Übergeben werden
+// Adresse und High.
+func (p *Param) HasHigh() bool {
+	_, open := p.Type.(*OpenArray)
+	return open || p.Open
 }
 
 // Signature ist die Parameterliste mit Ergebnistyp (nil bei Prozeduren).

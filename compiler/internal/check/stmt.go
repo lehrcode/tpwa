@@ -44,6 +44,7 @@ func (c *checker) call(e *ast.CallExpr, stmt bool) TypeAndValue {
 		c.info.Calls[e] = &Call{Kind: CallBuiltin, Builtin: s}
 		return c.builtin(id, s, e.Args, e.Rparen)
 	case *types.TypeName:
+		c.noOpenString(s.Type, e.Pos())
 		c.info.Calls[e] = &Call{Kind: CallTypecast, Type: s.Type}
 		return c.typecast(e, s.Type)
 	case *types.Unit, *types.Label, *types.Const:
@@ -83,6 +84,10 @@ func (c *checker) args(e *ast.CallExpr, params []*types.Param) {
 			continue
 		}
 		switch {
+		case p.Open: // offener String: jede String-Variable (Etappe 47)
+			if x := c.varArg(a); !types.IsString(x.Type) {
+				c.fail(a.Pos(), source.ErrTypeMismatch, "")
+			}
 		case p.Mode == types.ByVar:
 			x := c.varArg(a)
 			// {$V-}: jede String-Variable für einen String-Parameter (Etappe 22a)

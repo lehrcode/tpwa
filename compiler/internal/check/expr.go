@@ -539,6 +539,7 @@ func (c *checker) symbolOperand(id *ast.Ident, sym types.Symbol) TypeAndValue {
 	case *types.Const:
 		return TypeAndValue{Mode: Constant, Type: s.Type, Val: s.Val}
 	case *types.TypeName:
+		c.noOpenString(s.Type, id.Pos())
 		return TypeAndValue{Mode: TypeExpr, Type: s.Type}
 	case *types.Var:
 		t := s.Type

@@ -358,7 +358,7 @@ func TestErrors(t *testing.T) {
 		{"klammer fehlt", "procedure P(a: Integer); begin end; begin P end.", "t.pas(1,43): Error 88: \"(\" expected"},
 		{"var-parameter konstante", "procedure P(var a: Integer); begin end; begin P(1) end.", "t.pas(1,49): Error 20: Variable identifier expected"},
 		{"var-parameter typ", "procedure P(var a: Integer); begin end; var b: Byte; begin P(b) end.", "t.pas(1,62): Error 26: Type mismatch"},
-		{"var-parameter string", "procedure P(var s: string); begin end; var t: string[10]; begin P(t) end.", "t.pas(1,67): Error 26: Type mismatch"},
+		{"var-parameter string", "type U = string[20]; procedure P(var s: U); begin end; var t: string[10]; begin P(t) end.", "t.pas(1,83): Error 26: Type mismatch"},
 		{"feld über funktionsnamen", "type R = record a: Byte end; function F: R; begin F.a := 1 end; begin end.", "t.pas(1,51): Error 20: Variable identifier expected"},
 		{"standardfunktion als anweisung", "begin UpCase('a') end.", "t.pas(1,7): Error 122: Invalid variable reference"},
 		{"typumwandlung als anweisung", "var i: Integer; begin Byte(i) end.", "t.pas(1,23): Error 122: Invalid variable reference"},

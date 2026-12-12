@@ -70,7 +70,7 @@ Symbole, Units, Compiler- und Laufzeitfehler); bei Änderungen an Standardroutin
   `Low`/`High`, `const`-Parameter, `for … in` (mit `WideChar` zeichenweise), Funktionsaufrufe als Anweisung (immer), strukturierte
   Funktionsergebnisse wie Delphi 1.0, `WideChar` (Delphi 2.0), `SmallInt`, `Int64`, `external`, `PChar` mit erweiterter Syntax
   und Unit `Strings` (TP 7), initialisierte Variablen (global wie Delphi, lokal je Aufruf als eigene Erweiterung),
-  `public` (TP 7) bei Objekten, `absolute` auf Variablen und offene Array-Parameter `array of T` (TP 7, Etappe 46), `stdcall`/`cdecl` und `PWideChar` mit `StringToWideChar`/`WideCharToString`
+  `public` (TP 7) bei Objekten, `absolute` auf Variablen und offene Array-Parameter `array of T` (TP 7, Etappe 46), offene String-Parameter `var S: string`/`OpenString` (TP 7, immer an, Etappe 47), `stdcall`/`cdecl` und `PWideChar` mit `StringToWideChar`/`WideCharToString`
   (Delphi, Etappe 25), `PWideChar`-Literale und Unit `WideStrUtils`, `LongWord`/`Cardinal` (Etappe 27), leere
   Klammern `()` und Unit `Windows` (nur win32, `rtl/win32/windows.pas`, Etappe 28), `LongBool`, `Exit(Wert)`,
   `Assigned`, `Include`/`Exclude`, Aufzählungen mit festen Werten (Etappe 29), Ressourcen `{$R}`, `{$ICON}`,
@@ -116,7 +116,7 @@ Parser-Golden-Tests: `compiler/internal/parser/testdata/*.pas` → `*.ast`, neu 
 Symbol-Golden-Tests der Typprüfung: `compiler/internal/check/testdata/*.pas` → `*.sym`, neu schreiben mit
 `go test ./compiler/internal/check -update`.
 
-## Pipeline (Stand Etappe 46)
+## Pipeline (Stand Etappe 47)
 
 `source` → `lexer` → `parser` (AST) → `check` (Typprüfung, `check.Info`) → `ir.Lower` (CFG; Rümpfe lazy über Arbeitsliste, nur erreichbare) → `analysis.Prune` (erreichbare Funktionen, Etappe 18) →
 `ir.PlacePos` (Stellennummern, mit `analysis.KeepsPos`; nicht bei `NoLines`; `div`/`mod` durch eine Konstante ≠ 0 bzw. ≠ −1 ohne Stelle, Etappe 40; unter win32 und win64 mit `PosOptions.HardwarePC`: `Line.ID`/`Block.PosID` für die Tabelle der Code-Adressen, Etappe 34) → `ir.Simplify` (Kontrollfluss; nicht bei `NoOptimize`, Etappe 33) →
@@ -166,6 +166,8 @@ IR-Abschluss `ir.Switch` statt der Vergleichskette; WASM `br_table` (`codegen/st
 (`fnState.varSym`/`directVar`, Laufvariablen über `loopVar`), die Wurzel ist `Addressed` und bekommt über `MinSize`/`MinAlign` genug Platz (`Var.Space`).
 Offene Arrays (Etappe 46): `types.OpenArray` (Vergleich mit `types.Identical`, `Size` = −1), zwei IR-Parameter Adresse (`Indirect`) und High (`lowerer.highs`), `ir/lower_open.go`;
 Wertparameter kopiert `ir.StackCopy` am Rumpfanfang auf den Stack (202 an der Deklaration), unter win64 ohne Registervariablen (`Func.HasStackCopy`, Unwind-Daten brauchen rbp).
+Offene Strings (Etappe 47): `types.Param.Open`/`Var.Open` bei `var`-Parametern vom Typ `types.StringType`, nicht in der System-Unit und nicht an der Grenze (`checker.boundary` löscht es);
+Übergabe wie offene Arrays (`Param.HasHigh`, `openParam`), Maximallänge einer String-Variable immer über `fnState.strLimit`, Index über `strIndex`; Importe in der Funktionstabelle bekommen dafür eine Hüllfunktion (`tableFunc`).
 Umgebung: WASI `environ_get`; `runner.Options.Env`, Harness `name.env` (eigene `external`-Routinen bekommen ihre
 Test-Importe von `internal/wasmtest.Imports`). Die Unit Dos nimmt die Ortszeit aus `UTC_OFFSET_MIN` (Minuten, beim Start gelesen).
 

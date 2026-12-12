@@ -6284,3 +6284,49 @@ mehr an Bibliotheken erinnert, die Beispiele oben unter `wasip1`, `win32`
 und `win64` die erwartete Ausgabe liefern, alle Fehlerfälle der Tabellen die
 genannte Nummer ergeben und alle Tests auf allen Zielen grün sind, auch mit
 `-noopt`.
+
+## Etappe 47: Offene String-Parameter ✅
+
+**Ziel:** `OpenString` und `var S: string` als offene Parameter wie in TP 7.0
+(„Turbo Pascal 7.0 Language Guide“, S. 111/112), für `wasip1`, `win32` und
+`win64`.
+
+**Erledigt (Dez 12, 2026).**
+
+**Entscheidungen:**
+
+- **Immer an**, ohne `{$P+}` (Vorgabe in TP ist `{$P-}`). Programme mit
+  `{$P-}` und `{$V+}` konnten nur Strings der Länge 255 übergeben, dafür
+  ändert sich nichts. `High(S)` ist aber keine Konstante mehr.
+- Offen ist jeder `var`-Parameter, dessen Typ `string` ist, auch über einen
+  Typnamen: `type T = string` ist hier derselbe Typ. So bleibt die Weitergabe
+  eines offenen Strings an `var N: T` möglich, die das Handbuch für
+  gewöhnliche `var`-Parameter ausschließt.
+- Wert- und `const`-Parameter mit `OpenString` sind gewöhnliche Strings.
+  Außerhalb von Parameterlisten ist `OpenString` Error 21.
+- `external`, `stdcall` und `cdecl`: `var S: string` bleibt eine Adresse und
+  verlangt den Typ `string`, `OpenString` ist Error 909.
+- `SizeOf(S)` bleibt 256, weil jeder String so viel belegt.
+- `{$V-}` wirkt nur noch bei Parametern mit eigenem Stringtyp.
+
+**Umsetzung:**
+
+- `types.Param.Open` und `Var.Open`, gesetzt in `paramSig`, gelöscht in
+  `boundary`. Der Typ bleibt `types.StringType`, damit Signaturen,
+  Ausdrücke und Typvergleiche unverändert gelten.
+- Übergabe wie bei offenen Arrays: Adresse und High (`Param.HasHigh`,
+  `openParam`, `lowerer.highs`).
+- Die Laufzeit bekam die Maximallänge schon vorher als Parameter
+  (`_StrAssign`, `_StrInsert`, `_ReadStr`). Der Compiler bildet sie jetzt an
+  einer Stelle (`strLimit`), bei offenen Strings aus High. Die System-Unit
+  selbst hat keine offenen Parameter.
+- Steht eine `external`-Routine ohne `stdcall`/`cdecl` in einer
+  Prozedurvariable, lässt die Hüllfunktion (`tableFunc`) High weg.
+- `types.StringType` trägt seinen Namen von Anfang an. Vorher benannte
+  `type T = string` das gemeinsame Objekt um, für alle weiteren
+  Übersetzungen im selben Prozess.
+
+**Tests:** `testdata/etappe47` (Beispiele des Handbuchs, Weitergabe, alle
+kürzenden Routinen, Methoden, Prozedurvariablen, Überlagerung, `{$R+}`,
+Fehler), `testdata/windows/openstr_dll.pas`, Golden `offenstr.sym`. Programme
+ohne solche Parameter sind auf allen Zielen byte-gleich zu vorher.

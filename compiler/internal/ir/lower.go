@@ -658,7 +658,7 @@ func (l *lowerer) funcSig(sig *types.Signature) *FuncSig {
 		}
 	}
 	for _, p := range sig.Params {
-		if _, open := p.Type.(*types.OpenArray); open { // Adresse und High
+		if p.HasHigh() { // Adresse und High
 			high, _, _ := l.scalar(l.m.Layout.Integer)
 			params = append(params, l.m.AddrVT, high)
 			continue
@@ -894,9 +894,10 @@ func (l *lowerer) newFunc(p *types.Proc, parent *Func, name string) *Func {
 			checkSupported(prm.Type, p.Pos())
 		}
 		v := l.pascalVar(prm.Var)
-		if _, open := prm.Type.(*types.OpenArray); open {
-			// offenes Array (Etappe 46): Adresse des ersten Elements und High;
-			// bei Wertparametern kopiert der Rumpf (openCopies)
+		if prm.HasHigh() {
+			// offenes Array (Etappe 46) oder offener String (Etappe 47):
+			// Adresse des ersten Elements und High; bei Wertparametern kopiert
+			// der Rumpf (openCopies)
 			v.Storage = Indirect
 			param(v)
 			l.highs[prm.Var] = param(l.newVar("$high"+prm.Name, l.m.Layout.Integer))
@@ -1275,6 +1276,10 @@ func (s *fnState) assign(st *ast.AssignStmt) {
 	if _, mem, ok := s.l.scalar(t); ok {
 		val := s.checkedValue(st.Rhs, t)
 		s.emit(Store{Addr: s.target(st.Lhs), Mem: mem, Val: val})
+		return
+	}
+	if types.IsString(t) {
+		s.callRtl("_StrAssign", nil, s.target(st.Lhs), s.strAddr(st.Rhs), s.strLimit(st.Lhs))
 		return
 	}
 	s.assignTo(t, s.target(st.Lhs), nil, st.Rhs)
@@ -1881,13 +1886,26 @@ func (l *lowerer) externHost(p *types.Proc) *Host {
 // external-Routine steht dort direkt als Import, wenn ihre Signatur der
 // eines Aufrufs über eine Prozedurvariable gleicht; mit Single oder Comp an
 // der Grenze unterscheiden sie sich (f32/i64 statt f64), dann ruft eine
-// Hüllfunktion den Import.
+// Hüllfunktion den Import. Ebenso mit var S: string ohne stdcall/cdecl: Der
+// prozedurale Typ übergibt dafür auch High (Etappe 47), das der Import nicht
+// bekommt.
 func (l *lowerer) tableFunc(p *types.Proc) *Func {
 	h := l.externs[p]
 	if h == nil {
 		return l.funcs[p]
 	}
-	sig := l.funcSig(p.Sig)
+	callSig := *p.Sig
+	isHigh := map[int]bool{} // Stellen in callSig.Params, die High sind
+	callSig.Params = nil
+	for _, prm := range p.Sig.Params {
+		q := *prm
+		q.Open = p.Sig.Conv == types.ConvDefault && q.Mode == types.ByVar && q.Type == types.Type(types.StringType)
+		callSig.Params = append(callSig.Params, &q)
+		if q.Open {
+			isHigh[len(callSig.Params)+len(isHigh)] = true
+		}
+	}
+	sig := l.funcSig(&callSig)
 	stub := &Func{Name: p.External.Module + "." + p.External.Name, Display: p.Text(), Pos: l.pos(p.Pos()), RTL: true}
 	if SigKey(sig.Params, sig.Results) == SigKey(h.Params, h.Result) {
 		stub.Host = h
@@ -1906,11 +1924,14 @@ func (l *lowerer) tableFunc(p *types.Proc) *Func {
 	for i, vt := range sig.Params {
 		v := stub.NewVar(&Var{Name: "p" + itoa(i), Scalar: true, VT: vt, Mem: mem[vt], Param: i})
 		stub.Params = append(stub.Params, v)
+		if isHigh[i] {
+			continue
+		}
 		var a Expr = Get{Var: v}
-		switch {
-		case h.Params[i] == F32:
+		switch want := h.Params[len(args)]; {
+		case want == F32:
 			a = Un{Op: ToF32, X: a}
-		case h.Params[i] == I64 && vt == F64:
+		case want == I64 && vt == F64:
 			a = Un{Op: FToL, X: a}
 		}
 		args = append(args, a)

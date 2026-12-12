@@ -69,8 +69,8 @@ func (s *fnState) methodInvoke(call *check.Call, recv Expr, args []ast.Expr, dst
 		in = append(in, vmt)
 	}
 	for i, prm := range p.Sig.Params {
-		if oa, open := prm.Type.(*types.OpenArray); open {
-			in = append(in, s.openArg(args[i], oa)...)
+		if prm.HasHigh() {
+			in = append(in, s.openParam(args[i], prm)...)
 			continue
 		}
 		in = append(in, s.arg(args[i], prm.Mode, prm.Type))

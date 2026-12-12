@@ -76,6 +76,9 @@ func (d dumper) variable(indent int, v *types.Var) {
 		d.line(indent, "const %s: %s = %s%s", text(v), t, v.Val.Format(v.Type), size)
 	case types.ParamVar:
 		mode := map[types.ParamMode]string{types.ByValue: "", types.ByVar: "var ", types.ByConst: "const "}[v.Mode]
+		if v.Open {
+			size += " [open]"
+		}
 		d.line(indent, "param %s%s: %s%s", mode, text(v), t, size)
 	case types.ResultVar:
 		d.line(indent, "result %s: %s%s", text(v), t, size)
