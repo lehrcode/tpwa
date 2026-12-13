@@ -7187,6 +7187,38 @@ dynamische Methoden (`virtual N`), `{$Q+}`, `ByteBool`/`WordBool`, die Unit
 `WinDos`, ein `Char`-Array als Operand von `+`/`-` (`Buf + 7`), und
 `{$IFOPT}` auf `G`, `Q` und `Y` ohne vorheriges Setzen (Error 17).
 
+Die beiden letzten Punkte sind mit Etappe 53 erledigt.
+
+## Etappe 53: `Char`-Arrays in der Zeigerarithmetik, `{$IFOPT}` mit `Q`, `G` und `Y` ✅
+
+**Ziel:** Zwei Lücken schließen, die bei der Prüfung der Doku für 0.14.0
+aufgefallen sind (73 Einzelfälle am TP 7.0 gemessen, Dez 13, 2026).
+
+**Erledigt (Dez 13, 2026).**
+
+**1. `Buf + 7`:** Ein null-basiertes `Char`-Array mit ganzzahligem Index gilt
+in `Buf + N`, `N + Buf` und `Buf - N` als `PChar` auf sein erstes Element, auch
+als Feld, `Q^`, `M[1]`, Parameter oder typisierte Konstante; das Ergebnis ist
+ein Wert vom Typ `PChar` (`(Buf + 1)^ := 'x'`, `WriteLn(Buf + 2)`). `WideChar`-
+Arrays ergeben ebenso `PWideChar` (eigene Erweiterung). Arrays ab 1, mit
+Aufzählungs- oder `Boolean`-Index und offene Arrays bleiben Error 26,
+`Buf + P` ist 41 (bisher 26).
+
+**2. `{$IFOPT}`:** `Q-`, `G-` und `Y+` sind Vorgaben wie in TP 7.0. Die
+Schalter selbst wirken weiter nicht.
+
+**Umsetzung:** `checker.charPtrType` in `check/expr.go`; in `ir` wählt
+`binary` den Weg für `PChar` jetzt auch nach dem Ergebnistyp. `lexer.defaultSwitches`.
+
+**Tests:** `testdata/etappe53`; die Ausgabe von `puffer` stimmt mit TP 7.0
+überein, außer bei einem negativen Abstand (`Integer` statt `Word`).
+`tp70_fehler.tsv` hat 57 Fälle mehr (1737).
+
+**Dabei gefunden, nicht entschieden:** TP nimmt `Char`-Arrays auch in
+Verkettungen (`S := Buf + 'x'`) und als Wert typisierter `PChar`-Konstanten
+(`const P: PChar = Buf`, `= Buf + 1`). `{$IFOPT}` kennt dort auch `K` und `W`;
+`{$H+}`, `{$J+}`, `{$U+}` und `{$Z+}` sind in TP Error 17, hier ohne Wirkung.
+
 ## Messungen am echten TP 7.0 (Dez 12, 2026)
 
 Vorarbeit für Etappe 49 (Schritt 1 von Abschnitt 2) und Prüfung der

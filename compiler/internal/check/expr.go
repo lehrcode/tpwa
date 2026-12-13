@@ -307,6 +307,21 @@ func charPtrPair(x, y types.Type) bool {
 	return ex != nil && ex == ey && (px || py)
 }
 
+// charPtrType ist der Zeigertyp, als der t in P + N und P - N rechnet: PChar
+// und PWideChar selbst, für null-basierte Char- und WideChar-Arrays mit
+// ganzzahligem Index der Zeiger auf das erste Element (wie TP 7.0, Etappe 53),
+// sonst nil.
+func (c *checker) charPtrType(t types.Type) types.Type {
+	if types.IsCharPtr(t) {
+		return t
+	}
+	el, _ := types.CharPtrElem(t)
+	if a, ok := t.(*types.Array); !ok || el == nil || !types.IsInteger(a.Index) {
+		return nil
+	}
+	return &types.Pointer{Elem: el, PtrSize: c.layout.PtrSize}
+}
+
 // ---------------------------------------------------------------------------
 // Einstieg
 
@@ -1151,14 +1166,15 @@ func (c *checker) binary(e *ast.BinaryExpr) TypeAndValue {
 	bad := func() { c.badOperands(e, x, y) }
 	at := opNode{e.OpPos}
 	xs, ys := asSet(x.Type), asSet(y.Type)
+	offset := func(t types.Type) bool { return types.IsInteger(t) && t.Size() <= c.layout.PtrSize }
 
 	switch e.Op {
 	case lexer.Plus, lexer.Minus, lexer.Star:
 		switch {
-		case e.Op != lexer.Star && types.IsCharPtr(x.Type) && types.IsInteger(y.Type) && y.Type.Size() <= c.layout.PtrSize:
-			res.Type = x.Type // P + N, P - N
-		case e.Op == lexer.Plus && types.IsInteger(x.Type) && x.Type.Size() <= c.layout.PtrSize && types.IsCharPtr(y.Type):
-			res.Type = y.Type // N + P
+		case e.Op != lexer.Star && c.charPtrType(x.Type) != nil && offset(y.Type):
+			res.Type = c.charPtrType(x.Type) // P + N, P - N, auch mit einem Char-Array (Etappe 53)
+		case e.Op == lexer.Plus && offset(x.Type) && c.charPtrType(y.Type) != nil:
+			res.Type = c.charPtrType(y.Type) // N + P
 		case e.Op == lexer.Minus && charPtrPair(x.Type, y.Type):
 			res.Type = c.layout.Integer // P - Q: vorzeichenbehafteter Abstand in Elementen
 		case e.Op == lexer.Plus && isStringish(x.Type) && isStringish(y.Type):

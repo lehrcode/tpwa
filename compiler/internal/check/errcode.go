@@ -231,7 +231,7 @@ func (c *checker) badOperands(e *ast.BinaryExpr, x, y TypeAndValue) {
 		if !types.IsOrdinal(x.Type) || asSet(y.Type) == nil {
 			code = source.ErrOperandTypes
 		}
-	} else if compatible(x.Type, y.Type) {
+	} else if compatible(x.Type, y.Type) || charPtrPair(x.Type, y.Type) {
 		code = source.ErrOperandTypes
 	}
 	c.fail(e.OpPos, code, "")

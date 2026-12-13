@@ -375,11 +375,12 @@ func (s *fnState) binary(e *ast.BinaryExpr) Expr {
 		return s.inSet(e)
 	}
 	xt, yt := s.typeOf(e.X), s.typeOf(e.Y)
-	if types.IsPChar(xt) || types.IsPChar(yt) {
+	rt := s.typeOf(e) // PChar auch bei Char-Array + N (Etappe 53)
+	if types.IsPChar(xt) || types.IsPChar(yt) || types.IsPChar(rt) {
 		// PChar: Arithmetik in Bytes, Vergleich vorzeichenlos (Etappe 19)
 		return s.charPtrBinary(e.Op, s.pcharOperand(e.X), s.pcharOperand(e.Y), xt, yt, 1)
 	}
-	if types.IsPWideChar(xt) || types.IsPWideChar(yt) {
+	if types.IsPWideChar(xt) || types.IsPWideChar(yt) || types.IsPWideChar(rt) {
 		// PWideChar (Etappe 25): Arithmetik in Elementen zu 2 Byte, Vergleich vorzeichenlos
 		return s.charPtrBinary(e.Op, s.pcharOperand(e.X), s.pcharOperand(e.Y), xt, yt, 2)
 	}

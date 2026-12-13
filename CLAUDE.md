@@ -97,7 +97,8 @@ Symbole, Units, Compiler- und Laufzeitfehler); bei Änderungen an Standardroutin
   `CallIndirect` mit `Call.Cast` (Typ und Art der Umwandlung), `fnState.procValue` liest darüber den Wert. `checker.expr` lehnt Prozeduren als Wert ab (143/88).
 - **Etappe 52:** Teilbereichsgrenzen mit `Int64`/`QWord`-Konstanten zählen nach ihrem Wert (`check.subrangeBound`), damit `array[1..SizeOf(Pointer)]` auch in
   `Layout64` geht. Vor `absolute` sind mehrere Namen erlaubt, alle überlagern dieselbe Variable.
-- **Fehlernummern wie TP 7.0 (Etappe 49):** Referenz ist `testdata/etappe49/tp70_fehler.tsv` (1680 am Original gemessene Fälle, `TestErrorCodesTP70`,
+- **Etappe 53:** `Buf + N`, `N + Buf`, `Buf - N` mit null-basierten `Char`-/`WideChar`-Arrays (ganzzahliger Index) ergeben einen `PChar`/`PWideChar` (`checker.charPtrType`).
+- **Fehlernummern wie TP 7.0 (Etappe 49):** Referenz ist `testdata/etappe49/tp70_fehler.tsv` (1737 am Original gemessene Fälle, `TestErrorCodesTP70`,
   bewusste Ausnahmen mit Grund in `fehlercodes_test.go`). Welche Nummer an einer Stelle kommt, entscheiden die Hilfen in `check/errcode.go`
   (`varArg`, `refCode`, `badOperands`, `stmtHead`); neue Fehlerfälle dort messen statt raten. 903, 913 und 916 werden nicht neu vergeben.
 - **`PChar` (Etappe 19):** jeder Zeiger auf `Char` (`types.IsPChar`); Literale sammelt `check.Info.PCharLits`, `ir.Lower`
@@ -131,7 +132,7 @@ Parser-Golden-Tests: `compiler/internal/parser/testdata/*.pas` → `*.ast`, neu 
 Symbol-Golden-Tests der Typprüfung: `compiler/internal/check/testdata/*.pas` → `*.sym`, neu schreiben mit
 `go test ./compiler/internal/check -update`.
 
-## Pipeline (Stand Etappe 52)
+## Pipeline (Stand Etappe 53)
 
 `source` → `lexer` → `parser` (AST) → `check` (Typprüfung, `check.Info`) → `ir.Lower` (CFG; Rümpfe lazy über Arbeitsliste, nur erreichbare) → `analysis.Prune` (erreichbare Funktionen, Etappe 18) →
 `ir.PlacePos` (Stellennummern, mit `analysis.KeepsPos`; nicht bei `NoLines`; `div`/`mod` durch eine Konstante ≠ 0 bzw. ≠ −1 ohne Stelle, Etappe 40; unter win32 und win64 mit `PosOptions.HardwarePC`: `Line.ID`/`Block.PosID` für die Tabelle der Code-Adressen, Etappe 34) → `ir.Simplify` (Kontrollfluss; nicht bei `NoOptimize`, Etappe 33) →

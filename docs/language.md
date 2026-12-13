@@ -403,8 +403,7 @@ begin
   StrCopy(Buf, P);          { null-basiertes Char-Array als PChar }
   StrCat(Buf, ', Welt');
   WriteLn(Buf, ' ', StrLen(Buf));   { Hallo, Welt 11 }
-  P := Buf;
-  P := P + 7;               { Zeigerarithmetik in Bytes }
+  P := Buf + 7;             { Zeigerarithmetik in Bytes }
   WriteLn(P, ' ', P - Buf, ' ', P[0])   { Welt 7 W }
 end.
 ```
@@ -415,9 +414,9 @@ end.
   `string` nicht: dafür `StrPCopy` und `StrPas`.
 - **`P[I]`** ist das Byte an Versatz `I` (lesen und schreiben, ohne
   Bereichsprüfung). `P + N`, `N + P`, `P - N` ergeben `PChar`
-  (**Abweichung:** `P` muss ein `PChar` sein, kein `Char`-Array: `Buf + 7`
-  ist Error 26), `P - Q` den Abstand in Bytes (**Abweichung:** `Integer`
-  statt `Word`), `Inc(P[, N])` und `Dec(P[, N])` verschieben. Das gilt für jeden Zeiger auf `Char`, nicht
+  (auch mit einem null-basierten `Char`-Array als `P`: `Buf + 7`), `P - Q`
+  den Abstand in Bytes (**Abweichung:** `Integer` statt `Word`),
+  `Inc(P[, N])` und `Dec(P[, N])` verschieben. Das gilt für jeden Zeiger auf `Char`, nicht
   für andere Zeigertypen.
 - **`Write`** schreibt bis `#0`, Breite in Bytes; `nil` schreibt nichts.
   `Read` in ein `PChar` gibt es nicht.
@@ -933,19 +932,21 @@ einer Liste: `{$I-,R+}`. Die Vorgaben sind die von TP 7.0; abweichend sind
 | `D` | `+` | Debug-Informationen | Zeilennummern für Laufzeitfehler; `{$D-}` wirkt wie `-nolines` (Meldung ohne „ at …“), für das ganze Programm |
 | `E` | `+` | 8087-Emulation | ohne Wirkung |
 | `F` | `-` | Far-Aufrufe | ohne Wirkung; prozedurale Werte brauchen kein `{$F+}` |
+| `G` | `-` | 80286-Code | ohne Wirkung |
 | `I` | `+` | E/A-Prüfung | wie TP, je Anweisung: `{$I-}` setzt `IOResult` statt eines Laufzeitfehlers |
 | `L` | `+` | lokale Symbole | ohne Wirkung |
 | `N` | `-` | Koprozessor | ohne Wirkung; gerechnet wird immer mit `Double` |
 | `O` | `+` | Overlay-Code (dort Vorgabe `-`) | Optimierung wie in Delphi; `{$O-}` wirkt wie `-noopt`, für das ganze Programm |
 | `P` | `+` | offene String-Parameter (dort Vorgabe `-`) | ohne Wirkung: [offene Strings](#offene-string-parameter) und [Arrays](#offene-array-parameter) gelten immer |
-| `Q` | keine (TP: `-`) | Überlaufprüfung | ohne Wirkung (**Abweichung**): Ganzzahlen laufen ohne Meldung über |
+| `Q` | `-` | Überlaufprüfung | ohne Wirkung (**Abweichung**): Ganzzahlen laufen ohne Meldung über |
 | `R` | `-` | Bereichsprüfung | wie TP, aber für das ganze Programm (siehe unten); `{$R+}` wirkt wie `-rangechecks` |
 | `S` | `+` | Stapelprüfung | ohne Wirkung: Der Stapel wird immer geprüft (Laufzeitfehler 202) |
 | `T` | `-` | typisierter `@`-Operator | wie TP, je Programm oder Unit (siehe unten): Mit `{$T+}` ist `@X` ein `^T` statt ein `Pointer` |
 | `V` | `+` | strenge Prüfung von String-`var`-Parametern | wie TP, je Anweisung: Mit `{$V-}` nimmt auch ein `var`-Parameter mit eigenem Typ (`string[20]`) jede String-Variable; [`var S: string`](#offene-string-parameter) nimmt sie immer |
 | `X` | `+` | erweiterte Syntax | ohne Wirkung: Eigene Funktionen dürfen immer als Anweisung stehen |
+| `Y` | `+` | Symbol-Referenzen | ohne Wirkung |
 
-Andere Buchstaben (`G`, `Y` …) nimmt der Compiler an und führt sie ohne
+Andere Buchstaben (`K`, `W` …) nimmt der Compiler an und führt sie ohne
 Wirkung mit. `{$IFOPT}` kennt einen solchen Schalter erst, wenn er gesetzt
 wurde, sonst ist es Error 17.
 

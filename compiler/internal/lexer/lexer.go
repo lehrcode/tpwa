@@ -70,8 +70,9 @@ type Lexer struct {
 // übrigen werden nur für {$IFOPT} mitgeführt, {$A-} ändert die Ausrichtung nicht
 // (docs/abweichungen.md).
 var defaultSwitches = map[byte]bool{
-	'A': true, 'B': false, 'D': true, 'E': true, 'F': false, 'I': true, 'L': true,
-	'N': false, 'O': true, 'P': true, 'R': false, 'S': true, 'T': false, 'V': true, 'X': true,
+	'A': true, 'B': false, 'D': true, 'E': true, 'F': false, 'G': false, 'I': true, 'L': true,
+	'N': false, 'O': true, 'P': true, 'Q': false, 'R': false, 'S': true, 'T': false, 'V': true,
+	'X': true, 'Y': true,
 }
 
 // programSwitches gelten für das ganze Programm (Etappe 41): Maßgeblich ist

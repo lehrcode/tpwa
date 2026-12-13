@@ -25,7 +25,7 @@ Pascal-Testprogramme für den Test-Harness (`harness_test.go` im Wurzelverzeichn
 
 Ohne `*.out` und damit kein Testfall sind die Laufzeitmessungen in
 `bench/` (Etappe 33, von Hand gemessen, Ergebnisse in `docs/etappen.md`).
-`etappe49/tp70_fehler.tsv` enthält 1680 Einzelfälle mit der Fehlernummer des
+`etappe49/tp70_fehler.tsv` enthält 1737 Einzelfälle mit der Fehlernummer des
 echten TP 7.0; `TestErrorCodesTP70` (`fehlercodes_test.go`) vergleicht jeden
 und führt die bewussten Ausnahmen mit Grund.
 `TestCodeSize` (`codesize_test.go`) vergleicht die Größe von `.text` einiger

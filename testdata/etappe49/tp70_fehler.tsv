@@ -1681,3 +1681,60 @@
 28	Lower bound greater than upper bound	28	type B = 1..-5; begin end.
 26	Type mismatch	26	type B = 'a'..5; begin end.
 27	Invalid subrange base type	27	type B = 1.5..2; begin end.
+0	ok	26	type T = array[0..9] of Char; var B: T; P: PChar; begin P := B + 7 end.
+0	ok	26	type T = array[0..9] of Char; var B: ^T; P: PChar; begin P := B^ + 7 end.
+0	ok	26	type R = record A: array[0..9] of Char end; var B: R; P: PChar; begin P := B.A + 7 end.
+0	ok	26	var B: array[0..3, 0..9] of Char; P: PChar; begin P := B[1] + 7 end.
+0	ok	26	var B: array[0..9] of Char; P: PChar; L: LongInt; begin P := B + L end.
+0	ok	26	var B: array[0..9] of Char; P: PChar; begin P := B + 1 + 2 end.
+0	ok	26	var B: packed array[0..9] of Char; P: PChar; begin P := B + 1 end.
+0	ok	26	var B: array[0..9] of Char; begin WriteLn(B + 2) end.
+0	ok	26	var B: array[0..9] of Char; begin B[1] := (B + 1)^ end.
+0	ok	26	var B: array[0..9] of Char; begin B[1] := (B + 1)[2] end.
+26	Type mismatch	26	var B: array[0..9] of Char; P: PChar; begin P := 7 - B end.
+26	Type mismatch	26	var B: array[0..9] of Char; P: PChar; begin P := B * 2 end.
+41	Operand types do not match operator	41	var B: array[0..9] of Char; W: Word; begin W := B - B end.
+41	Operand types do not match operator	41	var B, C: array[0..9] of Char; W: Word; begin W := B - C end.
+26	Type mismatch	26	var B: array[0..9] of Char; P: PChar; begin P := B + 1.5 end.
+26	Type mismatch	26	var B: array[0..9] of Char; P: PChar; begin P := B + True end.
+0	ok	26	var B: array[0..9] of Char; begin if B + 1 = B then end.
+0	ok	26	var B: array[0..9] of Char; begin if B + 1 = nil then end.
+0	ok	26	var B: array[0..9] of Char; W: Word; begin W := (B + 3) - B end.
+0	ok	26	var B: array[0..9] of Char; W: Word; begin W := B - (B + 3) end.
+26	Type mismatch	26	var B: array[0..9] of Byte; P: PChar; begin P := B + 1 end.
+26	Type mismatch	26	var B: array[0..9] of Byte; P: ^Byte; begin P := B + 1 end.
+26	Type mismatch	26	var B: array[1..9] of Char; P: PChar; begin P := B - 1 end.
+26	Type mismatch	26	type E = (A0, A1); var B: array[E] of Char; P: PChar; begin P := B + 1 end.
+0	ok	26	type T = 0..9; var B: array[T] of Char; P: PChar; begin P := B + 1 end.
+26	Type mismatch	26	var B: array[Boolean] of Char; P: PChar; begin P := B + 1 end.
+0	ok	26	const B: array[0..3] of Char = 'abcd'; var P: PChar; begin P := B + 1 end.
+26	Type mismatch	26	procedure Q(A: array of Char); var P: PChar; begin P := A + 1 end; begin end.
+26	Type mismatch	26	procedure Q(var A: array of Char); var P: PChar; begin P := A end; begin end.
+0	ok	26	procedure Q(P: PChar); begin end; var B: array[0..9] of Char; begin Q(B + 1) end.
+89	")" expected	89	procedure Q(const A); begin end; var B: array[0..9] of Char; begin Q(B + 1) end.
+104	Ordinal variable expected	104	var B: array[0..9] of Char; P: PChar; begin P := B; Inc(B) end.
+0	ok	26	var B: array[0..9] of Char; P: Pointer; begin P := B + 1 end.
+26	Type mismatch	26	var B: array[0..9] of Char; P: Pointer; begin P := B end.
+0	ok	26	var B: array[0..9] of Char; L: LongInt; begin L := LongInt(B + 1) end.
+26	Type mismatch	26	var B: array[0..9] of Char; S: string[5]; P: PChar; begin P := B + S end.
+41	Operand types do not match operator	26	var B: array[0..9] of Char; P: PChar; begin P := B + P end.
+26	Type mismatch	26	var B: array[0..9] of Char; P: PChar; begin P := B + 'x' end.
+26	Type mismatch	26	var B: array[0..9] of Char; P: PChar; begin P := B + nil end.
+26	Type mismatch	26	var B: array[0..9] of Char; W: Word; begin W := B - nil end.
+0	ok	26	var B: array[0..0] of Char; P: PChar; begin P := B + 1 end.
+0	ok	17	{$IFOPT Q-} {$ELSE} X {$ENDIF} begin end.
+0	ok	17	{$IFOPT G-} {$ELSE} X {$ENDIF} begin end.
+0	ok	17	{$IFOPT Y+} {$ELSE} X {$ENDIF} begin end.
+0	ok	17	{$IFOPT Q+} X {$ENDIF} begin end.
+0	ok	17	{$IFOPT G+} X {$ENDIF} begin end.
+0	ok	17	{$IFOPT Y-} X {$ENDIF} begin end.
+0	ok	0	{$Q+,G+,Y-} {$IFOPT Q-} X {$ENDIF} {$IFOPT G-} X {$ENDIF} {$IFOPT Y+} X {$ENDIF} begin end.
+17	Invalid compiler directive	17	{$IFOPT C+} {$ENDIF} begin end.
+17	Invalid compiler directive	17	{$IFOPT H+} {$ENDIF} begin end.
+17	Invalid compiler directive	17	{$IFOPT J+} {$ENDIF} begin end.
+17	Invalid compiler directive	17	{$IFOPT M+} {$ENDIF} begin end.
+17	Invalid compiler directive	17	{$IFOPT U+} {$ENDIF} begin end.
+17	Invalid compiler directive	17	{$IFOPT Z+} {$ENDIF} begin end.
+0	ok	0	{$C+} begin end.
+0	ok	0	{$K+} begin end.
+0	ok	0	{$W+} begin end.

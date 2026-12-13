@@ -12,6 +12,21 @@ ausdrücklich genannt. Einzelheiten zu jeder Änderung stehen in
 
 ## [Unreleased]
 
+Etappe 53: `Char`-Arrays in der Zeigerarithmetik, `{$IFOPT}` mit `Q`, `G` und `Y`.
+
+### Hinzugefügt
+
+- Null-basierte `Char`-Arrays als Operand von `+` und `-` wie in Turbo Pascal
+  7.0: `P := Buf + 7`, `(Buf + 1)^ := 'x'`, `WriteLn(Buf + 2)` (bisher Error
+  26). Mit `WideChar`-Arrays entsteht ein `PWideChar`
+  ([docs/language.md](docs/language.md#pchar)).
+
+### Behoben
+
+- `{$IFOPT}` kennt `Q`, `G` und `Y` mit den Vorgaben von Turbo Pascal 7.0
+  (`Q-`, `G-`, `Y+`); bisher war es Error 17, solange der Schalter nicht
+  gesetzt wurde.
+
 ## [0.14.0] - 2026-12-12
 
 Turbo Pascal 7.0 ist der neue Maßstab (bisher 6.0).
