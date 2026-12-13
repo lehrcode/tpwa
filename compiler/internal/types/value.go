@@ -20,6 +20,7 @@ const (
 	VList             // Array-Konstante (typisierte Konstanten)
 	VRecord           // Record-Konstante; Elems in Feldreihenfolge, nil = nicht belegt
 	VProc             // Routine als Wert einer typisierten Konstante (Proc)
+	VAddr             // Adresse einer globalen Variable oder typisierten Konstante (Var) plus Int Byte
 )
 
 // Value ist der Wert einer Konstante.
@@ -31,6 +32,7 @@ type Value struct {
 	Set   [4]uint64
 	Elems []*Value
 	Proc  *Proc
+	Var   *Var
 	// Hex32: Hex-Literal $80000000..$FFFFFFFF; Int ist negativ wie in TP,
 	// im LongWord-Zusammenhang gilt Int + 2^32 (Etappe 27).
 	Hex32 bool
@@ -92,6 +94,8 @@ func (v *Value) Format(t Type) string {
 		return "nil"
 	case VProc:
 		return v.Proc.Text()
+	case VAddr:
+		return fmt.Sprintf("@%s%+d", v.Var.Text(), v.Int)
 	case VSet:
 		var elemT Type
 		if s, ok := t.(*Set); ok {

@@ -418,6 +418,10 @@ end.
   den Abstand in Bytes (**Abweichung:** `Integer` statt `Word`),
   `Inc(P[, N])` und `Dec(P[, N])` verschieben. Das gilt für jeden Zeiger auf `Char`, nicht
   für andere Zeigertypen.
+- **Konstanten und Anfangswerte:** `const P: PChar = Buf;`, auch `Buf + 7`,
+  `M[2]`, `R.Name + 1` und in Arrays und Records. `Buf` muss eine globale
+  Variable oder eine typisierte Konstante sein, Index und Summand konstant
+  (sonst Error 133).
 - **`Write`** schreibt bis `#0`, Breite in Bytes; `nil` schreibt nichts.
   `Read` in ein `PChar` gibt es nicht.
 - **Literale sind schreibgeschützt:** `P := 'abc'; P[0] := 'x'` ergibt
@@ -426,6 +430,37 @@ end.
   nehmen. (**Abweichung:** Schreiben über einen `var`-Parameter, dem `P^`
   übergeben wurde, über untypisierte Parameter wie bei `BlockRead` und über
   Felder in `with P^ do` wird nicht geprüft.)
+
+### Char-Arrays als String
+
+Ein `Char`-Array mit höchstens 255 Elementen gilt überall, wo ein String als
+Wert steht, als String: in Zuweisungen, Verkettungen, Vergleichen, als Wert-
+und `const`-Parameter und in `Length`, `Copy`, `Pos`, `Concat`, `Val` usw.
+Der Index darf bei jedem Wert beginnen, `packed` ist nicht nötig (nur für
+`E := 'abcd'`, die Zuweisung eines konstanten Strings).
+
+```pascal
+var
+  E: packed array[1..4] of Char;
+  Z: packed array[0..5] of Char;
+  S: string;
+begin
+  E := 'abcd';
+  Z := 'Text'#0#0;
+  S := E + '!';             { 'abcd!' }
+  WriteLn(S, ' ', E = 'abcd', ' ', Length(Z + 'x'))   { abcd! TRUE 7 }
+end.
+```
+
+- Es zählen immer **alle** Elemente, auch `#0` und was dahinter steht. Den
+  Text bis `#0` liefert `StrPas(Z)`.
+- Nur bis `#0` lesen `Write(Z)` und `Val(Z, …)` bei einem Array ab Index 0
+  sowie Datei- und Verzeichnisnamen (`Assign`, `Rename`, `ChDir`, `MkDir`,
+  `RmDir`).
+- Längere Arrays, offene Array-Parameter und `var`-Parameter vom Typ `string`
+  sind ausgenommen (Error 26), ebenso ein `PChar` in einer Verkettung.
+- `WideChar`-Arrays gelten ebenso, als UTF-8 und nach 255 Bytes abgeschnitten
+  (eigene Erweiterung).
 
 ### PWideChar
 
@@ -445,6 +480,8 @@ Wie bei `PChar`:
   U+10000 als Surrogatpaar); Schreiben darüber ergibt Laufzeitfehler 216.
   Ein `string`-Wert dagegen nicht (dafür `StringToWideChar` bzw.
   `WStrPCopy`).
+- **Konstanten und Anfangswerte:** `const P: PWideChar = W;`, `W + 1` usw.;
+  der Summand zählt Elemente.
 - **`WideChar`-Arrays:** `A: array[0..4] of WideChar = 'Hallo';` – die
   Länge in UTF-16-Elementen muss genau passen (sonst Error 26).
 - **`Write`** schreibt bis `#0` als UTF-8; die Breite zählt **Zeichen**
@@ -490,7 +527,8 @@ Globale Variablen stehen mit ihrem Wert schon vor allen
 Initialisierungsteilen der Units fest und sind normal beschreibbar. Lokale
 Variablen bekommen ihren Wert bei **jedem** Aufruf, auch bei Rekursion und
 in verschachtelten Routinen (eigene Erweiterung). Werte müssen konstant
-sein; Dateivariablen haben keinen Anfangswert. Ein lokales `PChar` mit
+sein (bei `PChar` auch die Adresse eines globalen `Char`-Arrays, siehe
+[PChar](#pchar)); Dateivariablen haben keinen Anfangswert. Ein lokales `PChar` mit
 Literal setzt nur den Zeiger; der Text bleibt schreibgeschützt.
 
 ### Variablen überlagern: `absolute`

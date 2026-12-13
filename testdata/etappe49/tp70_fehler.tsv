@@ -1738,3 +1738,173 @@
 0	ok	0	{$C+} begin end.
 0	ok	0	{$K+} begin end.
 0	ok	0	{$W+} begin end.
+0	ok	26	var B: array[0..9] of Char; S: string; begin S := B + 'x' end.
+0	ok	26	var B: array[0..9] of Char; S: string; begin S := 'x' + B end.
+0	ok	26	var B: array[0..9] of Char; C: Char; S: string; begin S := B + C end.
+0	ok	41	var B: array[0..9] of Char; S: string; begin S := B + B end.
+0	ok	26	var B: packed array[0..9] of Char; S: string; begin S := B + 'x' end.
+41	Operand types do not match operator	26	var B: array[0..9] of Char; W: Word; begin W := B - 'abc' end.
+0	ok	133	const B: array[0..3] of Char = 'abcd'; const P: PChar = B + 1; begin end.
+0	ok	133	const B: array[0..3] of Char = 'abcd'; const P: PChar = B; begin end.
+0	ok	26	var B: array[0..9] of Char; S: string; begin S := B end.
+0	ok	26	var B: array[1..9] of Char; S: string; begin S := B end.
+0	ok	26	var B: packed array[1..9] of Char; S: string; begin S := B end.
+0	ok	26	var B: array[1..9] of Char; S: string; begin S := B + 'x' end.
+0	ok	26	var B: array[2..9] of Char; S: string; begin S := B + 'x' end.
+0	ok	26	var B: array[2..9] of Char; S: string; begin S := B end.
+0	ok	26	var B: array[-1..9] of Char; S: string; begin S := B + 'x' end.
+0	ok	26	var B: array[Boolean] of Char; S: string; begin S := B + 'x' end.
+0	ok	26	type E = (A0, A1); var B: array[E] of Char; S: string; begin S := B + 'x' end.
+0	ok	26	type E = (A0, A1); var B: array[E] of Char; S: string; begin S := B end.
+0	ok	26	var B: array['a'..'z'] of Char; S: string; begin S := B + 'x' end.
+26	Type mismatch	26	var B: array[0..300] of Char; S: string; begin S := B + 'x' end.
+26	Type mismatch	26	var B: array[1..300] of Char; S: string; begin S := B + 'x' end.
+0	ok	26	var B: array[1..255] of Char; S: string; begin S := B + 'x' end.
+26	Type mismatch	26	var B: array[1..256] of Char; S: string; begin S := B + 'x' end.
+0	ok	26	var B: array[1..1] of Char; S: string; begin S := B + 'x' end.
+0	ok	26	var B: array[0..0] of Char; S: string; begin S := B + 'x' end.
+0	ok	26	var B: array[0..9] of Char; S: string; begin S := 'a' + B + 'x' end.
+0	ok	26	var B: array[0..9] of Char; S: string; begin S := S + B end.
+41	Operand types do not match operator	41	var B: array[0..9] of Char; P: PChar; S: string; begin S := P + B end.
+26	Type mismatch	26	var P: PChar; S: string; begin S := P + 'x' end.
+26	Type mismatch	26	var P: PChar; S: string; begin S := S + P end.
+0	ok	26	var B: array[0..9] of Char; begin if B = 'abc' then end.
+0	ok	26	var B: array[1..9] of Char; begin if B = 'abc' then end.
+0	ok	41	var B, C: array[0..9] of Char; begin if B = C then end.
+0	ok	41	var B, C: array[1..9] of Char; begin if B < C then end.
+0	ok	26	var B: array[0..9] of Char; S: string; begin if B < S then end.
+0	ok	26	var B: array[0..9] of Char; begin if B = 'a' then end.
+0	ok	26	var B: array[0..9] of Char; C: Char; begin if B = C then end.
+0	ok	67	var B: array[0..9] of Char; I: Integer; begin I := Length(B) end.
+0	ok	67	var B: array[1..9] of Char; I: Integer; begin I := Length(B) end.
+0	ok	67	var B: array[0..9] of Char; S: string; begin S := Copy(B, 1, 2) end.
+0	ok	67	var B: array[0..9] of Char; I: Integer; begin I := Pos('a', B) end.
+0	ok	67	var B: array[0..9] of Char; S: string; begin S := Concat(B, 'x') end.
+0	ok	67	var B: array[1..9] of Char; S: string; begin S := Concat(B, B) end.
+0	ok	67	var B: array[0..9] of Char; S: string; begin S := Concat(B) end.
+0	ok	67	var B: array[0..9] of Char; I, K: Integer; begin Val(B, I, K) end.
+0	ok	26	procedure Q(S: string); begin end; var B: array[0..9] of Char; begin Q(B) end.
+0	ok	26	procedure Q(const S: string); begin end; var B: array[0..9] of Char; begin Q(B) end.
+26	Type mismatch	26	procedure Q(var S: string); begin end; var B: array[0..9] of Char; begin Q(B) end.
+0	ok	26	procedure Q(S: string); begin end; var B: array[1..9] of Char; begin Q(B) end.
+0	ok	26	procedure Q(S: string); begin end; var B: array[0..9] of Char; begin Q(B + 'x') end.
+26	Type mismatch	26	procedure Q(P: PChar); begin end; var B: array[0..9] of Char; begin Q(B + 'x') end.
+26	Type mismatch	26	procedure Q(A: array of Char); var S: string; begin S := A + 'x' end; begin end.
+26	Type mismatch	26	procedure Q(A: array of Char); var S: string; begin S := A end; begin end.
+0	ok	64	var B: array[1..9] of Char; begin WriteLn(B) end.
+0	ok	26	var B: array[1..9] of Char; begin WriteLn(B + 'x') end.
+0	ok	64	var B: array[1..9] of Char; begin WriteLn(B: 20) end.
+26	Type mismatch	26	var B: array[1..5] of Char; begin B := 'abc' end.
+26	Type mismatch	26	var B: array[0..4] of Char; begin B := 'abc' end.
+26	Type mismatch	26	var B: array[1..5] of Char; S: string[5]; begin B := S end.
+26	Type mismatch	26	var B: array[0..9] of Char; S: string; begin S := B + 65 end.
+26	Type mismatch	26	var B: array[0..9] of Char; S: string; begin S := (B + 1) + 'x' end.
+41	Operand types do not match operator	26	var B: array[0..9] of Char; S: string; begin S := B - 'x' end.
+26	Type mismatch	26	var B: array[0..9] of Byte; S: string; begin S := B + 'x' end.
+0	ok	26	{$X-} var B: array[0..9] of Char; S: string; begin S := B + 'x' end.
+0	ok	26	{$X-} var B: array[1..9] of Char; S: string; begin S := B end.
+0	ok	26	const B: array[0..3] of Char = 'abcd'; var S: string; begin S := B + 'x' end.
+133	Cannot evaluate this expression	26	const B: array[1..4] of Char = 'abcd'; C = B + 'x'; begin end.
+0	ok	26	var M: array[0..2, 1..4] of Char; S: string; begin S := M[1] + 'x' end.
+0	ok	26	type R = record A: array[0..3] of Char end; var Q: ^R; S: string; begin S := Q^.A + 'x' end.
+39	Ordinal expression expected	26	var B: array[1..9] of Char; begin case B + 'x' of 'a': end end.
+121	Invalid qualifier	26	var B: array[1..9] of Char; C: Char; begin C := (B + 'x')[1] end.
+39	Ordinal expression expected	39	var B: array[1..9] of Char; begin if 'a' in [B] then end.
+0	ok	67	var B: array[1..9] of Char; F: Text; begin Assign(F, B) end.
+0	ok	67	var B: array[0..9] of Char; F: Text; begin Assign(F, B) end.
+0	ok	26	var B: array[0..9] of Char; F: Text; begin Assign(F, B + 'x') end.
+61	Invalid type cast	61	var B: array[1..9] of Char; S: string; begin S := string(B) end.
+0	ok	67	var B: array[1..9] of Char; S: string; begin Insert(B, S, 1) end.
+0	ok	26	var B: array[1..4] of 'a'..'z'; S: string; begin S := B end.
+0	ok	26	type C = Char; var B: array[1..4] of C; S: string; begin S := B end.
+0	ok	26	var B: array[0..4] of 'a'..'z'; S: string; begin S := B + 'x' end.
+64	Cannot Read or Write variables of this type	64	var B: array[1..9] of Char; begin Read(B) end.
+66	String variable expected	66	var B: array[1..9] of Char; S: string; begin Str(5, B) end.
+64	Cannot Read or Write variables of this type	64	var B: array[1..300] of Char; begin WriteLn(B) end.
+0	ok	0	var B: array[0..300] of Char; begin WriteLn(B) end.
+26	Type mismatch	26	var B: array[1..9] of Char; C: Char; begin C := B end.
+26	Type mismatch	26	var B: array[1..1] of Char; C: Char; begin C := B end.
+39	Ordinal expression expected	39	var B: array[1..9] of Char; begin case B of 'a': end end.
+41	Operand types do not match operator	41	var B: array[1..9] of Char; begin if B in ['a'] then end.
+0	ok	26	var B: array[1..9] of Char; C: array[1..8] of Char; begin if B = C then end.
+0	ok	26	var B: array[1..9] of Char; C: array[0..8] of Char; begin if B = C then end.
+26	Type mismatch	26	var B: array[1..300] of Char; begin if B = 'x' then end.
+41	Operand types do not match operator	41	var B, C: array[1..300] of Char; begin if B = C then end.
+41	Operand types do not match operator	41	var B, C: array[1..9] of Byte; begin if B = C then end.
+26	Type mismatch	26	var B: array[1..9] of Char; P: PChar; begin if B = P then end.
+26	Type mismatch	26	var B: array[1..9] of Char; P: PChar; begin P := B end.
+26	Type mismatch	26	var B: array[0..9] of Char; P: PChar; begin if P = B + 'x' then end.
+26	Type mismatch	26	var F: file of string; B: array[1..9] of Char; begin Write(F, B) end.
+133	Cannot evaluate this expression	102	var B: array[1..4] of Char; const A: array[1..4] of Char = B; begin end.
+0	ok	0	var B, C: array[1..4] of Char; begin B := C end.
+26	Type mismatch	26	var B: array[1..4] of Char; C: array[1..4] of Char; begin B := C end.
+26	Type mismatch	26	var B: array[1..4] of Char; begin B := B + '' end.
+26	Type mismatch	26	var B: array[1..9] of Char; begin B := #65 end.
+39	Ordinal expression expected	39	var B: array[1..9] of Char; I: Integer; begin I := Ord(B) end.
+106	Character expression expected	106	var B: array[1..9] of Char; C: Char; begin C := UpCase(B) end.
+0	ok	67	var B: array[1..9] of Char; begin ChDir(B) end.
+66	String variable expected	66	var B: array[1..9] of Char; S: string; begin Delete(B, 1, 1) end.
+66	String variable expected	66	var B: array[1..9] of Char; S: string; begin Insert('x', B, 1) end.
+26	Type mismatch	26	{$V-} procedure Q(var S: string); begin end; var B: array[1..9] of Char; begin Q(B) end.
+0	ok	26	function F: string; var B: array[1..9] of Char; begin F := B end; begin end.
+0	ok	26	procedure Q(S: OpenString); begin end; var B: array[1..9] of Char; begin Q(B) end.
+41	Operand types do not match operator	41	var B: array[1..9] of Char; S: string; begin S := -B end.
+41	Operand types do not match operator	26	var B: array[1..9] of Char; S: string; begin S := B * 'x' end.
+40	Boolean expression expected	40	var B: array[1..9] of Char; begin if B then end.
+97	Invalid FOR control variable	97	var B: array[1..9] of Char; begin for B := 'a' to 'b' do end.
+39	Ordinal expression expected	39	var B: array[1..9] of Char; S: set of Char; begin S := [B] end.
+0	ok	41	var B: array[1..9] of Char; S: string; begin S := (B) + (B) end.
+89	")" expected	64	var B: array[1..9] of Char; begin WriteLn(B: 3: 2) end.
+0	ok	26	uses Strings; var B: array[0..9] of Char; begin StrPCopy(B, B) end.
+26	Type mismatch	26	uses Strings; var B: array[0..9] of Char; begin StrCopy(B, 'x' + B) end.
+0	ok	26	uses Dos; var B: array[0..9] of Char; S: string; begin S := FExpand(B) end.
+26	Type mismatch	26	var B: array[1..9] of Char; I: Integer; begin I := B end.
+21	Error in type	21	var B: array[1..4] of Char; type T = B..5; begin end.
+26	Type mismatch	26	var B: array[1..4] of Char; S: string; begin S := @B end.
+0	ok	133	const B: array[0..3] of Char = 'abc'#0; P: PChar = B; begin end.
+0	ok	133	const B: array[0..3] of Char = 'abc'#0; P: PChar = B + 1; begin end.
+0	ok	133	const B: array[0..3] of Char = 'abc'#0; P: PChar = 1 + B; begin end.
+0	ok	133	const B: array[0..3] of Char = 'abc'#0; P: PChar = B - 1; begin end.
+0	ok	133	const B: array[0..3] of Char = 'abc'#0; P: PChar = B + 1 + 1; begin end.
+26	Type mismatch	133	const B: array[0..3] of Char = 'abc'#0; P: Pointer = B; begin end.
+0	ok	133	const B: array[0..3] of Char = 'abc'#0; P: Pointer = B + 1; begin end.
+26	Type mismatch	133	const B: array[1..3] of Char = 'abc'; P: PChar = B; begin end.
+26	Type mismatch	26	const B: array[1..3] of Char = 'abc'; P: PChar = B + 1; begin end.
+0	ok	133	var B: array[0..3] of Char; const P: PChar = B; begin end.
+0	ok	133	var B: array[0..3] of Char; const P: PChar = B + 2; begin end.
+0	ok	133	var B: array[0..3] of Char; const P: PChar = B + 200; begin end.
+0	ok	133	var B: array[0..3] of Char; const P: PChar = B + -1; begin end.
+0	ok	133	var B: array[0..3] of Char; const N = 2; P: PChar = B + N; begin end.
+133	Cannot evaluate this expression	133	var B: array[0..3] of Char; const N: Integer = 2; P: PChar = B + N; begin end.
+133	Cannot evaluate this expression	133	var B: array[0..3] of Char; I: Integer; const P: PChar = B + I; begin end.
+0	ok	133	var B: array[0..2, 0..3] of Char; const P: PChar = B[1]; begin end.
+0	ok	133	var B: array[0..2, 0..3] of Char; const P: PChar = B[1] + 2; begin end.
+133	Cannot evaluate this expression	133	var B: array[0..2, 0..3] of Char; I: Integer; const P: PChar = B[I]; begin end.
+0	ok	133	var R: record N: Integer; B: array[0..3] of Char end; const P: PChar = R.B; begin end.
+0	ok	133	var R: record N: Integer; B: array[0..3] of Char end; const P: PChar = R.B + 1; begin end.
+133	Cannot evaluate this expression	133	type T = array[0..3] of Char; var Q: ^T; const P: PChar = Q^; begin end.
+0	ok	133	var B: array[0..3] of Char; const P: array[0..1] of PChar = (B, B + 1); begin end.
+0	ok	133	var B: array[0..3] of Char; const R: record P: PChar; N: Integer end = (P: B; N: 3); begin end.
+0	ok	133	var B: array[0..3] of Char; const A: array[0..1] of PChar = ('abc', B); begin end.
+133	Cannot evaluate this expression	133	procedure Q; var B: array[0..3] of Char; const P: PChar = B; begin end; begin end.
+0	ok	133	procedure Q; const B: array[0..3] of Char = 'abcd'; const P: PChar = B; begin end; begin end.
+133	Cannot evaluate this expression	133	procedure Q(B: PChar); const P: PChar = B; begin end; begin end.
+133	Cannot evaluate this expression	133	procedure Q(var B: string); const P: ^string = @B; begin end; begin end.
+133	Cannot evaluate this expression	133	const P: PChar = 'abc'; Q: PChar = P; begin end.
+133	Cannot evaluate this expression	133	const P: PChar = 'abc'; Q: PChar = P + 1; begin end.
+26	Type mismatch	26	const Q: PChar = 'abc' + 1; begin end.
+0	ok	0	const Q: PChar = 'abc' + 'def'; begin end.
+0	ok	0	const Q: PChar = nil; begin end.
+0	ok	0	const Q: PChar = 'a'; begin end.
+0	ok	0	const Q: PChar = ''; begin end.
+26	Type mismatch	26	const Q: PChar = 65; begin end.
+26	Type mismatch	133	var I: Integer; const P: ^Integer = I; begin end.
+26	Type mismatch	133	var S: string; const P: PChar = S; begin end.
+26	Type mismatch	133	var C: Char; const P: PChar = C; begin end.
+0	ok	133	{$T+} var B: array[0..3] of Char; const P: PChar = B; begin end.
+26	Type mismatch	133	var B: array[0..3] of Byte; const P: PChar = B; begin end.
+133	Cannot evaluate this expression	133	var B: array[0..3] of Char; const S: string = B; begin end.
+133	Cannot evaluate this expression	133	function F: PChar; begin end; const P: PChar = F; begin end.
+67	String expression expected	67	var P: PChar; begin ChDir(P) end.
+66	String variable expected	66	var P: PChar; I: Integer; begin Str(I, P) end.
+67	String expression expected	67	var P: PChar; I: Integer; begin I := Length(P) end.

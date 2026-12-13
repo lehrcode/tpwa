@@ -50,7 +50,7 @@ Wir bauen in Go **Turbo Pascal WebAssembly** (kurz **TPWA**), einen Compiler, de
 | `Assigned` | Zeiger oder Prozedurvariable ungleich `nil` (Etappe 29). |
 | `LongBool` | Wahrheitswert mit 4 Byte, ungleich 0 = `True`, beim Lesen normalisiert; `ByteBool` und `WordBool` fehlen (Etappe 29). |
 | `Include`, `Exclude` | Ein Element in eine Mengenvariable aufnehmen bzw. herausnehmen (Etappe 29). |
-| `PChar`, erweiterte Syntax, Unit `Strings` | Nullterminierte Strings: Literale und null-basierte `Char`-Arrays an `PChar`, `P[I]`, `P ± N`, `P - Q`, `Write`; Literale sind schreibgeschützt (Etappe 19); `Buf ± N` mit `Char`-Arrays (Etappe 53). |
+| `PChar`, erweiterte Syntax, Unit `Strings` | Nullterminierte Strings: Literale und null-basierte `Char`-Arrays an `PChar`, `P[I]`, `P ± N`, `P - Q`, `Write`; Literale sind schreibgeschützt (Etappe 19); `Buf ± N` mit `Char`-Arrays (Etappe 53), `Char`-Arrays als String-Wert und als Wert von `PChar`-Konstanten (Etappe 54). |
 | `public` | Abschnitte `private` und `public` beliebig oft im Objekttyp (Etappe 22). |
 
 **Erweiterungen:** Diese Sprachmittel kommen über TP 7.0 hinaus dazu. Keines braucht ein neues reserviertes Wort; `Result` ist ein vordefinierter Bezeichner.
@@ -315,7 +315,7 @@ Eine Prozedur mit `goto` wird als Dispatch-Schleife übersetzt (`loop` + `br_tab
 
 ## Etappen mit Akzeptanzkriterien
 
-Vierundfünfzig Etappen (0 bis 53). Jede endet mit grünen Tests und einem Commit; die nächste beginnt erst danach. Nach jeder Etappe kurz berichten und auf Freigabe warten.
+Fünfundfünfzig Etappen (0 bis 54). Jede endet mit grünen Tests und einem Commit; die nächste beginnt erst danach. Nach jeder Etappe kurz berichten und auf Freigabe warten.
 
 Erledigte Etappen stehen mit allen Entscheidungen, Umsetzungsnotizen und Tests in
 [docs/etappen.md](docs/etappen.md); hier bleibt nur die Übersicht. Was dort
@@ -379,6 +379,7 @@ festgelegt wurde, gilt weiter, soweit die Abschnitte oben oder
 | 51 | Selektoren hinter Klammern, Aufruf über Umwandlungen (`TProc(P);`) wie TP 7.0 | 0.14.0 |
 | 52 | Teilbereiche mit 64-Bit-Konstanten (`array[1..SizeOf(Pointer)]` unter `win64`), mehrere Namen vor `absolute` | 0.14.0 |
 | 53 | `Char`-Arrays in der Zeigerarithmetik (`Buf + 7`), `{$IFOPT}` mit `Q`, `G` und `Y` | unveröffentlicht |
+| 54 | `Char`-Arrays als String-Wert (`S := Buf + 'x'`) und als Wert von `PChar`-Konstanten | unveröffentlicht |
 
 ### Etappen 23–26: Natives Ziel `win32` (x86-32, PE) ✅
 

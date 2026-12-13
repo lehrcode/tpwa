@@ -13,6 +13,7 @@ ausdrücklich genannt. Einzelheiten zu jeder Änderung stehen in
 ## [Unreleased]
 
 Etappe 53: `Char`-Arrays in der Zeigerarithmetik, `{$IFOPT}` mit `Q`, `G` und `Y`.
+Etappe 54: `Char`-Arrays als String-Wert und als Wert von `PChar`-Konstanten.
 
 ### Hinzugefügt
 
@@ -20,6 +21,15 @@ Etappe 53: `Char`-Arrays in der Zeigerarithmetik, `{$IFOPT}` mit `Q`, `G` und `Y
   7.0: `P := Buf + 7`, `(Buf + 1)^ := 'x'`, `WriteLn(Buf + 2)` (bisher Error
   26). Mit `WideChar`-Arrays entsteht ein `PWideChar`
   ([docs/language.md](docs/language.md#pchar)).
+
+- `Char`-Arrays bis 255 Elemente gelten wie in Turbo Pascal 7.0 als
+  String-Wert: `S := Buf`, `S := Buf + 'x'`, `Buf = 'abc'`, `const`- und
+  Wertparameter, `Length`, `Copy`, `Pos`, `Val`, `Assign` usw. (bisher Error
+  26, 41 oder 67). Es zählen alle Elemente, auch `#0`. `WideChar`-Arrays ebenso
+  als UTF-8 ([docs/language.md](docs/language.md#char-arrays-als-string)).
+- `const P: PChar = Buf;`, auch `Buf + 1`, `M[2]`, `R.Name`, in Array- und
+  Record-Konstanten und als Anfangswert globaler und lokaler Variablen, ebenso
+  mit `PWideChar` (bisher Error 133).
 
 ### Behoben
 

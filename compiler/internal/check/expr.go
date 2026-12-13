@@ -40,9 +40,9 @@ func host(t types.Type) types.Type {
 
 // isStringish meldet String, Char und WideChar (für +, Vergleiche, Zuweisung
 // an String und alle Standardroutinen mit String-Argument; ein WideChar wird
-// dort als UTF-8 eingesetzt).
+// dort als UTF-8 eingesetzt) sowie Arrays daraus bis 255 Elemente (Etappe 54).
 func isStringish(t types.Type) bool {
-	return types.IsString(t) || types.Is(t, types.Char) || types.Is(t, types.WideChar)
+	return types.IsString(t) || types.Is(t, types.Char) || types.Is(t, types.WideChar) || types.IsCharArray(t)
 }
 
 // charPair meldet, ob a und b (als Wirtstypen) Char und WideChar sind; sie
@@ -1377,7 +1377,7 @@ func (c *checker) binary(e *ast.BinaryExpr) TypeAndValue {
 		}
 		ordered := e.Op == lexer.Lt || e.Op == lexer.Gt
 		switch {
-		case types.IsOrdinal(x.Type) || types.IsNumeric(x.Type) || isStringish(x.Type):
+		case !pcharPair && (types.IsOrdinal(x.Type) || types.IsNumeric(x.Type) || isStringish(x.Type)):
 		case xs != nil:
 			if ordered {
 				bad()

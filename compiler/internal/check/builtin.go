@@ -780,7 +780,11 @@ func (c *checker) write(args []ast.Expr, ln bool) {
 		c.fail(args[0].Pos(), source.ErrInvalidFileType, "")
 	default:
 		for _, a := range rest {
-			c.assignable(f.Elem, c.expr(a), a)
+			x := c.expr(a)
+			if types.IsString(f.Elem) && types.IsCharArray(x.Type) {
+				c.fail(a.Pos(), source.ErrTypeMismatch, "") // wie TP (Etappe 54)
+			}
+			c.assignable(f.Elem, x, a)
 		}
 	}
 }
@@ -792,7 +796,7 @@ func (c *checker) read(args []ast.Expr, ln bool) {
 		for _, a := range rest {
 			x := c.varArg(a, source.ErrRParenExpected)
 			switch {
-			case types.IsInteger(x.Type), types.IsReal(x.Type), isStringish(x.Type):
+			case types.IsInteger(x.Type), types.IsReal(x.Type), isStringish(x.Type) && !types.IsCharArray(x.Type):
 			default:
 				c.fail(a.Pos(), source.ErrCannotReadWrite, "")
 			}

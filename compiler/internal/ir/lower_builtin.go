@@ -55,6 +55,16 @@ func (s *fnState) rtlString(name string, args ...Expr) Expr {
 	return s.l.addrOf(t)
 }
 
+// pathAddr ist strAddr für einen Datei- oder Verzeichnisnamen: Ein Char-Array
+// zählt nur bis #0, wie bei TP unter DOS (Etappe 54).
+func (s *fnState) pathAddr(e ast.Expr) Expr {
+	a := s.strAddr(e)
+	if types.IsCharArray(s.typeOf(e)) {
+		return s.rtlString("_UpToZero", a)
+	}
+	return a
+}
+
 // fileArg liefert die Datei eines E/A-Aufrufs (Adresse, Typ) und die übrigen
 // Argumente; ohne Dateiargument die Standarddatei def.
 func (s *fnState) fileArg(args []ast.Expr, def string) (Expr, *types.File, []ast.Expr) {
@@ -100,7 +110,7 @@ func (s *fnState) builtin(at ast.Node, b *types.Builtin, args []ast.Expr) Expr {
 		if s.typeOf(args[0]).(*types.File).Text {
 			name = "_AssignText" // mit eingebautem Puffer (Etappe 22a)
 		}
-		s.callRtl(name, nil, s.designator(args[0]), s.strAddr(args[1]))
+		s.callRtl(name, nil, s.designator(args[0]), s.pathAddr(args[1]))
 		return nil
 	case check.BSetTextBuf:
 		var size Expr
@@ -155,7 +165,7 @@ func (s *fnState) builtin(at ast.Node, b *types.Builtin, args []ast.Expr) Expr {
 		s.ioCheck()
 		return nil
 	case check.BRename:
-		s.callRtl("_Rename", nil, s.designator(args[0]), s.strAddr(args[1]))
+		s.callRtl("_Rename", nil, s.designator(args[0]), s.pathAddr(args[1]))
 		s.ioCheck()
 		return nil
 	case check.BSeek:
@@ -214,7 +224,7 @@ func (s *fnState) builtin(at ast.Node, b *types.Builtin, args []ast.Expr) Expr {
 		return s.coerce(s.rtlValue("_IOResult", types.LongInt), types.LongInt, s.l.m.Layout.Integer)
 	case check.BChDir, check.BMkDir, check.BRmDir:
 		name := map[types.BuiltinID]string{check.BChDir: "_ChDir", check.BMkDir: "_MkDir", check.BRmDir: "_RmDir"}[b.ID]
-		s.callRtl(name, nil, s.strAddr(args[0]))
+		s.callRtl(name, nil, s.pathAddr(args[0]))
 		s.ioCheck()
 		return nil
 	case check.BGetDir:
@@ -249,23 +259,28 @@ func (s *fnState) builtin(at ast.Node, b *types.Builtin, args []ast.Expr) Expr {
 		code := s.temp(s.l.m.Layout.Integer) // var Code: Integer (Etappe 35)
 		code.Temp, code.Addressed = false, true
 		t := s.typeOf(args[1])
+		// Ein null-basiertes Char-Array liest TP hier wie einen PChar bis #0
+		str := s.strAddr(args[0])
+		if el, _ := types.CharPtrElem(s.typeOf(args[0])); el != nil {
+			str = s.rtlString("_UpToZero", str)
+		}
 		var r Expr
 		from := types.Type(types.LongInt)
 		switch {
 		case types.IsReal(t):
-			r = s.rtlValue("_ValReal", types.Real, s.strAddr(args[0]), s.l.addrOf(code))
+			r = s.rtlValue("_ValReal", types.Real, str, s.l.addrOf(code))
 			from = types.Real
 		case types.IsQWord(t): // Etappe 35
-			r = s.rtlValue("_ValQWord", types.QWord, s.strAddr(args[0]), s.l.addrOf(code))
+			r = s.rtlValue("_ValQWord", types.QWord, str, s.l.addrOf(code))
 			from = types.QWord
 		case types.Is64BitInt(t):
-			r = s.rtlValue("_ValInt64", types.Int64, s.strAddr(args[0]), s.l.addrOf(code))
+			r = s.rtlValue("_ValInt64", types.Int64, str, s.l.addrOf(code))
 			from = types.Int64
 		case types.IsLongWord(t): // 0..4294967295 (Etappe 27)
-			r = s.rtlValue("_ValLongWord", types.LongWord, s.strAddr(args[0]), s.l.addrOf(code))
+			r = s.rtlValue("_ValLongWord", types.LongWord, str, s.l.addrOf(code))
 			from = types.LongWord
 		default:
-			r = s.rtlValue("_ValInt", types.LongInt, s.strAddr(args[0]), s.l.addrOf(code))
+			r = s.rtlValue("_ValInt", types.LongInt, str, s.l.addrOf(code))
 		}
 		s.storeTo(args[1], s.coerce(r, from, t))
 		s.storeTo(args[2], s.coerce(Get{Var: code}, s.l.m.Layout.Integer, s.typeOf(args[2])))
@@ -683,6 +698,8 @@ func (s *fnState) write(args []ast.Expr, ln bool) {
 			s.callRtl("_WritePChar", nil, f, s.pcharOperand(x), width)
 		case types.IsCharPtr(t), types.IsWideCharArray0(t): // PWideChar (Etappe 27)
 			s.callRtl("_WritePWideChar", nil, f, s.pcharOperand(x), width)
+		case types.IsCharArray(t): // nicht null-basiert: alle Elemente (Etappe 54)
+			s.callRtl("_WriteStr", nil, f, s.strAddr(x), width)
 		case types.Is(t, types.Char):
 			s.callRtl("_WriteChar", nil, f, s.expr(x), width)
 		case types.Is(t, types.WideChar):

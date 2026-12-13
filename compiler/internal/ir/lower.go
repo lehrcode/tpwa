@@ -226,6 +226,9 @@ func Lower(prog *ast.Program, system *ast.Unit, info *check.Info, opts Options) 
 		rp.Offset = types.AlignTo(end, 64)
 		l.m.BSSSize = rp.Offset + 64 - l.m.BSSBase
 	}
+	for _, r := range l.addrRefs {
+		l.putAddr(l.m.Data[r.slot-l.m.DataBase:], l.vars[r.val.Var].Offset+r.val.Int)
+	}
 	return l.m, nil
 }
 
@@ -272,7 +275,17 @@ type lowerer struct {
 	// encRefs sind die Stellen prozeduraler Werte im Wert, den allocValue
 	// gerade ablegt.
 	encRefs []int64
-	ctorVMT map[*Func]*Var
+	// encAddrs sind ebenso die Adressen globaler Variablen im Wert (Slot
+	// zunächst relativ zu ihm), addrRefs alle im Datensegment: Sie stehen erst
+	// fest, wenn das BSS angelegt ist (Etappe 54).
+	encAddrs, addrRefs []addrRef
+	ctorVMT            map[*Func]*Var
+}
+
+// addrRef ist ein Zeiger im Datensegment an Adresse slot auf val (VAddr).
+type addrRef struct {
+	slot int64
+	val  *types.Value
 }
 
 // vmtAddr liefert die Adresse der VMT von o und trägt beim ersten Mal die
@@ -694,12 +707,15 @@ func (l *lowerer) allocValue(t types.Type, v *types.Value) int64 {
 
 // allocValueIn ist allocValue mit einem größeren Platz (Var.Space).
 func (l *lowerer) allocValueIn(t types.Type, v *types.Value, size, align int64) int64 {
-	l.encRefs = l.encRefs[:0]
+	l.encRefs, l.encAddrs = l.encRefs[:0], l.encAddrs[:0]
 	b := make([]byte, t.Size())
 	l.put(b, 0, t, v)
 	a := l.alloc(size, align, b)
 	for _, off := range l.encRefs {
 		l.m.CodeRefs = append(l.m.CodeRefs, a+off)
+	}
+	for _, r := range l.encAddrs {
+		l.addrRefs = append(l.addrRefs, addrRef{slot: a + r.slot, val: r.val})
 	}
 	return a
 }
@@ -713,6 +729,10 @@ func (l *lowerer) put(b []byte, at int64, t types.Type, v *types.Value) {
 	if v.Kind == types.VProc {
 		l.putAddr(b, int64(l.tableIndex(v.Proc)))
 		l.encRefs = append(l.encRefs, at)
+		return
+	}
+	if v.Kind == types.VAddr { // trägt Lower am Ende ein
+		l.encAddrs = append(l.encAddrs, addrRef{slot: at, val: v})
 		return
 	}
 	if _, ptr := t.(*types.Pointer); ptr && v.Kind == types.VString {

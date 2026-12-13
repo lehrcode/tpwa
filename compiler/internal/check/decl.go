@@ -115,7 +115,11 @@ func (c *checker) typedConst(t types.Type, e ast.Expr) *types.Value {
 		switch n := int64(len(elems)); {
 		case n == t.Len():
 		case !ok && (types.Is(t.Elem, types.Char) || types.Is(t.Elem, types.WideChar)):
-			if isStringish(c.expr(e).Type) { // 'a' ist ein Char (TP füllt mit #0 auf)
+			x := c.expr(e)
+			if x.Mode != Constant && isStringish(x.Type) {
+				c.fail(e.Pos(), source.ErrCannotEvaluate, "")
+			}
+			if isStringish(x.Type) { // 'a' ist ein Char (TP füllt mit #0 auf)
 				c.fail(e.Pos(), source.ErrStringLenMismatch, "%d characters expected", t.Len())
 			}
 			c.fail(e.Pos(), source.ErrStringConstExpected, "")
@@ -170,6 +174,15 @@ func (c *checker) typedConst(t types.Type, e ast.Expr) *types.Value {
 		return &types.Value{Kind: types.VProc, Proc: p}
 	}
 	if x.Mode != Constant {
+		if _, ptr := t.(*types.Pointer); ptr {
+			if v := c.staticAddr(e); v != nil {
+				// Char-Array als PChar, auch Buf + N (TP, Etappe 54)
+				c.assignable(t, x, e)
+				if c.isBuffer(e) {
+					return v
+				}
+			}
+		}
 		c.fail(e.Pos(), source.ErrCannotEvaluate, "")
 	}
 	if isWide(t) {
@@ -186,6 +199,80 @@ func (c *checker) typedConst(t types.Type, e ast.Expr) *types.Value {
 		return types.StrVal(WideString(x.Val.Int))
 	}
 	return convertConst(t, x.Val)
+}
+
+// staticAddr liefert die Adresse, die der schon geprüfte Ausdruck e zur
+// Übersetzungszeit hat: eine globale Variable oder typisierte Konstante, ein
+// Feld oder Element mit konstantem Index davon oder ein solches Char-Array
+// plus/minus eine Konstante (Etappe 54), sonst nil.
+func (c *checker) staticAddr(e ast.Expr) *types.Value {
+	add := func(v *types.Value, off int64) *types.Value {
+		if v == nil {
+			return nil
+		}
+		return &types.Value{Kind: types.VAddr, Var: v.Var, Int: v.Int + off}
+	}
+	ofVar := func(sym types.Symbol) *types.Value {
+		v, ok := sym.(*types.Var)
+		if !ok {
+			return nil
+		}
+		if v.Absolute != nil {
+			v = v.Absolute
+		}
+		if v.Kind != types.GlobalVar && v.Kind != types.TypedConst {
+			return nil
+		}
+		return &types.Value{Kind: types.VAddr, Var: v}
+	}
+	switch e := e.(type) {
+	case *ast.Ident:
+		if c.info.Fields[e] != nil {
+			return nil // Feld über Self
+		}
+		return ofVar(c.info.Uses[e])
+	case *ast.SelectorExpr:
+		if f := c.info.Fields[e.Sel]; f != nil {
+			return add(c.staticAddr(e.X), f.Offset)
+		}
+		return ofVar(c.info.Uses[e.Sel])
+	case *ast.IndexExpr:
+		v, t := c.staticAddr(e.X), c.info.Types[e.X].Type
+		for _, ie := range e.Indices {
+			a, ok := t.(*types.Array)
+			i := c.info.Types[ie]
+			if !ok || i.Mode != Constant {
+				return nil
+			}
+			v, t = add(v, (i.Val.Int-a.Lo)*a.Elem.Size()), a.Elem
+		}
+		return v
+	case *ast.BinaryExpr:
+		x, y := c.info.Types[e.X], c.info.Types[e.Y]
+		res, ok := c.info.Types[e].Type.(*types.Pointer)
+		if !ok {
+			return nil
+		}
+		switch {
+		case e.Op == lexer.Plus && y.Mode == Constant && c.isBuffer(e.X):
+			return add(c.staticAddr(e.X), y.Val.Int*res.Elem.Size())
+		case e.Op == lexer.Plus && x.Mode == Constant && c.isBuffer(e.Y):
+			return add(c.staticAddr(e.Y), x.Val.Int*res.Elem.Size())
+		case e.Op == lexer.Minus && y.Mode == Constant && c.isBuffer(e.X):
+			return add(c.staticAddr(e.X), -y.Val.Int*res.Elem.Size())
+		}
+	}
+	return nil
+}
+
+// isBuffer meldet Operanden, deren Adresse der Zeigerwert ist: ein
+// Char-Array oder wieder Buf + N, nicht aber eine PChar-Variable.
+func (c *checker) isBuffer(e ast.Expr) bool {
+	if _, ok := e.(*ast.BinaryExpr); ok {
+		return true
+	}
+	_, ok := c.info.Types[e].Type.(*types.Array)
+	return ok
 }
 
 // addrConst liefert die Routine, wenn der schon geprüfte Ausdruck e ihre

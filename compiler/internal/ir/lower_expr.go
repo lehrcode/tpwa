@@ -397,7 +397,7 @@ func (s *fnState) binary(e *ast.BinaryExpr) Expr {
 		default: // >=
 			return SetCmp{Op: SetSub, A: b, B: a}
 		}
-	case types.IsString(xt) || types.IsString(yt):
+	case types.IsString(xt) || types.IsString(yt) || types.IsCharArray(xt) || types.IsCharArray(yt):
 		r := s.temp(types.LongInt)
 		s.callRtl("_StrCmp", r, s.strAddr(e.X), s.strAddr(e.Y))
 		return Bin{Op: intOps[e.Op], X: Get{Var: r}, Y: IntConst{V: 0}}
@@ -831,6 +831,18 @@ func (s *fnState) strAddr(e ast.Expr) Expr {
 		t := s.temp(types.StringType)
 		s.emit(Store{Addr: s.l.addrOf(t), Mem: MemU8, Val: IntConst{V: 1}})
 		s.emit(Store{Addr: s.l.addrOf(t), Off: 1, Mem: MemU8, Val: s.expr(e)})
+		return s.l.addrOf(t)
+	}
+	if types.IsCharArray(tv.Type) { // alle Elemente, auch #0 (Etappe 54)
+		a := tv.Type.(*types.Array)
+		n := IntConst{V: int32(a.Len())}
+		if types.Is(a.Elem, types.WideChar) {
+			return s.rtlString("_WideBufToStr", s.addr(e), n)
+		}
+		src := s.keep(s.addr(e))
+		t := s.temp(types.StringType)
+		s.emit(Store{Addr: s.l.addrOf(t), Mem: MemU8, Val: n})
+		s.emit(Copy{Dst: s.l.addrAddConst(s.l.addrOf(t), 1), Src: src, N: s.l.addrConst(a.Len())})
 		return s.l.addrOf(t)
 	}
 	switch e := e.(type) {

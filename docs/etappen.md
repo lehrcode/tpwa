@@ -7218,6 +7218,42 @@ Schalter selbst wirken weiter nicht.
 Verkettungen (`S := Buf + 'x'`) und als Wert typisierter `PChar`-Konstanten
 (`const P: PChar = Buf`, `= Buf + 1`). `{$IFOPT}` kennt dort auch `K` und `W`;
 `{$H+}`, `{$J+}`, `{$U+}` und `{$Z+}` sind in TP Error 17, hier ohne Wirkung.
+Die beiden ersten Punkte sind mit Etappe 54 erledigt.
+
+## Etappe 54: `Char`-Arrays als String-Wert und als Wert von `PChar`-Konstanten ✅
+
+**Ziel:** `S := Buf + 'x'` und `const P: PChar = Buf` wie in TP 7.0, ebenso mit
+`WideChar`-Arrays und `PWideChar` und bei initialisierten Variablen (rund 190
+Einzelfälle am TP 7.0 gemessen, Dez 13, 2026).
+
+**Erledigt (Dez 13, 2026).**
+
+**1. String-Werte:** In TP gilt die Regel nicht nur für Verkettungen: Ein
+`Char`-Array bis 255 Elemente (beliebiger Index, auch ohne `packed`) ist überall
+als String-Wert erlaubt. Es zählen alle Elemente samt `#0`
+(`Length` von `array[0..5]` ist immer 6). Bis `#0` lesen nur `Write` und `Val`
+bei null-basierten Arrays. Datei- und Verzeichnisnamen enden ebenfalls bei `#0`.
+`WideChar`-Arrays gelten ebenso, als UTF-8 (eigene Erweiterung).
+
+**2. Adressen als Konstantenwert:** `Buf`, `Buf ± N` mit konstanten Selektoren
+auf globale Variablen und typisierte Konstanten, auch in Array- und
+Record-Konstanten und als Anfangswert. Lokale Variablen, Parameter und
+variable Summanden bleiben Error 133, `Pointer = Buf` 26.
+
+**Umsetzung:** `types.IsCharArray` zählt in `isStringish` mit; `fnState.strAddr`
+kopiert in einen Hilfsstring. `types.VAddr` (Variable und Versatz) entsteht in
+`checker.staticAddr`; `ir.Lower` trägt die Adressen am Ende ein, weil die des BSS
+erst dann feststehen. Neue Laufzeitroutinen in `rtl/charbuf.inc`.
+
+**Tests:** `testdata/etappe54`; die Ausgabe von `werte` stimmt mit TP 7.0
+überein. `tp70_fehler.tsv` hat 170 Fälle mehr (1907). Alle Programme bis
+Etappe 53 sind mit `-nolines` byte-gleich; sonst steht nur `charbuf.inc`
+zusätzlich in der Dateitabelle.
+
+**Dabei gefunden, nicht entschieden:** TP nimmt `@X`, `Addr(X)` und `Ptr(…)` als
+Wert typisierter Konstanten, `B := 'abcde'` auch bei ungepackten Arrays,
+`Read` und `Str` in null-basierte `Char`-Arrays sowie `PChar` in `Val`, `Assign`
+und `Rename`.
 
 ## Messungen am echten TP 7.0 (Dez 12, 2026)
 

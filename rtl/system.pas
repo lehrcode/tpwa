@@ -3163,7 +3163,7 @@ begin
         Chr($80 or (C shr 6) and $3F) + Chr($80 or C and $3F)
     end
   end
-end;
+end; {$I charbuf.inc}
 
 { WideChar als UTF-8 (1-3 Bytes); Surrogate werden zu U+FFFD, damit nie
   ungueltiges UTF-8 entsteht. }

@@ -830,6 +830,14 @@ func IsZeroCharArray(t Type) bool {
 	return ok && a.Lo == 0 && a.Elem == Char
 }
 
+// IsCharArray meldet Arrays aus Char oder WideChar (auch Teilbereichen davon)
+// mit höchstens 255 Elementen: Sie gelten wie in TP 7.0 als String-Wert mit
+// allen Elementen (Etappe 54), WideChar-Arrays als eigene Erweiterung.
+func IsCharArray(t Type) bool {
+	a, ok := t.(*Array)
+	return ok && a.Len() <= 255 && (Is(a.Elem, Char) || Is(a.Elem, WideChar))
+}
+
 // IsInt64 meldet Int64 (und Teilbereiche davon, die es nicht gibt).
 func IsInt64(t Type) bool { return Underlying(t) == Int64 }
 
