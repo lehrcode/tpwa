@@ -224,3 +224,10 @@ test('formatiert Steuerzeichen und Zeigertypen', () => {
   assert.equal(formatPascal(input), expected);
   assert.equal(formatPascal(expected), expected);
 });
+
+test('tief verschachtelte Blöcke brauchen keine quadratische Laufzeit je Zeile', () => {
+  const start = performance.now();
+  formatPascal('begin\n'.repeat(3000));
+  const ms = performance.now() - start;
+  assert.ok(ms < 1500, `${Math.round(ms)} ms`);
+});

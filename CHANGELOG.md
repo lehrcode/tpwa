@@ -34,9 +34,13 @@ Etappe 54: `Char`-Arrays als String-Wert und als Wert von `PChar`-Konstanten.
 ### Geändert
 
 - VS-Code-Extension: Der Code besteht aus ES-Modulen und braucht VS Code ab
-  1.100. `lexer.js`, `folding.js` und `formatter.js` laufen auch im Browser.
+  1.100. `lexer.js`, `folding.js` und `formatter.js` laufen auch im Browser,
+  ebenso `builtins.js` mit den eingebauten Bezeichnern, aus dem auch die
+  Grammatik entsteht.
 - VS-Code-Extension: Methoden werden in Deklarationen, Köpfen und Aufrufen
-  eingefärbt.
+  eingefärbt, Routinen derselben Datei auch beim Aufruf. Neu in der Grammatik
+  sind u. a. `Assigned`, `Include`, `Exclude`, `SetTextBuf`, die Typen der Unit
+  Dos und die Unit WideStrUtils.
 
 ### Behoben
 
@@ -45,6 +49,8 @@ Etappe 54: `Char`-Arrays als String-Wert und als Wert von `PChar`-Konstanten.
   gesetzt wurde.
 - VS-Code-Extension: Lexer und Grammatik unterscheiden Steuerzeichen
   (`const LF = ^J;`) und Zeigertypen (`type P = ^T;`) wie der Compiler.
+- VS-Code-Extension: Der Formatierer brauchte bei sehr tiefer Verschachtelung
+  quadratische Laufzeit je Zeile.
 
 ## [0.14.0] - 2026-12-12
 

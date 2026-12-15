@@ -232,42 +232,53 @@ class Context {
   }
 }
 
-/** Index der öffnenden Klammer zur schließenden an `i` (oder -1). */
-function matchingOpen(code, i) {
-  let depth = 0;
-  for (; i >= 0; i--) {
-    if (isClosing(code[i])) depth++;
-    else if (isOpening(code[i]) && --depth === 0) return i;
-  }
-  return -1;
-}
-
-/** Index des Tokens vor der Kette (`A`, `P^`, `L[I]^`, `TFigur(X)`, `A.B`), die vor dem Punkt an `dot` endet. */
-function beforeChain(code, dot) {
-  let k = dot;
-  while (isSymbol(code[k], '.')) {
-    k--;
-    while (isSymbol(code[k], '^') || isClosing(code[k])) {
-      k = isClosing(code[k]) ? matchingOpen(code, k) - 1 : k - 1;
-    }
-    if (code[k] && code[k].kind === 'ident') k--;
-  }
-  return k;
-}
-
 /**
- * Trägt bei Bezeichnern die Rolle ein. Der Lexer kennt keine Typen. Als Methode gilt ein Name
- * - im Kopf (`procedure TFigur.Zeige`) und in der Deklaration im Objekttyp,
- * - hinter `inherited`,
- * - als zweites Argument von New und Dispose,
- * - hinter einem Punkt, wenn `(` folgt, wenn der Ausdruck eine ganze Anweisung ist (`K.Zeige;`)
- *   oder wenn der Quelltext eine Methode dieses Namens deklariert (`X := K.Flaeche`).
+ * Gültigkeitsbereiche von Routinen. Eine lokale Variable oder ein Parameter verdeckt die
+ * gleichnamige Routine. Je Name liegt ein Stapel vor, damit die Suche nicht von der
+ * Verschachtelungstiefe abhängt.
  */
-function assignRoles({ code, sections }) {
+class Scopes {
+  constructor() {
+    this.bindings = new Map(); // Name -> ['routine'|'other', ...], innerste Deklaration zuletzt
+    this.frames = [{ names: [], inMethod: false }];
+  }
+
+  get inMethod() {
+    return this.frames[this.frames.length - 1].inMethod;
+  }
+
+  open(isMethod) {
+    this.frames.push({ names: [], inMethod: isMethod || this.inMethod });
+  }
+
+  close() {
+    if (this.frames.length === 1) return;
+    for (const name of this.frames.pop().names) this.bindings.get(name).pop();
+  }
+
+  closeAll() {
+    while (this.frames.length > 1) this.close();
+  }
+
+  declare(name, kind) {
+    const stack = this.bindings.get(name);
+    if (stack) stack.push(kind);
+    else this.bindings.set(name, [kind]);
+    this.frames[this.frames.length - 1].names.push(name);
+  }
+
+  lookup(name) {
+    const stack = this.bindings.get(name);
+    return stack && stack[stack.length - 1];
+  }
+}
+
+/** Trägt die Rollen in Routinenköpfen ein und sammelt Namen, die im ganzen Quelltext zählen. */
+function assignDeclarationRoles({ code, sections }) {
   const units = new Set(['system']);
   const methods = new Set();
+  const fields = new Set();
 
-  // 1. Deklarationen
   let structDepth = 0;
   for (let i = 0; i < code.length; i++) {
     const tok = code[i];
@@ -280,7 +291,10 @@ function assignRoles({ code, sections }) {
     if (tok.kind !== 'ident') continue;
     if (sections[i] === 'uses') units.add(tok.lower);
     const prev = code[i - 1];
-    if (!prev || prev.kind !== 'keyword' || !ROUTINE_KEYWORDS.has(prev.lower)) continue;
+    if (!prev || prev.kind !== 'keyword' || !ROUTINE_KEYWORDS.has(prev.lower)) {
+      if (structDepth > 0 && (isSymbol(code[i + 1], ':') || isSymbol(code[i + 1], ','))) fields.add(tok.lower);
+      continue;
+    }
     let name = tok;
     if (isSymbol(code[i + 1], '.') && code[i + 2] && code[i + 2].kind === 'ident') {
       tok.role = 'type';
@@ -293,40 +307,168 @@ function assignRoles({ code, sections }) {
       name.role = 'function';
     }
   }
+  return { units, methods, fields };
+}
 
-  // 2. Aufrufe
-  for (let i = 0; i < code.length; i++) {
-    const tok = code[i];
-    if (tok.kind !== 'ident' || tok.role || sections[i] !== 'body') continue;
-    const prev = code[i - 1];
-    const next = code[i + 1];
+/**
+ * Trägt bei Bezeichnern die Rolle ein. Der Lexer kennt keine Typen.
+ *
+ * Als Methode gilt ein Name
+ * - im Kopf (`procedure TFigur.Zeige`) und in der Deklaration im Objekttyp,
+ * - hinter `inherited`,
+ * - als zweites Argument von New und Dispose,
+ * - hinter einem Punkt, wenn `(` folgt, wenn der Ausdruck eine ganze Anweisung ist (`K.Zeige;`)
+ *   oder wenn der Quelltext eine Methode dieses Namens deklariert (`X := K.Flaeche`),
+ * - ohne Punkt im Rumpf einer Methode, wenn der Quelltext eine Methode, aber kein Feld dieses
+ *   Namens deklariert.
+ *
+ * Als Routine gilt ein Name im Kopf (`procedure Hallo`) und überall, wo er diese Routine nach den
+ * Gültigkeitsbereichen meint. Die Zuweisung an den Funktionsnamen ist kein Aufruf.
+ *
+ * Die Laufzeit ist linear: Jedes Token wird einmal betrachtet, nichts läuft rückwärts.
+ */
+function assignRoles(context) {
+  const { code, sections } = context;
+  const { units, methods, fields } = assignDeclarationRoles(context);
+  const scopes = new Scopes();
 
-    if (isKeyword(prev, 'inherited')) {
-      tok.role = 'method';
-    } else if (isSymbol(prev, '.')) {
-      if (isSymbol(next, ':=')) continue;
-      const before = beforeChain(code, i - 1);
-      const start = code[before];
-      const isStmt =
-        (isSymbol(next, ';') || (next && next.kind === 'keyword' && STMT_END_KEYWORDS.has(next.lower))) &&
-        (isSymbol(start, ';') ||
-          isSymbol(start, ':') ||
-          (start && start.kind === 'keyword' && STMT_START_KEYWORDS.has(start.lower)));
-      if (isSymbol(next, '(') || isStmt || methods.has(tok.lower)) {
-        // `Crt.ClrScr`: Vor dem Punkt steht nur der Name einer Unit.
-        const inUnit = before === i - 3 && units.has(code[i - 2].lower);
-        tok.role = inUnit ? 'function' : 'method';
-      }
-    } else if ((tok.lower === 'new' || tok.lower === 'dispose') && isSymbol(next, '(')) {
-      let depth = 0;
-      for (let j = i + 1; j < code.length && !isSymbol(code[j], ';'); j++) {
-        if (isOpening(code[j])) depth++;
-        else if (isClosing(code[j]) && --depth === 0) break;
-        else if (depth === 1 && isSymbol(code[j], ',')) {
-          if (code[j + 1] && code[j + 1].kind === 'ident') code[j + 1].role = 'method';
-          break;
+  // Index des Tokens vor dem Operanden (`A`, `P^`, `L[I]^`, `TFigur(X)`, `A.B`), der an dieser Stelle endet.
+  const before = new Array(code.length);
+  let parens = []; // { index, allocation }: offene Klammern; allocation bei New( und Dispose(
+  let structDepth = 0;
+  let blockDepth = 0;
+  let inInterface = false;
+  let headerOpen = false; // Routinenkopf gelesen, Rumpf oder Direktive steht noch aus
+
+  function keyword(tok, i) {
+    const section = sections[i];
+    switch (tok.lower) {
+      case 'interface':
+      case 'implementation':
+        inInterface = tok.lower === 'interface';
+        scopes.closeAll();
+        break;
+      case 'record':
+      case 'object':
+        structDepth++;
+        break;
+      case 'begin':
+        blockDepth++;
+        structDepth = 0;
+        parens = [];
+        headerOpen = false;
+        break;
+      case 'case':
+        if (section === 'body') blockDepth++;
+        break;
+      case 'end':
+        if (section !== 'body') {
+          if (structDepth > 0) structDepth--;
+        } else if (blockDepth > 0 && --blockDepth === 0) {
+          scopes.close();
+        }
+        break;
+      case 'inline':
+        bodyless(i);
+        break;
+      default: {
+        const name = code[i + 1];
+        if (section !== 'routine' || !ROUTINE_KEYWORDS.has(tok.lower) || !name || !name.role) break;
+        if (blockDepth > 0) {
+          // Der vorige Rumpf ist unvollständig.
+          blockDepth = 0;
+          scopes.closeAll();
+        }
+        structDepth = 0;
+        parens = [];
+        if (name.role === 'function') scopes.declare(name.lower, 'routine');
+        if (!inInterface) {
+          scopes.open(name.role !== 'function');
+          headerOpen = true;
         }
       }
+    }
+  }
+
+  /** `forward`, `external` oder `inline` hinter dem Kopf: Die Routine hat hier keinen Rumpf. */
+  function bodyless(i) {
+    if (headerOpen && sections[i] === 'routine' && parens.length === 0 && isSymbol(code[i - 1], ';')) {
+      headerOpen = false;
+      scopes.close();
+    }
+  }
+
+  function declaresName(i) {
+    const prev = code[i - 1];
+    const first = isSymbol(prev, ';') || isSymbol(prev, ',');
+    switch (sections[i]) {
+      case 'routine': // Parameter
+        return (
+          !inInterface &&
+          parens.length > 0 &&
+          (first || isSymbol(prev, '(') || isKeyword(prev, 'var') || isKeyword(prev, 'const'))
+        );
+      case 'type':
+      case 'const':
+      case 'var':
+        return parens.length === 0 && structDepth === 0 && (first || isKeyword(prev, sections[i]));
+      default:
+        return false;
+    }
+  }
+
+  function callRole(tok, i) {
+    const prev = code[i - 1];
+    const next = code[i + 1];
+    if (isKeyword(prev, 'inherited')) return 'method';
+    if (isSymbol(next, ':=')) return undefined;
+
+    if (!isSymbol(prev, '.')) {
+      const kind = scopes.lookup(tok.lower);
+      if (kind === 'routine') return 'function';
+      return !kind && scopes.inMethod && methods.has(tok.lower) && !fields.has(tok.lower) ? 'method' : undefined;
+    }
+
+    const start = code[before[i]];
+    const isStmt =
+      (isSymbol(next, ';') || (next && next.kind === 'keyword' && STMT_END_KEYWORDS.has(next.lower))) &&
+      (isSymbol(start, ';') ||
+        isSymbol(start, ':') ||
+        (start && start.kind === 'keyword' && STMT_START_KEYWORDS.has(start.lower)));
+    if (!isSymbol(next, '(') && !isStmt && !methods.has(tok.lower)) return undefined;
+    // `Crt.ClrScr`: Vor dem Punkt steht nur der Name einer Unit.
+    return before[i] === i - 3 && units.has(code[i - 2].lower) ? 'function' : 'method';
+  }
+
+  for (let i = 0; i < code.length; i++) {
+    const tok = code[i];
+    const prev = code[i - 1];
+
+    if (tok.kind === 'keyword') {
+      keyword(tok, i);
+    } else if (tok.kind === 'ident') {
+      before[i] = isSymbol(prev, '.') && before[i - 2] !== undefined ? before[i - 2] : i - 1;
+      if (tok.lower === 'forward' || tok.lower === 'external') bodyless(i);
+      if (tok.role) continue;
+      if (sections[i] === 'body') {
+        const role = callRole(tok, i);
+        if (role) tok.role = role;
+      } else if (declaresName(i)) {
+        scopes.declare(tok.lower, 'other');
+      }
+    } else if (isSymbol(tok, '^')) {
+      before[i] = before[i - 1];
+    } else if (isOpening(tok)) {
+      const allocation =
+        sections[i] === 'body' && prev && prev.kind === 'ident' && (prev.lower === 'new' || prev.lower === 'dispose');
+      parens.push({ index: i, allocation });
+    } else if (isClosing(tok)) {
+      const open = parens.pop();
+      if (open) before[i] = before[open.index - 1] !== undefined ? before[open.index - 1] : open.index - 1;
+    } else if (isSymbol(tok, ',') && parens.length > 0 && parens[parens.length - 1].allocation) {
+      // `New(P, Init(…))`
+      parens[parens.length - 1].allocation = false;
+      if (code[i + 1] && code[i + 1].kind === 'ident') code[i + 1].role = 'method';
     }
   }
 }

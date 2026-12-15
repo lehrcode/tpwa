@@ -6,19 +6,24 @@ von Turbo Pascal WebAssembly (TPWA): Turbo Pascal 7.0 mit Units, Direktiven
 Zeichenkonstanten (`#13`, `#$FF`, `^M`), Hexzahlen (`$FF`), reservierten Wörtern
 samt `object`/`constructor`/`destructor`/`inherited` und den Direktiven
 `virtual`/`private`/`public`, Methodenköpfen wie `procedure TFigur.Zeige` und
-Methodenaufrufen (`K.Zeige;`, `inherited Init(X)`), den
+Aufrufen von Methoden (`K.Zeige;`, `inherited Init(X)`) und eigenen Routinen, den
 vordefinierten Typen und Bezeichnern (`Result`, `Self`, `Low`, `High`, …) sowie
-den Routinen der Units System, Crt, Dos und Strings. Dateiendungen: `.pas`,
-`.inc`.
+den Routinen der Units System, Crt, Dos, Strings und WideStrUtils.
+Dateiendungen: `.pas`, `.inc`.
 
 `^X` wird wie im Compiler unterschieden: `const LF = ^J;` ist ein
 Steuerzeichen, `type P = ^T;` ein Zeigertyp und `P^` die Dereferenzierung.
 
-Der Lexer kennt keine Typen. Einen Methodenaufruf ohne Klammern mitten im
-Ausdruck (`X := K.Flaeche`) erkennt er nur, wenn dieselbe Datei eine Methode
-dieses Namens deklariert, sonst sieht er aus wie ein Feld. Diese Aufrufe färbt
-der Editor über die semantische Hervorhebung ein; das Farbschema muss sie
-unterstützen (oder `"editor.semanticHighlighting.enabled": true`).
+Aufrufe von Routinen aus derselben Datei (`Hallo('x')`) erkennt der Lexer nach
+den Gültigkeitsbereichen: Ein Parameter oder eine lokale Variable gleichen
+Namens bleibt ungefärbt. Routinen aus anderen eigenen Units kennt er nicht.
+
+Typen kennt der Lexer ebenfalls nicht. Einen Methodenaufruf ohne Klammern mitten
+im Ausdruck (`X := K.Flaeche`) erkennt er nur, wenn dieselbe Datei eine Methode
+dieses Namens deklariert, sonst sieht er aus wie ein Feld.
+
+Beides färbt der Editor über die semantische Hervorhebung ein; das Farbschema
+muss sie unterstützen (oder `"editor.semanticHighlighting.enabled": true`).
 
 ## Installieren & Testen
 
@@ -79,21 +84,33 @@ Der Formatierer richtet sich am Stil der TPWA-Quelltexte aus (Standard:
 
 ## Verwendung im Browser
 
-`src/lexer.js`, `src/folding.js` und `src/formatter.js` verwenden weder Node
-noch VS Code und lassen sich ohne Bundler laden:
+`src/lexer.js`, `src/folding.js`, `src/formatter.js` und `src/builtins.js`
+verwenden weder Node noch VS Code und lassen sich ohne Bundler laden:
 
 ```html
 <script type="module">
   import { tokenize } from './src/lexer.js';
   import { formatPascal } from './src/formatter.js';
+  import { BUILTINS, builtinKind } from './src/builtins.js';
 
   const tokens = tokenize('const LF = ^J;'); // … { kind: 'control', text: '^J', … }
   const text = formatPascal('BEGIN X:=1 END.');
+  builtinKind('writeln'); // 'routine'
+  BUILTINS.type; // ['Boolean', …]
 </script>
 ```
 
 Die Tokens haben `kind`, `text`, `line`, `col`, `offset` und `endOffset`;
 Bezeichner mit erkannter Rolle zusätzlich `role` (`method`, `function`, `type`).
+Beim Einfärben geht `role` vor `builtinKind`, weil ein Programm eingebaute Namen
+selbst deklarieren darf.
+
+`BUILTINS` enthält die eingebauten Bezeichner der Units System, Crt, Dos, Strings
+und WideStrUtils nach Art (`type`, `constant`, `special`, `routine`, `variable`),
+ohne die Konstanten von Crt und Dos. Die Liste wird nur in `src/builtins.js`
+gepflegt. VS Code liest Grammatiken nur als statisches JSON, deshalb schreibt
+`npm run grammar` die Namen nach jeder Änderung in die Grammatik; die Tests
+melden eine veraltete Grammatik und fehlende Standardroutinen.
 
 ## Dateien
 
@@ -104,6 +121,8 @@ Bezeichner mit erkannter Rolle zusätzlich `role` (`method`, `function`, `type`)
 | `syntaxes/tpwa-pascal.tmLanguage.json` | TextMate-Grammatik (Scope `source.pascal.tpwa`) |
 | `src/extension.js` | VS-Code-Einstiegspunkt (Folding-, Semantik- & Formatierungs-Provider) |
 | `src/lexer.js` | Pascal-Tokenizer für Folding, Formatierung und Methodennamen |
+| `src/builtins.js` | Eingebaute Bezeichner (Quelle für Grammatik und Browser, nicht im `.vsix`) |
 | `src/folding.js` | Berechnung der Folding-Bereiche |
 | `src/formatter.js` | Dokument- und Bereichsformatierer |
+| `scripts/grammar.js` | Schreibt `src/builtins.js` in die Grammatik (`npm run grammar`) |
 | `test/*.test.js` | Unit-Tests (`node --test`) |

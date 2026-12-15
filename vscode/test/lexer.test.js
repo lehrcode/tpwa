@@ -145,12 +145,96 @@ test('hält Routinen einer Unit und qualifizierte Typen nicht für Methoden', ()
   assert.deepEqual(roles('var F: Geom.TFigur; B: Byte absolute Daten.Puffer;'), []);
 });
 
-test('lexer.js, folding.js und formatter.js laufen ohne Node- und VS-Code-Module (Browser)', () => {
-  for (const name of ['lexer.js', 'folding.js', 'formatter.js']) {
+test('builtins.js, lexer.js, folding.js und formatter.js laufen ohne Node- und VS-Code-Module (Browser)', () => {
+  for (const name of ['builtins.js', 'lexer.js', 'folding.js', 'formatter.js']) {
     const src = fs.readFileSync(path.join(import.meta.dirname, '..', 'src', name), 'utf8');
     for (const [, spec] of src.matchAll(/^import .* from '(.*)';$/gm)) {
       assert.match(spec, /^\.\/\w+\.js$/, `${name} importiert ${spec}`);
     }
     assert.doesNotMatch(src, /\b(require|process|Buffer|__dirname)\b\s*[(.]/, name);
+  }
+});
+
+test('markiert Aufrufe eigener Routinen', () => {
+  assert.deepEqual(
+    roles("procedure Hallo(S: string); begin end; begin Hallo('x'); hallo('y'); if A then Hallo(B) end."),
+    ['Hallo:function', 'Hallo:function', 'hallo:function', 'Hallo:function']
+  );
+  // forward, external, Interface einer Unit, Rekursion und @
+  assert.deepEqual(roles('procedure A; forward; procedure B; begin A end; procedure A; begin B end;'), [
+    'A:function',
+    'B:function',
+    'A:function',
+    'A:function',
+    'B:function',
+  ]);
+  assert.deepEqual(roles("procedure A(X: Byte); stdcall; external 'k'; procedure B; begin A(X) end;"), [
+    'A:function',
+    'B:function',
+    'A:function',
+  ]);
+  assert.deepEqual(roles('unit U; interface procedure A(B: Byte); implementation procedure A; begin P := @A end; end.'), [
+    'A:function',
+    'A:function',
+    'A:function',
+  ]);
+});
+
+test('Zuweisung an den Funktionsnamen ist kein Aufruf', () => {
+  assert.deepEqual(roles('function F(N: Byte): Byte; begin F := N * F(N - 1) end;'), ['F:function', 'F:function']);
+});
+
+test('Parameter und lokale Variablen verdecken eine Routine nur in ihrer eigenen Routine', () => {
+  const src = [
+    'procedure A; begin end;',
+    'procedure B(A: Byte); begin X(A) end;',
+    'procedure C; var A, D: Byte; begin X(A) end;',
+    'procedure E; procedure Innen; begin end; begin Innen; A end;',
+    'begin A; Innen end.',
+  ].join('\n');
+  assert.deepEqual(roles(src), [
+    'A:function',
+    'B:function',
+    'C:function',
+    'E:function',
+    'Innen:function',
+    'Innen:function',
+    'A:function',
+    'A:function',
+  ]);
+  // Feldnamen verdecken nichts
+  assert.deepEqual(roles('var R: record A: Byte end; procedure A; begin end; begin A; R.A := 1 end.'), [
+    'A:function',
+    'A:function',
+  ]);
+});
+
+test('erkennt eigene Methoden ohne Punkt im Rumpf einer Methode, Felder nicht', () => {
+  const decl = 'type T = object F: Byte; procedure Zeige; procedure F2; end; ';
+  assert.deepEqual(roles(`${decl}procedure T.Zeige; begin F2; X := F end; begin F2 end.`), [
+    'Zeige:method',
+    'F2:method',
+    'T:type',
+    'Zeige:method',
+    'F2:method',
+  ]);
+});
+
+test('unvollständiger Quelltext stört die folgenden Routinen nicht', () => {
+  assert.deepEqual(roles('procedure A; begin if X then begin Y( procedure B; begin A end;'), [
+    'A:function',
+    'B:function',
+    'A:function',
+  ]);
+});
+
+test('lange Ketten und tiefe Verschachtelung brauchen keine quadratische Laufzeit', () => {
+  // Quadratisch dauerte jeder Fall mehrere Sekunden, linear deutlich unter 100 ms.
+  for (const part of ['a.b.', 'a[1].b(2)^.', 'New(', 'a).b;', 'procedure A; ']) {
+    const src = `begin ${part.repeat(Math.ceil(100000 / part.length))}`;
+    const start = performance.now();
+    tokenize(src);
+    const ms = performance.now() - start;
+    assert.ok(ms < 1500, `${part}: ${Math.round(ms)} ms`);
   }
 });

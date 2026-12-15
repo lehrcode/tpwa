@@ -125,6 +125,16 @@ function makeIndent(level, options) {
   return '\t'.repeat(n);
 }
 
+/**
+ * Entfernt Zeichen aus `chars` am Ende. Ein regulärer Ausdruck wie /[ \t]+$/ beginnt an jedem
+ * Leerzeichen neu und wird bei stark eingerückten Zeilen quadratisch.
+ */
+function trimEndChars(text, chars) {
+  let end = text.length;
+  while (end > 0 && chars.includes(text[end - 1])) end--;
+  return text.slice(0, end);
+}
+
 function leadingColumns(line, tabSize) {
   let cols = 0;
   for (let i = 0; i < line.length; i++) {
@@ -417,6 +427,17 @@ export function formatPascal(text, userOptions) {
     }
   }
 
+  // Je Zeile das erste Code-Token der folgenden Zeilen
+  const nextCodeToken = new Array(rawLines.length);
+  {
+    let ci = codeTokens.length - 1;
+    let next = null;
+    for (let ln = rawLines.length - 1; ln >= 0; ln--) {
+      nextCodeToken[ln] = next;
+      for (; ci >= 0 && codeTokens[ci].line === ln; ci--) next = codeTokens[ci];
+    }
+  }
+
   // Einrückungs-Zustand
   let state = {
     blockStack: [], // { kind: 'begin'|'record'|'object'|'case'|'repeat', indent, inElse?, inBranchBody?, inVariantCase?, cameFromPending? }
@@ -535,7 +556,7 @@ export function formatPascal(text, userOptions) {
         const firstPartEnd = rawLine.length;
         tokText = rawLine.slice(tok.offset - lineOff, firstPartEnd);
         if (options.trimTrailingWhitespace) {
-          tokText = tokText.replace(/[ \t]+$/, '');
+          tokText = trimEndChars(tokText, ' \t');
         }
       }
 
@@ -581,7 +602,7 @@ export function formatPascal(text, userOptions) {
 
     let result = indentStr + out;
     if (options.trimTrailingWhitespace) {
-      result = result.replace(/[ \t]+$/, '');
+      result = trimEndChars(result, ' \t');
     }
     return result;
   }
@@ -603,7 +624,7 @@ export function formatPascal(text, userOptions) {
       const delta = targetStartCols - origStartCols;
       const origLineCols = leadingColumns(rawLine, options.indentSize);
       const newCols = Math.max(0, origLineCols + delta);
-      const body = options.trimTrailingWhitespace ? rawLine.trimStart().replace(/[ \t]+$/, '') : rawLine.trimStart();
+      const body = options.trimTrailingWhitespace ? trimEndChars(rawLine.trimStart(), ' \t') : rawLine.trimStart();
       formattedLines[ln] = ' '.repeat(newCols) + body;
       continue;
     }
@@ -661,24 +682,16 @@ export function formatPascal(text, userOptions) {
           ((tokensStartingOnLine.get(ln - 1) || []).length > 0 &&
             (tokensStartingOnLine.get(ln - 1) || []).every((t) => t.kind === 'directive'));
         if (prevIsBlankOrDir) {
-          let look = ln + 1;
-          while (look < rawLines.length) {
-            const lt = tokensStartingOnLine.get(look) || [];
-            const lct = lt.filter((t) => t.kind !== 'comment' && t.kind !== 'directive');
-            if (lct.length > 0) {
-              const firstNext = lct[0];
-              if (
-                (firstNext.kind === 'keyword' &&
-                  (ROUTINE_KEYWORDS.has(firstNext.lower) ||
-                    SECTION_KEYWORDS.has(firstNext.lower) ||
-                    TOP_LEVEL_KEYWORDS.has(firstNext.lower) ||
-                    firstNext.lower === 'begin'))
-              ) {
-                commentIndent = currentDeclBaseIndent();
-              }
-              break;
-            }
-            look++;
+          const firstNext = nextCodeToken[ln];
+          if (
+            firstNext &&
+            firstNext.kind === 'keyword' &&
+            (ROUTINE_KEYWORDS.has(firstNext.lower) ||
+              SECTION_KEYWORDS.has(firstNext.lower) ||
+              TOP_LEVEL_KEYWORDS.has(firstNext.lower) ||
+              firstNext.lower === 'begin')
+          ) {
+            commentIndent = currentDeclBaseIndent();
           }
         }
       }
@@ -1112,7 +1125,7 @@ export function formatPascal(text, userOptions) {
   if (options.insertFinalNewline) {
     // Abschließenden Zeilenumbruch genau einmal sicherstellen (außer komplett leere Datei)
     if (output.length > 0) {
-      output = output.replace(/(?:\r\n|\r|\n)+$/, '') + eol;
+      output = trimEndChars(output, '\r\n') + eol;
     }
   }
   return output;

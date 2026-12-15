@@ -93,6 +93,7 @@
   },
   "scripts": {
     "test": "node --test test/*.test.js",
+    "grammar": "node scripts/grammar.js",
     "package": "npx --yes @vscode/vsce package --no-dependencies"
   }
 }
