@@ -1,6 +1,4 @@
-'use strict';
-
-const { tokenize, ROUTINE_DIRECTIVES } = require('./lexer');
+import { tokenize, ROUTINE_DIRECTIVES } from './lexer.js';
 
 const SECTION_KEYWORDS = new Set(['type', 'const', 'var', 'uses', 'label']);
 const ROUTINE_KEYWORDS = new Set(['procedure', 'function', 'constructor', 'destructor']);
@@ -15,7 +13,7 @@ const NO_BODY_DIRECTIVES = new Set(['forward', 'external', 'inline']);
  * @param {number} idx Index des Routine-Schlüsselworts
  * @returns {boolean} true, wenn ein Rumpf erwartet wird
  */
-function routineHasBody(codeTokens, idx) {
+export function routineHasBody(codeTokens, idx) {
   let i = idx + 1;
   let parenDepth = 0;
   let bracketDepth = 0;
@@ -120,7 +118,7 @@ function findSectionEndLine(lines, startLine, beforeLine, tokensByLine) {
  * @param {string} text
  * @returns {Array<{ start: number, end: number, kind?: 'comment'|'region' }>}
  */
-function computeFoldingRanges(text) {
+export function computeFoldingRanges(text) {
   const lines = text.split(/\r\n|\r|\n/);
   const allTokens = tokenize(text);
   const rawRanges = [];
@@ -402,8 +400,3 @@ function computeFoldingRanges(text) {
 
   return Array.from(byStart.values()).sort((a, b) => a.start - b.start);
 }
-
-module.exports = {
-  computeFoldingRanges,
-  routineHasBody,
-};

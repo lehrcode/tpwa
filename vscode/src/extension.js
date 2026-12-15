@@ -1,10 +1,12 @@
-'use strict';
-
-const vscode = require('vscode');
-const { computeFoldingRanges } = require('./folding');
-const { formatPascal, formatPascalRange } = require('./formatter');
+import * as vscode from 'vscode';
+import { computeFoldingRanges } from './folding.js';
+import { formatPascal, formatPascalRange } from './formatter.js';
+import { tokenize } from './lexer.js';
 
 const LANGUAGE_ID = 'tpwa-pascal';
+
+// Rollen aus dem Lexer, die der Editor zusätzlich zur Grammatik einfärbt.
+const SEMANTIC_TOKEN_TYPES = ['method', 'function', 'type'];
 
 function readFormatOptions(document, editorOptions) {
   const cfg = vscode.workspace.getConfiguration('tpwa.format', document.uri);
@@ -36,7 +38,7 @@ function fullDocumentRange(document) {
 /**
  * @param {vscode.ExtensionContext} context
  */
-function activate(context) {
+export function activate(context) {
   const selector = { language: LANGUAGE_ID };
 
   const foldingProvider = vscode.languages.registerFoldingRangeProvider(selector, {
@@ -50,6 +52,24 @@ function activate(context) {
       });
     },
   });
+
+  // Methodenaufrufe ohne Klammern (`X := K.Flaeche`) erkennt die Grammatik nicht, der Lexer schon.
+  const legend = new vscode.SemanticTokensLegend(SEMANTIC_TOKEN_TYPES);
+  const semanticTokensProvider = vscode.languages.registerDocumentSemanticTokensProvider(
+    selector,
+    {
+      provideDocumentSemanticTokens(document) {
+        const builder = new vscode.SemanticTokensBuilder(legend);
+        for (const tok of tokenize(document.getText())) {
+          if (tok.role) {
+            builder.push(tok.line, tok.col, tok.text.length, SEMANTIC_TOKEN_TYPES.indexOf(tok.role));
+          }
+        }
+        return builder.build();
+      },
+    },
+    legend
+  );
 
   const docFormattingProvider = vscode.languages.registerDocumentFormattingEditProvider(selector, {
     provideDocumentFormattingEdits(document, options) {
@@ -125,15 +145,11 @@ function activate(context) {
 
   context.subscriptions.push(
     foldingProvider,
+    semanticTokensProvider,
     docFormattingProvider,
     rangeFormattingProvider,
     formatCommand
   );
 }
 
-function deactivate() {}
-
-module.exports = {
-  activate,
-  deactivate,
-};
+export function deactivate() {}

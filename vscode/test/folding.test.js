@@ -1,10 +1,8 @@
-'use strict';
-
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-const { computeFoldingRanges } = require('../src/folding');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { computeFoldingRanges } from '../src/folding.js';
 
 function findRange(ranges, start) {
   return ranges.find((r) => r.start === start);
@@ -128,7 +126,7 @@ test('faltet Unit-Abschnitte (interface, implementation) und {$IFDEF}..{$ELSE}..
 });
 
 test('berechnet Folding-Bereiche ohne Fehler für reale Repo-Dateien', () => {
-  const repoRoot = path.resolve(__dirname, '..', '..');
+  const repoRoot = path.resolve(import.meta.dirname, '..', '..');
   for (const rel of ['demos/fenster.pas', 'demos/notepad.pas', 'rtl/dos.pas', 'rtl/system.pas', 'testdata/etappe22/geom.pas']) {
     const src = fs.readFileSync(path.join(repoRoot, rel), 'utf8');
     const ranges = computeFoldingRanges(src);

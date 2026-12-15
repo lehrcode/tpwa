@@ -1,9 +1,7 @@
-'use strict';
+import { tokenize, ROUTINE_DIRECTIVES } from './lexer.js';
+import { routineHasBody } from './folding.js';
 
-const { tokenize, ROUTINE_DIRECTIVES } = require('./lexer');
-const { routineHasBody } = require('./folding');
-
-const DEFAULT_OPTIONS = {
+export const DEFAULT_OPTIONS = {
   indentSize: 2,
   insertSpaces: true,
   lowercaseKeywords: true,
@@ -372,7 +370,7 @@ function spacingBetween(prev, curr, prevCodeBeforePrev, origGap, isCurrLastOnLin
  * @param {Partial<typeof DEFAULT_OPTIONS>} [userOptions]
  * @returns {string}
  */
-function formatPascal(text, userOptions) {
+export function formatPascal(text, userOptions) {
   const options = { ...DEFAULT_OPTIONS, ...userOptions };
   const eol = text.includes('\r\n') ? '\r\n' : '\n';
   const rawLines = text.split(/\r\n|\r|\n/);
@@ -1130,7 +1128,7 @@ function formatPascal(text, userOptions) {
  * @param {Partial<typeof DEFAULT_OPTIONS>} [userOptions]
  * @returns {{ startLine: number, endLine: number, formattedText: string }}
  */
-function formatPascalRange(text, startLine, endLine, userOptions) {
+export function formatPascalRange(text, startLine, endLine, userOptions) {
   const eol = text.includes('\r\n') ? '\r\n' : '\n';
   const rawLines = text.split(/\r\n|\r|\n/);
   const fullFormatted = formatPascal(text, { ...userOptions, insertFinalNewline: false });
@@ -1145,9 +1143,3 @@ function formatPascalRange(text, startLine, endLine, userOptions) {
     formattedText: formattedLines.slice(clampedStart, clampedEnd + 1).join(eol),
   };
 }
-
-module.exports = {
-  DEFAULT_OPTIONS,
-  formatPascal,
-  formatPascalRange,
-};

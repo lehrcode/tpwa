@@ -1,7 +1,5 @@
-'use strict';
-
 // Reservierte Wörter von TPWA (entspricht compiler/internal/lexer/token.go).
-const RESERVED_KEYWORDS = new Set([
+export const RESERVED_KEYWORDS = new Set([
   'and',
   'array',
   'begin',
@@ -53,7 +51,7 @@ const RESERVED_KEYWORDS = new Set([
 ]);
 
 // Kontextabhängige Standarddirektiven (dürfen auch Bezeichner sein).
-const ROUTINE_DIRECTIVES = new Set([
+export const ROUTINE_DIRECTIVES = new Set([
   'assembler',
   'cdecl',
   'external',
@@ -65,6 +63,12 @@ const ROUTINE_DIRECTIVES = new Set([
   'stdcall',
   'virtual',
 ]);
+
+const ROUTINE_KEYWORDS = new Set(['procedure', 'function', 'constructor', 'destructor']);
+
+// Wörter, hinter denen eine neue Anweisung beginnt bzw. vor denen eine endet.
+const STMT_START_KEYWORDS = new Set(['begin', 'then', 'else', 'do', 'repeat']);
+const STMT_END_KEYWORDS = new Set(['end', 'else', 'until']);
 
 function isAsciiLetter(ch) {
   return (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z');
@@ -86,6 +90,22 @@ function isIdentPart(ch) {
   return isIdentStart(ch) || isDigit(ch);
 }
 
+function isSymbol(tok, text) {
+  return Boolean(tok) && tok.kind === 'symbol' && tok.text === text;
+}
+
+function isKeyword(tok, lower) {
+  return Boolean(tok) && tok.kind === 'keyword' && tok.lower === lower;
+}
+
+function isOpening(tok) {
+  return isSymbol(tok, '(') || isSymbol(tok, '[') || isSymbol(tok, '(.');
+}
+
+function isClosing(tok) {
+  return isSymbol(tok, ')') || isSymbol(tok, ']') || isSymbol(tok, '.)');
+}
+
 function isControlCharTarget(ch) {
   if (!ch) return false;
   const code = ch.charCodeAt(0);
@@ -94,9 +114,229 @@ function isControlCharTarget(ch) {
 }
 
 /**
+ * Verfolgt beim Lesen, in welchem Abschnitt des Programms der Lexer steht. Davon hängt ab, ob
+ * `^C` ein Zeiger auf den Typ C oder ein Steuerzeichen ist: Der Compiler entscheidet das im
+ * Parser (`nextType` in compiler/internal/parser/parser.go), hier genügt der Token-Strom.
+ */
+class Context {
+  constructor() {
+    /** Code-Tokens ohne Kommentare und Direktiven. */
+    this.code = [];
+    /** Abschnitt je Code-Token: 'type', 'const', 'var', 'label', 'uses', 'routine', 'body' oder ''. */
+    this.sections = [];
+    this.section = '';
+    this.parenDepth = 0;
+    this.structDepth = 0; // offene record/object
+    this.ofOpeners = []; // array/case/set/file, deren `of` noch aussteht
+    this.typeFollows = false; // Das nächste Token beginnt einen Typ.
+  }
+
+  prev(n = 1) {
+    return this.code[this.code.length - n];
+  }
+
+  /** Beginnt an dieser Stelle mit `^` ein Steuerzeichen (statt Zeigertyp oder Dereferenzierung)? */
+  controlCharAllowed() {
+    if (this.typeFollows) return false;
+    const prev = this.prev();
+    if (!prev) return true;
+    // Hinter einem Operanden ist ^ die Dereferenzierung.
+    return !(prev.kind === 'ident' || isClosing(prev) || isSymbol(prev, '^'));
+  }
+
+  push(tok) {
+    this.typeFollows = false;
+    if (tok.kind === 'symbol') this.pushSymbol(tok);
+    else if (tok.kind === 'keyword') this.pushKeyword(tok.lower);
+    this.code.push(tok);
+    this.sections.push(this.section);
+  }
+
+  pushSymbol(tok) {
+    if (isOpening(tok)) {
+      this.parenDepth++;
+    } else if (isClosing(tok)) {
+      if (this.parenDepth > 0) this.parenDepth--;
+    } else if (tok.text === ';') {
+      this.ofOpeners = [];
+    } else if (tok.text === ':') {
+      this.typeFollows = this.section !== 'body';
+    } else if (tok.text === '=') {
+      // `Name =` am Anfang einer Deklaration im type-Teil; `(A = ^B)` gehört nicht dazu.
+      const before = this.prev(2);
+      this.typeFollows =
+        this.section === 'type' &&
+        this.prev().kind === 'ident' &&
+        (isSymbol(before, ';') || isKeyword(before, 'type'));
+    }
+  }
+
+  pushKeyword(word) {
+    switch (word) {
+      case 'array':
+      case 'case':
+      case 'set':
+      case 'file':
+        this.ofOpeners.push(word);
+        break;
+      case 'of': {
+        const opener = this.ofOpeners.pop();
+        this.typeFollows = opener === 'array' || opener === 'file';
+        break;
+      }
+      case 'record':
+      case 'object':
+        this.structDepth++;
+        break;
+      case 'end':
+        if (this.structDepth > 0) this.structDepth--;
+        break;
+      case 'program':
+      case 'unit':
+      case 'interface':
+      case 'implementation':
+        this.enter('');
+        break;
+      case 'begin':
+        this.enter('body');
+        break;
+      case 'type':
+      case 'label':
+      case 'uses':
+        this.enter(word);
+        break;
+      case 'const':
+      case 'var':
+        // In Klammern ist es die Parameterart.
+        if (this.parenDepth === 0) this.enter(word);
+        break;
+      default:
+        if (ROUTINE_KEYWORDS.has(word) && this.parenDepth === 0 && this.structDepth === 0 && !this.isProcType()) {
+          this.enter('routine');
+        }
+    }
+  }
+
+  /** Steht procedure/function hinter `=`, `:` oder `of`, also als prozeduraler Typ? */
+  isProcType() {
+    const prev = this.prev();
+    return isSymbol(prev, '=') || isSymbol(prev, ':') || isKeyword(prev, 'of');
+  }
+
+  /** Neuer Abschnitt: Offene Klammern und Records aus unvollständigem Code zählen nicht weiter. */
+  enter(section) {
+    this.section = section;
+    this.parenDepth = 0;
+    this.structDepth = 0;
+    this.ofOpeners = [];
+  }
+}
+
+/** Index der öffnenden Klammer zur schließenden an `i` (oder -1). */
+function matchingOpen(code, i) {
+  let depth = 0;
+  for (; i >= 0; i--) {
+    if (isClosing(code[i])) depth++;
+    else if (isOpening(code[i]) && --depth === 0) return i;
+  }
+  return -1;
+}
+
+/** Index des Tokens vor der Kette (`A`, `P^`, `L[I]^`, `TFigur(X)`, `A.B`), die vor dem Punkt an `dot` endet. */
+function beforeChain(code, dot) {
+  let k = dot;
+  while (isSymbol(code[k], '.')) {
+    k--;
+    while (isSymbol(code[k], '^') || isClosing(code[k])) {
+      k = isClosing(code[k]) ? matchingOpen(code, k) - 1 : k - 1;
+    }
+    if (code[k] && code[k].kind === 'ident') k--;
+  }
+  return k;
+}
+
+/**
+ * Trägt bei Bezeichnern die Rolle ein. Der Lexer kennt keine Typen. Als Methode gilt ein Name
+ * - im Kopf (`procedure TFigur.Zeige`) und in der Deklaration im Objekttyp,
+ * - hinter `inherited`,
+ * - als zweites Argument von New und Dispose,
+ * - hinter einem Punkt, wenn `(` folgt, wenn der Ausdruck eine ganze Anweisung ist (`K.Zeige;`)
+ *   oder wenn der Quelltext eine Methode dieses Namens deklariert (`X := K.Flaeche`).
+ */
+function assignRoles({ code, sections }) {
+  const units = new Set(['system']);
+  const methods = new Set();
+
+  // 1. Deklarationen
+  let structDepth = 0;
+  for (let i = 0; i < code.length; i++) {
+    const tok = code[i];
+    if (tok.kind === 'keyword') {
+      if (tok.lower === 'record' || tok.lower === 'object') structDepth++;
+      else if (tok.lower === 'end') structDepth = Math.max(0, structDepth - 1);
+      else if (tok.lower === 'begin') structDepth = 0;
+      continue;
+    }
+    if (tok.kind !== 'ident') continue;
+    if (sections[i] === 'uses') units.add(tok.lower);
+    const prev = code[i - 1];
+    if (!prev || prev.kind !== 'keyword' || !ROUTINE_KEYWORDS.has(prev.lower)) continue;
+    let name = tok;
+    if (isSymbol(code[i + 1], '.') && code[i + 2] && code[i + 2].kind === 'ident') {
+      tok.role = 'type';
+      name = code[i + 2];
+    }
+    if (name !== tok || structDepth > 0) {
+      name.role = 'method';
+      methods.add(name.lower);
+    } else {
+      name.role = 'function';
+    }
+  }
+
+  // 2. Aufrufe
+  for (let i = 0; i < code.length; i++) {
+    const tok = code[i];
+    if (tok.kind !== 'ident' || tok.role || sections[i] !== 'body') continue;
+    const prev = code[i - 1];
+    const next = code[i + 1];
+
+    if (isKeyword(prev, 'inherited')) {
+      tok.role = 'method';
+    } else if (isSymbol(prev, '.')) {
+      if (isSymbol(next, ':=')) continue;
+      const before = beforeChain(code, i - 1);
+      const start = code[before];
+      const isStmt =
+        (isSymbol(next, ';') || (next && next.kind === 'keyword' && STMT_END_KEYWORDS.has(next.lower))) &&
+        (isSymbol(start, ';') ||
+          isSymbol(start, ':') ||
+          (start && start.kind === 'keyword' && STMT_START_KEYWORDS.has(start.lower)));
+      if (isSymbol(next, '(') || isStmt || methods.has(tok.lower)) {
+        // `Crt.ClrScr`: Vor dem Punkt steht nur der Name einer Unit.
+        const inUnit = before === i - 3 && units.has(code[i - 2].lower);
+        tok.role = inUnit ? 'function' : 'method';
+      }
+    } else if ((tok.lower === 'new' || tok.lower === 'dispose') && isSymbol(next, '(')) {
+      let depth = 0;
+      for (let j = i + 1; j < code.length && !isSymbol(code[j], ';'); j++) {
+        if (isOpening(code[j])) depth++;
+        else if (isClosing(code[j]) && --depth === 0) break;
+        else if (depth === 1 && isSymbol(code[j], ',')) {
+          if (code[j + 1] && code[j + 1].kind === 'ident') code[j + 1].role = 'method';
+          break;
+        }
+      }
+    }
+  }
+}
+
+/**
  * Zerlegt TPWA-Pascal-Quelltext in eine flache Token-Liste mit Zeilen-/Spaltenangaben.
  * Kommentare ({ ... }, (* ... *)) und Direktiven ({$...}, (*$...*)) bleiben als eigene
  * Tokens erhalten, damit sowohl Code-Folding als auch der Formatierer sie sauber verarbeiten.
+ *
+ * `role` steht nur bei Bezeichnern, deren Rolle der Lexer erkennt (siehe assignRoles).
  *
  * @param {string} text
  * @returns {Array<{
@@ -110,17 +350,17 @@ function isControlCharTarget(ch) {
  *   offset: number,
  *   endOffset: number,
  *   directive?: string,
+ *   role?: 'method'|'function'|'type',
  * }>}
  */
-function tokenize(text) {
+export function tokenize(text) {
   const tokens = [];
   const len = text.length;
   let i = 0;
   let line = 0;
   let col = 0;
 
-  // Letztes Code-Token (ohne Kommentare/Direktiven) zur Erkennung von ^M vs. Zeiger/Dereferenzierung.
-  let prevCode = null;
+  const context = new Context();
 
   function advance() {
     const ch = text[i];
@@ -139,45 +379,12 @@ function tokenize(text) {
     }
   }
 
+  // Gleiche Regel wie ctrlCharAhead in compiler/internal/lexer/lexer.go.
   function isControlCharHere() {
-    if (i + 1 >= len) return false;
-    const next = text[i + 1];
-    if (!isControlCharTarget(next)) return false;
+    if (i + 1 >= len || !isControlCharTarget(text[i + 1])) return false;
     // Wenn danach noch Bezeichnerzeichen folgen (z. B. ^Char, ^TFigur), ist es ein Zeigertyp.
     if (i + 2 < len && isIdentPart(text[i + 2])) return false;
-    if (!prevCode) return false;
-    // Nach Ausdrucksende (Bezeichner, ), ], ^) ist ^ die Dereferenzierung.
-    if (
-      prevCode.kind === 'ident' ||
-      (prevCode.kind === 'symbol' &&
-        (prevCode.text === ')' || prevCode.text === ']' || prevCode.text === '.)' || prevCode.text === '^'))
-    ) {
-      return false;
-    }
-    // Nach Typ-Kontext (=, :, of) ist ^C ein Zeigertyp auf Typ C.
-    if (prevCode.kind === 'symbol' && prevCode.text === ':') return false;
-    if (prevCode.kind === 'keyword' && prevCode.lower === 'of') return false;
-    // Nach String/Char/Control-Zeichen ist ^M immer ein Steuerzeichen (z. B. 'abc'^M^J).
-    if (prevCode.kind === 'string' || prevCode.kind === 'char' || prevCode.kind === 'control') {
-      return true;
-    }
-    // Nach Operatoren/Zuweisung/Komma/(/[ kann ^M ein Zeichenliteral sein.
-    if (
-      prevCode.kind === 'symbol' &&
-      (prevCode.text === ':=' ||
-        prevCode.text === ',' ||
-        prevCode.text === '(' ||
-        prevCode.text === '[' ||
-        prevCode.text === '+' ||
-        prevCode.text === '<>' ||
-        prevCode.text === '<' ||
-        prevCode.text === '<=' ||
-        prevCode.text === '>' ||
-        prevCode.text === '>=')
-    ) {
-      return true;
-    }
-    return false;
+    return context.controlCharAllowed();
   }
 
   function pushToken(kind, startOffset, startLine, startCol, extra) {
@@ -198,7 +405,7 @@ function tokenize(text) {
     }
     tokens.push(tok);
     if (kind !== 'comment' && kind !== 'directive') {
-      prevCode = tok;
+      context.push(tok);
     }
   }
 
@@ -304,7 +511,7 @@ function tokenize(text) {
       continue;
     }
 
-    // Steuerzeichen ^M (nur im Zeichenkontext)
+    // Steuerzeichen ^M (nicht im Typkontext und nicht hinter einem Operanden)
     if (ch === '^' && isControlCharHere()) {
       advance();
       advance();
@@ -382,11 +589,6 @@ function tokenize(text) {
     pushToken('symbol', startOffset, startLine, startCol);
   }
 
+  assignRoles(context);
   return tokens;
 }
-
-module.exports = {
-  RESERVED_KEYWORDS,
-  ROUTINE_DIRECTIVES,
-  tokenize,
-};

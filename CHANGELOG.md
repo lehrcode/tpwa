@@ -31,11 +31,20 @@ Etappe 54: `Char`-Arrays als String-Wert und als Wert von `PChar`-Konstanten.
   Record-Konstanten und als Anfangswert globaler und lokaler Variablen, ebenso
   mit `PWideChar` (bisher Error 133).
 
+### Geändert
+
+- VS-Code-Extension: Der Code besteht aus ES-Modulen und braucht VS Code ab
+  1.100. `lexer.js`, `folding.js` und `formatter.js` laufen auch im Browser.
+- VS-Code-Extension: Methoden werden in Deklarationen, Köpfen und Aufrufen
+  eingefärbt.
+
 ### Behoben
 
 - `{$IFOPT}` kennt `Q`, `G` und `Y` mit den Vorgaben von Turbo Pascal 7.0
   (`Q-`, `G-`, `Y+`); bisher war es Error 17, solange der Schalter nicht
   gesetzt wurde.
+- VS-Code-Extension: Lexer und Grammatik unterscheiden Steuerzeichen
+  (`const LF = ^J;`) und Zeigertypen (`type P = ^T;`) wie der Compiler.
 
 ## [0.14.0] - 2026-12-12
 

@@ -20,12 +20,13 @@
   },
   "bugs": "https://github.com/lehrcode/tpwa/issues",
   "engines": {
-    "vscode": "^1.75.0"
+    "vscode": "^1.100.0"
   },
   "categories": [
     "Programming Languages",
     "Formatters"
   ],
+  "type": "module",
   "main": "./src/extension.js",
   "activationEvents": [
     "onLanguage:tpwa-pascal"

@@ -7,11 +7,14 @@
     { "include": "#comment" },
     { "include": "#string" },
     { "include": "#char-constant" },
+    { "include": "#type-section" },
+    { "include": "#case-head" },
     { "include": "#pointer-type" },
     { "include": "#control-char" },
     { "include": "#hex-number" },
     { "include": "#number" },
     { "include": "#proc-decl" },
+    { "include": "#method-call" },
     { "include": "#unit-decl" },
     { "include": "#absolute-clause" },
     { "include": "#label-decl" },
@@ -50,12 +53,92 @@
       "name": "constant.numeric.char.pascal.tpwa",
       "match": "#(?:\\$[0-9A-Fa-f]+|[0-9]+)"
     },
-    "pointer-type": {
-      "match": "(?i)(?:(:)|\\b(of)\\b)\\s*(\\^)",
+    "type-section": {
+      "begin": "(?i)\\b(type)\\b",
+      "beginCaptures": {
+        "1": { "name": "keyword.declaration.pascal.tpwa" }
+      },
+      "end": "(?i)(?=\\b(?:type|const|var|label|uses|begin|interface|implementation|procedure|function|constructor|destructor)\\b)",
+      "patterns": [
+        { "include": "#directive" },
+        { "include": "#comment" },
+        { "include": "#pointer-decl" },
+        { "include": "#proc-type" },
+        { "include": "#struct" },
+        { "include": "#parens" },
+        { "include": "$self" }
+      ]
+    },
+    "pointer-decl": {
+      "match": "\\b[A-Za-z_][A-Za-z0-9_]*\\s*(=)\\s*(\\^)",
       "captures": {
-        "2": { "name": "keyword.control.pascal.tpwa" },
-        "3": { "name": "keyword.operator.dereference.pascal.tpwa" }
+        "1": { "name": "keyword.operator.comparison.pascal.tpwa" },
+        "2": { "name": "keyword.operator.dereference.pascal.tpwa" }
       }
+    },
+    "proc-type": {
+      "match": "(?i)(?:(=)|\\b(of)\\b)\\s*(procedure|function)\\b",
+      "captures": {
+        "1": { "name": "keyword.operator.comparison.pascal.tpwa" },
+        "2": { "name": "keyword.control.pascal.tpwa" },
+        "3": { "name": "keyword.declaration.pascal.tpwa" }
+      }
+    },
+    "struct": {
+      "begin": "(?i)\\b(?:(record)|(object))\\b",
+      "beginCaptures": {
+        "1": { "name": "keyword.declaration.pascal.tpwa" },
+        "2": { "name": "keyword.other.pascal.tpwa" }
+      },
+      "end": "(?i)\\b(end)\\b",
+      "endCaptures": {
+        "1": { "name": "keyword.control.pascal.tpwa" }
+      },
+      "patterns": [
+        { "include": "#struct" },
+        { "include": "$self" }
+      ]
+    },
+    "parens": {
+      "begin": "\\(",
+      "end": "\\)",
+      "patterns": [
+        { "include": "#directive" },
+        { "include": "#comment" },
+        { "include": "#parens" },
+        { "include": "$self" }
+      ]
+    },
+    "case-head": {
+      "begin": "(?i)\\b(case)\\b",
+      "beginCaptures": {
+        "1": { "name": "keyword.control.pascal.tpwa" }
+      },
+      "end": "(?i)\\b(of)\\b|(?=;)",
+      "endCaptures": {
+        "1": { "name": "keyword.control.pascal.tpwa" }
+      },
+      "patterns": [
+        { "include": "$self" }
+      ]
+    },
+    "pointer-type": {
+      "patterns": [
+        {
+          "match": "(?i)\\b(set)\\s+(of)\\b",
+          "captures": {
+            "1": { "name": "keyword.declaration.pascal.tpwa" },
+            "2": { "name": "keyword.control.pascal.tpwa" }
+          }
+        },
+        {
+          "match": "(?i)(?:(:)|\\b(of)\\b)\\s*(\\^)",
+          "captures": {
+            "2": { "name": "keyword.control.pascal.tpwa" },
+            "3": { "name": "keyword.operator.dereference.pascal.tpwa" }
+          }
+        }
+      ]
     },
     "control-char": {
       "name": "constant.character.control.pascal.tpwa",
@@ -70,11 +153,38 @@
       "match": "\\b[0-9]+(\\.[0-9]+)?([eE][+-]?[0-9]+)?\\b"
     },
     "proc-decl": {
-      "match": "(?i)\\b(procedure|function|constructor|destructor)\\s+([A-Za-z_][A-Za-z0-9_]*(?:\\.[A-Za-z_][A-Za-z0-9_]*)?)",
+      "match": "(?i)\\b(procedure|function|constructor|destructor)\\s+(?:([A-Za-z_][A-Za-z0-9_]*)\\s*(\\.)\\s*)?([A-Za-z_][A-Za-z0-9_]*)",
       "captures": {
         "1": { "name": "keyword.declaration.pascal.tpwa" },
-        "2": { "name": "entity.name.function.pascal.tpwa" }
+        "2": { "name": "entity.name.type.pascal.tpwa" },
+        "3": { "name": "punctuation.accessor.pascal.tpwa" },
+        "4": { "name": "entity.name.function.pascal.tpwa" }
       }
+    },
+    "method-call": {
+      "patterns": [
+        {
+          "match": "(?i)\\b(inherited)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": { "name": "keyword.other.pascal.tpwa" },
+            "2": { "name": "entity.name.function.member.pascal.tpwa" }
+          }
+        },
+        {
+          "match": "(?<!\\.)(\\.)\\s*([A-Za-z_][A-Za-z0-9_]*)(?=\\s*\\((?!\\*))",
+          "captures": {
+            "1": { "name": "punctuation.accessor.pascal.tpwa" },
+            "2": { "name": "entity.name.function.member.pascal.tpwa" }
+          }
+        },
+        {
+          "match": "(?i)(?:^|(?<=;)|(?<=\\bbegin)|(?<=\\bthen)|(?<=\\belse)|(?<=\\bdo)|(?<=\\brepeat))\\s*((?:[A-Za-z_][A-Za-z0-9_]*(?:\\[[^\\[\\]]*\\]|\\([^()]*\\))?\\^*\\.)+)([A-Za-z_][A-Za-z0-9_]*)\\b(?=\\s*(?:;|(?:end|else|until)\\b))",
+          "captures": {
+            "1": { "patterns": [{ "include": "$self" }] },
+            "2": { "name": "entity.name.function.member.pascal.tpwa" }
+          }
+        }
+      ]
     },
     "unit-decl": {
       "patterns": [

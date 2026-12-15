@@ -1,12 +1,11 @@
-'use strict';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
 
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const Module = require('node:module');
-
-test('extension.activate registriert Folding-, Formatierungs-Provider und Befehl', () => {
+test('extension.activate registriert Folding-, Semantik-, Formatierungs-Provider und Befehl', async () => {
   const registered = {
     folding: null,
+    semantic: null,
     docFormat: null,
     rangeFormat: null,
     commands: [],
@@ -19,6 +18,23 @@ test('extension.activate registriert Folding-, Formatierungs-Provider und Befehl
         this.start = start;
         this.end = end;
         this.kind = kind;
+      }
+    },
+    SemanticTokensLegend: class {
+      constructor(tokenTypes) {
+        this.tokenTypes = tokenTypes;
+      }
+    },
+    SemanticTokensBuilder: class {
+      constructor(legend) {
+        this.legend = legend;
+        this.tokens = [];
+      }
+      push(line, char, length, type) {
+        this.tokens.push([line, char, length, this.legend.tokenTypes[type]]);
+      }
+      build() {
+        return this.tokens;
       }
     },
     Range: class {
@@ -43,6 +59,10 @@ test('extension.activate registriert Folding-, Formatierungs-Provider und Befehl
         registered.folding = { selector, provider };
         return { dispose() {} };
       },
+      registerDocumentSemanticTokensProvider(selector, provider, legend) {
+        registered.semantic = { selector, provider, legend };
+        return { dispose() {} };
+      },
       registerDocumentFormattingEditProvider(selector, provider) {
         registered.docFormat = { selector, provider };
         return { dispose() {} };
@@ -60,20 +80,26 @@ test('extension.activate registriert Folding-, Formatierungs-Provider und Befehl
     },
   };
 
-  const origLoad = Module._load;
-  Module._load = function (request, parent, isMain) {
-    if (request === 'vscode') return mockVscode;
-    return origLoad.call(this, request, parent, isMain);
-  };
+  // Das Modul `vscode` gibt es nur im Editor; der Import bekommt hier die Attrappe.
+  globalThis.mockVscode = mockVscode;
+  const source = Object.keys(mockVscode)
+    .map((name) => `export const ${name} = globalThis.mockVscode.${name};`)
+    .join('\n');
+  const hooks = registerHooks({
+    resolve(specifier, context, nextResolve) {
+      if (specifier !== 'vscode') return nextResolve(specifier, context);
+      return { url: `data:text/javascript,${encodeURIComponent(source)}`, shortCircuit: true };
+    },
+  });
 
   try {
-    delete require.cache[require.resolve('../src/extension')];
-    const ext = require('../src/extension');
+    const ext = await import('../src/extension.js');
     const context = { subscriptions: [] };
     ext.activate(context);
 
-    assert.equal(context.subscriptions.length, 4);
+    assert.equal(context.subscriptions.length, 5);
     assert.deepEqual(registered.folding.selector, { language: 'tpwa-pascal' });
+    assert.deepEqual(registered.semantic.selector, { language: 'tpwa-pascal' });
     assert.deepEqual(registered.docFormat.selector, { language: 'tpwa-pascal' });
     assert.deepEqual(registered.rangeFormat.selector, { language: 'tpwa-pascal' });
     assert.equal(registered.commands[0].id, 'tpwa.formatDocument');
@@ -101,7 +127,17 @@ test('extension.activate registriert Folding-, Formatierungs-Provider und Befehl
     });
     assert.equal(edits.length, 1);
     assert.equal(edits[0].newText, 'program A;\nbegin\n  X := 1;\nend.\n');
+
+    // Semantik-Provider Smoke-Test
+    const methods = registered.semantic.provider.provideDocumentSemanticTokens({
+      getText: () => 'procedure TFigur.Zeige;\nbegin\nend;',
+    });
+    assert.deepEqual(methods, [
+      [0, 10, 6, 'type'],
+      [0, 17, 5, 'method'],
+    ]);
   } finally {
-    Module._load = origLoad;
+    hooks.deregister();
+    delete globalThis.mockVscode;
   }
 });

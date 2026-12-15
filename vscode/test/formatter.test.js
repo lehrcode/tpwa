@@ -1,11 +1,9 @@
-'use strict';
-
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-const { formatPascal, formatPascalRange } = require('../src/formatter');
-const { tokenize } = require('../src/lexer');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { formatPascal, formatPascalRange } from '../src/formatter.js';
+import { tokenize } from '../src/lexer.js';
 
 test('formatiert Einrückung, Operatoren, Kommas, Doppelpunkte und Schlüsselwörter', () => {
   const input = [
@@ -108,7 +106,7 @@ test('formatPascalRange formatiert nur den gewählten Ausschnitt im vollen Konte
 });
 
 test('formatiert alle realen Pascal-Dateien des Repos idempotent und ohne Abweichung', () => {
-  const repoRoot = path.resolve(__dirname, '..', '..');
+  const repoRoot = path.resolve(import.meta.dirname, '..', '..');
   const files = [
     'demos/fenster.pas',
     'demos/notepad.pas',
@@ -132,7 +130,7 @@ test('formatiert alle realen Pascal-Dateien des Repos idempotent und ohne Abweic
 });
 
 test('stellt Einrückung nach vollständigem Entfernen exakt wieder her', () => {
-  const repoRoot = path.resolve(__dirname, '..', '..');
+  const repoRoot = path.resolve(import.meta.dirname, '..', '..');
   for (const rel of ['demos/fenster.pas', 'demos/notepad.pas', 'rtl/crt.pas', 'testdata/etappe22/geom.pas', 'testdata/etappe46/namen.pas']) {
     const src = fs.readFileSync(path.join(repoRoot, rel), 'utf8');
     const tokens = tokenize(src);
@@ -195,4 +193,34 @@ test('formatiert absolute hinter dem Typ klein und lässt gleichnamige Bezeichne
   const out = formatPascal(input);
   assert.equal(out, expected);
   assert.equal(formatPascal(out), expected);
+});
+
+test('formatiert Steuerzeichen und Zeigertypen', () => {
+  const input = [
+    'CONST',
+    'LF=^J;ESC=^[;',
+    'CRLF=^M^J;',
+    'TYPE',
+    'P=^C;',
+    'BEGIN',
+    'IF C IN[^A..^Z,^[]THEN',
+    'X:=P^;',
+    'Y:=1',
+    'END.',
+  ].join('\n');
+  const expected = [
+    'const',
+    '  LF = ^J; ESC = ^[;',
+    '  CRLF = ^M^J;',
+    'type',
+    '  P = ^C;',
+    'begin',
+    '  if C in [^A..^Z, ^[] then',
+    '    X := P^;',
+    '  Y := 1',
+    'end.',
+    '',
+  ].join('\n');
+  assert.equal(formatPascal(input), expected);
+  assert.equal(formatPascal(expected), expected);
 });

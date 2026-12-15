@@ -1,11 +1,9 @@
-'use strict';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-
-const grammarPath = path.resolve(__dirname, '..', 'syntaxes', 'tpwa-pascal.tmLanguage.json');
+const grammarPath = path.resolve(import.meta.dirname, '..', 'syntaxes', 'tpwa-pascal.tmLanguage.json');
 const grammar = JSON.parse(fs.readFileSync(grammarPath, 'utf8'));
 
 // Wandelt einen TextMate-Pattern-String mit führendem (?i) in ein JS-RegExp um.
@@ -21,7 +19,7 @@ function tmRegex(pattern) {
 
 test('control-char färbt bei Pointer-Typen (^LongInt, ^Char, ^T) nicht den ersten Buchstaben', () => {
   const controlRe = tmRegex(grammar.repository['control-char'].match);
-  const pointerRe = tmRegex(grammar.repository['pointer-type'].match);
+  const pointerRe = tmRegex(grammar.repository['pointer-type'].patterns[1].match);
 
   // Pointer-Typen und Dereferenzierungen dürfen NICHT als control-char matchen
   for (const sample of [
@@ -79,4 +77,42 @@ test('types erkennt QWord (case-insensitive), USize nicht mehr', () => {
     assert.equal(m[0].toLowerCase(), 'qword');
   }
   assert.equal(typeRe.exec('var N: USize;'), null);
+});
+
+test('type-section erkennt P = ^C als Zeiger und endet am nächsten Abschnitt', () => {
+  const section = grammar.repository['type-section'];
+  const declRe = tmRegex(grammar.repository['pointer-decl'].match);
+  assert.equal(declRe.exec('  P = ^C;')[2], '^');
+  assert.ok(section.patterns.some((p) => p.include === '#pointer-decl'));
+  assert.ok(!grammar.patterns.some((p) => p.include === '#pointer-decl'), 'nur im type-Teil');
+
+  const endRe = tmRegex(section.end);
+  for (const line of ['const', 'VAR', 'begin', 'procedure X;', 'implementation']) {
+    assert.ok(endRe.exec(line), line);
+  }
+  assert.equal(endRe.exec('  constante = Byte;'), null);
+});
+
+test('proc-decl trennt Typ und Methode', () => {
+  const re = tmRegex(grammar.repository['proc-decl'].match);
+  assert.deepEqual(re.exec('constructor TFigur.Init(X: Byte);').slice(1), ['constructor', 'TFigur', '.', 'Init']);
+  assert.deepEqual(re.exec('procedure Zeige;').slice(1), ['procedure', undefined, undefined, 'Zeige']);
+});
+
+test('method-call erkennt Methodenaufrufe', () => {
+  const regexes = grammar.repository['method-call'].patterns.map((p) => tmRegex(p.match));
+  const method = (line) => {
+    for (const re of regexes) {
+      const m = re.exec(line);
+      if (m) return m[2];
+    }
+    return null;
+  };
+  assert.equal(method('  inherited Init(X);'), 'Init');
+  assert.equal(method('  X := K.Flaeche(1);'), 'Flaeche');
+  assert.equal(method('  K.Zeige;'), 'Zeige');
+  assert.equal(method('  if A then Liste[I]^.Zeige else'), 'Zeige');
+  for (const line of ['  X := K.Feld;', '  K.Feld := 1;', '  F.BufEnd := 0;', '  F: Geom.TFigur;', '  [1..(N)]']) {
+    assert.equal(method(line), null, line);
+  }
 });
