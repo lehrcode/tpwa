@@ -1,6 +1,6 @@
 # CLAUDE.md – Turbo Pascal WebAssembly (TPWA)
 
-Turbo-Pascal-7.0-Compiler (plus einige Erweiterungen aus Delphi) nach WebAssembly (`wasip1`) und Windows (`win32`, `win64`), geschrieben in Go.
+Turbo-Pascal-7.0-Compiler (plus einige Erweiterungen aus Delphi) nach WebAssembly (`wasip1`), Windows (`win32`, `win64`) und Linux (`linux64`), geschrieben in Go.
 Modul `github.com/lehrcode/tpwa`, CLI `pascal` (`build` | `run` | `check` | `serve`).
 
 **Verbindlich ist [PLAN.md](PLAN.md).** Diese Datei fasst nur die Arbeitsregeln und die Typabbildung zusammen;
@@ -134,7 +134,7 @@ Parser-Golden-Tests: `compiler/internal/parser/testdata/*.pas` → `*.ast`, neu 
 Symbol-Golden-Tests der Typprüfung: `compiler/internal/check/testdata/*.pas` → `*.sym`, neu schreiben mit
 `go test ./compiler/internal/check -update`.
 
-## Pipeline (Stand Etappe 54)
+## Pipeline (Stand Etappe 55)
 
 `source` → `lexer` → `parser` (AST) → `check` (Typprüfung, `check.Info`) → `ir.Lower` (CFG; Rümpfe lazy über Arbeitsliste, nur erreichbare) → `analysis.Prune` (erreichbare Funktionen, Etappe 18) →
 `ir.PlacePos` (Stellennummern, mit `analysis.KeepsPos`; nicht bei `NoLines`; `div`/`mod` durch eine Konstante ≠ 0 bzw. ≠ −1 ohne Stelle, Etappe 40; unter win32 und win64 mit `PosOptions.HardwarePC`: `Line.ID`/`Block.PosID` für die Tabelle der Code-Adressen, Etappe 34) → `ir.Simplify` (Kontrollfluss; nicht bei `NoOptimize`, Etappe 33) →
@@ -143,8 +143,8 @@ Symbol-Golden-Tests der Typprüfung: `compiler/internal/check/testdata/*.pas` �
 `rtl/system.pas` (eingebettet über `rtl.FS`) wird immer mitgeprüft und mitübersetzt; sie enthält die gesamte
 Laufzeit in Pascal; `crt.pas`, `dos.pas`, `strings.pas`, `widestrutils.pas` und (Windows-Ziele) `windows/windows.pas` liegen daneben und werden per `uses` gefunden (nach Programmverzeichnis und `-I`). Routinen mit `_` am Anfang ruft der Compiler direkt auf; WASI erreicht die Laufzeit über
 eigene `external`-Deklarationen am Anfang des Implementation-Teils (Etappe 17). Echte Intrinsics
-bleiben nur `_MemGrow`, `_MemSize`, `_HeapBase`, `_RunError` und `_GetPos`/`_SetPos` (vorgemerkte Stelle, Etappe 49). Neue Laufzeitroutinen ohne Verschieben der Zeilen von
-`system.pas` per `{$I}` auf einer vorhandenen Zeile (`rtl/qword.inc`, `rtl/random.inc`, `rtl/windows/pcpos.inc`).
+bleiben nur `_MemGrow`, `_MemSize`, `_HeapBase`, `_RunError`, `_GetPos`/`_SetPos` (vorgemerkte Stelle, Etappe 49) und `_Syscall` (nur `linux64`, Etappe 55). Neue Laufzeitroutinen ohne Verschieben der Zeilen von
+`system.pas` per `{$I}` auf einer vorhandenen Zeile (`rtl/qword.inc`, `rtl/random.inc`, `rtl/windows/pcpos.inc`, `rtl/linux/*.inc`).
 `external`: Aufrufe als `ir.HostCall`, Importe in Reihenfolge der ersten Verwendung; in der Funktionstabelle steht
 der Import selbst, mit Single/Comp an der Grenze eine Hüllfunktion. Host-Funktionen in Go: `runner.Options.Imports`
 (Adapter per Reflection, Speicher über `runner.Memory`). Laufzeitroutinen (`Func.RTL`) pflegen die Fehlerstelle nicht.
@@ -169,6 +169,12 @@ UTF-16 an der Grenze, GUI ohne Input/Output); Testprogramme für beide Windows-Z
 `testdata/windows/` prüfen `TestErrorsWin32`/`TestErrorsWin64`. Tests: `TestCompileWin32`, `TestProgramsWin32` (direkt unter Windows/WSL, sonst Wine; Ausnahmen in
 `win32Skip`).
 Ziel `win64` (Etappen 36–40; Windows-Schicht der Laufzeit, Rückrufe, Unit `Windows`, Ressourcen und Demos wie `win32` seit Etappe 38, Konsolenausgabe beider Windows-Ziele über `WriteConsoleW` in `rtl/windows/console.inc`; seit Etappe 39 Vectored Exception Handler und `SetThreadStackGuarantee` für beide Windows-Ziele in `rtl/windows/veh.inc`, Tests `TestUnwindWin64`, `TestPCTableWin64`, `TestNoLinesWin64`): `compiler.TargetWin64` (`types.Layout64`, Symbole `MSWINDOWS`/`WIN64`/`CPU64`/`CPUX64`/`CPUX86_64`), `ir.Module` → `amd64.Generate` (Encoder `asm.go`; Codegenerator `gen.go`, `expr.go`, `instr.go` mit Wertestapel auf `rax`/`rcx`/`rdx`/`r8`–`r11` und `xmm0`–`xmm5` in `vstack.go`, Werte im Block `cache.go`, `div`/`mod` durch Konstanten auch mit 64 Bit `divconst.go`, Blatt-Hilfsroutinen `$memmove`/`$memset` `runtime.go`; Microsoft-x64-Aufrufe auch intern, Argumente direkt in `rcx`/`rdx`/`r8`/`r9`/`xmm0`–`xmm3`, `Copy`/`Fill` bis 64 Byte inline; Traps über `_ErrorTrap`, Stellen über `_RtPos` und die Tabelle der Code-Adressen wie `win32`; Unwind-Daten `.pdata`/`.xdata` `unwind.go`, gemeinsamer Puffer/Blockreihenfolge (seltene Blöcke mit `Trap` ans Ende, `native.Rare`, Etappe 40)/Temp-Zähler in `compiler/internal/native` mit `x86`; seit Etappe 40 Registervariablen `regvar.go` in `rbx`/`rsi`/`rdi`/`r12`–`r15` und `xmm6`–`xmm15` (`analysis.Regs.CandidatesAll`, alle Ganzzahlbreiten, Ort `lRVar` im Wertestapel), gesichert per `mov`/`movapd` in den Frame (`UWOP_SAVE_NONVOL`/`SAVE_XMM128`; mit Sicherungen ohne Frame-Register, Versätze ab `rsp`), Elemente globaler Arrays als `[idx*s+disp32]` mit `Mem.Abs`/`obj.Abs32`, wenn die Daten unter 2 GB enden, Blätter ohne Ausgabebereich (`frame.leaf`), Ergebnis direkt in `rax` vor `Return` (`returnSet`); `ir.PosOptions.InlineDiv64`) → `obj.File` (`Abs64`/`RVA32`/`Abs32`) → `pe.Write` (`Options.PE64`, PE32+ ab `pe.ImageBase64 = 0x400000` (bis Etappe 39 `0x140000000`), `FirstSectionVA64`, `.pdata`, 8-Byte-IAT/ILT, `Abs32` über 2 GB ist ein Fehler); Tests in `win64_test.go` (`TestProgramsWin64` über alle `testdata` mit `win64Skip`, `name.win64.out` vor `name.out`), `compiler/etappe36_test.go`, `compiler/etappe40_test.go`, `testdata/win64/` (mit `size.golden`), `testdata/etappe40/`.
+Ziel `linux64` (Etappe 55): `compiler.TargetLinux64` (`Layout64`, Symbole `GNULINUX`/`LINUX64`/`CPU64`/`CPUX64`/`CPUX86_64`, `external` = Error 902 über `check.Config.NoExternal`), `ir.Options.Linux`
+→ `amd64.Generate` mit `Options.OS = amd64.Linux` (keine `.pdata`, keine Importe; `_start` in `amd64/start.go`: `_StartSP` merken, Stapel aus `{$M}` + 64 KB Reserve + Guard-Page per `mmap`, `call main`) →
+`obj.File` (mit `Symbols`) → `elf.Write` (`compiler/internal/elf`, ELF32/ELF64, `ET_EXEC` ab `elf.Base = 0x400000`, `.data` an `elf.FirstSectionVA`, je Abschnitt ein `PT_LOAD`, `PT_GNU_STACK`, `.symtab`).
+Systemaufrufe über das Builtin `_Syscall(Nr, A1..A6): Integer` (`Builtin.RTLOnly`: nur in Units der Laufzeit, sonst Error 3; IR `ir.Syscall`, `amd64.syscall` in `start.go`; Routinen damit bekommen keine Registervariablen und sichern `rsi`/`rdi`).
+Laufzeit: Unter `GNULINUX` gilt der `wasip1`-Zweig von `system.pas`; `rtl/linux/wasi.inc` (per `{$I}`) setzt dessen WASI-Funktionen (`_FdRead` … `_ProcExit`) als Pascal-Routinen über Syscalls um (Nummern je ABI unter `{$IFDEF CPU64}`), `rtl/linux/init.inc` (`LinuxInit`: `SIGPIPE` ignorieren, `/` als fd 3, `CurDir` aus `getcwd`, `ParamStr(0)` aus `/proc/self/exe`), `rtl/linux/intf.inc` (für `Crt`). Lokales Symbol `NATIVE` (= `MSWINDOWS` oder `GNULINUX`) für die gemeinsamen Teile mit Windows: Heap über `VirtualAlloc` (unter Linux nachgebildet mit `mmap`/`mprotect`, 64 KB ausgerichtet), Meldung von Laufzeitfehlern, Tabelle der Code-Adressen. Dateiversätze rechnet die Laufzeit überall in 64 Bit (`SysSeek`/`SeekTo`).
+Tests: `linux64_test.go` (`TestProgramsLinux64`/`NoOpt` nur auf linux/amd64, Liste `linux64Skip`, `name.linux64.out` vor `name.win64.out` vor `name.out`, `TestLinux64ClosedPipe`), `compiler/etappe55_test.go`, `compiler/internal/elf`, `testdata/linux/` (nur unter `linux64`, Auswahl in `forTarget`), `TestPCTableLinux64`, Sprungtabellen auch für ELF.
 Die unterste Schicht von `rtl/system.pas` (Konsole, Eingabe, Uhr, Argumente, Warten: `SysWrite`, `SysRead`,
 `_Clock`, `SysArgs`, `_Sleep`) sowie Dateien und Verzeichnisse laufen über WASI-Aufrufe (unter win32 über die
 Windows-API, gleiche `Sys…`-Routinen); Eingabe und `Delay`

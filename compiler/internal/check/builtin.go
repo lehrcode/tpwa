@@ -518,6 +518,14 @@ func (c *checker) builtin(id *ast.Ident, b *types.Builtin, args []ast.Expr, rpar
 	case BGetPos:
 		count(0, 0)
 		return val(types.LongInt)
+	case BSyscall:
+		// _Syscall(Nr, A1, …, A6): Integer (Etappe 55); Zeiger als
+		// Cardinal(@X) übergeben
+		count(1, 7)
+		for _, a := range args {
+			c.intExpr(a)
+		}
+		return val(c.layout.Integer)
 	case BRunError, BSetPos:
 		count(1, 1)
 		c.intExpr(args[0])

@@ -35,6 +35,9 @@ type Options struct {
 	// Error 902), und Aufrufe von Routinen mit stdcall/cdecl übergeben
 	// Single und Comp im Format der Grenze (4 Byte Single, Comp als Int64).
 	Windows bool
+	// Linux: Ziel linux64 (Etappe 55). Wie Windows meldet die Laufzeit
+	// Laufzeitfehler selbst (_ErrorTrap); _Syscall gibt es nur hier.
+	Linux bool
 	// Layout ist das Ziel-Layout (Zeigergröße, Integer, Cardinal …); nil übernimmt
 	// info.Layout (oder types.Layout32).
 	Layout *types.Layout
@@ -176,11 +179,14 @@ func Lower(prog *ast.Program, system *ast.Unit, info *check.Info, opts Options) 
 
 	if system != nil {
 		l.m.ErrorExit = l.rtl("_ErrorExit")
-		if l.opts.Windows {
-			// Laufzeitfehler unter Windows (Etappe 26, 36)
+		if l.opts.Windows || l.opts.Linux {
+			// Laufzeitfehler unter Windows (Etappe 26, 36) und Linux (Etappe 55)
 			l.m.ErrorTrap = l.rtl("_ErrorTrap")
 			l.m.RtPos = l.rtlVar("_RtPos")
 			l.m.RtNames = l.rtlVar("_RtNames")
+		}
+		if l.opts.Linux {
+			l.m.StartSP = l.rtlVar("_StartSP")
 		}
 	}
 	// Hauptprogramm: erst die Initialisierungen, am Ende _Halt(0) (im exit-Block)

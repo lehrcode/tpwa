@@ -1,7 +1,7 @@
 // Package obj ist das neutrale Objektmodell zwischen Codegenerator und
 // Dateiformat (Etappe 23): Abschnitte mit Inhalt, Relocations und
-// Importen. Das Paket pe schreibt daraus eine .exe; ein späteres Ziel
-// (ELF) kann dasselbe Modell benutzen.
+// Importen. Das Paket pe schreibt daraus eine .exe, das Paket elf ein
+// Linux-Programm (Etappe 55).
 package obj
 
 // Section ist ein Abschnitt des Programms. Hinter Data folgen BSS
@@ -51,12 +51,22 @@ type Import struct {
 	Ordinal   uint16
 }
 
+// Symbol ist eine benannte Routine im Code (für die Symboltabelle von ELF,
+// Etappe 55): Abschnitt, Versatz und Länge.
+type Symbol struct {
+	Name      string
+	Sec       *Section
+	Off, Size int64
+}
+
 // File ist das ganze Programm. Die Reihenfolge der Abschnitte ist die im
-// Speicher; Entry ist der Einsprungpunkt.
+// Speicher; Entry ist der Einsprungpunkt. Symbols sind die Routinen mit
+// Namen (nur ELF schreibt sie).
 type File struct {
 	Sections []*Section
 	Imports  []*Import
 	Entry    Ref
+	Symbols  []Symbol
 }
 
 // Import liefert den Import dll!name und legt ihn beim ersten Mal an.

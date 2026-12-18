@@ -95,6 +95,8 @@ func forTarget(p string, t compiler.Target) bool {
 		return false
 	case strings.HasSuffix(base, "_win64") && t != compiler.TargetWin64:
 		return false
+	case strings.HasPrefix(p, "linux/") && t != compiler.TargetLinux64:
+		return false
 	}
 	return true
 }

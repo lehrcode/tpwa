@@ -9,5 +9,5 @@ import "embed"
 // unter windows/ die Units, die es nur auf Windows-Zielen gibt (Etappe 28:
 // windows.pas, Etappe 36: auch für win64).
 //
-//go:embed *.pas *.inc windows/*.pas windows/*.inc
+//go:embed *.pas *.inc windows/*.pas windows/*.inc linux/*.inc
 var FS embed.FS

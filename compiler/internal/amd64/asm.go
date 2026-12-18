@@ -899,6 +899,10 @@ func (a *Asm) Nop() { a.Emit(0x90) }
 // Ud2 löst eine Ausnahme „ungültiger Befehl“ aus.
 func (a *Asm) Ud2() { a.Emit(0x0F, 0x0B) }
 
+// Syscall ist der Systemaufruf unter Linux (Etappe 55); er verändert rax,
+// rcx und r11.
+func (a *Asm) Syscall() { a.Emit(0x0F, 0x05) }
+
 // ---------------------------------------------------------------------------
 // SSE2
 

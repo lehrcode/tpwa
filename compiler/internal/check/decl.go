@@ -1008,6 +1008,9 @@ func (c *checker) procDecl(d *ast.ProcDecl, intf bool) {
 // (910).
 func (c *checker) external(d *ast.ProcDecl, p *types.Proc) {
 	e := d.External
+	if c.noExternal != "" {
+		c.fail(e.Pos(), source.ErrNotSupported, "external under %s", c.noExternal)
+	}
 	if c.proc != nil {
 		c.fail(d.Name.Pos(), source.ErrNotSupported, "external in nested routine")
 	}

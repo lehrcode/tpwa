@@ -155,6 +155,9 @@ type Config struct {
 	Ctx context.Context
 	// Layout ist das Ziel-Layout (Zeigergröße, Integer, Cardinal …); nil heißt Layout32.
 	Layout *types.Layout
+	// NoExternal ist der Name eines Ziels ohne external (linux64, Etappe
+	// 55); jede external-Deklaration ist dann Error 902. Leer: erlaubt.
+	NoExternal string
 }
 
 // DefaultMaxStaticData ist die Voreinstellung für Config.MaxStaticData.
@@ -187,6 +190,7 @@ func Check(file ast.File, conf Config) (info *Info, err error) {
 		strictVar:     true,
 		ctx:           conf.Ctx,
 		imports:       map[string]string{},
+		noExternal:    conf.NoExternal,
 	}
 	if c.maxStaticData == 0 {
 		c.maxStaticData = DefaultMaxStaticData
@@ -203,9 +207,9 @@ func Check(file ast.File, conf Config) (info *Info, err error) {
 	c.info.Universe = newUniverse(layout)
 	outer := c.info.Universe
 	if conf.System != nil {
-		c.inSystem = true
+		c.inSystem, c.inRTL = true, true
 		c.info.SystemIntf, c.info.SystemImpl = c.unit(conf.System, outer)
-		c.inSystem = false
+		c.inSystem, c.inRTL = false, false
 		outer = c.info.SystemIntf
 	}
 	c.units = map[string]*unitState{}
@@ -282,8 +286,11 @@ type checker struct {
 	overlaid map[*types.Var]int64
 	ctx      context.Context
 
-	inSystem bool              // die System-Unit wird geprüft
-	imports  map[string]string // Modul + "\x00" + Name → WASM-Signatur der external-Routinen
+	inSystem bool // die System-Unit wird geprüft
+	inRTL    bool // eine Unit der Laufzeit wird geprüft (System, Crt, Dos …)
+	// noExternal: Ziel ohne external (Config.NoExternal)
+	noExternal string
+	imports    map[string]string // Modul + "\x00" + Name → WASM-Signatur der external-Routinen
 
 	// Etappe 22: self ist die Methode in Arbeit (nil außerhalb); module die
 	// Unit bzw. das Programm in Arbeit (für private); methods die
@@ -361,6 +368,9 @@ func (c *checker) lookup(id *ast.Ident) types.Symbol {
 	if sym == nil {
 		c.fail(id.Pos(), source.ErrUnknownIdent, "%s", id.Text)
 	}
+	if b, ok := sym.(*types.Builtin); ok && b.RTLOnly && !c.inRTL {
+		c.fail(id.Pos(), source.ErrUnknownIdent, "%s", id.Text)
+	}
 	if b, ok := sym.(*types.Builtin); ok && b.Unsupported {
 		c.fail(id.Pos(), source.ErrNotSupported, "%s", id.Text)
 	}
@@ -431,7 +441,8 @@ func (c *checker) intf(st *unitState, at *ast.Ident) {
 		return
 	}
 	st.state = 1
-	saved, savedModule := c.scope, c.module
+	saved, savedModule, savedRTL := c.scope, c.module, c.inRTL
+	c.inRTL = st.info.RTL
 	c.scope = c.info.Universe
 	if c.info.SystemIntf != nil {
 		c.scope = c.info.SystemIntf
@@ -441,7 +452,7 @@ func (c *checker) intf(st *unitState, at *ast.Ident) {
 	c.module = st.info.Intf
 	c.uses(st.info.AST.IntfUses)
 	c.decls(st.info.AST.Intf, true)
-	c.scope, c.module = saved, savedModule
+	c.scope, c.module, c.inRTL = saved, savedModule, savedRTL
 	st.state = 2
 }
 
@@ -453,7 +464,8 @@ func (c *checker) checkImpl(st *unitState) {
 	}
 	c.intf(st, st.info.AST.Name)
 	st.state = 3
-	saved, savedModule := c.scope, c.module
+	saved, savedModule, savedRTL := c.scope, c.module, c.inRTL
+	c.inRTL = st.info.RTL
 	c.scope = st.info.Intf
 	c.module = st.info.Intf
 	impl := c.openScope(types.UnitScope, nil)
@@ -468,7 +480,7 @@ func (c *checker) checkImpl(st *unitState) {
 		c.compound(st.info.AST.Init)
 	}
 	c.unitIntf, c.unitImpl = nil, nil
-	c.scope, c.module = saved, savedModule
+	c.scope, c.module, c.inRTL = saved, savedModule, savedRTL
 }
 
 // initOrder bestimmt die Reihenfolge der Initialisierung: Tiefensuche über

@@ -15,7 +15,7 @@
 
   Laufzeitroutinen setzen die vorgemerkte Quelltextstelle nicht; Fehler darin
   nennen die Anweisung des Anwenderprogramms. }
-unit System;
+unit System; {$IFDEF MSWINDOWS}{$DEFINE NATIVE}{$ENDIF}{$IFDEF GNULINUX}{$DEFINE NATIVE}{$ENDIF}
 
 interface
 
@@ -119,12 +119,12 @@ function _FileName(var F): string;
 function _FileStat(const Name: string; var Kind, Size: LongInt; var MTime: Real): Integer;
 function _FileStatF(var F; var Kind, Size: LongInt; var MTime: Real): Integer;
 function _DirOpen(const Dir: string; var Handle: Cardinal): Integer;
-function _DirNext(Handle: Cardinal; var Cookie: LongInt; var Name: string; var Kind: LongInt): Boolean;
+function _DirNext(Handle: Cardinal; var Cookie: Int64; var Name: string; var Kind: LongInt): Boolean;
 procedure _DirClose(Handle: Cardinal);
 { Abstand der Ortszeit von UTC in Minuten; nur unter win32
   (GetTimeZoneInformation, Etappe 25), unter wasip1 liest die Unit Dos
   UTC_OFFSET_MIN }
-function _TzOffsetMin: LongInt;
+function _TzOffsetMin: LongInt; {$IFDEF GNULINUX}{$I linux/intf.inc}{$ENDIF}
 
 implementation
 
@@ -186,7 +186,7 @@ function GetModuleFileNameW(Module, Buf: Cardinal; Len: LongInt): LongInt; exter
 function SetConsoleOutputCP(CodePage: LongInt): LongInt; external 'kernel32.dll' name 'SetConsoleOutputCP';
 function SetConsoleCP(CodePage: LongInt): LongInt; external 'kernel32.dll' name 'SetConsoleCP';
 function GetConsoleMode(Handle: Integer; Mode: Cardinal): LongInt; external 'kernel32.dll' name 'GetConsoleMode';
-function SetConsoleMode(Handle: Integer; Mode: LongInt): LongInt; external 'kernel32.dll' name 'SetConsoleMode';
+function SetConsoleMode(Handle: Integer; Mode: LongInt): LongInt; external 'kernel32.dll' name 'SetConsoleMode'; {$ENDIF}{$IFDEF GNULINUX}{$I linux/wasi.inc}{$ENDIF}{$IFDEF NATIVE}
 
 const
 {$IFDEF CPU64}
@@ -1259,15 +1259,15 @@ begin
       SysClose := SysErr
 end;
 
-function SysSeek(Fd: Integer; Offset, Whence: LongInt; var NewOffset: LongInt): LongInt;
+function SysSeek(Fd: Integer; Offset: Int64; Whence: LongInt; var NewOffset: Int64): LongInt;
 begin
   SysSeek := 0;
-  NewOffset := SetFilePointer(OsHandle(Fd), Offset, 0, Whence);
+  NewOffset := SetFilePointer(OsHandle(Fd), LongInt(Offset), 0, Whence);
   if NewOffset = -1 then
     SysSeek := SysErr
 end;
 
-function SysSize(Fd: Integer; var Size: LongInt): LongInt;
+function SysSize(Fd: Integer; var Size: Int64): LongInt;
 begin
   SysSize := 0;
   Size := GetFileSize(OsHandle(Fd), 0);
@@ -1320,7 +1320,7 @@ begin
 end;
 
 { Laenge setzen, ohne die Position zu aendern }
-function SysSetSize(Fd: Integer; Size: LongInt): LongInt;
+function SysSetSize(Fd: Integer; Size: Int64): LongInt;
 var
   H: Integer;
   Cur: LongInt;
@@ -1328,7 +1328,7 @@ begin
   H := OsHandle(Fd);
   Cur := SetFilePointer(H, 0, 0, 1);
   SysSetSize := 0;
-  if (SetFilePointer(H, Size, 0, 0) = -1) or (SetEndOfFile(H) = 0) then
+  if (SetFilePointer(H, LongInt(Size), 0, 0) = -1) or (SetEndOfFile(H) = 0) then
     SysSetSize := SysErr;
   if SetFilePointer(H, Cur, 0, 0) = -1 then;
 end;
@@ -1433,20 +1433,20 @@ begin
     SysClose := _FdClose(Fd)
 end;
 
-function SysSeek(Fd: Integer; Offset, Whence: LongInt; var NewOffset: LongInt): LongInt;
+function SysSeek(Fd: Integer; Offset: Int64; Whence: LongInt; var NewOffset: Int64): LongInt;
 var
-  R: array[0..1] of LongInt;
+  R: Int64;
 begin
   SysSeek := _FdSeek(Fd, Offset, Whence, Cardinal(@R));
-  NewOffset := R[0]
+  NewOffset := R
 end;
 
-function SysSize(Fd: Integer; var Size: LongInt): LongInt;
+function SysSize(Fd: Integer; var Size: Int64): LongInt;
 var
-  Stat: array[0..15] of LongInt;
+  Stat: array[0..7] of Int64;
 begin
   SysSize := _FdFilestatGet(Fd, Cardinal(@Stat));
-  Size := Stat[8]   { size liegt bei Offset 32 }
+  Size := Stat[4]   { size liegt bei Offset 32 }
 end;
 
 type
@@ -1493,9 +1493,9 @@ begin
 end;
 
 { liest den Verzeichniseintrag ab Cookie; Next ist das Cookie des folgenden.
-  Ergebnis 0 mit Eintrag, -1 am Ende, sonst errno. TP-ANNAHME: Cookies
-  passen in 31 Bit (wazero zaehlt sie hoch). }
-function SysReadDir(Fd, Cookie: LongInt; var Next: LongInt; var Name: string; var Kind: LongInt): LongInt;
+  Ergebnis 0 mit Eintrag, -1 am Ende, sonst errno. Cookies haben 64 Bit
+  (wazero zaehlt sie hoch, unter Linux d_off von getdents64). }
+function SysReadDir(Fd: LongInt; Cookie: Int64; var Next: Int64; var Name: string; var Kind: LongInt): LongInt;
 var
   Buf: array[0..79] of LongInt;   { 320 Byte: Kopf 24 + Name bis 255 }
   Used: Cardinal;
@@ -1509,7 +1509,7 @@ begin
     SysReadDir := -1;
     Exit
   end;
-  Next := Buf[0];
+  Next := Int64(LongWord(Buf[0])) or (Int64(Buf[1]) shl 32);
   N := Buf[4];
   if N > Used - 24 then
     N := Used - 24;
@@ -1521,7 +1521,7 @@ begin
   Kind := KindOf(Buf[5])
 end;
 
-function SysSetSize(Fd: Integer; Size: LongInt): LongInt;
+function SysSetSize(Fd: Integer; Size: Int64): LongInt;
 begin
   SysSetSize := _FdFilestatSetSize(Fd, Size)
 end;
@@ -2577,9 +2577,9 @@ begin
     InOutRes := 101
 end;
 
-function SeekTo(Handle: Integer; Offset, Whence: LongInt): LongInt;
+function SeekTo(Handle: Integer; Offset: Int64; Whence: LongInt): Int64;
 var
-  NewOffset: LongInt;
+  NewOffset: Int64;
 begin
   if SysSeek(Handle, Offset, Whence, NewOffset) <> 0 then
   begin
@@ -2594,19 +2594,19 @@ end;
 procedure _Seek(var F: TFileRec; N: LongInt);
 begin
   if CheckMode(F.Mode, fmInOut) then
-    if SeekTo(F.Handle, N * F.RecSize, 0) = 0 then;
+    if SeekTo(F.Handle, Int64(N) * F.RecSize, 0) = 0 then;
 end;
 
 function _FilePos(var F: TFileRec): LongInt;
 begin
   _FilePos := 0;
   if CheckMode(F.Mode, fmInOut) then
-    _FilePos := SeekTo(F.Handle, 0, 1) div F.RecSize
+    _FilePos := LongInt(SeekTo(F.Handle, 0, 1) div F.RecSize)
 end;
 
 function _FileSize(var F: TFileRec): LongInt;
 var
-  Size: LongInt;
+  Size: Int64;
 begin
   _FileSize := 0;
   if not CheckMode(F.Mode, fmInOut) then
@@ -2614,7 +2614,7 @@ begin
   if SysSize(F.Handle, Size) <> 0 then
     InOutRes := 100
   else
-    _FileSize := Size div F.RecSize
+    _FileSize := LongInt(Size div F.RecSize)
 end;
 
 function _EofFile(var F: TFileRec): Boolean;
@@ -2698,7 +2698,7 @@ begin
     Exit
   end;
   if SysClose(Fd) <> 0 then;
-  CurDir := P
+  CurDir := P {$IFDEF GNULINUX}; LxChDir(P){$ENDIF}
 end;
 
 {$ENDIF}
@@ -3508,7 +3508,7 @@ begin
   _DirOpen := 0
 end;
 
-function _DirNext(Handle: Cardinal; var Cookie: LongInt; var Name: string; var Kind: LongInt): Boolean;
+function _DirNext(Handle: Cardinal; var Cookie: Int64; var Name: string; var Kind: LongInt): Boolean;
 var
   Head, E: PDirEntry;
 begin
@@ -3526,7 +3526,7 @@ end;
 
 procedure _DirClose(Handle: Cardinal);
 var
-  Cookie, Kind: LongInt;
+  Cookie: Int64; Kind: LongInt;
   Name: string;
 begin
   while _DirNext(Handle, Cookie, Name, Kind) do;
@@ -3549,9 +3549,9 @@ begin
   end
 end;
 
-function _DirNext(Handle: Cardinal; var Cookie: LongInt; var Name: string; var Kind: LongInt): Boolean;
+function _DirNext(Handle: Cardinal; var Cookie: Int64; var Name: string; var Kind: LongInt): Boolean;
 var
-  Next: LongInt;
+  Next: Int64;
 begin
   _DirNext := False;
   if SysReadDir(LongInt(Handle), Cookie, Next, Name, Kind) = 0 then
@@ -3595,7 +3595,7 @@ begin
   end
 end;
 
-{$IFDEF MSWINDOWS}
+{$IFDEF NATIVE}{$IFDEF MSWINDOWS}
 { Subsystem der eigenen .exe aus dem PE-Kopf (APPTYPE): 2 = GUI }
 function IsGui: Boolean;
 var
@@ -3603,9 +3603,9 @@ var
 begin
   B := GetModuleHandleW(0);
   IsGui := PWord16(Ptr(0, B + Cardinal(PLongInt(Ptr(0, B + $3C))^) + 24 + 68))^ = 2
-end;
+end;{$ENDIF}
 
-{ Laufzeitfehler unter win32 (Etappe 26, 33, 34). Der Codegenerator merkt die
+{ Laufzeitfehler nativ (win32 Etappe 26, 33, 34; linux64 Etappe 55). Der Codegenerator merkt die
   Nummer der Quelltextstelle in _RtPos vor (wie __rt_pos unter wasip1, 0 = keine),
   wo die Code-Adresse sie nicht liefert, und traegt in _RtNames die Adresse der
   Namentabelle in .rdata ein: Anzahl Dateien, Routinen und Stellen, Zeiger auf
@@ -3620,10 +3620,10 @@ var
 
 type
   PShortStr = ^string;
-  TMessageBoxW = function(Wnd: Cardinal; Text, Caption: PWideChar; Kind: LongInt): LongInt; stdcall;
+{$IFDEF MSWINDOWS}  TMessageBoxW = function(Wnd: Cardinal; Text, Caption: PWideChar; Kind: LongInt): LongInt; stdcall;{$ENDIF}
 
-function LoadLibraryW(Name: PWideChar): Cardinal; stdcall; external 'kernel32.dll' name 'LoadLibraryW';
-function GetProcAddress(Module: Cardinal; Name: PChar): Cardinal; stdcall; external 'kernel32.dll' name 'GetProcAddress';
+{$IFDEF MSWINDOWS}function LoadLibraryW(Name: PWideChar): Cardinal; stdcall; external 'kernel32.dll' name 'LoadLibraryW';
+function GetProcAddress(Module: Cardinal; Name: PChar): Cardinal; stdcall; external 'kernel32.dll' name 'GetProcAddress';{$ENDIF}
 
 { Name Nr. I (ab 0) aus der Namentabelle: Dateien ab Index 0, Routinen
   ab Index NFiles; ausserhalb '' }
@@ -3665,7 +3665,7 @@ begin
     ErrProc := RtName(PLongInt(Ptr(0, _RtNames))^ + F - 1);
   ErrLine := PLongInt(Ptr(0, E + 8))^
 end;
-{$I windows/pcpos.inc}
+{$IFDEF MSWINDOWS}{$I windows/pcpos.inc}{$ENDIF}
 function NoMessageBox: Boolean;
 var
   I: Integer;
@@ -3682,7 +3682,7 @@ end;
 procedure ShowError;
 var
   Done, Lib: Cardinal;
-  Box: TMessageBoxW;
+{$IFDEF MSWINDOWS}  Box: TMessageBoxW;{$ENDIF}
   Text, Caption: array[0..299] of WideChar;
 begin
   ErrMsg := _IntStr(ExitCode, 0);
@@ -3696,7 +3696,7 @@ begin
     if ErrProc <> '' then
       ErrMsg := ErrMsg + ' in ' + ErrProc
   end;
-  if IsGui then
+{$IFDEF MSWINDOWS}  if IsGui then
   begin
     if NoMessageBox then
       Exit;
@@ -3707,7 +3707,7 @@ begin
     if @Box <> nil then
       Box(0, StringToWideChar(ErrMsg, Text, 300), StringToWideChar('Error', Caption, 300), $10);
     Exit
-  end;
+  end;{$ENDIF}
   ErrMsg := ErrMsg + #10;
   if LastOut <> #10 then
     ErrMsg := #10 + ErrMsg;
@@ -3726,7 +3726,7 @@ begin
   ExitChain;
   _Done;
   Code := ExitCode;
-{$IFDEF MSWINDOWS}
+{$IFDEF NATIVE}
   { kein Host: die Meldung kommt von hier (Etappe 26) }
   if ErrorExiting and (ErrorAddr <> nil) then
     ShowError;
@@ -3762,7 +3762,7 @@ begin
   Terminate
 end;
 
-{$IFDEF MSWINDOWS}
+{$IFDEF NATIVE}
 { Laufzeitfehler Code an der vorgemerkten Stelle (Trap im Code, Etappe 26):
   wie _exit unter wasip1. Ein weiterer Fehler in einer Exit-Prozedur
   ersetzt den ersten; die Kette laeuft weiter. }
@@ -3770,7 +3770,7 @@ procedure _ErrorTrap(Code: LongInt);
 begin
   CatchPos;
   _ErrorExit(Code, ErrLine)
-end;
+end;{$IFDEF MSWINDOWS}
 
 type
   TExceptionFilter = function(Info: Cardinal): LongInt; stdcall;
@@ -3803,7 +3803,7 @@ begin
   _ErrorTrap(E);
   ExceptionFilter := 0
 end; {$I windows/veh.inc}
-{$ENDIF}
+{$ENDIF}{$ENDIF}
 
 {$IFDEF MSWINDOWS}
 { Konsole auf UTF-8 und VT-Sequenzen schalten, soweit Windows das kann
@@ -3860,14 +3860,14 @@ var
   Need: Cardinal;
 begin
   HeapInit := False;
-{$IFDEF MSWINDOWS}
+{$IFDEF NATIVE}
   if not HeapReserveInit then
     Exit;
 {$ENDIF}
   HeapPtr := _HeapBase;
   HeapEnd := _MemSize * PageSize;
   HeapLimit := HeapTop;
-{$IFDEF MSWINDOWS}
+{$IFDEF NATIVE}
   HeapLimit := HeapPtr + HeapResSize;
 {$ENDIF}
   if _HasHeapMax and (_HeapMax < HeapLimit - HeapPtr) then
@@ -3883,10 +3883,10 @@ begin
     HeapEnd := HeapEnd + Need * PageSize
   end;
   HeapInit := True
-end; {$I qword.inc}
+end; {$I qword.inc}{$IFDEF GNULINUX}{$I linux/init.inc}{$ENDIF}
 
 begin
-{$IFDEF MSWINDOWS}
+{$IFDEF NATIVE}
   LastOut := #10;   { fuer die Meldung eines Fehlers beim Start }
 {$ENDIF}
   { TP-ANNAHME: Ist heapmin nicht zu bekommen (DOS: "Program too big to fit
@@ -3896,7 +3896,7 @@ begin
     _RunError(203);
   FreeList := nil;
   InOutRes := 0;
-  CurDir := '';
+  CurDir := ''; {$IFDEF GNULINUX}LinuxInit;{$ENDIF}
   ArgPtrs := 0;
   EnvPtrs := 0;
   EnvN := 0;

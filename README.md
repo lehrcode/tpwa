@@ -1,10 +1,12 @@
 # Turbo Pascal WebAssembly (TPWA)
 
 Ein Compiler für Turbo Pascal 7.0 (mit einigen Erweiterungen aus
-Delphi) nach WebAssembly und Windows (`win32` und `win64`), geschrieben in Go.
-Die Laufzeit ist selbst in Pascal geschrieben. Übersetzte Programme laufen als
-WASI-Preview-1-Modul (Ziel `wasip1`, z. B. mit wazero oder Node.js) oder als
-Windows-Programm (`.exe`, Ziele `win32` für x86 und `win64` für x86-64).
+Delphi) nach WebAssembly, Windows (`win32` und `win64`) und Linux (`linux64`),
+geschrieben in Go. Die Laufzeit ist selbst in Pascal geschrieben. Übersetzte
+Programme laufen als WASI-Preview-1-Modul (Ziel `wasip1`, z. B. mit wazero
+oder Node.js), als Windows-Programm (`.exe`, Ziele `win32` für x86 und
+`win64` für x86-64) oder als statisches Linux-Programm (ELF, Ziel `linux64`
+für x86-64).
 
 ```pascal
 program Mittelwert;
@@ -93,6 +95,11 @@ end.
   Quelltext übersetzt für beide Windows-Ziele, auch die Demos. Farben und
   Cursor der Unit `Crt` brauchen eine Konsole mit VT-Sequenzen (Windows 10
   oder neuer).
+  `linux64`: ein statisches ELF-Programm für GNU/Linux auf x86-64, ohne libc
+  und ohne Linker, nur mit Aufrufen des Kernels (daher kein `external`);
+  Typen wie `win64`, Laufzeit wie `wasip1`. Laufzeitfehler aus der Hardware
+  (Division durch 0, Zugriffsverletzung) beenden das Programm dort noch mit
+  einem Signal statt einer Meldung (folgt mit Etappe 56).
 - **Kleine Module:** Ins Modul kommt nur, was das Programm erreicht; „Hallo
   Welt“ ist rund 2,9 KB groß, mit `uses Crt, Dos` rund 7 KB.
 - **Robust für fremde Quelltexte:** einstellbare Grenzen für Quelltextmenge,
@@ -124,7 +131,7 @@ pascal run mittel.pas
 | Befehl | Wirkung |
 | --- | --- |
 | `pascal run datei.pas [arg …]` | übersetzt und führt aus (Ziel wasip1 mit wazero, Dateizugriff im Arbeitsverzeichnis) |
-| `pascal build datei.pas` | erzeugt `datei.wasm` im aktuellen Verzeichnis (wie `go build`); `-target wasip1` (Standard) oder `wasi` (Alias), mit `-target win32` bzw. `win64` `datei.exe`; `-o` für den Namen, ohne `-target` bestimmt dessen Endung das Ziel (`.exe` = `win32`, `.wasm` = `wasip1`) |
+| `pascal build datei.pas` | erzeugt `datei.wasm` im aktuellen Verzeichnis (wie `go build`); `-target wasip1` (Standard) oder `wasi` (Alias), mit `-target win32` bzw. `win64` `datei.exe`, mit `-target linux64` ein ausführbares `datei`; `-o` für den Namen, ohne `-target` bestimmt dessen Endung das Ziel (`.exe` = `win32`, `.wasm` = `wasip1`) |
 | `pascal check datei.pas` | prüft nur |
 | `pascal serve` | Compiler-Server: JSON-Anfragen zeilenweise auf stdin, Antworten auf stdout (siehe unten) |
 
@@ -256,10 +263,10 @@ echo '{"id": 1, "files": {"p.pas": "program P; begin WriteLn(6 * 7) end."}}' | p
 
 Anfrage: `files` (Dateiname → Quelltext, Pflicht), `binaryFiles` (Dateiname →
 Inhalt in Base64, etwa `.res`/`.ico` für `{$R}`/`{$ICON}`), `main` (nötig bei mehreren
-Dateien), `target` (`"wasip1"`, `"wasi"`, `"win32"` oder `"win64"`), `defines`, `stack`, `limits` (die
+Dateien), `target` (`"wasip1"`, `"wasi"`, `"win32"`, `"win64"` oder `"linux64"`), `defines`, `stack`, `limits` (die
 Felder von `compiler.Limits` in camelCase, etwa `{"maxDepth": 100}`) und
 optional `id`, die die Antwort unverändert enthält. Antwort: `wasm`
-(base64; bei den Zielen `win32` und `win64` `exe`) oder `kind` mit `error`; bei `"kind": "source"` zusätzlich `file`,
+(base64; bei den Zielen `win32`, `win64` und `linux64` das native Programm in `exe`) oder `kind` mit `error`; bei `"kind": "source"` zusätzlich `file`,
 `line`, `column` und `code`. Weitere Arten sind `request` (kaputte Anfrage),
 `internal` und `timeout`. Fehler beenden den Server nicht; er endet am Ende
 der Eingabe. Optionen: `-timeout` je Anfrage (10 s), `-maxrequest` (64 MB je

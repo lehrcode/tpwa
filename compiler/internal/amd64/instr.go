@@ -53,6 +53,8 @@ func (g *gen) instr(in ir.Instr) {
 		g.callHelper3("$memset", in.Dst, in.Val, in.N)
 	case ir.StackCopy:
 		g.stackCopy(in)
+	case ir.Syscall:
+		g.syscall(in)
 	case ir.SetOp:
 		g.setOp(in)
 	case ir.Call:

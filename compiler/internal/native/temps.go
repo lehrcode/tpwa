@@ -51,6 +51,10 @@ func (c *TempCounts) Instr(in ir.Instr) {
 	case ir.Grow:
 		c.Expr(in.Pages)
 		c.write(in.Dst)
+	case ir.Syscall:
+		c.Expr(in.Nr)
+		c.Expr(in.Args...)
+		c.write(in.Dst)
 	case ir.Call:
 		c.Expr(in.Args...)
 		c.write(in.Dst)

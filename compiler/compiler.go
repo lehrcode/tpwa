@@ -1,6 +1,6 @@
 // Package compiler übersetzt Turbo-Pascal-7.0-Quelltext in ein
-// WebAssembly-Modul (Ziel wasip1) oder ein Windows-Programm (Ziele win32 und
-// win64).
+// WebAssembly-Modul (Ziel wasip1), ein Windows-Programm (Ziele win32 und
+// win64) oder ein Linux-Programm (Ziel linux64).
 //
 // Das Paket nutzt nur die Go-Standardbibliothek und baut auch mit GOOS=js und
 // GOOS=wasip1. Quelltexte werden ausschließlich über Options.FS gelesen, damit
@@ -50,6 +50,7 @@ import (
 	"github.com/lehrcode/tpwa/compiler/internal/ast"
 	"github.com/lehrcode/tpwa/compiler/internal/check"
 	"github.com/lehrcode/tpwa/compiler/internal/codegen"
+	"github.com/lehrcode/tpwa/compiler/internal/elf"
 	"github.com/lehrcode/tpwa/compiler/internal/ir"
 	"github.com/lehrcode/tpwa/compiler/internal/lexer"
 	"github.com/lehrcode/tpwa/compiler/internal/parser"
@@ -77,6 +78,10 @@ const (
 	// TargetWin64 erzeugt ein 64-Bit-Windows-Programm (PE32+-.exe für AMD64,
 	// ab Windows 7).
 	TargetWin64 Target = 2
+
+	// TargetLinux64 erzeugt ein statisches 64-Bit-Programm für GNU/Linux
+	// (ELF für x86-64, ohne libc, nur Systemaufrufe; Etappe 55).
+	TargetLinux64 Target = 3
 )
 
 // Options steuert die Übersetzung.
@@ -153,7 +158,8 @@ type Limits struct {
 type Result struct {
 	// Wasm ist das binäre WebAssembly-Modul (Ziel wasip1).
 	Wasm []byte
-	// Exe ist das Windows-Programm (Ziel win32).
+	// Exe ist das native Programm: .exe unter win32 und win64, ELF unter
+	// linux64.
 	Exe []byte
 }
 
@@ -215,7 +221,7 @@ func compile(ctx context.Context, mainFile string, opts Options, emit bool) (res
 	if opts.FS == nil {
 		return nil, errors.New("compiler: Options.FS ist nil")
 	}
-	if opts.Target != TargetWASIP1 && opts.Target != TargetWin32 && opts.Target != TargetWin64 {
+	if opts.Target < TargetWASIP1 || opts.Target > TargetLinux64 {
 		return nil, fmt.Errorf("compiler: unbekanntes Ziel %d", opts.Target)
 	}
 	if opts.StackSize < 0 {
@@ -230,8 +236,7 @@ func compile(ctx context.Context, mainFile string, opts Options, emit bool) (res
 			return nil, fmt.Errorf("compiler: Stackgröße %d über der Grenze %d", opts.StackSize, max)
 		}
 	}
-	// Ziel- und Architektursymbole: WASIP1/CPU32, MSWINDOWS/WIN32/CPU32/CPUX86
-	// bzw. MSWINDOWS/WIN64/CPU64/CPUX64/CPUX86_64
+	// Ziel- und Architektursymbole (targetDefines)
 	opts.Defines = append(append([]string{}, opts.Defines...), targetDefines(opts.Target)...)
 	loader := source.NewLoader(opts.FS, opts.IncludePaths)
 	loader.MaxIncludes, loader.MaxSourceBytes = lim.MaxIncludes, lim.MaxSourceBytes
@@ -263,8 +268,12 @@ func compile(ctx context.Context, mainFile string, opts Options, emit bool) (res
 		return nil, diagnostic(err)
 	}
 	resRefs = addResources(resRefs, lx, loader)
-	info, err := check.Check(file, check.Config{System: system, Units: units, Embedded: embedded,
-		MaxStaticData: lim.MaxStaticData, Layout: targetLayout(opts.Target), Ctx: ctx})
+	conf := check.Config{System: system, Units: units, Embedded: embedded,
+		MaxStaticData: lim.MaxStaticData, Layout: targetLayout(opts.Target), Ctx: ctx}
+	if opts.Target == TargetLinux64 {
+		conf.NoExternal = "linux64" // nur Systemaufrufe (Etappe 55)
+	}
+	info, err := check.Check(file, conf)
 	if err != nil {
 		return nil, diagnostic(err)
 	}
@@ -302,6 +311,9 @@ func compile(ctx context.Context, mainFile string, opts Options, emit bool) (res
 	case TargetWin64:
 		irOpts.DataBase = pe.FirstSectionVA64 // .data ist der erste Abschnitt der .exe
 		irOpts.Windows = true
+	case TargetLinux64:
+		irOpts.DataBase = elf.FirstSectionVA // .data ist der erste Abschnitt des Programms
+		irOpts.Linux = true
 	}
 	m, err := ir.Lower(prog, system, info, irOpts)
 	if err != nil {
@@ -311,7 +323,8 @@ func compile(ctx context.Context, mainFile string, opts Options, emit bool) (res
 	analysis.Prune(m)
 	// Quelltextstellen für Laufzeitfehler (Etappe 33)
 	if !opts.NoLines {
-		ir.PlacePos(m, analysis.KeepsPos(m), ir.PosOptions{Optimize: !opts.NoOptimize, HardwarePC: isWindows(opts.Target), InlineDiv64: opts.Target == TargetWin64})
+		ir.PlacePos(m, analysis.KeepsPos(m), ir.PosOptions{Optimize: !opts.NoOptimize, HardwarePC: isNative(opts.Target),
+			InlineDiv64: opts.Target == TargetWin64 || opts.Target == TargetLinux64})
 	}
 	// Kontrollfluss aufräumen (Etappe 33), nach PlacePos: Line ist dann nur
 	// noch eine Markierung
@@ -331,6 +344,9 @@ func compile(ctx context.Context, mainFile string, opts Options, emit bool) (res
 	}
 	if opts.Target == TargetWin64 {
 		return compileWin64(m, lx.AppType(), opts, resources)
+	}
+	if opts.Target == TargetLinux64 {
+		return compileLinux64(m, opts)
 	}
 	wasm := codegen.Generate(m, codegen.Options{ForceFrame: opts.forceFrame, NoLines: opts.NoLines})
 	return &Result{Wasm: wasm}, nil
@@ -428,11 +444,17 @@ func forceSwitches(lx *lexer.Lexer, opts Options) {
 // isWindows meldet, ob t ein Windows-Ziel (win32 oder win64) ist.
 func isWindows(t Target) bool { return t == TargetWin32 || t == TargetWin64 }
 
+// isNative meldet, ob t Maschinencode erzeugt (Windows oder Linux).
+func isNative(t Target) bool { return t != TargetWASIP1 }
+
 // targetDefines liefert die vordefinierten bedingten Symbole des Ziels:
-// WASIP1/CPU32, MSWINDOWS/WIN32/CPU32/CPUX86 oder
-// MSWINDOWS/WIN64/CPU64/CPUX64/CPUX86_64 (Etappen 35, 36).
+// WASIP1/CPU32, MSWINDOWS/WIN32/CPU32/CPUX86,
+// MSWINDOWS/WIN64/CPU64/CPUX64/CPUX86_64 (Etappen 35, 36) oder
+// GNULINUX/LINUX64/CPU64/CPUX64/CPUX86_64 (Etappe 55).
 func targetDefines(t Target) []string {
 	switch t {
+	case TargetLinux64:
+		return []string{"GNULINUX", "LINUX64", "CPU64", "CPUX64", "CPUX86_64"}
 	case TargetWin32:
 		return []string{"MSWINDOWS", "WIN32", "CPU32", "CPUX86"}
 	case TargetWin64:
@@ -479,6 +501,20 @@ func compileWin64(m *ir.Module, appType string, opts Options, resources []pe.Res
 	return &Result{Exe: exe}, nil
 }
 
+// compileLinux64 erzeugt aus der IR ein statisches ELF-Programm für
+// x86-64 (Etappe 55): AMD64-Code als obj.File, daraus ELF64.
+func compileLinux64(m *ir.Module, opts Options) (*Result, error) {
+	f, err := amd64.Generate(m, amd64.Options{NoLines: opts.NoLines, NoOptimize: opts.NoOptimize, OS: amd64.Linux})
+	if err != nil {
+		return nil, diagnostic(err)
+	}
+	exe, err := elf.Write(f, elf.Options{Class64: true})
+	if err != nil {
+		return nil, err
+	}
+	return &Result{Exe: exe}, nil
+}
+
 // parseSystem liest die System-Unit aus rtl.FS. Fehler darin sind Fehler des
 // Compilers selbst und werden als interne Fehler gemeldet.
 func parseSystem(defines []string) (*ast.Unit, error) {
@@ -494,9 +530,10 @@ func parseSystem(defines []string) (*ast.Unit, error) {
 }
 
 // diagnostic wandelt interne Compilerfehler in *Diagnostic um.
-// targetLayout liefert das Ziel-Layout (Layout64 für win64, sonst Layout32).
+// targetLayout liefert das Ziel-Layout (Layout64 für win64 und linux64,
+// sonst Layout32).
 func targetLayout(t Target) *types.Layout {
-	if t == TargetWin64 {
+	if t == TargetWin64 || t == TargetLinux64 {
 		return types.Layout64
 	}
 	return types.Layout32

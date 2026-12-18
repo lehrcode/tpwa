@@ -714,6 +714,9 @@ func (c *checker) qualified(e *ast.SelectorExpr) (types.Symbol, bool) {
 	if !found {
 		c.fail(e.Sel.Pos(), source.ErrUnknownIdent, "%s", e.Sel.Text)
 	}
+	if b, ok := s.(*types.Builtin); ok && b.RTLOnly && !c.inRTL {
+		c.fail(e.Sel.Pos(), source.ErrUnknownIdent, "%s", e.Sel.Text)
+	}
 	if b, ok := s.(*types.Builtin); ok && b.Unsupported {
 		c.fail(e.Sel.Pos(), source.ErrNotSupported, "%s", e.Sel.Text)
 	}

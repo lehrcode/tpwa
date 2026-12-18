@@ -96,7 +96,7 @@ Gemeinsames Frontend mit drei Backends: Quelltext → Lexer → Parser → AST �
 
 Blöcke der IR enden mit `Jump`, `Branch`, `Switch` (seit Etappe 45: `case` mit Sprungtabelle, unter `wasip1` als `br_table`, unter Windows als Tabelle von Code-Adressen in `.rdata`), `Return`, `Trap` oder `Unreachable`.
 
-**Ziel-ABI `wasip1` (seit Etappe 20):**
+**Ziel-ABI `wasip1` (seit Etappe 20; natives Ziel `linux64` seit Etappe 55 mit derselben Laufzeit, docs/etappen.md):**
 
 - WASI Preview 1 (`fd_write`, `fd_read`, `poll_oneoff`, `clock_time_get`, `path_open` usw.), wie `GOOS=wasip1`. Läuft in wazero, wasmtime und Node. Der alte Name `wasi` wird als Alias weiter angenommen (CLI `-target wasi`, `"target": "wasi"` bei `serve`, `compiler.TargetWASI` in der Go-API).
 
@@ -315,7 +315,7 @@ Eine Prozedur mit `goto` wird als Dispatch-Schleife übersetzt (`loop` + `br_tab
 
 ## Etappen mit Akzeptanzkriterien
 
-Fünfundfünfzig Etappen (0 bis 54). Jede endet mit grünen Tests und einem Commit; die nächste beginnt erst danach. Nach jeder Etappe kurz berichten und auf Freigabe warten.
+Neunundfünfzig Etappen (0 bis 58). Jede endet mit grünen Tests und einem Commit; die nächste beginnt erst danach. Nach jeder Etappe kurz berichten und auf Freigabe warten.
 
 Erledigte Etappen stehen mit allen Entscheidungen, Umsetzungsnotizen und Tests in
 [docs/etappen.md](docs/etappen.md); hier bleibt nur die Übersicht. Was dort
@@ -380,6 +380,9 @@ festgelegt wurde, gilt weiter, soweit die Abschnitte oben oder
 | 52 | Teilbereiche mit 64-Bit-Konstanten (`array[1..SizeOf(Pointer)]` unter `win64`), mehrere Namen vor `absolute` | 0.14.0 |
 | 53 | `Char`-Arrays in der Zeigerarithmetik (`Buf + 7`), `{$IFOPT}` mit `Q`, `G` und `Y` | 0.14.1 |
 | 54 | `Char`-Arrays als String-Wert (`S := Buf + 'x'`) und als Wert von `PChar`-Konstanten | 0.14.1 |
+| 55 | Ziel `linux64`: ELF, Syscalls, Laufzeit über eine WASI-Schicht | unveröffentlicht |
+| 56 | Ziel `linux64`: Laufzeitfehler über Signale, `Crt`, `Dos`, Ortszeit aus `/etc/localtime` | geplant |
+| 57 | Ziel `linux32` (i386) | geplant |
 
 ### Etappen 23–26: Natives Ziel `win32` (x86-32, PE) ✅
 
@@ -497,9 +500,9 @@ Schreibversuche fängt die Prüfung im Code ab (216, `fnState.readOnly`).
 Laufzeitfehler meldet die `.exe` selbst (Etappe 26, siehe
 docs/etappen.md).
 
-**Spätere Option (nicht geplant):** Ziel `linux386` mit ELF-Ausgabe
+**Linux:** Ziel `linux32` (i386) mit ELF-Ausgabe
 (`compiler/internal/elf`) und einer Laufzeitschicht über Linux-Systemaufrufe
-(`int 0x80`); der Codegenerator bleibt derselbe.
+(`int 0x80`) ist als Etappe 57 geplant; der Codegenerator bleibt derselbe.
 
 ### Etappen 35–40: Ziel `win64` (AMD64, PE32+) und `QWord`
 
@@ -597,8 +600,148 @@ ir.Module ──┼─► x86   (32 Bit) ──► obj.File ──► pe (PE32) 
   Registervariablen nach dem Verfahren aus Etappe 34 mit allen
   gesicherten Registern (`rbx`, `rsi`, `rdi`, `r12`–`r15`,
   `xmm6`–`xmm15`). `-noopt` schaltet wie unter `win32` alles ab.
-- Ziel `linux-amd64` (ELF) wäre später mit demselben
-  `amd64`-Codegenerator möglich, ist aber nicht geplant.
+- Ziel `linux64` (ELF) mit demselben `amd64`-Codegenerator ist als
+  Etappen 55 und 56 geplant.
+
+### Etappen 55–57: Ziele `linux64` und `linux32` (ELF, Syscalls)
+
+Zwei weitere native Ziele: statische ELF-Programme für GNU/Linux auf
+x86-64 (`linux64`, aus dem Codegenerator `amd64`) und i386 (`linux32`, aus
+`x86`). Wie bei Windows entstehen fertige Programme direkt aus dem
+Compiler, ohne Linker und ohne libc.
+
+| Etappe | Inhalt |
+| --- | --- |
+| 55 | `linux64`: Ziel, ELF-Schreiber, Syscalls, Laufzeit über eine WASI-Schicht – alle Programme laufen (erledigt, [docs/etappen.md](docs/etappen.md)) |
+| 56 | `linux64`: Laufzeitfehler über Signale, `Crt` am Terminal, `Dos` (`Exec`, Laufwerke), Ortszeit aus `/etc/localtime`, Werkzeuge |
+| 57 | `linux32`: dasselbe für i386 mit dem Codegenerator `x86` |
+
+**Gemeinsame Entscheidungen (nach Rückfrage, Dec 13, 2026):**
+
+- **Nur Syscalls, keine libc, kein `external`.** `external` ist unter
+  `linux32`/`linux64` Error 902 („nicht unterstützt unter linux64“);
+  Programme sind statisch (`ET_EXEC`), ohne `PT_INTERP` und ohne
+  dynamische Bibliotheken.
+- **Symbole:** `GNULINUX` und `LINUX64` bzw. `LINUX32`; dazu wie bei Windows
+  `CPU64`, `CPUX64`, `CPUX86_64` bzw. `CPU32`, `CPUX86`. **Kein** `UNIX`,
+  kein `MSWINDOWS`, kein `WASIP1`.
+- **Layout wie das Windows-Ziel derselben Breite:** `linux64` mit
+  `Layout64` (`Integer`/`Cardinal` 64 Bit), `linux32` mit `Layout32`.
+- **Interne Aufrufkonvention unverändert:** `amd64` behält die von
+  Windows x64, `x86` seine eigene. Ohne fremde Aufrufe ist das frei; nur
+  der Kernel ruft zurück (Signal-Handler, Etappe 56). Registervariablen,
+  Optimierungen, Sprungtabellen und die Adressierung `[idx*s+A]` aus
+  Etappe 40 bleiben.
+- **Feste Basis `0x400000`** auf beiden Breiten, keine Relocations, kein
+  PIE.
+- **Laufzeit über eine WASI-Schicht:** Der Zweig für `wasip1` in
+  `system.pas`, `dos.pas` und `crt.pas` stützt sich auf 21 Grundfunktionen
+  (`_FdRead` … `_ProcExit`, heute `external 'wasi_snapshot_preview1'`).
+  Unter `GNULINUX` sind es Pascal-Routinen über Syscalls mit derselben
+  Bedeutung (WASI-Fehlercodes, Strukturen von WASI). Der übrige Code des
+  Zweigs bleibt; die Bedingungen werden `{$IFDEF MSWINDOWS}` /
+  `{$ELSE}` (WASI-artig: `wasip1` und Linux) und, wo nötig,
+  `{$IFDEF GNULINUX}`. Die Schicht ist mit Tabellen je ABI gebaut
+  (Syscall-Nummern, Versätze in Kernel-Strukturen), damit `linux32` nur
+  die Tabellen ergänzt.
+- **Ortszeit richtig:** aus `/etc/localtime` (TZif) bzw. `TZ`, je
+  Zeitpunkt mit Sommerzeit (Etappe 56).
+- `WinDos` folgt danach als Etappe 58.
+
+#### Etappe 56: `linux64` – Laufzeitfehler, `Crt`, `Dos`, Ortszeit
+
+**Ziel:** Alles, was unter `win64` geht, geht auch unter `linux64`; die
+Ortszeit stimmt je Zeitpunkt.
+
+- **Laufzeitfehler über Signale:** `rt_sigaction` für `SIGSEGV`,
+  `SIGBUS`, `SIGFPE`, `SIGILL` mit `SA_SIGINFO | SA_ONSTACK |
+  SA_RESTORER`, Signal-Stapel mit `sigaltstack` (64 KB). Der Handler
+  nimmt `RIP` aus dem `ucontext`; liegt es im eigenen `.text`, gilt die
+  Stelle aus der Tabelle der Code-Adressen, sonst `_RtPos`. Zuordnung:
+  `SIGFPE`/`FPE_INTDIV` und `FPE_INTOVF` → 200, `SIGSEGV`/`SIGBUS` → 216,
+  Zugriff auf die Guard-Page des eigenen Stapels → 202. Danach wie sonst
+  `_ErrorTrap` (Meldung, Exit-Prozeduren, Exit-Code); der Handler kehrt nie
+  zurück (der Restorer wird deshalb nie angesprungen).
+- **Einsprung aus dem Kernel:** Der Kernel ruft den Handler mit der
+  System-V-Konvention (`rdi`, `rsi`, `rdx`). Unter `linux64` bedeutet
+  `cdecl` deshalb System V (nur für Routinen, die als prozeduraler Wert an
+  den Kernel gehen; der Codegenerator erzeugt dafür einen Einsprung, der
+  die Argumente umlegt und `rsp` ausrichtet). Andere Fremdaufrufe gibt es
+  nicht.
+- **`Crt`:** Ohne `KEYBOARD_IN` und mit einem Terminal auf Deskriptor 0
+  (`ioctl(TCGETS)` gelingt) liest `ReadKey` im Raw-Mode
+  (`TCSETS` ohne `ICANON`/`ECHO`, `ISIG` bleibt, damit Strg+C wirkt;
+  `VMIN=1`), Sondertasten aus Escape-Folgen wie bei `KEYBOARD_IN`;
+  `KeyPressed` über `ppoll` mit 0 ms. Der alte Zustand wird am Ende, bei
+  `Halt` und nach Laufzeitfehlern wiederhergestellt. Ohne Terminal wie
+  bisher.
+- **`Dos`:** `Exec` über `fork`/`execve`/`wait4` (Kommandozeile an
+  Leerzeichen geteilt, doppelte Anführungszeichen fassen zusammen, wie die
+  Regeln unter Windows), `DosExitCode` aus dem Status (unteres Byte
+  Exit-Code, oberes 1 bei Ende durch `SIGINT`, sonst 0),
+  `DiskFree`/`DiskSize` über `statfs` (Laufwerk 0 = aktuelles
+  Verzeichnis, andere −1), `DosVersion` aus `uname` (Hauptversion im
+  unteren Byte wie bei DOS).
+- **Ortszeit:** neue Laufzeitroutine `_TzOffsetAt(UnixSec: Int64):
+  LongInt` (Minuten östlich von UTC). Reihenfolge: `UTC_OFFSET_MIN`
+  (fester Wert, wie bisher, vor allem für Tests), sonst `TZ` (POSIX-Regel
+  wie `CET-1CEST,M3.5.0,M10.5.0/3`, `:Pfad` oder Name unter
+  `/usr/share/zoneinfo`), sonst `/etc/localtime`, sonst UTC.
+  TZif-Leser für Version 1 bis 4 (64-Bit-Teil ab Version 2, Übergänge
+  binär gesucht, Fußzeile mit POSIX-Regel für Zeiten nach dem letzten
+  Übergang). Die Unit `Dos` rechnet unter `GNULINUX` jede Zeit mit dem Versatz
+  zu ihrem Zeitpunkt (`GetDate`/`GetTime` mit jetzt, `GetFTime` und
+  `FindFirst` mit der Zeit der Datei); `wasip1` und Windows bleiben beim
+  festen Versatz.
+- **Werkzeuge:** `pascal run -target linux64` startet das Programm unter
+  Linux direkt (sonst Fehler mit Hinweis); VS-Code-Erweiterung (Ziel in
+  den Aufgaben), README, docs.
+
+**Tests:** alle erwarteten Laufzeitfehler aus `testdata` (`linux64Skip`
+leer); eigene Fälle: Zugriffsverletzung, Division durch 0 in `Integer` und
+`Int64`, `Low(Int64) div -1`, Stapelüberlauf durch Rekursion, Fehler in
+einer Exit-Prozedur. Ortszeit: TZif-Dateien aus tzdata (gemeinfrei) unter
+`testdata/linux/zoneinfo` (`Europe/Berlin`, `America/New_York`,
+`Australia/Lord_Howe` mit 30 min Sommerzeit, `Asia/Kolkata`, eine
+Version-1-Datei), Zeitpunkte vor, in und nach Umstellungen, nach dem
+letzten Übergang (Fußzeile), POSIX-Regeln in `TZ`, ungültiges `TZ` → UTC.
+`Crt` mit einem Pseudo-Terminal aus dem Go-Test (`/dev/ptmx`), `Exec` mit
+Exit-Code und Abbruch durch Signal.
+
+**Fertig, wenn:** alle Tests unter `linux64` grün sind wie unter `win64`,
+einschließlich Fehlermeldungen, Tastatur und Ortszeit.
+
+#### Etappe 57: `linux32` – i386
+
+**Ziel:** Etappen 55 und 56 für 32 Bit mit dem Codegenerator `x86`.
+
+- **Ziel:** `compiler.TargetLinux32`, Symbole `GNULINUX`, `LINUX32`, `CPU32`,
+  `CPUX86`, `Layout32`; ELF32 (`EM_386`), Basis `0x400000`.
+- **`x86` mit Zielsystem:** keine Importe; `ir.Syscall` als `int 0x80`
+  mit `eax` (Nummer), `ebx`, `ecx`, `edx`, `esi`, `edi`, `ebp`. Weil `ebp`
+  der Frame-Zeiger ist und `ebx`/`esi`/`edi` Registervariablen tragen
+  können, werden die Argumente erst auf den Stapel gelegt, die belegten
+  Register gesichert, dann geladen (`ebp` zuletzt) und danach alles
+  wiederhergestellt.
+- **ABI-Tabellen für i386:** eigene Syscall-Nummern; `_llseek` statt
+  `lseek`, `mmap2` (Versatz in Seiten), `statx` und `getdents64` wie
+  64 Bit, `clock_gettime64` (ab Kernel 5.1, Zeiten nach 2038) mit
+  Rückfall auf `clock_gettime`; `wait4`, `fork`, `statfs64`.
+- **Signale:** `sigcontext` für i386 (`eip`), Handler mit `cdecl` (unter
+  `linux32` die normale Konvention von i386), `sigaltstack` wie oben.
+- **CPU:** SSE2 wie unter `win32` vorausgesetzt.
+- **Lauffähigkeit:** auf 64-Bit-Linux über die IA32-Emulation des
+  Kernels; seit Kernel 6.7 lässt sie sich abschalten (`ia32_emulation=0`),
+  dann starten die Programme nicht (Doku).
+
+**Tests:** `TestProgramsLinux32` und `…NoOpt` auf `linux/amd64` mit
+IA32-Emulation (Probelauf eines Mini-Programms, sonst übersprungen); alle
+Linux-Tests aus 55/56 auch für 32 Bit; Dateien über 4 GB (`_llseek`);
+Zeiten nach 2038, wenn `clock_gettime64` vorhanden; Encoder-Test für
+`int 0x80` mit gesicherten Registern.
+
+**Fertig, wenn:** alle Tests unter `linux32` grün sind wie unter
+`linux64` und `win32`.
 
 ## Arbeitsregeln für Claude Code
 

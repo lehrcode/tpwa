@@ -161,6 +161,7 @@ func TestEncode(t *testing.T) {
 		{"cld", func(a *Asm) { a.Cld() }, "fc"},
 		{"std", func(a *Asm) { a.Std() }, "fd"},
 		{"ud2", func(a *Asm) { a.Ud2() }, "0f0b"},
+		{"syscall", func(a *Asm) { a.Syscall() }, "0f05"},
 
 		// SSE2 (inkl. xmm8..xmm15 und 64-Bit REX.W)
 		{"movsd xmm0, xmm1", func(a *Asm) { a.SseRR(MOVSD, 0, 1) }, "f20f10c1"},

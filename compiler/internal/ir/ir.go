@@ -448,6 +448,16 @@ type Grow struct {
 	Dst   *Var
 }
 
+// Syscall ist ein Systemaufruf unter Linux (Etappe 55): Nummer Nr, bis zu
+// sechs Argumente (je in der Breite von Integer des Ziels); Dst erhält das
+// Ergebnis des Kernels (−4095..−1 = −errno). Er ruft nie in Pascal-Code
+// zurück und bricht nicht ab; er kann aber Speicher beschreiben (read).
+type Syscall struct {
+	Nr   Expr
+	Args []Expr
+	Dst  *Var
+}
+
 // Pos ist eine Quelltextstelle: Index in Module.Files und Zeile.
 type Pos struct{ File, Line int }
 
@@ -522,8 +532,11 @@ func (s StackCopy) String() string {
 }
 func (s SetOp) String() string { return fmt.Sprintf("setop%d(%s, %s, %s)", s.Op, s.Dst, s.A, s.B) }
 func (g Grow) String() string  { return fmt.Sprintf("%s := grow(%s)", g.Dst.Name, g.Pages) }
-func (l Line) String() string  { return fmt.Sprintf("line %d:%d", l.Pos.File, l.Pos.Line) }
-func (c Call) String() string  { return callString(c.Dst, c.Fn.Name, c.Args) }
+func (c Syscall) String() string {
+	return callString(c.Dst, "syscall", append([]Expr{c.Nr}, c.Args...))
+}
+func (l Line) String() string { return fmt.Sprintf("line %d:%d", l.Pos.File, l.Pos.Line) }
+func (c Call) String() string { return callString(c.Dst, c.Fn.Name, c.Args) }
 func (c HostCall) String() string {
 	return callString(c.Dst, c.Fn.Module+"."+c.Fn.Name, c.Args)
 }
@@ -763,12 +776,16 @@ type Module struct {
 	// Laufzeitfehler über die Exit-Prozeduren; der Host ruft sie über den
 	// Export _exit. nil ohne System-Unit.
 	ErrorExit *Func
-	// Nur win32 (Etappe 26): ErrorTrap (rtl: _ErrorTrap(Code)) meldet einen
-	// Laufzeitfehler an der vorgemerkten Stelle; RtPos nimmt die
-	// Stellennummer auf (wie das Global __rt_pos unter wasip1, Etappe 33),
-	// RtNames die Adresse der Namentabelle des Codegenerators.
+	// Nur native Ziele (win32 seit Etappe 26, linux64 seit Etappe 55):
+	// ErrorTrap (rtl: _ErrorTrap(Code)) meldet einen Laufzeitfehler an der
+	// vorgemerkten Stelle; RtPos nimmt die Stellennummer auf (wie das Global
+	// __rt_pos unter wasip1, Etappe 33), RtNames die Adresse der
+	// Namentabelle des Codegenerators.
 	ErrorTrap      *Func
 	RtPos, RtNames *Var
+	// StartSP (nur Linux, Etappe 55; rtl: _StartSP) nimmt beim Start den
+	// Stapelzeiger des Kernels auf: argc, argv, envp.
+	StartSP *Var
 	// Positions ist die Stellentabelle (Etappe 33): Nummer i+1 ist
 	// Positions[i]; PosID legt Einträge an.
 	Positions []PosEntry

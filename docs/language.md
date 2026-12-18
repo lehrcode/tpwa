@@ -8,7 +8,11 @@ von Turbo Pascal 7.0 sind mit **Abweichung** markiert und in
 [abweichungen.md](abweichungen.md) begründet.
 
 Was hier „unter `win32`“ steht, gilt ebenso für `win64`, wenn nicht
-ausdrücklich anders vermerkt; „unter Windows“ meint beide Ziele. Zum Lesen
+ausdrücklich anders vermerkt; „unter Windows“ meint beide Ziele. Das Ziel
+`linux64` (statisches ELF für GNU/Linux auf x86-64, seit Etappe 55) hat
+Typen und Größen wie `win64` (`Integer` und `Cardinal` 64 Bit, Zeiger
+8 Byte) und die Laufzeit wie `wasip1`; Abweichungen davon stehen jeweils
+dabei. Zum Lesen
 der Signaturen: `var` heißt, dass eine Variable übergeben werden muss; Teile
 in `[ ]` sind optional.
 
@@ -906,6 +910,9 @@ Fehlt ein Import, beginnt das Programm gar nicht erst. `pascal run` stellt
 keine eigenen Importe bereit. Fehler: 909 bei einem nicht erlaubten Typ,
 910 bei zwei Deklarationen desselben Imports mit verschiedenen Typen.
 
+**Unter `linux64`** gibt es keine externen Routinen: Die Programme sind
+statisch und rufen nur den Kernel auf, `external` ist dort Error 902.
+
 **Unter `win32`** ist das Modul eine DLL (ohne Endung wird
 `.dll` angehängt) und der Import ein Eintrag in der Importtabelle der
 `.exe`; `wasi_snapshot_preview1` ist dort Error 902. Hinter dem Kopf steht
@@ -1055,8 +1062,8 @@ selbst. Konstante Verstöße sind wie ohne `{$R+}` Error 76.
 | --- | --- |
 | `{$I datei}`, `{$INCLUDE datei}` | bindet eine Datei ein; ohne Endung `.pas`. Gesucht wird im Verzeichnis der einbindenden Datei, dann in den `-I`-Pfaden; `\` gilt als `/`, Groß-/Kleinschreibung ist egal, Namen mit Leerzeichen stehen in Hochkommas. Höchstens 16 Ebenen (Error 9, auch für eine Datei, die sich selbst einbindet). |
 | `{$M stack}`, `{$M stack,heapmax}`, `{$M stack,heapmin,heapmax}` | Größe des Stapels und Grenzen des Heaps in Byte, dezimal oder mit `$`, nur im Hauptprogramm. Die Form mit zwei Zahlen folgt Free Pascal. `heapmin` ist der Heap, den das Programm beim Start braucht (sonst Laufzeitfehler 203 vor der ersten Anweisung), `heapmax` die Obergrenze. Ungültige Werte: Error 17. |
-| `{$APPTYPE CONSOLE}`, `{$APPTYPE GUI}` | Subsystem der `.exe` wie in Delphi, nur im Hauptprogramm; unter `wasip1` ohne Wirkung. |
-| `{$R datei}`, `{$RESOURCE datei}`, `{$ICON datei}`, `{$MANIFEST datei}` | Ressourcen für die Windows-Ziele, siehe [Ressourcen](#ressourcen). `{$R+}`/`{$R-}` (auch `{$R +}`) bleibt der Schalter. |
+| `{$APPTYPE CONSOLE}`, `{$APPTYPE GUI}` | Subsystem der `.exe` wie in Delphi, nur im Hauptprogramm; unter `wasip1` und `linux64` ohne Wirkung. |
+| `{$R datei}`, `{$RESOURCE datei}`, `{$ICON datei}`, `{$MANIFEST datei}` | Ressourcen für die Windows-Ziele (unter `wasip1` und `linux64` übergangen), siehe [Ressourcen](#ressourcen). `{$R+}`/`{$R-}` (auch `{$R +}`) bleibt der Schalter. |
 | `{$L datei}` | ohne Wirkung (TP linkte damit `.OBJ`-Dateien; `external` ohne Modulname ist Error 902). |
 
 ### Bedingte Übersetzung
@@ -1085,14 +1092,17 @@ Ein `{$ELSE}` oder `{$ENDIF}` ohne `{$IFDEF}` ist Error 128, ein fehlendes
 | `MSWINDOWS` | `win32` und `win64` (wie Delphi und Free Pascal) |
 | `WIN32` | `win32` |
 | `WIN64` | `win64` |
+| `GNULINUX` | `linux64` |
+| `LINUX64` | `linux64` |
 | `CPU32` | `wasip1` und `win32` |
-| `CPU64` | `win64` |
+| `CPU64` | `win64` und `linux64` |
 | `CPUX86` | `win32` |
-| `CPUX64`, `CPUX86_64` | `win64` |
+| `CPUX64`, `CPUX86_64` | `win64` und `linux64` |
 
 Unter `win64` sind `WIN32` und `CPUX86` bewusst nicht gesetzt (wie in
 Delphi). Wer Windows unabhängig von 32 und 64 Bit erkennen will, fragt
-`MSWINDOWS` ab. `MSDOS` und `CPU86` gibt es nicht.
+`MSWINDOWS` ab. `MSDOS` und `CPU86` gibt es nicht, unter `linux64` auch
+kein `UNIX`.
 
 ```pascal
 {$IFDEF MSWINDOWS}
@@ -1263,6 +1273,10 @@ Schreibweise.
 | `FilePos(var F): LongInt` | Aktuelle Datensatznummer. |
 | `FileSize(var F): LongInt` | Anzahl der Datensätze. |
 | `Truncate(var F)` | Schneidet die Datei an der aktuellen Position ab. |
+
+Den Versatz in Byte (`N` mal Satzgröße) rechnet die Laufzeit in 64 Bit:
+Mit großen Sätzen gehen unter `wasip1` und `linux64` auch Dateien über 4 GB
+(seit Etappe 55), unter Windows bis 2 GB.
 | `BlockRead(var F: file; var Buf; Count: Word [; var Result: Word])` | Liest `Count` Sätze nach `Buf`. Ohne `Result` ist ein zu kurzes Lesen ein E/A-Fehler, mit `Result` steht dort die Anzahl gelesener Sätze. |
 | `BlockWrite(var F: file; var Buf; Count: Word [; var Result: Word])` | Schreibt `Count` Sätze aus `Buf`. |
 | `IOResult: Integer` | Liefert den letzten E/A-Fehler und setzt ihn auf 0 zurück. |
@@ -1387,7 +1401,7 @@ Mit einer `Char`-Laufvariable läuft `for c in s` weiter über die Bytes.
 | `FreeMem(var P: Pointer; Size: Cardinal)` | Gibt `Size` Bytes frei; `Size` = 0 tut nichts. `nil` oder eine Adresse außerhalb des Heaps (globale oder lokale Variable, Literal) ergibt Laufzeitfehler 204, wie bei `Dispose`. |
 | `Mark(var P: Pointer)` | Merkt sich den aktuellen Stand des Heaps. |
 | `Release(var P: Pointer)` | Gibt alles frei, was nach dem zugehörigen `Mark` angelegt wurde. |
-| `MemAvail: Cardinal` | Freier Heap-Speicher insgesamt in Byte bis zur Obergrenze: `heapmax` aus `{$M stack,heapmax}` bzw. `{$M stack,heapmin,heapmax}`, höchstens der verfügbare Bereich (unter `wasip1` knapp 4 GB, unter `win32` die beim Start gelungene Reserve, ohne `heapmax` 256 MB, unter `win64` 4 GB). Unter `win32` kostet die Reserve Adressraum: `heapmax` über etwa 1 GB lässt DLLs und Windows wenig Platz, eine zu große Reserve wird halbiert. |
+| `MemAvail: Cardinal` | Freier Heap-Speicher insgesamt in Byte bis zur Obergrenze: `heapmax` aus `{$M stack,heapmax}` bzw. `{$M stack,heapmin,heapmax}`, höchstens der verfügbare Bereich (unter `wasip1` knapp 4 GB, unter `win32` die beim Start gelungene Reserve, ohne `heapmax` 256 MB, unter `win64` und `linux64` 4 GB). Unter `win32` kostet die Reserve Adressraum: `heapmax` über etwa 1 GB lässt DLLs und Windows wenig Platz, eine zu große Reserve wird halbiert. |
 | `MaxAvail: Cardinal` | Größter zusammenhängender freier Block in Byte (mit derselben Obergrenze wie `MemAvail`). |
 | `SizeOf(X): Cardinal` | Größe eines Typs oder einer Variablen in Byte (siehe Tabelle der Typen; `SizeOf(string)` = 256). Bei Objekten mit VMT ist `SizeOf(X)` die Größe des tatsächlichen Typs, bei einem offenen Array-Parameter die des übergebenen Arrays. |
 | `TypeOf(X): Pointer` | Adresse der VMT eines Objekttyps bzw. VMT-Feld einer Objektvariable (TP 5.5). |
@@ -1749,7 +1763,7 @@ am Anfang, die Windows für Laufwerke anlegt).
 
 | Signatur | Beschreibung |
 | --- | --- |
-| `Exec(Path: PathStr; CmdLine: string)` | Startet das Programm `Path` mit den Argumenten `CmdLine` und wartet auf sein Ende. `DosError` ist 0 oder die Fehlernummer (2 Datei fehlt, 3 Pfad fehlt, 5 Zugriff verweigert, 8 zu wenig Speicher, 11 kein Programm). Nur unter `win32`/`win64`; unter `wasip1` Laufzeitfehler 1. |
+| `Exec(Path: PathStr; CmdLine: string)` | Startet das Programm `Path` mit den Argumenten `CmdLine` und wartet auf sein Ende. `DosError` ist 0 oder die Fehlernummer (2 Datei fehlt, 3 Pfad fehlt, 5 Zugriff verweigert, 8 zu wenig Speicher, 11 kein Programm). Nur unter `win32`/`win64`; unter `wasip1` und `linux64` Laufzeitfehler 1. |
 | `DosExitCode: LongInt` | Exit-Code des letzten Programms aus `Exec`, 0 vor dem ersten Aufruf und nach einem Fehler. **Abweichung:** alle 32 Bit (TP: `Word` mit dem Grund des Endes im oberen Byte). |
 | `SwapVectors` | Ohne Wirkung; in TP vor und nach `Exec` nötig, hier nur, damit solche Programme sich übersetzen lassen. |
 
@@ -1997,7 +2011,7 @@ mit `File`, `Line`, `Col`, `Code` und `Msg`.
 | 154 | Fail only allowed within constructors | |
 | 900 | Source file is not valid UTF-8 | mit dem Hinweis auf `iconv -f CP437 -t UTF-8` |
 | 901 | Invalid character; identifiers and symbols must be ASCII | |
-| 902 | Not supported by TPWA | `asm`, `absolute` mit fester Adresse, `interrupt`, `inline`, `far`, `near`, `assembler`, `external` ohne Modulname, Bezeichner des DOS-Speichermodells |
+| 902 | Not supported by TPWA | `asm`, `absolute` mit fester Adresse, `interrupt`, `inline`, `far`, `near`, `assembler`, `external` ohne Modulname oder unter `linux64`, Bezeichner des DOS-Speichermodells |
 | 904 | Nesting too deep | `Limits.MaxDepth` (Vorgabe 500) |
 | 905 | Source too large | `Limits.MaxSourceBytes` (16 MB), `MaxIncludes` (1000) oder `MaxResourceBytes` (16 MB) |
 | 906 | Program too large | `Limits.MaxTokens` (2 000 000) |

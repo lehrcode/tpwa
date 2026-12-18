@@ -95,9 +95,9 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	)
 	fl.Var(&includes, "I", "Suchpfad für Units und {$I} (mehrfach möglich)")
 	fl.Var(&defines, "D", "Symbol wie {$DEFINE} setzen (mehrfach möglich)")
-	fl.StringVar(&target, "target", target, "Ziel: wasip1, wasi (Alias), win32 oder win64 (.exe, nur build und check);\nbei build ohne -target bestimmt die Endung von -o das Ziel (.exe = win32, .wasm = wasip1)")
+	fl.StringVar(&target, "target", target, "Ziel: wasip1, wasi (Alias), win32 oder win64 (.exe) oder linux64 (ELF; die nativen Ziele nur build und check);\nbei build ohne -target bestimmt die Endung von -o das Ziel (.exe = win32, .wasm = wasip1)")
 	if cmd == "build" {
-		fl.StringVar(&out, "o", "", "Ausgabedatei (Standard: datei.wasm bzw. datei.exe im aktuellen Verzeichnis)")
+		fl.StringVar(&out, "o", "", "Ausgabedatei (Standard: datei.wasm, datei.exe bzw. datei im aktuellen Verzeichnis)")
 	}
 	if cmd != "check" {
 		fl.IntVar(&stack, "stack", 0, "Größe des Schatten-Stacks in Byte (0 = {$M} oder 1 MB)")
@@ -130,18 +130,21 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	switch target {
 	case "wasip1", "wasi":
 		opts.Target = compiler.TargetWASIP1
-	case "win32", "win64":
+	case "win32", "win64", "linux64":
 		if cmd == "run" {
-			fmt.Fprintf(stderr, "pascal: run kann das Ziel %s nicht ausführen; mit pascal build -target %s bauen und die .exe direkt starten\n", target, target)
+			fmt.Fprintf(stderr, "pascal: run kann das Ziel %s nicht ausführen; mit pascal build -target %s bauen und das Programm direkt starten\n", target, target)
 			return 2
 		}
-		if target == "win64" {
+		switch target {
+		case "win64":
 			opts.Target = compiler.TargetWin64
-		} else {
+		case "linux64":
+			opts.Target = compiler.TargetLinux64
+		default:
 			opts.Target = compiler.TargetWin32
 		}
 	default:
-		fmt.Fprintf(stderr, "pascal: unbekanntes Ziel %q (wasip1, wasi, win32 oder win64)\n", target)
+		fmt.Fprintf(stderr, "pascal: unbekanntes Ziel %q (wasip1, wasi, win32, win64 oder linux64)\n", target)
 		return 2
 	}
 	root, fsMain, fsIncludes, err := hostFS(mainFile, includes)
@@ -167,8 +170,11 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 
 	if cmd == "build" {
 		data, ext := res.Wasm, ".wasm"
-		if opts.Target == compiler.TargetWin32 || opts.Target == compiler.TargetWin64 {
+		switch opts.Target {
+		case compiler.TargetWin32, compiler.TargetWin64:
 			data, ext = res.Exe, ".exe"
+		case compiler.TargetLinux64:
+			data, ext = res.Exe, "" // Linux-Programme ohne Endung
 		}
 		if out == "" {
 			// wie go build: ins aktuelle Verzeichnis, nicht neben die Quelle

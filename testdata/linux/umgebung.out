@@ -1,0 +1,13 @@
+ParamCount = 4
+1: [eins]
+2: [zwei-zwei]
+3: [äöü]
+4: [--x=1]
+[]
+absolut: TRUE, endet auf /prog: TRUE
+EnvCount = 4
+A=1
+LEER=
+UMLAUT=grün
+PFAD=/x/y:/z
+[1] [] [] [grün]

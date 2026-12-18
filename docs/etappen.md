@@ -7255,6 +7255,123 @@ Wert typisierter Konstanten, `B := 'abcde'` auch bei ungepackten Arrays,
 `Read` und `Str` in null-basierte `Char`-Arrays sowie `PChar` in `Val`, `Assign`
 und `Rename`.
 
+## Etappe 55: `linux64` – ELF, Syscalls, Laufzeit über eine WASI-Schicht ✅
+
+**Ziel:** Alle `testdata`-Programme mit `*.out` laufen als statisches
+64-Bit-ELF unter Linux mit derselben Ausgabe wie unter `wasip1`, außer
+Laufzeitfehlern aus der Hardware (Etappe 56). Die gemeinsamen Entscheidungen
+für die Etappen 55–57 (nur Syscalls, keine libc, kein `external`, Symbole,
+Layout, feste Basis, Laufzeit über eine WASI-Schicht) stehen in PLAN.md.
+
+**Erledigt (Dez 18, 2026).**
+
+**Ziel und Werkzeuge:** `compiler.TargetLinux64` (Wert 3) mit `Layout64` und
+den Symbolen `GNULINUX`, `LINUX64`, `CPU64`, `CPUX64`, `CPUX86_64`.
+`external` ist Error 902 („external under linux64“, `check.Config.NoExternal`),
+die Unit `Windows` fehlt (15), `{$R}`, `{$ICON}`, `{$MANIFEST}` und
+`{$APPTYPE}` werden übergangen. `pascal build -target linux64` schreibt die
+Datei ohne Endung mit Modus 0755, `pascal run` lehnt das Ziel ab;
+`pascal serve`/`compilereq` nehmen `"target": "linux64"` an, das ELF steht
+in `exe`. `compiler.Result.Exe` enthält das ELF.
+
+**`_Syscall` und `ir.Syscall`:** Das Builtin `_Syscall(Nr, A1, …, A6):
+Integer` ist nur in Units der Laufzeit sichtbar (`types.Builtin.RTLOnly`,
+`checker.inRTL`), sonst Error 3 wie ein unbekannter Bezeichner, auch
+qualifiziert; eine eigene Routine dieses Namens bleibt erlaubt. Außerhalb von
+Linux ist es Error 902. `ir.Syscall{Nr, Args, Dst}`; `amd64` lädt die
+Argumente nach `rdi`, `rsi`, `rdx`, `r10`, `r8`, `r9`, die Nummer nach `rax`
+und gibt `rcx`/`r11` frei. Weil `rsi`/`rdi` in der internen Konvention
+(Microsoft x64) gesichert sind, bekommen Routinen mit `Syscall` keine
+Registervariablen und sichern beide im Prolog.
+
+**`amd64` mit Zielsystem:** `amd64.Options.OS` (`Windows`/`Linux`). Unter
+Linux keine `.pdata`/`.xdata` und keine Importe; Traps und Stellen wie unter
+`win64` über `_ErrorTrap`, `_RtPos` und die Tabelle der Code-Adressen. Für
+jede Routine entsteht ein Eintrag in `obj.File.Symbols`.
+
+**Start** (`_start`, `amd64/start.go`): `rsp` beim Eintritt nach `_StartSP`
+(daraus liest die Laufzeit `argc`, `argv` und `envp`), dann ein eigener
+Stapel mit `mmap`: Größe aus `{$M}` (auf Seiten gerundet) plus 64 KB
+Reserve unterhalb der Grenze (Exit-Prozeduren und Meldung nach Runtime error
+202 laufen dort ohne Prüfung, wie unter Windows) plus Guard-Page
+(`mprotect` ohne Rechte). Scheitert `mmap`, endet das Programm mit Exit-Code
+203. `Halt` endet über `proc_exit` mit `exit_group`.
+
+**ELF-Schreiber** (`compiler/internal/elf`, ELF32 und ELF64): `ET_EXEC` ab
+`elf.Base = 0x400000`; ein erstes `PT_LOAD` (R) bildet die Köpfe ab, jeder
+Abschnitt beginnt auf einer eigenen Seite mit eigenem `PT_LOAD`: `.data`
+samt BSS (R+W, an `elf.FirstSectionVA`, daher `ir.Options.DataBase`), Code
+(R+X), Konstanten `.rodata` (R); `PT_GNU_STACK` ohne X. Relocations werden
+direkt eingesetzt (`Abs32` über 2 GB ist ein Fehler, Importe auch).
+Abschnittsköpfe `.data`, `.bss`, `.text`, `.rodata`, `.symtab` (Routinen
+als `STT_FUNC`), `.strtab`, `.shstrtab`: `readelf`, `objdump`, `nm` und `gdb`
+zeigen die Namen.
+
+**WASI-Schicht** (`rtl/linux/wasi.inc`): Unter `GNULINUX` gilt der Zweig
+für `wasip1` in `system.pas`; die 21 WASI-Funktionen sind dort
+Pascal-Routinen über Syscalls mit derselben Bedeutung (WASI-Fehlercodes über
+eine Tabelle, Strukturen von WASI): `fd_write` (Schleife über `write`),
+`fd_read` (`readv`), `fd_seek`, `fd_close`, `fd_filestat_get`/
+`path_filestat_get` (`statx`), `fd_filestat_set_size`, `path_open`
+(`openat`, immer `O_CLOEXEC`, `O_NOFOLLOW` ohne `symlink_follow`),
+`path_unlink_file`, `path_rename`, `path_create_directory`,
+`path_remove_directory`, `fd_readdir` (`getdents64`, Cookie = `d_off`),
+`args_*`/`environ_*` (vom Anfangsstapel), `clock_time_get`,
+`poll_oneoff` (Uhr über `clock_nanosleep`, Lesen über `ppoll`),
+`proc_exit`, `fd_fdstat_set_flags` (`fcntl`, für `Crt`). Die
+Syscall-Nummern stehen unter `{$IFDEF CPU64}`, damit `linux32` nur eine
+zweite Tabelle braucht. Das lokale Symbol `NATIVE` (`MSWINDOWS` oder
+`GNULINUX`) fasst zusammen, was Linux mit Windows teilt: die Heap-Verwaltung
+über `VirtualAlloc` (unter Linux nachgebildet: `MEM_RESERVE` = `mmap` mit
+`PROT_NONE`/`MAP_NORESERVE`, auf 64 KB ausgerichtet, weil der Heap in
+Einheiten von 64 KB rechnet; `MEM_COMMIT` = `mprotect`), die Meldung von
+Laufzeitfehlern durch das Programm selbst und das Programmende.
+`system.pas` behält alle Zeilennummern (`{$I}` auf vorhandenen Zeilen).
+
+**Start der Laufzeit** (`rtl/linux/init.inc`, `LinuxInit`): `SIGPIPE` auf
+`SIG_IGN` (Schreiben in eine geschlossene Pipe ist Runtime error 101 statt
+eines stillen Endes); `/` als Verzeichnis-Deskriptor auf Nummer 3
+(`RootFd` des WASI-Zweigs, `dup3`); `CurDir` aus `getcwd` ohne führendes `/`;
+`ChDir` ruft zusätzlich `chdir`; `ParamStr(0)` aus
+`readlink("/proc/self/exe")`.
+
+**Dateiversätze in 64 Bit (alle Ziele):** `SysSeek`, `SysSize`,
+`SysSetSize` und `SeekTo` rechnen mit `Int64`, `Seek` mit
+`Int64(N) * RecSize`; `Seek`, `FilePos` und `FileSize` zählen weiter
+Datensätze als `LongInt` wie in TP. Damit gehen unter `wasip1` und `linux64`
+Dateien über 4 GB; die Windows-Zweige rufen `SetFilePointer`/`GetFileSize`
+weiter mit 32 Bit auf. Der Cookie von `FindFirst`/`FindNext` (`SearchRec`,
+`_DirNext`) ist ebenfalls `Int64` (`d_off` hat unter Linux 64 Bit).
+`.text` wächst dadurch unter `win32`/`win64` in den Programmen mit `Seek`
+um wenige Byte (`size.golden` neu geschrieben).
+
+**Tests:** `TestProgramsLinux64` und `TestProgramsLinux64NoOpt`
+(`linux64_test.go`, nur auf linux/amd64; `name.linux64.out` vor
+`name.win64.out` vor `name.out`; Umgebung genau aus `name.env`) – alle
+Programme laufen bis auf `linux64Skip`: Laufzeitfehler aus der Hardware
+(7 Programme, Etappe 56), Test-Importe des Hosts (4, Error 902, das prüft
+`TestCompileLinux64`), absolute Pfade (3, `/` ist die echte Wurzel),
+`ParamStr(0)` und das Zielsymbol `WASIP1`. `TestLinux64ClosedPipe`
+(endlose Ausgabe in eine geschlossene Pipe → Exit-Code 101).
+`compiler/etappe55_test.go` (Symbole, ELF-Kopf, `.data` an
+`FirstSectionVA`, `_start` als Einsprung, keine `.pdata`; Error 902, 3 und
+15), `compiler/internal/elf` (Köpfe, Ausrichtung, Rechte, `PT_GNU_STACK`,
+ELF32, Gegenprobe mit `readelf`/`objdump`, Start eines Minimalprogramms),
+Encoder-Test für `syscall`, `TestPCTableLinux64`, `TestJumpTables` auch für
+ELF, `ExampleCompile_linux64`, `compilereq.TestLinux64`. `testdata/linux/`
+(nur unter `linux64`): `umgebung` (Argumente mit UTF-8, Umgebung,
+`ParamStr(0)`), `verzeichnis` (500 Einträge mit `FindFirst`/`FindNext`,
+Muster, `ChDir` und relative Pfade, Prüfung über `/proc/self/cwd`),
+`gross` (dünn besetzte Datei mit 5 GB: `Seek`, `FilePos`, `FileSize`,
+`Truncate`), `stapel` (24 MB Rekursion mit `{$M 33554432}`, mehr als
+`ulimit -s`), `stapel202` (ohne `{$M}` Runtime error 202).
+
+**Offen für Etappe 56:** Laufzeitfehler aus der Hardware (heute endet das
+Programm mit `SIGSEGV`/`SIGFPE` ohne Meldung), `Crt` am Terminal (heute wie
+`wasip1` nur mit `KEYBOARD_IN`), `Exec`, `DiskFree`/`DiskSize`,
+`DosVersion`, Ortszeit aus `/etc/localtime`. Benchmarks gegen `win64`
+stehen noch aus.
+
 ## Messungen am echten TP 7.0 (Dez 12, 2026)
 
 Vorarbeit für Etappe 49 (Schritt 1 von Abschnitt 2) und Prüfung der

@@ -46,8 +46,23 @@ import (
 //   - Jede Routine (samt Hilfsroutinen und Import-Sprungstellen) erhält
 //     Unwind-Daten in .pdata/.rdata (unwind.go).
 
+// OS ist das Zielsystem des Codes (Etappe 55).
+type OS int
+
+// Zielsysteme.
+const (
+	// Windows: PE32+ mit Importen und Unwind-Daten (win64).
+	Windows OS = iota
+	// Linux: statisches ELF ohne Importe und ohne Unwind-Daten (linux64),
+	// Systemaufrufe über ir.Syscall, Einsprung _start (start.go).
+	Linux
+)
+
 // Options steuert die Codegenerierung.
 type Options struct {
+	// OS ist das Zielsystem; die Aufrufkonvention im eigenen Code bleibt
+	// auch unter Linux die von Windows x64.
+	OS OS
 	// NoLines lässt das Vormerken der Quelltextstellen und die Namentabelle
 	// weg (-nolines); Laufzeitfehler melden dann nur die Nummer.
 	NoLines bool
@@ -105,6 +120,9 @@ func Generate(m *ir.Module, opts Options) (f *obj.File, err error) {
 	for _, fn := range m.Funcs {
 		g.function(fn)
 	}
+	if opts.OS == Linux {
+		g.entry = g.emitStart()
+	}
 	// Prozedurale Werte im Datensegment (8-Byte-Einträge)
 	for _, addr := range m.CodeRefs {
 		off := addr - m.DataBase
@@ -133,6 +151,12 @@ func Generate(m *ir.Module, opts Options) (f *obj.File, err error) {
 type dataRef struct {
 	off int64
 	l   Label
+}
+
+// symRange ist eine Routine im Code für obj.File.Symbols.
+type symRange struct {
+	name       string
+	start, end Label
 }
 
 type gen struct {
@@ -165,6 +189,10 @@ type gen struct {
 	pcMarks    []pcMark
 	jumpTables []jumpTable
 	ana        *analysis.Regs
+	// syms: Routinen für die Symboltabelle (Name, Anfang, Ende)
+	syms []symRange
+	// entry: Einsprung _start unter Linux (sonst das Hauptprogramm)
+	entry Label
 
 	// Funktion in Arbeit
 	fn         *ir.Func
@@ -286,24 +314,31 @@ func (g *gen) layout(fn *ir.Func) *frame {
 		size = alignUp(size+n, al)
 		fr.off[v] = int32(-size)
 	}
+	// Systemaufrufe (Etappe 55) brauchen rdi und rsi für Argumente: keine
+	// Registervariablen, der Prolog sichert beide.
+	sys := hasSyscall(fn)
 	if !g.opts.NoOptimize && fn.Host == nil {
 		fr.forward = native.ForwardTemps(fn, true)
 		// Mit Kopien auf dem Stack (StackCopy, Etappe 46) liegt rsp nicht
 		// fest: Die Unwind-Daten brauchen rbp als Frame-Register, und das geht
 		// nur ohne gesicherte Register.
-		if !fn.HasStackCopy {
+		if !fn.HasStackCopy && !sys {
 			fr.reg, fr.xreg = g.regVars(fn, fr.forward)
 		}
 	}
 	// Plätze für die gesicherten Register oben im Frame (xmm auf 16 Byte
 	// ausgerichtet; rbp ist es)
 	for _, r := range intRegOrder {
+		save := sys && (r == RSI || r == RDI)
 		for _, used := range fr.reg {
 			if used == r {
-				size += 8
-				fr.saves = append(fr.saves, savedReg{r: r, off: int32(-size)})
+				save = true
 				break
 			}
+		}
+		if save {
+			size += 8
+			fr.saves = append(fr.saves, savedReg{r: r, off: int32(-size)})
 		}
 	}
 	for x := firstXRegVar; x < firstXRegVar+maxXRegVars; x++ {
@@ -373,7 +408,11 @@ func (g *gen) unsupportedAt(fn *ir.Func, what string) {
 	if name == "" {
 		name = path.Base(fn.Name)
 	}
-	panic(source.Errorf(pos, source.ErrNotSupported, "win64: %s in %s", what, name))
+	target := "win64"
+	if g.opts.OS == Linux {
+		target = "linux64"
+	}
+	panic(source.Errorf(pos, source.ErrNotSupported, "%s: %s in %s", target, what, name))
 }
 
 func (g *gen) unsupported(what string) { g.unsupportedAt(g.fn, what) }
@@ -668,6 +707,7 @@ func (g *gen) function(fn *ir.Func) {
 
 	end := a.NewLabel()
 	a.Bind(end)
+	g.syms = append(g.syms, symRange{name: fn.Name, start: start, end: end})
 	g.unwinds = append(g.unwinds, funcUnwind{
 		start:      start,
 		end:        end,
@@ -741,9 +781,14 @@ func (g *gen) callTrap() {
 	if g.fr.leaf {
 		g.a.AluRI64(SUB, RSP, 32) // Schattenbereich für _ErrorTrap
 	}
-	if g.m.ErrorTrap != nil {
+	switch {
+	case g.m.ErrorTrap != nil:
 		g.a.Call(g.funcs[g.m.ErrorTrap])
-	} else {
+	case g.opts.OS == Linux:
+		g.a.MovRR32(RDI, RCX)
+		g.a.MovRI32(RAX, sysExitGroup)
+		g.a.Syscall()
+	default:
 		g.a.CallSym(g.importSym("kernel32.dll", "ExitProcess"))
 	}
 	g.a.Ud2()
@@ -1156,7 +1201,10 @@ func (g *gen) link() *obj.File {
 	if !g.opts.NoLines {
 		g.names(data, text, rdata)
 	}
-	pdata := g.buildPData(text, rdata)
+	pdata := &obj.Section{Name: ".pdata"}
+	if g.opts.OS == Windows {
+		pdata = g.buildPData(text, rdata)
+	}
 
 	for _, r := range g.dataRefs {
 		binary.LittleEndian.PutUint64(data.Data[r.off:], uint64(g.a.Offset(r.l)))
@@ -1196,6 +1244,14 @@ func (g *gen) link() *obj.File {
 	if len(pdata.Data) > 0 {
 		f.Sections = append(f.Sections, pdata)
 	}
-	f.Entry = obj.Ref{Sec: text, Off: int64(g.a.Offset(g.funcs[m.Main]))}
+	entry := g.funcs[m.Main]
+	if g.opts.OS == Linux {
+		entry = g.entry
+	}
+	f.Entry = obj.Ref{Sec: text, Off: int64(g.a.Offset(entry))}
+	for _, s := range g.syms {
+		start, end := int64(g.a.Offset(s.start)), int64(g.a.Offset(s.end))
+		f.Symbols = append(f.Symbols, obj.Symbol{Name: s.name, Sec: text, Off: start, Size: end - start})
+	}
 	return f
 }

@@ -485,6 +485,17 @@ func (s *fnState) builtin(at ast.Node, b *types.Builtin, args []ast.Expr) Expr {
 		return Get{Var: r}
 	case check.BMemSize:
 		return MemSize{Wide: s.l.wide()}
+	case check.BSyscall:
+		if !s.l.opts.Linux {
+			unsupported(at.Pos(), "_Syscall outside Linux")
+		}
+		var as []Expr
+		for i := range args {
+			as = append(as, s.value(args[i], s.l.m.Layout.Integer))
+		}
+		r := s.temp(s.l.m.Layout.Integer)
+		s.emit(Syscall{Nr: as[0], Args: as[1:], Dst: r})
+		return Get{Var: r}
 	case check.BGetPos:
 		if rp := s.l.m.RtPos; rp != nil {
 			return Load{Addr: s.l.addrOf(rp), Mem: MemI32}

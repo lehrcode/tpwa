@@ -32,6 +32,7 @@ func (g *gen) emitHelpers() {
 			panic("amd64: unbekannte Hilfsroutine " + name)
 		}
 		a.Bind(end)
+		g.syms = append(g.syms, symRange{name: name, start: start, end: end})
 		// Eintrag ohne Unwind-Codes, damit .pdata lückenlos bleibt
 		g.unwinds = append(g.unwinds, funcUnwind{start: start, end: end})
 	}

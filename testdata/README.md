@@ -77,6 +77,14 @@ lassen sich Adressen über 2 GB erzwingen, etwa für `etappe32/gross` und
 (`win64/adressen`; Code und Daten liegen seit Etappe 40 wie unter `win32` ab 0x400000). Eine `*.err` unter `windows/` prüfen `TestErrorsWin32` und
 `TestErrorsWin64` mit dem jeweiligen Ziel (Fehler in Ressourcen, Etappe 30;
 `-update` schreibt sie neu), `TestErrorsWin64` auch die unter `win64/`.
+`TestProgramsLinux64` und `TestProgramsLinux64NoOpt` (`linux64_test.go`,
+Etappe 55) übersetzen alle Programme mit `*.out` für `linux64` (dazu die unter
+`linux/`, die nur dort laufen) und starten das ELF direkt, nur auf
+linux/amd64; die Umgebung ist genau `name.env`. Vorrang hat
+`name.linux64.out`, dann `name.win64.out` (gleiches Layout), dann
+`name.out`; Ausnahmen in `linux64Skip` (mit Grund). `TestCompileLinux64`
+übersetzt dieselben Programme auf jedem System und erwartet bei denen mit
+`external` Error 902.
 
 `console_windows_test.go` (nur unter Windows, Etappe 44) tippt Tasten in eine
 Pseudokonsole: `TestConsoleKeys` prüft `ReadKey`/`KeyPressed` mit Sondertasten

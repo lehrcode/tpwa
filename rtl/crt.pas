@@ -249,8 +249,22 @@ type
     Buf, Len: Cardinal
   end;
 
+{$IFDEF GNULINUX}
+{ Linux (Etappe 55): dieselben Grundfunktionen aus der WASI-Schicht der
+  System-Unit (rtl/linux/wasi.inc) }
+function KbdFdRead(Fd: LongInt; Iovs, IovsLen, NRead: Cardinal): LongInt;
+begin
+  KbdFdRead := _FdRead(Fd, Iovs, IovsLen, NRead)
+end;
+
+function KbdSetFlags(Fd: LongInt; Flags: LongInt): LongInt;
+begin
+  KbdSetFlags := _FdFdstatSetFlags(Fd, Flags)
+end;
+{$ELSE}
 function KbdFdRead(Fd: LongInt; Iovs, IovsLen, NRead: Cardinal): LongInt; external 'wasi_snapshot_preview1' name 'fd_read';
 function KbdSetFlags(Fd: LongInt; Flags: LongInt): LongInt; external 'wasi_snapshot_preview1' name 'fd_fdstat_set_flags';
+{$ENDIF}
 {$ENDIF}
 
 const

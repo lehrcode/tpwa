@@ -3,7 +3,6 @@ package tpwa_test
 import (
 	"bufio"
 	"bytes"
-	"debug/pe"
 	"encoding/binary"
 	"fmt"
 	"io/fs"
@@ -24,12 +23,13 @@ import (
 var (
 	jmpAbs   = regexp.MustCompile(`jmp\s+\*0x([0-9a-f]+)\(,%\w+,[48]\)`)
 	jmpBase  = regexp.MustCompile(`jmp\s+\*\(%(\w+),%\w+,8\)`)
-	leaTable = regexp.MustCompile(`lea\s+0x[0-9a-f]+\(%rip\),%(\w+)\s+# 0x([0-9a-f]+)`)
+	leaTable = regexp.MustCompile(`lea\s+0x[0-9a-f]+\(%rip\),%(\w+)\s+# (?:0x)?([0-9a-f]+)`)
 	cmpLast  = regexp.MustCompile(`cmp[lq]?\s+\$0x([0-9a-f]+),`)
 )
 
 // TestJumpTables (Etappe 45): Jeder Eintrag jeder Sprungtabelle einer .exe
-// zeigt auf einen Befehlsanfang. Die Tabellen findet der Test über die
+// (und seit Etappe 55 eines ELF-Programms für linux64) zeigt auf einen
+// Befehlsanfang. Die Tabellen findet der Test über die
 // Sprünge in der Ausgabe von objdump; ihre Länge steht im cmp davor. Mit
 // Daten knapp unter und über 2 GB greift win64 über lea statt über eine
 // absolute Adresse zu.
@@ -57,10 +57,10 @@ func TestJumpTables(t *testing.T) {
 		progs = append(progs, program{name: fmt.Sprintf("daten%d", size), file: "p.pas",
 			fsys: fstest.MapFS{"p.pas": {Data: []byte(src)}}, min: 1, viaBase: true, only64: true})
 	}
-	for _, target := range []compiler.Target{compiler.TargetWin32, compiler.TargetWin64} {
+	for _, target := range []compiler.Target{compiler.TargetWin32, compiler.TargetWin64, compiler.TargetLinux64} {
 		for _, noopt := range []bool{false, true} {
 			for _, p := range progs {
-				if p.only64 && target != compiler.TargetWin64 {
+				if p.only64 && target == compiler.TargetWin32 {
 					continue
 				}
 				t.Run(fmt.Sprintf("%v/%s/noopt=%v", target, p.name, noopt), func(t *testing.T) {
@@ -73,7 +73,7 @@ func TestJumpTables(t *testing.T) {
 					if abs+base < p.min {
 						t.Errorf("%d Tabellen, want mindestens %d", abs+base, p.min)
 					}
-					wantBase := target == compiler.TargetWin64 && (noopt || p.viaBase)
+					wantBase := target != compiler.TargetWin32 && (noopt || p.viaBase)
 					if wantBase && abs > 0 || !wantBase && base > 0 {
 						t.Errorf("%d Sprünge absolut, %d über lea", abs, base)
 					}
@@ -87,24 +87,8 @@ func TestJumpTables(t *testing.T) {
 // der Sprünge über absolute Adressen und über lea.
 func checkJumpTables(t *testing.T, objdump string, exe []byte) (abs, base int) {
 	t.Helper()
-	f, err := pe.NewFile(bytes.NewReader(exe))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var imageBase uint64
-	width := 4
-	switch oh := f.OptionalHeader.(type) {
-	case *pe.OptionalHeader32:
-		imageBase = uint64(oh.ImageBase)
-	case *pe.OptionalHeader64:
-		imageBase, width = oh.ImageBase, 8
-	}
-	rdata := f.Section(".rdata")
-	rd, err := rdata.Data()
-	if err != nil {
-		t.Fatal(err)
-	}
-	rdataVA := imageBase + uint64(rdata.VirtualAddress)
+	im := nativeImage(t, exe)
+	width, rd, rdataVA := im.ptr, im.rdata, im.rdataVA
 
 	path := filepath.Join(t.TempDir(), "p.exe")
 	if err := os.WriteFile(path, exe, 0o644); err != nil {

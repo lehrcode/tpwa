@@ -224,6 +224,10 @@ func visitVars(b *ir.Block, f func(v *ir.Var, addr bool)) {
 		case ir.Grow:
 			expr(in.Pages)
 			write(in.Dst)
+		case ir.Syscall:
+			expr(in.Nr)
+			exprs(in.Args...)
+			write(in.Dst)
 		case ir.Call:
 			exprs(in.Args...)
 			write(in.Dst)

@@ -210,6 +210,24 @@ func TestWin64(t *testing.T) {
 	}
 }
 
+// "target": "linux64" liefert das ELF in exe statt wasm (Etappe 55).
+func TestLinux64(t *testing.T) {
+	line := fmt.Sprintf(`{"id": 3, "files": {"hallo.pas": %q}, "target": "linux64"}`, hallo)
+	resp := decodeHandle(t, line)
+	if resp.Kind != "" || len(resp.Wasm) != 0 || !bytes.HasPrefix(resp.Exe, []byte("\x7fELF")) {
+		t.Fatalf("%+v", resp)
+	}
+	res, err := compiler.Compile(context.Background(), "hallo.pas", compiler.Options{
+		Target: compiler.TargetLinux64, FS: fstest.MapFS{"hallo.pas": {Data: []byte(hallo)}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(resp.Exe, res.Exe) {
+		t.Error("ELF weicht von compiler.Compile ab")
+	}
+}
+
 // TestRangeChecks prüft, dass Settings.RangeChecks beim Compiler ankommt
 // (Etappe 41): dasselbe Modul wie {$R+} im Quelltext.
 func TestRangeChecks(t *testing.T) {

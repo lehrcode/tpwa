@@ -1,0 +1,5 @@
+FilePos = 5001, FileSize = 5001
+Lücke: 0 0
+Block 5000: 7 9, Eof = TRUE
+nach Truncate: 4500
+wieder geöffnet: 4500, erster Block 1

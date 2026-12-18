@@ -106,6 +106,7 @@ const (
 	BInclude    // Etappe 29 (TP 7)
 	BExclude
 	BAssigned // Etappe 29 (TP 7)
+	BSyscall  // Etappe 55: Systemaufruf unter Linux, nur in der Laufzeit
 	bUnsupported
 )
 
@@ -183,6 +184,9 @@ func newUniverse(layout *types.Layout) *types.Scope {
 	for _, b := range builtinProcs {
 		u.Insert(types.NewBuiltin(b.name, b.id, b.isFunc))
 	}
+	sys := types.NewBuiltin("_Syscall", BSyscall, true)
+	sys.RTLOnly = true
+	u.Insert(sys)
 	for _, name := range unsupported {
 		b := types.NewBuiltin(name, bUnsupported, false)
 		b.Unsupported = true

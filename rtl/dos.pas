@@ -548,7 +548,7 @@ type
   PSearch = ^TSearch;
   TSearch = record
     Handle: Cardinal;
-    Cookie: LongInt;
+    Cookie: Int64;
     Attr: Word;
     Pattern: string;
     Dir: string

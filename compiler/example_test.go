@@ -87,6 +87,22 @@ func ExampleCompile_win64() {
 	// Output: MZ 0
 }
 
+// Mit TargetLinux64 entsteht ein statisches 64-Bit-Programm für Linux
+// (ELF, ohne libc).
+func ExampleCompile_linux64() {
+	src := fstest.MapFS{"hallo.pas": {Data: []byte("program Hallo; begin WriteLn('Hallo!') end.")}}
+	res, err := compiler.Compile(context.Background(), "hallo.pas", compiler.Options{
+		Target: compiler.TargetLinux64,
+		FS:     src,
+	})
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	fmt.Printf("%q %d\n", res.Exe[:4], len(res.Wasm))
+	// Output: "\x7fELF" 0
+}
+
 // Mit RangeChecks (wie {$R+} im Programm oder pascal run -rangechecks)
 // endet ein Index außerhalb der Grenzen mit Runtime error 201.
 func ExampleOptions_rangeChecks() {

@@ -12,6 +12,27 @@ ausdrücklich genannt. Einzelheiten zu jeder Änderung stehen in
 
 ## [Unreleased]
 
+Etappe 55: Ziel `linux64` – ELF, Syscalls, Laufzeit über eine WASI-Schicht.
+
+### Hinzugefügt
+
+- Ziel `linux64`: statische ELF-Programme für GNU/Linux auf x86-64, ohne
+  libc und ohne Linker, nur mit Aufrufen des Kernels (`pascal build -target
+  linux64`, `"target": "linux64"` bei `pascal serve`,
+  `compiler.TargetLinux64`). Typen wie `win64`, Laufzeit wie `wasip1`,
+  Symbole `GNULINUX`, `LINUX64`, `CPU64`, `CPUX64`, `CPUX86_64`; `external`
+  ist dort Error 902. Der Stapel hat die Größe aus `{$M}` unabhängig von
+  `ulimit -s`; Schreiben in eine geschlossene Pipe ist Laufzeitfehler 101.
+  Laufzeitfehler aus der Hardware (Division durch 0, Zugriffsverletzung)
+  melden sich erst mit Etappe 56
+  ([docs/abweichungen.md](docs/abweichungen.md)).
+
+### Geändert
+
+- `Seek`, `FilePos`, `FileSize` und `Truncate` rechnen den Versatz in Byte in
+  64 Bit: Mit großen Sätzen gehen unter `wasip1` und `linux64` Dateien über
+  4 GB (unter Windows weiter bis 2 GB).
+
 ## [0.14.1] - 2026-12-15
 
 Etappe 53: `Char`-Arrays in der Zeigerarithmetik, `{$IFOPT}` mit `Q`, `G` und `Y`.

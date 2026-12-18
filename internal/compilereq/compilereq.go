@@ -31,8 +31,9 @@ type Request struct {
 	BinaryFiles map[string][]byte `json:"binaryFiles,omitempty"`
 	// Main ist das Hauptprogramm; ohne Angabe die einzige Datei.
 	Main string `json:"main,omitempty"`
-	// Target ist "wasip1" (Standard), "wasi" (Alias), "win32" oder "win64"
-	// (Antwort in Exe statt Wasm, Etappen 23, 36).
+	// Target ist "wasip1" (Standard), "wasi" (Alias), "win32", "win64"
+	// oder "linux64" (natives Programm in Exe statt Wasm, Etappen 23, 36,
+	// 55).
 	Target string `json:"target,omitempty"`
 	// Defines sind Symbole wie bei -D.
 	Defines []string `json:"defines,omitempty"`
@@ -62,13 +63,13 @@ const (
 	KindTimeout  = "timeout"  // Zeitüberschreitung oder Abbruch über ctx
 )
 
-// Response ist die Antwort auf eine Anfrage: entweder Wasm (bzw. Exe bei den
-// Zielen win32 und win64) oder Kind und Error (bei KindSource zusätzlich
+// Response ist die Antwort auf eine Anfrage: entweder Wasm (bzw. Exe, das
+// native Programm, bei den Zielen win32, win64 und linux64) oder Kind und Error (bei KindSource zusätzlich
 // File, Line, Column und Code).
 type Response struct {
 	ID     json.RawMessage `json:"id,omitempty"`
 	Wasm   []byte          `json:"wasm,omitempty"` // in JSON base64-kodiert
-	Exe    []byte          `json:"exe,omitempty"`  // Ziele win32 und win64, base64-kodiert
+	Exe    []byte          `json:"exe,omitempty"`  // natives Programm (win32, win64, linux64), base64-kodiert
 	Kind   string          `json:"kind,omitempty"`
 	Error  string          `json:"error,omitempty"`
 	File   string          `json:"file,omitempty"`
@@ -134,9 +135,9 @@ func validate(req *Request) error {
 		return fmt.Errorf("main %q steht nicht in files %q", req.Main, names)
 	}
 	switch req.Target {
-	case "", "wasip1", "wasi", "win32", "win64":
+	case "", "wasip1", "wasi", "win32", "win64", "linux64":
 	default:
-		return fmt.Errorf("unbekanntes target %q (wasip1, wasi, win32 oder win64)", req.Target)
+		return fmt.Errorf("unbekanntes target %q (wasip1, wasi, win32, win64 oder linux64)", req.Target)
 	}
 	return nil
 }
@@ -197,6 +198,8 @@ func handle(ctx context.Context, req Request, s Settings, compile compileFunc) (
 		opts.Target = compiler.TargetWin32
 	case "win64":
 		opts.Target = compiler.TargetWin64
+	case "linux64":
+		opts.Target = compiler.TargetLinux64
 	}
 	res, err := compile(ctx, req.Main, opts)
 	if err == nil {

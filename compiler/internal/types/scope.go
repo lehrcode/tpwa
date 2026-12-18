@@ -162,6 +162,9 @@ type Builtin struct {
 	ID          BuiltinID
 	IsFunc      bool
 	Unsupported bool // in TPWA bewusst nicht vorhanden (Error 902)
+	// RTLOnly: nur in Units der Laufzeit sichtbar (_Syscall, Etappe 55),
+	// anderswo Error 3 wie ein unbekannter Bezeichner.
+	RTLOnly bool
 }
 
 // Unit ist ein Unit-Name für qualifizierte Bezeichner.
