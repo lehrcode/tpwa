@@ -10,7 +10,7 @@
   /proc/self/exe, sonst argv[0]. }
 procedure LinuxInit;
 var
-  SA: array[0..3] of Cardinal;   { struct sigaction des Kernels }
+  SA: LxSigAction;
   B: array[0..256] of Char;
   P: PChar;
   R: Integer;

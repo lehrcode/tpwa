@@ -1,6 +1,6 @@
 // Package compiler übersetzt Turbo-Pascal-7.0-Quelltext in ein
 // WebAssembly-Modul (Ziel wasip1), ein Windows-Programm (Ziele win32 und
-// win64) oder ein Linux-Programm (Ziel linux64).
+// win64) oder ein Linux-Programm (Ziele linux64 und linux32).
 //
 // Das Paket nutzt nur die Go-Standardbibliothek und baut auch mit GOOS=js und
 // GOOS=wasip1. Quelltexte werden ausschließlich über Options.FS gelesen, damit
@@ -82,6 +82,11 @@ const (
 	// TargetLinux64 erzeugt ein statisches 64-Bit-Programm für GNU/Linux
 	// (ELF für x86-64, ohne libc, nur Systemaufrufe; Etappe 55).
 	TargetLinux64 Target = 3
+
+	// TargetLinux32 erzeugt ein statisches 32-Bit-Programm für GNU/Linux
+	// (ELF für i386, SSE2, nur Systemaufrufe; Etappe 57). Auf 64-Bit-Linux
+	// läuft es über die IA32-Emulation des Kernels.
+	TargetLinux32 Target = 4
 )
 
 // Options steuert die Übersetzung.
@@ -159,7 +164,7 @@ type Result struct {
 	// Wasm ist das binäre WebAssembly-Modul (Ziel wasip1).
 	Wasm []byte
 	// Exe ist das native Programm: .exe unter win32 und win64, ELF unter
-	// linux64.
+	// linux64 und linux32.
 	Exe []byte
 }
 
@@ -221,7 +226,7 @@ func compile(ctx context.Context, mainFile string, opts Options, emit bool) (res
 	if opts.FS == nil {
 		return nil, errors.New("compiler: Options.FS ist nil")
 	}
-	if opts.Target < TargetWASIP1 || opts.Target > TargetLinux64 {
+	if opts.Target < TargetWASIP1 || opts.Target > TargetLinux32 {
 		return nil, fmt.Errorf("compiler: unbekanntes Ziel %d", opts.Target)
 	}
 	if opts.StackSize < 0 {
@@ -270,8 +275,8 @@ func compile(ctx context.Context, mainFile string, opts Options, emit bool) (res
 	resRefs = addResources(resRefs, lx, loader)
 	conf := check.Config{System: system, Units: units, Embedded: embedded,
 		MaxStaticData: lim.MaxStaticData, Layout: targetLayout(opts.Target), Ctx: ctx}
-	if opts.Target == TargetLinux64 {
-		conf.NoExternal = "linux64" // nur Systemaufrufe (Etappe 55)
+	if isLinux(opts.Target) {
+		conf.NoExternal = targetName(opts.Target) // nur Systemaufrufe (Etappe 55)
 	}
 	info, err := check.Check(file, conf)
 	if err != nil {
@@ -311,7 +316,7 @@ func compile(ctx context.Context, mainFile string, opts Options, emit bool) (res
 	case TargetWin64:
 		irOpts.DataBase = pe.FirstSectionVA64 // .data ist der erste Abschnitt der .exe
 		irOpts.Windows = true
-	case TargetLinux64:
+	case TargetLinux64, TargetLinux32:
 		irOpts.DataBase = elf.FirstSectionVA // .data ist der erste Abschnitt des Programms
 		irOpts.Linux = true
 	}
@@ -347,6 +352,9 @@ func compile(ctx context.Context, mainFile string, opts Options, emit bool) (res
 	}
 	if opts.Target == TargetLinux64 {
 		return compileLinux64(m, opts)
+	}
+	if opts.Target == TargetLinux32 {
+		return compileLinux32(m, opts)
 	}
 	wasm := codegen.Generate(m, codegen.Options{ForceFrame: opts.forceFrame, NoLines: opts.NoLines})
 	return &Result{Wasm: wasm}, nil
@@ -444,15 +452,26 @@ func forceSwitches(lx *lexer.Lexer, opts Options) {
 // isWindows meldet, ob t ein Windows-Ziel (win32 oder win64) ist.
 func isWindows(t Target) bool { return t == TargetWin32 || t == TargetWin64 }
 
+// isLinux meldet, ob t ein Linux-Ziel (linux64 oder linux32) ist.
+func isLinux(t Target) bool { return t == TargetLinux64 || t == TargetLinux32 }
+
+// targetName ist der Name des Ziels wie in -target.
+func targetName(t Target) string {
+	return [...]string{"wasip1", "win32", "win64", "linux64", "linux32"}[t]
+}
+
 // isNative meldet, ob t Maschinencode erzeugt (Windows oder Linux).
 func isNative(t Target) bool { return t != TargetWASIP1 }
 
 // targetDefines liefert die vordefinierten bedingten Symbole des Ziels:
 // WASIP1/CPU32, MSWINDOWS/WIN32/CPU32/CPUX86,
 // MSWINDOWS/WIN64/CPU64/CPUX64/CPUX86_64 (Etappen 35, 36) oder
-// GNULINUX/LINUX64/CPU64/CPUX64/CPUX86_64 (Etappe 55).
+// GNULINUX/LINUX64/CPU64/CPUX64/CPUX86_64 (Etappe 55) bzw.
+// GNULINUX/LINUX32/CPU32/CPUX86 (Etappe 57).
 func targetDefines(t Target) []string {
 	switch t {
+	case TargetLinux32:
+		return []string{"GNULINUX", "LINUX32", "CPU32", "CPUX86"}
 	case TargetLinux64:
 		return []string{"GNULINUX", "LINUX64", "CPU64", "CPUX64", "CPUX86_64"}
 	case TargetWin32:
@@ -509,6 +528,20 @@ func compileLinux64(m *ir.Module, opts Options) (*Result, error) {
 		return nil, diagnostic(err)
 	}
 	exe, err := elf.Write(f, elf.Options{Class64: true})
+	if err != nil {
+		return nil, err
+	}
+	return &Result{Exe: exe}, nil
+}
+
+// compileLinux32 erzeugt aus der IR ein statisches ELF-Programm für i386
+// (Etappe 57): x86-Code als obj.File, daraus ELF32.
+func compileLinux32(m *ir.Module, opts Options) (*Result, error) {
+	f, err := x86.Generate(m, x86.Options{NoLines: opts.NoLines, NoOptimize: opts.NoOptimize, OS: x86.Linux})
+	if err != nil {
+		return nil, diagnostic(err)
+	}
+	exe, err := elf.Write(f, elf.Options{})
 	if err != nil {
 		return nil, err
 	}

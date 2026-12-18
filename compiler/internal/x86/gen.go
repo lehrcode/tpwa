@@ -43,6 +43,17 @@ import (
 //     Exit-Prozeduren ausführt und die Meldung ausgibt. Stellen- und
 //     Namentabelle stehen in .rdata, ihre Adresse in _RtNames.
 
+// OS ist das Zielsystem.
+type OS int
+
+const (
+	// Windows: PE32 mit Importen aus DLLs (win32).
+	Windows OS = iota
+	// Linux: statisches ELF ohne Importe, Systemaufrufe über int 0x80
+	// (linux32, Etappe 57).
+	Linux
+)
+
 // Options steuert die Codegenerierung.
 type Options struct {
 	// NoLines lässt das Vormerken der Quelltextstellen und die Namentabelle
@@ -51,6 +62,8 @@ type Options struct {
 	// NoOptimize: keine kurzen Sprünge, keine besondere Befehlsauswahl
 	// (Etappe 33, -noopt).
 	NoOptimize bool
+	// OS ist das Zielsystem; der Nullwert ist Windows.
+	OS OS
 }
 
 // Generate übersetzt das Modul in ein obj.File mit den Abschnitten .data
@@ -85,6 +98,9 @@ func Generate(m *ir.Module, opts Options) (f *obj.File, err error) {
 	}
 	for _, fn := range m.Funcs {
 		g.function(fn)
+	}
+	if opts.OS == Linux {
+		g.entry = g.emitStart()
 	}
 	// prozedurale Werte im Datensegment
 	for _, addr := range m.CodeRefs {
@@ -127,6 +143,10 @@ type gen struct {
 	dataRefs   []dataRef
 	pcMarks    []pcMark // Stellen über Code-Adressen (Etappe 34)
 	jumpTables []jumpTable
+	// syms: Routinen für die Symboltabelle unter Linux (Name, Anfang, Ende)
+	syms []symRange
+	// entry: Einsprung _start unter Linux (sonst das Hauptprogramm)
+	entry Label
 
 	// Funktion in Arbeit
 	fn        *ir.Func
@@ -147,6 +167,12 @@ type gen struct {
 	overflow Label
 	cache    cacheState // gemerkte Werte (cache.go)
 	depth    map[*ir.Block]int
+}
+
+// symRange ist eine Routine im Code für obj.File.Symbols.
+type symRange struct {
+	name       string
+	start, end Label
 }
 
 // pcMark ist ein Eintrag der Tabelle von Code-Adressen zu Stellen: ab der
@@ -215,7 +241,7 @@ func argSize(v *ir.Var, boundary bool) int32 {
 // layout legt die Plätze der Variablen fest.
 func (g *gen) layout(fn *ir.Func) *frame {
 	fr := &frame{off: map[*ir.Var]int32{}, argOff: map[*ir.Var]int32{}}
-	boundary := fn.Conv != types.ConvDefault
+	boundary := g.boundary(fn)
 	at := int32(8)
 	for _, p := range fn.Params {
 		fr.argOff[p] = at
@@ -265,6 +291,14 @@ func (g *gen) layout(fn *ir.Func) *frame {
 	return fr
 }
 
+// boundary meldet, ob fn an der Grenze zu fremdem Code liegt (stdcall oder
+// cdecl unter Windows): Single und Comp kommen dann im Speicherformat.
+// Unter Linux gibt es keinen fremden Code; cdecl heißt dort nur, dass der
+// Aufrufer die Argumente abräumt (Etappe 57).
+func (g *gen) boundary(fn *ir.Func) bool {
+	return g.opts.OS == Windows && fn.Conv != types.ConvDefault
+}
+
 // unsupportedAt meldet Error 902 an der Deklaration der Routine.
 func (g *gen) unsupportedAt(fn *ir.Func, what string) {
 	pos := source.Pos{Line: fn.Pos.Line, Col: 1}
@@ -275,7 +309,11 @@ func (g *gen) unsupportedAt(fn *ir.Func, what string) {
 	if name == "" {
 		name = path.Base(fn.Name)
 	}
-	panic(source.Errorf(pos, source.ErrNotSupported, "win32: %s in %s", what, name))
+	target := "win32"
+	if g.opts.OS == Linux {
+		target = "linux32"
+	}
+	panic(source.Errorf(pos, source.ErrNotSupported, "%s: %s in %s", target, what, name))
 }
 
 func (g *gen) unsupported(what string) { g.unsupportedAt(g.fn, what) }
@@ -456,6 +494,11 @@ func (g *gen) function(fn *ir.Func) {
 	} else {
 		a.Ret(uint16(g.fr.argBytes))
 	}
+	defer func() {
+		end := a.NewLabel()
+		a.Bind(end)
+		g.syms = append(g.syms, symRange{name: fn.Name, start: g.funcs[fn], end: end})
+	}()
 
 	if checkRes >= 0 {
 		d := -(size + 4*int32(len(pushes)))
@@ -581,7 +624,7 @@ func (g *gen) sharedTrap(b *ir.Block) (Label, bool) {
 }
 
 // exitWith meldet den Laufzeitfehler code an der vorgemerkten Stelle über
-// _ErrorTrap (ohne Laufzeit: ExitProcess).
+// _ErrorTrap (ohne Laufzeit: ExitProcess bzw. exit_group).
 func (g *gen) exitWith(code int) {
 	g.a.PushI(int32(code))
 	g.callTrap()
@@ -590,9 +633,14 @@ func (g *gen) exitWith(code int) {
 // callTrap ruft _ErrorTrap mit der Fehlernummer auf dem Stack; es kehrt nie
 // zurück.
 func (g *gen) callTrap() {
-	if g.m.ErrorTrap != nil {
+	switch {
+	case g.m.ErrorTrap != nil:
 		g.a.Call(g.funcs[g.m.ErrorTrap])
-	} else {
+	case g.opts.OS == Linux:
+		g.a.Load(EBX, At(ESP, 0))
+		g.a.MovRI(EAX, sysExitGroup)
+		g.a.Int80()
+	default:
 		g.a.CallSym(g.importSym("kernel32.dll", "ExitProcess"))
 	}
 	g.a.Ud2()
@@ -1047,6 +1095,14 @@ func (g *gen) link() *obj.File {
 	if len(rdata.Data) > 0 {
 		f.Sections = append(f.Sections, rdata)
 	}
-	f.Entry = obj.Ref{Sec: text, Off: int64(g.a.Offset(g.funcs[m.Main]))}
+	entry := g.funcs[m.Main]
+	if g.opts.OS == Linux {
+		entry = g.entry
+		for _, s := range g.syms {
+			start, end := int64(g.a.Offset(s.start)), int64(g.a.Offset(s.end))
+			f.Symbols = append(f.Symbols, obj.Symbol{Name: s.name, Sec: text, Off: start, Size: end - start})
+		}
+	}
+	f.Entry = obj.Ref{Sec: text, Off: int64(g.a.Offset(entry))}
 	return f
 }

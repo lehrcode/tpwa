@@ -5,7 +5,10 @@
   (filestat, dirent, subscription, event), Zeiger als Cardinal; ein iovec
   sind zwei Cardinal wie im Kernel. Von der ABI haengen nur die Tabellen am
   Anfang ab (Nummern der Systemaufrufe, Versaetze in Strukturen des
-  Kernels). Dazu die Nachbildung von VirtualAlloc fuer den Heap der
+  Kernels; unter i386 die Systemaufrufe mit 64-Bit-Versatz und -Zeit,
+  Etappe 57). Ergebnisse von -4095 bis -1 sind Fehler (-errno), alles
+  andere Erfolg: Unter i386 sind Adressen ab 2 GB als Integer negativ.
+  Dazu die Nachbildung von VirtualAlloc fuer den Heap der
   nativen Ziele (mmap und mprotect). Eingebunden mit $I, damit die Zeilen
   der uebrigen Laufzeit gleich bleiben. }
 
@@ -28,6 +31,7 @@ const
   LxONoFollow = $20000;
   LxOCloExec = $80000;
   LxEIntr = -4;
+  LxENoSys = -38;
   LxStatxBasic = $7FF;
 
 type
@@ -41,6 +45,9 @@ type
   { struct statx des Kernels (256 Byte, auf allen Breiten gleich) }
   LxStatx = array[0..63] of LongInt;
   LxTermios = array[0..15] of LongInt;   { struct termios des Kernels (36 Byte) }
+  { struct sigaction des Kernels: Handler, Flags, Restorer, Maske (8 Byte);
+    32 Byte unter x86-64, 20 Byte unter i386 }
+  LxSigAction = array[0..4] of Cardinal;
 
 var
   _StartSP: Cardinal;   { Stapelzeiger des Kernels beim Start (_start): argc, argv, envp }
@@ -61,7 +68,7 @@ const
     31, 28, 41, 33, 59, 74, 22, 51, 70, 69, 34, 64, 18, 68, 16, 37, 46, 52, 55, 32);
 begin
   LxErr := 0;
-  if R >= 0 then
+  if (R >= 0) or (R < -4095) then
     Exit;
   R := -R;
   if R <= 40 then
@@ -165,14 +172,30 @@ begin
   _FdClose := LxErr(_Syscall(NrClose, Fd))
 end;
 
-function _FdSeek(Fd: LongInt; Offset: Int64; Whence: LongInt; NewOffset: Cardinal): LongInt;
+{ lseek mit 64-Bit-Versatz nach Pos; unter i386 ueber _llseek }
+function LxSeek(Fd: LongInt; Offset: Int64; Whence: LongInt; var Pos: Int64): Integer;
 var
   R: Integer;
 begin
-  R := _Syscall(NrLseek, Fd, Offset, Whence);
+{$IFDEF CPU64}
+  R := _Syscall(NrLlseek, Fd, Offset, Whence);
+  if R >= 0 then
+    Pos := R;
+{$ELSE}
+  R := _Syscall(NrLlseek, Fd, LongInt(Offset shr 32), LongInt(Offset), Cardinal(@Pos), Whence);
+{$ENDIF}
+  LxSeek := R
+end;
+
+function _FdSeek(Fd: LongInt; Offset: Int64; Whence: LongInt; NewOffset: Cardinal): LongInt;
+var
+  R: Integer;
+  Pos: Int64;
+begin
+  R := LxSeek(Fd, Offset, Whence, Pos);
   _FdSeek := LxErr(R);
   if R >= 0 then
-    LxPInt64(Ptr(0, NewOffset))^ := R
+    LxPInt64(Ptr(0, NewOffset))^ := Pos
 end;
 
 { statx als WASI-filestat (64 Byte) nach Buf }
@@ -236,7 +259,11 @@ end;
 
 function _FdFilestatSetSize(Fd: LongInt; Size: Int64): LongInt;
 begin
+{$IFDEF CPU64}
   _FdFilestatSetSize := LxErr(_Syscall(NrFtruncate, Fd, Size))
+{$ELSE}
+  _FdFilestatSetSize := LxErr(_Syscall(NrFtruncate, Fd, LongInt(Size), LongInt(Size shr 32)))
+{$ENDIF}
 end;
 
 { path_open: Zugriff aus den Rechten (fd_read $2, fd_write $40), oflags
@@ -434,13 +461,28 @@ end;
 
 { --------------------------------------------------- Uhr und Warten }
 
-{ Uhr Id (WASI und Linux zaehlen gleich: 0 Echtzeit, 1 monoton) in ns }
+{ Uhr Id (WASI und Linux zaehlen gleich: 0 Echtzeit, 1 monoton) in ns;
+  unter i386 mit 64-Bit-Sekunden (clock_gettime64, Zeiten nach 2038), vor
+  Kernel 5.1 ueber clock_gettime }
 function LxNow(Id: LongInt; var T: Int64): Integer;
 var
-  TS: array[0..1] of Integer;   { struct timespec }
+  TS: array[0..1] of Int64;   { struct timespec bzw. __kernel_timespec }
+{$IFNDEF CPU64}
+  TS32: array[0..1] of LongInt;
+{$ENDIF}
+  R: Integer;
 begin
-  LxNow := _Syscall(NrClockGettime, Id, Cardinal(@TS));
-  T := Int64(TS[0]) * 1000000000 + TS[1]
+  R := _Syscall(NrClockGettime64, Id, Cardinal(@TS));
+{$IFNDEF CPU64}
+  if R = LxENoSys then
+  begin
+    R := _Syscall(NrClockGettime, Id, Cardinal(@TS32));
+    TS[0] := TS32[0];
+    TS[1] := TS32[1]
+  end;
+{$ENDIF}
+  LxNow := R;
+  T := TS[0] * 1000000000 + TS[1]
 end;
 
 function _ClockTimeGet(Id: LongInt; Precision: Int64; Time: Cardinal): LongInt;
@@ -574,10 +616,11 @@ var
   N, P, E, L, Used, Take: Cardinal;
   R: Integer;
   T: Byte;
+  Pos: Int64;
 begin
   _FdReaddir := 0;
   Used := 0;
-  R := _Syscall(NrLseek, Fd, Cookie, 0);
+  R := LxSeek(Fd, Cookie, 0, Pos);
   if R < 0 then
   begin
     _FdReaddir := LxErr(R);
@@ -646,7 +689,7 @@ end;
 function _LxTermRaw: Boolean;
 var
   T: LxTermios;
-  SA, Old: array[0..3] of Cardinal;
+  SA, Old: LxSigAction;
 begin
   if LxTermState = 0 then
   begin
@@ -659,6 +702,7 @@ begin
         SA[1] := $4C000004;   { SA_SIGINFO, SA_RESTORER, SA_NODEFER }
         SA[2] := LxSigRestorer;
         SA[3] := 0;
+        SA[4] := 0;
         if (_Syscall(NrRtSigaction, 2, 0, Cardinal(@Old), 8) = 0) and (Old[0] <> 1) then
           if _Syscall(NrRtSigaction, 2, Cardinal(@SA), 0, 8) = 0 then;
       end
@@ -719,7 +763,7 @@ begin
   if AllocType = $2000 then
   begin
     R := _Syscall(NrMmap, 0, Size + 65536, 0, $4022, -1, 0);   { MAP_PRIVATE|MAP_ANONYMOUS|MAP_NORESERVE }
-    if R >= 0 then
+    if LxErr(R) = 0 then
       VirtualAlloc := (Cardinal(R) + 65535) and not Cardinal(65535)
   end
   else if _Syscall(NrMprotect, Addr, Size, 3) = 0 then

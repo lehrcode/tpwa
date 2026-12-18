@@ -88,9 +88,10 @@ Die Erweiterung bietet für die Datei im Editor die Aufgaben `build`, `run` und
 `check` des Compilers `pascal` an („Terminal“ → „Aufgabe ausführen …“ → `tpwa`).
 Compilerfehler erscheinen über den Problem-Matcher `$tpwa` unter „Probleme“.
 Das Ziel kommt aus der Einstellung `tpwa.compiler.target` (`wasip1`, `win32`,
-`win64` oder `linux64`), der Pfad zum Compiler aus `tpwa.compiler.path`
+`win64`, `linux64` oder `linux32`), der Pfad zum Compiler aus `tpwa.compiler.path`
 (Standard `pascal` aus `PATH`). `run` steht nur zur Wahl, wenn das Ziel hier
-läuft: `wasip1` überall, `linux64` unter Linux auf x86-64. In `tasks.json`
+läuft: `wasip1` überall, `linux64` unter Linux auf x86-64, `linux32` dort
+(mit der IA32-Emulation des Kernels) und auf i386. In `tasks.json`
 lassen sich Ziel, Datei und Argumente je Aufgabe festlegen:
 
 ```json

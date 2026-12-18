@@ -560,6 +560,10 @@ func (a *Asm) Std() { a.byte1(0xFD) }
 func (a *Asm) Nop5() { a.byte1(0x0F, 0x1F, 0x44, 0x00, 0x00) }
 
 // Ud2 löst eine Ausnahme „ungültiger Befehl“ aus.
+// Int80 ist der Systemaufruf von Linux i386 (Etappe 57): Nummer in eax,
+// Argumente in ebx, ecx, edx, esi, edi, ebp, Ergebnis in eax.
+func (a *Asm) Int80() { a.byte1(0xCD, 0x80) }
+
 func (a *Asm) Ud2() { a.byte1(0x0F, 0x0B) }
 
 // ---------------------------------------------------------------------------

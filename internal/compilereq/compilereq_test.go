@@ -210,21 +210,24 @@ func TestWin64(t *testing.T) {
 	}
 }
 
-// "target": "linux64" liefert das ELF in exe statt wasm (Etappe 55).
-func TestLinux64(t *testing.T) {
-	line := fmt.Sprintf(`{"id": 3, "files": {"hallo.pas": %q}, "target": "linux64"}`, hallo)
-	resp := decodeHandle(t, line)
-	if resp.Kind != "" || len(resp.Wasm) != 0 || !bytes.HasPrefix(resp.Exe, []byte("\x7fELF")) {
-		t.Fatalf("%+v", resp)
-	}
-	res, err := compiler.Compile(context.Background(), "hallo.pas", compiler.Options{
-		Target: compiler.TargetLinux64, FS: fstest.MapFS{"hallo.pas": {Data: []byte(hallo)}},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(resp.Exe, res.Exe) {
-		t.Error("ELF weicht von compiler.Compile ab")
+// "target": "linux64" bzw. "linux32" liefert das ELF in exe statt wasm
+// (Etappen 55, 57).
+func TestLinux(t *testing.T) {
+	for name, target := range map[string]compiler.Target{"linux64": compiler.TargetLinux64, "linux32": compiler.TargetLinux32} {
+		line := fmt.Sprintf(`{"id": 3, "files": {"hallo.pas": %q}, "target": %q}`, hallo, name)
+		resp := decodeHandle(t, line)
+		if resp.Kind != "" || len(resp.Wasm) != 0 || !bytes.HasPrefix(resp.Exe, []byte("\x7fELF")) {
+			t.Fatalf("%s: %+v", name, resp)
+		}
+		res, err := compiler.Compile(context.Background(), "hallo.pas", compiler.Options{
+			Target: target, FS: fstest.MapFS{"hallo.pas": {Data: []byte(hallo)}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(resp.Exe, res.Exe) {
+			t.Errorf("%s: ELF weicht von compiler.Compile ab", name)
+		}
 	}
 }
 

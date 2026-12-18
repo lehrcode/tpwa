@@ -31,6 +31,9 @@ func TestPCTableWin64(t *testing.T) { testPCTable(t, compiler.TargetWin64) }
 // TestPCTableLinux64 ist TestPCTable für linux64 (ELF, Etappe 55).
 func TestPCTableLinux64(t *testing.T) { testPCTable(t, compiler.TargetLinux64) }
 
+// TestPCTableLinux32 ist TestPCTable für linux32 (ELF32, Etappe 57).
+func TestPCTableLinux32(t *testing.T) { testPCTable(t, compiler.TargetLinux32) }
+
 // image sind die Abschnitte .text und .rdata (unter ELF .rodata) eines
 // nativen Programms mit ihren Adressen; ptr ist die Zeigergröße.
 type image struct {
@@ -106,7 +109,7 @@ func testPCTable(t *testing.T, target compiler.Target) {
 		"testdata/bench/bubble.pas",
 		"demos/notepad.pas",
 	} {
-		if target == compiler.TargetLinux64 && strings.HasPrefix(p, "demos/") {
+		if (target == compiler.TargetLinux64 || target == compiler.TargetLinux32) && strings.HasPrefix(p, "demos/") {
 			continue // Programm für Windows
 		}
 		t.Run(p, func(t *testing.T) {

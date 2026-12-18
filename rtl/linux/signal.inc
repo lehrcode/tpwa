@@ -45,8 +45,9 @@ begin
   SigFaultPos := P
 end;
 
-{ Einsprung aus dem Kern (cdecl = System V unter Linux): Signalnummer,
-  siginfo_t und ucontext_t. Gerat die Suche nach der Stelle selbst an
+{ Einsprung aus dem Kern (cdecl = System V unter x86-64, die normale
+  Konvention von i386 unter linux32): Signalnummer, siginfo_t und
+  ucontext_t. Gerat die Suche nach der Stelle selbst an
   einen Fehler (kaputte Frame-Kette), gilt die vorgemerkte. }
 procedure SigHandler(Sig: LongInt; Info, Ctx: Cardinal); cdecl;
 var
@@ -58,17 +59,26 @@ begin
     SigLookup := False;
     _ErrorTrap(SigCode)
   end;
+{$IFDEF CPU64}
   Addr := PCardinal(Ptr(0, Info + 16))^;   { si_addr }
+{$ELSE}
+  Addr := PCardinal(Ptr(0, Info + 12))^;   { si_addr }
+{$ENDIF}
   if Sig = SigFpe then
     E := 200
   else if (Addr >= _StackGuard) and (Addr - _StackGuard < 4096) then
     E := 202
   else
     E := 216;
-  Regs := Ctx + 40;   { uc_mcontext.gregs: rbp 10, rsp 15, rip 16 }
   SigCode := E;
   SigLookup := True;
+{$IFDEF CPU64}
+  Regs := Ctx + 40;   { uc_mcontext.gregs: rbp 10, rsp 15, rip 16 }
   P := SigFaultPos(PCardinal(Ptr(0, Regs + 128))^, PCardinal(Ptr(0, Regs + 120))^, PCardinal(Ptr(0, Regs + 80))^);
+{$ELSE}
+  Regs := Ctx + 20;   { uc_mcontext (sigcontext): ebp 6, esp 7, eip 14 }
+  P := SigFaultPos(PCardinal(Ptr(0, Regs + 56))^, PCardinal(Ptr(0, Regs + 28))^, PCardinal(Ptr(0, Regs + 24))^);
+{$ENDIF}
   SigLookup := False;
   if P > 0 then
     _RtPos := P;
@@ -83,7 +93,8 @@ begin
   _ErrorTrap(E)
 end;
 
-{ Ruecksprung aus einem Handler (SA_RESTORER ist unter x86-64 Pflicht);
+{ Ruecksprung aus einem Handler (SA_RESTORER ist unter x86-64 Pflicht,
+  unter i386 ersetzt er den des vDSO);
   SigHandler kehrt nie zurueck. }
 procedure SigRestorer;
 begin
@@ -95,7 +106,7 @@ end;
   damit das Programm wie ohne Handler endet (Exit-Status 130 in der Shell). }
 procedure SigIntHandler(Sig: LongInt; Info, Ctx: Cardinal); cdecl;
 var
-  SA: array[0..3] of Cardinal;
+  SA: LxSigAction;
 begin
   _LxTermRestore;
   FillChar(SA, SizeOf(SA), 0);   { SIG_DFL }
@@ -106,7 +117,7 @@ end;
 { Handler fuer SIGSEGV, SIGBUS, SIGFPE und SIGILL anmelden (LinuxInit) }
 procedure SigInit;
 var
-  SA: array[0..3] of Cardinal;   { struct sigaction des Kernels }
+  SA: LxSigAction;
   I: Integer;
 const
   Sigs: array[0..3] of Byte = (SigSegv, SigBus, SigFpe, SigIll);
@@ -115,6 +126,7 @@ begin
   SA[1] := SaSigInfo or SaOnStack or SaRestorer or SaNoDefer;
   SA[2] := Cardinal(@SigRestorer);
   SA[3] := 0;
+  SA[4] := 0;
   for I := 0 to 3 do
     if _Syscall(NrRtSigaction, Sigs[I], Cardinal(@SA), 0, 8) = 0 then;
   LxSigIntHook := Cardinal(@SigIntHandler);

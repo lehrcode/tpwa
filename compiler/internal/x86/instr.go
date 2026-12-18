@@ -86,6 +86,8 @@ func (g *gen) instr(in ir.Instr) {
 		}
 	case ir.StackCopy:
 		g.stackCopy(in)
+	case ir.Syscall:
+		g.syscall(in)
 	case ir.SetOp:
 		g.setOp(in)
 	case ir.Call:

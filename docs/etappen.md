@@ -7474,6 +7474,79 @@ erwartet wird, was das Paket `time` von Go aus denselben Daten rechnet.
 
 **Offen:** Benchmarks unter `linux64` gegen `win64` stehen weiter aus.
 
+## Etappe 57: `linux32` – i386 ✅
+
+**Ziel:** Etappen 55 und 56 für 32 Bit mit dem Codegenerator `x86`.
+
+**Erledigt (Dez 18, 2026).**
+
+**Ziel:** `compiler.TargetLinux32` (Wert 4), Symbole `GNULINUX`, `LINUX32`,
+`CPU32`, `CPUX86`, `Layout32`; `external` ist Error 902 („external under
+linux32“, `check.Config.NoExternal` mit dem Namen des Ziels). `ir.Options`
+wie unter `linux64` (`Linux`, `DataBase = elf.FirstSectionVA`), ohne
+`InlineDiv64`. `elf.Write` konnte ELF32 schon seit Etappe 55.
+
+**`x86` mit Zielsystem** (`x86.Options.OS`, `x86/linux.go`): keine
+Importe; ohne Laufzeit endet ein Abbruch mit `exit_group`. `_start` wie
+unter `linux64`: `esp` nach `_StartSP`, ein `mmap2` für Schutzseite,
+`errorReserve`, Stapel aus `{$M}` und Signal-Stapel (`sigaltstack`
+oberhalb der Stapelgrenze), Adresse der Schutzseite nach `_StackGuard`.
+`ir.Syscall` legt Nummer und Argumente zuerst auf den Stapel (darunter
+können Registervariablen in `ebx`/`esi`/`edi` sein), sichert von `ebx`,
+`esi`, `edi`, `ebp` die gebrauchten, lädt alle Register über `esp` (`ebp`
+zuletzt), ruft `int 0x80` und stellt wieder her; `ecx`/`edx` gehören dem
+Wertestapel und sind dort frei. Registervariablen bleiben darum auch in
+Routinen mit Systemaufrufen erlaubt. `gen.boundary` (Single und Comp im
+Format der Grenze) gilt wie unter `amd64` nur unter Windows: `cdecl`
+heißt unter `linux32` nur, dass der Aufrufer abräumt, so ruft der Kern
+auch Signal-Handler auf; die Typen gehen wie intern. Für die
+Symboltabelle sammelt `x86` jetzt Anfang und Ende jeder Routine
+(`syms`).
+
+**Laufzeit:** Die Tabelle in `rtl/linux/sysnr.inc` bekam einen Teil unter
+`{$IFDEF CPUX86}`; unter den alten Namen stehen dort die Varianten mit
+64-Bit-Versatz (`NrFtruncate` = ftruncate64 mit niedrigem und hohem Teil,
+`NrStatfs` = statfs64 mit Größe 84, `NrMmap` = mmap2) und `O_LARGEFILE`.
+Neu für beide Breiten: `NrLlseek` (unter x86-64 = lseek) über `LxSeek` für
+`fd_seek` und `fd_readdir` (Cookies von getdents64 sind 64 Bit),
+`NrClockGettime64` (unter i386 clock_gettime64 mit Rückfall auf
+clock_gettime bei `ENOSYS`, vor Kernel 5.1). `clock_nanosleep` und `ppoll`
+bleiben bei 32-Bit-`timespec`: Ihre Fristen sind relativ. Weil unter i386
+Adressen ab 2 GB als `Integer` negativ sind, gelten nur −4095..−1 als
+Fehler (`LxErr`, `VirtualAlloc`). `struct sigaction` ist unter i386 20 Byte
+(`LxSigAction` mit fünf `Cardinal`), `siginfo_t.si_addr` liegt an 12,
+`ucontext` hat `eip`/`esp`/`ebp` an 20 + 56/28/24.
+
+**Dabei gefunden:** `Dos.Local` rechnete die Sekunden für `_TzOffsetAt` mit
+`Trunc`, das unter 32 Bit nur `Integer` liefert: Dateizeiten nach 2038
+endeten mit Runtime error 207. Jetzt in zwei Teilen. Zwei Tests waren an
+`linux64` gebunden: `cardinal/cardinal` erwartete `CPUX86` nur unter
+`WIN32` (jetzt auch unter `LINUX32`), `linux/schutzseite` hing davon ab, ob
+zuerst das Schreiben in den Frame oder der Aufruf die Schutzseite trifft
+(beides jetzt auf einer Zeile).
+
+**Werkzeuge:** `pascal build/run/check -target linux32`, `"target":
+"linux32"` bei `pascal serve`; `pascal run` startet das Programm unter
+linux/amd64 und linux/386 direkt, ohne IA32-Emulation mit einem Hinweis
+auf `ia32_emulation`. VS-Code-Aufgaben mit `linux32`.
+
+**Tests:** `linux64_test.go`, `linux64_pty_test.go` und
+`linux64_tz_test.go` heißen jetzt `linux_test.go`, `linux_pty_test.go` und
+`linux_tz_test.go`; `linuxSkip` gilt für beide Ziele, `forLinux` führt
+Terminal, Strg+C, geschlossene Pipe und Ortszeit (mit Dateizeiten bis
+2107) für beide aus. `TestProgramsLinux32`/`NoOpt` und
+`TestCompileLinux32` mit `name.linux32.out` vor `name.out`; `needLinux`
+überspringt sie, wenn ein Probelauf (`ia32Probe`) scheitert.
+`testdata/linux/gross` prüft unter `linux32` `_llseek` und `ftruncate64`
+über 4 GB. `compiler/etappe57_test.go` (ELF32-Kopf, Symbole, Layout32,
+Fehler), `x86/linux_test.go` (Code des Systemaufrufs mit null, zwei und
+sechs Argumenten, `int 0x80`), `TestPCTableLinux32`, `TestJumpTables`
+für `linux32`, `ExampleCompile_linux32`, `compilereq.TestLinux`,
+`cmd/pascal` `TestRunLinux`.
+
+**Offen:** `clock_gettime` vor Kernel 5.1 ließ sich hier nicht prüfen.
+Benchmarks unter Linux stehen weiter aus.
+
 ## Messungen am echten TP 7.0 (Dez 12, 2026)
 
 Vorarbeit für Etappe 49 (Schritt 1 von Abschnitt 2) und Prüfung der

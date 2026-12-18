@@ -28,7 +28,8 @@ var (
 )
 
 // TestJumpTables (Etappe 45): Jeder Eintrag jeder Sprungtabelle einer .exe
-// (und seit Etappe 55 eines ELF-Programms für linux64) zeigt auf einen
+// (und seit Etappe 55 bzw. 57 eines ELF-Programms für linux64 und linux32)
+// zeigt auf einen
 // Befehlsanfang. Die Tabellen findet der Test über die
 // Sprünge in der Ausgabe von objdump; ihre Länge steht im cmp davor. Mit
 // Daten knapp unter und über 2 GB greift win64 über lea statt über eine
@@ -57,10 +58,11 @@ func TestJumpTables(t *testing.T) {
 		progs = append(progs, program{name: fmt.Sprintf("daten%d", size), file: "p.pas",
 			fsys: fstest.MapFS{"p.pas": {Data: []byte(src)}}, min: 1, viaBase: true, only64: true})
 	}
-	for _, target := range []compiler.Target{compiler.TargetWin32, compiler.TargetWin64, compiler.TargetLinux64} {
+	for _, target := range []compiler.Target{compiler.TargetWin32, compiler.TargetWin64, compiler.TargetLinux64, compiler.TargetLinux32} {
 		for _, noopt := range []bool{false, true} {
 			for _, p := range progs {
-				if p.only64 && target == compiler.TargetWin32 {
+				x86 := target == compiler.TargetWin32 || target == compiler.TargetLinux32
+				if p.only64 && x86 {
 					continue
 				}
 				t.Run(fmt.Sprintf("%v/%s/noopt=%v", target, p.name, noopt), func(t *testing.T) {
@@ -73,7 +75,7 @@ func TestJumpTables(t *testing.T) {
 					if abs+base < p.min {
 						t.Errorf("%d Tabellen, want mindestens %d", abs+base, p.min)
 					}
-					wantBase := target != compiler.TargetWin32 && (noopt || p.viaBase)
+					wantBase := !x86 && (noopt || p.viaBase)
 					if wantBase && abs > 0 || !wantBase && base > 0 {
 						t.Errorf("%d Sprünge absolut, %d über lea", abs, base)
 					}

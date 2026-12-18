@@ -1,6 +1,7 @@
 program CardinalTest;
 { Tests fuer Cardinal (vorzeichenloser Groessentyp), vorzeichenlose Adressen
-  (>= $80000000), Strings/WideStrUtils mit Cardinal sowie CPU32/CPUX86. }
+  (>= $80000000), Strings/WideStrUtils mit Cardinal sowie CPU32/CPUX86
+  (CPUX86 nur unter win32 und linux32). }
 uses Strings, WideStrUtils;
 
 var
@@ -54,7 +55,9 @@ begin
 {$ELSE}
   WriteLn('CPU32 fehlt');
 {$ENDIF}
-{$IFDEF WIN32}
+{$IFDEF WIN32} {$DEFINE X86} {$ENDIF}
+{$IFDEF LINUX32} {$DEFINE X86} {$ENDIF}
+{$IFDEF X86}
   {$IFDEF CPUX86}
   WriteLn('CPUX86 ok');
   {$ELSE}

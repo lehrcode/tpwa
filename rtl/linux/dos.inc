@@ -112,7 +112,7 @@ var
   Full: string;
   Pos, N, I: Integer;
   Fds: array[0..1] of LongInt;
-  SA: array[0..3] of Cardinal;
+  SA: array[0..4] of Cardinal;   { struct sigaction des Kernels }
   Pid, R: Integer;
   Status, Err: LongInt;
 begin
@@ -177,24 +177,40 @@ end;
   es nicht (-1). Frei ist, was dem Programm zur Verfuegung steht (f_bavail),
   in Einheiten von f_frsize (sonst f_bsize). }
 function LxDiskSpace(Drive: Byte; Total: Boolean): Int64;
+type
+  PLongWord = ^LongWord;
 var
-  St: array[0..15] of Int64;   { struct statfs (120 Byte) }
+  St: array[0..15] of Int64;   { struct statfs (120 Byte) bzw. statfs64 (84 Byte) }
   P: PChar;
-  Unit_: Int64;
+  Unit_, Blocks: Int64;
 begin
   LxDiskSpace := -1;
   if Drive <> 0 then
     Exit;
   P := '.';
+{$IFDEF CPU64}
   if _Syscall(NrStatfs, Cardinal(P), Cardinal(@St)) <> 0 then
     Exit;
   Unit_ := St[9];   { f_frsize }
   if Unit_ = 0 then
     Unit_ := St[1];   { f_bsize }
   if Total then
-    LxDiskSpace := St[2] * Unit_   { f_blocks }
+    Blocks := St[2]   { f_blocks }
   else
-    LxDiskSpace := St[4] * Unit_   { f_bavail }
+    Blocks := St[4];  { f_bavail }
+{$ELSE}
+  { statfs64 unter i386: f_bsize an 4, f_blocks 8, f_bavail 24, f_frsize 60 }
+  if _Syscall(NrStatfs, Cardinal(P), 84, Cardinal(@St)) <> 0 then
+    Exit;
+  Unit_ := PLongWord(Ptr(0, Cardinal(@St) + 60))^;
+  if Unit_ = 0 then
+    Unit_ := PLongWord(Ptr(0, Cardinal(@St) + 4))^;
+  if Total then
+    Blocks := St[1]
+  else
+    Blocks := St[3];
+{$ENDIF}
+  LxDiskSpace := Blocks * Unit_
 end;
 
 { Version des Kernels aus uname (release, etwa "6.8.0-45"): Hauptversion

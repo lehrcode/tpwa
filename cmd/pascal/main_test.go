@@ -46,6 +46,7 @@ func TestCLI(t *testing.T) {
 		{[]string{"run", "-target", "win32", prog}, 2, "pascal build -target win32"},
 		{[]string{"run", "-target", "win64", prog}, 2, "pascal build -target win64"},
 		{[]string{"check", "-target", "linux64", prog}, 0, ""},
+		{[]string{"check", "-target", "linux32", prog}, 0, ""},
 		{[]string{"check", "-target", "win32", prog}, 0, ""},
 		{[]string{"check", "-target", "win64", prog}, 0, ""},
 		{[]string{"check", missing}, 1, missing + ": Error 15: File not found"},
@@ -211,22 +212,36 @@ func TestBuildTargetFromExt(t *testing.T) {
 	}
 }
 
-// pascal run -target linux64 startet das ELF direkt (Etappe 56), nur unter
-// Linux auf x86-64; sonst ein Fehler mit Hinweis auf build.
-func TestRunLinux64(t *testing.T) {
+// pascal run -target linux64 bzw. linux32 startet das ELF direkt (Etappen
+// 56, 57), nur unter Linux auf x86-64 (linux32 auch auf i386); sonst ein
+// Fehler mit Hinweis auf build.
+func TestRunLinux(t *testing.T) {
+	for _, target := range []string{"linux64", "linux32"} {
+		t.Run(target, func(t *testing.T) { testRunLinux(t, target) })
+	}
+}
+
+func testRunLinux(t *testing.T, target string) {
 	dir := t.TempDir()
 	prog := filepath.Join(dir, "gruss.pas")
 	src := "program Gruss;\nvar S: string;\nbegin\n  ReadLn(S);\n  WriteLn('Hallo ', S, ' ', ParamCount, ParamStr(2));\n  Halt(4)\nend.\n"
 	if err := os.WriteFile(prog, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	can := canRunLinux64
+	if target == "linux32" {
+		can = canRunLinux32
+	}
 	var stdout, stderr bytes.Buffer
-	code := run(context.Background(), []string{"run", "-target", "linux64", prog, "a", "b"}, strings.NewReader("Welt\n"), &stdout, &stderr)
-	if !canRunLinux64 {
-		if code != 2 || !strings.Contains(stderr.String(), "pascal build -target linux64") {
+	code := run(context.Background(), []string{"run", "-target", target, prog, "a", "b"}, strings.NewReader("Welt\n"), &stdout, &stderr)
+	if !can {
+		if code != 2 || !strings.Contains(stderr.String(), "pascal build -target "+target) {
 			t.Errorf("run = %d, stderr %q", code, stderr.String())
 		}
 		return
+	}
+	if code == 1 && strings.Contains(stderr.String(), "ia32_emulation") {
+		t.Skip(stderr.String())
 	}
 	if code != 4 || stdout.String() != "Hallo Welt 2b\n" || stderr.Len() != 0 {
 		t.Errorf("run = %d, stdout %q, stderr %q", code, stdout.String(), stderr.String())
@@ -236,7 +251,7 @@ func TestRunLinux64(t *testing.T) {
 	if err := os.WriteFile(prog, []byte("program Gruss;\nvar N: Integer;\nbegin\n  N := 0;\n  WriteLn(1 div N)\nend.\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	code = run(context.Background(), []string{"run", "-target", "linux64", prog}, strings.NewReader(""), &stdout, &stderr)
+	code = run(context.Background(), []string{"run", "-target", target, prog}, strings.NewReader(""), &stdout, &stderr)
 	if code != 200 || stdout.String() != "Runtime error 200 at gruss.pas(5) in Gruss\n" {
 		t.Errorf("run = %d, stdout %q, stderr %q", code, stdout.String(), stderr.String())
 	}

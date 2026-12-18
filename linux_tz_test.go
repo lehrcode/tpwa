@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/lehrcode/tpwa/compiler"
 )
 
 // ftimeProg gibt für jede Datei der Kommandozeile die Dateizeit als
@@ -68,13 +70,16 @@ func posixTZif(rule string) []byte {
 	return b.Bytes()
 }
 
-// TestLinux64LocalTime: Ortszeit unter linux64 je Zeitpunkt (Etappe 56)
+// TestLinuxLocalTime: Ortszeit unter linux64 und linux32 je Zeitpunkt (Etappe 56)
 // aus TZif-Dateien (Version 1 und 2, vor, in und nach Umstellungen, nach
 // dem letzten Übergang über die Fußzeile), aus POSIX-Regeln in TZ, aus
 // /etc/localtime, mit UTC_OFFSET_MIN als festem Wert und UTC bei
 // ungültigem TZ. Die Erwartung rechnet das Paket time aus denselben Daten.
-func TestLinux64LocalTime(t *testing.T) {
-	exe := compileLinux64(t, ftimeProg)
+// Zeitpunkte nach 2038 prüfen unter linux32 die 64-Bit-Zeiten aus statx.
+func TestLinuxLocalTime(t *testing.T) { forLinux(t, testLocalTime) }
+
+func testLocalTime(t *testing.T, target compiler.Target) {
+	exe := compileLinux(t, target, ftimeProg)
 	zones, err := filepath.Abs(filepath.Join("testdata", "linux", "zoneinfo"))
 	if err != nil {
 		t.Fatal(err)

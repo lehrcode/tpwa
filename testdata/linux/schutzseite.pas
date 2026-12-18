@@ -9,8 +9,10 @@ procedure Rek(N: LongInt);
 var
   F: array[0..255] of LongInt;
 begin
-  F[N and 255] := N;
-  Rek(N + 1);
+  { beides auf einer Zeile: ob zuerst das Schreiben in F oder der Aufruf
+    (Ruecksprungadresse, Argument unter linux32) die Schutzseite trifft,
+    haengt von der Lage der Frames ab }
+  F[N and 255] := N; Rek(N + 1);
   if F[0] = 1 then
     WriteLn
 end;

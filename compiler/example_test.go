@@ -103,6 +103,22 @@ func ExampleCompile_linux64() {
 	// Output: "\x7fELF" 0
 }
 
+// Mit TargetLinux32 entsteht ein statisches 32-Bit-Programm für Linux
+// (ELF für i386, ohne libc).
+func ExampleCompile_linux32() {
+	src := fstest.MapFS{"hallo.pas": {Data: []byte("program Hallo; begin WriteLn('Hallo!') end.")}}
+	res, err := compiler.Compile(context.Background(), "hallo.pas", compiler.Options{
+		Target: compiler.TargetLinux32,
+		FS:     src,
+	})
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	fmt.Printf("%q %d %d\n", res.Exe[:4], res.Exe[4], len(res.Wasm))
+	// Output: "\x7fELF" 1 0
+}
+
 // Mit RangeChecks (wie {$R+} im Programm oder pascal run -rangechecks)
 // endet ein Index außerhalb der Grenzen mit Runtime error 201.
 func ExampleOptions_rangeChecks() {

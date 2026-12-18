@@ -12,7 +12,13 @@ ausdrücklich anders vermerkt; „unter Windows“ meint beide Ziele. Das Ziel
 `linux64` (statisches ELF für GNU/Linux auf x86-64, seit Etappe 55) hat
 Typen und Größen wie `win64` (`Integer` und `Cardinal` 64 Bit, Zeiger
 8 Byte) und die Laufzeit wie `wasip1`; Abweichungen davon stehen jeweils
-dabei. Zum Lesen
+dabei. Das Ziel `linux32` (statisches ELF für i386, seit Etappe 57) hat
+Typen und Größen wie `win32` und `wasip1` (32 Bit) und sonst alles wie
+`linux64`: Was hier „unter `linux64`“ steht, gilt ebenso für `linux32`,
+wenn nicht ausdrücklich anders vermerkt. Auf 64-Bit-Linux laufen
+`linux32`-Programme über die IA32-Emulation des Kernels; ist sie
+abgeschaltet (`ia32_emulation=0`, seit Kernel 6.7 möglich), starten sie
+nicht. Wie unter `win32` wird SSE2 vorausgesetzt. Zum Lesen
 der Signaturen: `var` heißt, dass eine Variable übergeben werden muss; Teile
 in `[ ]` sind optional.
 
@@ -942,6 +948,12 @@ System V, direkte Aufrufe nicht. Erlaubt sind bis zu sechs (über eine
 Prozedurvariable vier) Argumente ohne Gleitkomma, sonst Error 902. `stdcall`
 hat keine Wirkung.
 
+**Unter `linux32`** gilt intern die Konvention von `win32` (Argumente auf
+dem Stapel, der Aufgerufene räumt ab); `cdecl` ist die übliche
+Konvention von i386 (der Aufrufer räumt ab), mit der der Kern auch
+Signal-Handler aufruft. Typen gehen wie intern, `stdcall` hat keine
+Wirkung.
+
 **Rückrufe:** `stdcall` und `cdecl` stehen auch hinter eigenen Routinen der
 obersten Ebene und in prozeduralen Typen (wie in Delphi direkt hinter dem
 Typ oder nach `;`). Eine solche Routine lässt sich an die API übergeben und
@@ -1100,17 +1112,18 @@ Ein `{$ELSE}` oder `{$ENDIF}` ohne `{$IFDEF}` ist Error 128, ein fehlendes
 | `MSWINDOWS` | `win32` und `win64` (wie Delphi und Free Pascal) |
 | `WIN32` | `win32` |
 | `WIN64` | `win64` |
-| `GNULINUX` | `linux64` |
+| `GNULINUX` | `linux64` und `linux32` |
 | `LINUX64` | `linux64` |
-| `CPU32` | `wasip1` und `win32` |
+| `LINUX32` | `linux32` |
+| `CPU32` | `wasip1`, `win32` und `linux32` |
 | `CPU64` | `win64` und `linux64` |
-| `CPUX86` | `win32` |
+| `CPUX86` | `win32` und `linux32` |
 | `CPUX64`, `CPUX86_64` | `win64` und `linux64` |
 
 Unter `win64` sind `WIN32` und `CPUX86` bewusst nicht gesetzt (wie in
 Delphi). Wer Windows unabhängig von 32 und 64 Bit erkennen will, fragt
-`MSWINDOWS` ab. `MSDOS` und `CPU86` gibt es nicht, unter `linux64` auch
-kein `UNIX`.
+`MSWINDOWS` ab, Linux mit `GNULINUX`. `MSDOS` und `CPU86` gibt es nicht,
+unter Linux auch kein `UNIX`.
 
 ```pascal
 {$IFDEF MSWINDOWS}
@@ -1283,8 +1296,8 @@ Schreibweise.
 | `Truncate(var F)` | Schneidet die Datei an der aktuellen Position ab. |
 
 Den Versatz in Byte (`N` mal Satzgröße) rechnet die Laufzeit in 64 Bit:
-Mit großen Sätzen gehen unter `wasip1` und `linux64` auch Dateien über 4 GB
-(seit Etappe 55), unter Windows bis 2 GB.
+Mit großen Sätzen gehen unter `wasip1`, `linux64` und `linux32` auch Dateien
+über 4 GB (seit Etappe 55 bzw. 57), unter Windows bis 2 GB.
 | `BlockRead(var F: file; var Buf; Count: Word [; var Result: Word])` | Liest `Count` Sätze nach `Buf`. Ohne `Result` ist ein zu kurzes Lesen ein E/A-Fehler, mit `Result` steht dort die Anzahl gelesener Sätze. |
 | `BlockWrite(var F: file; var Buf; Count: Word [; var Result: Word])` | Schreibt `Count` Sätze aus `Buf`. |
 | `IOResult: Integer` | Liefert den letzten E/A-Fehler und setzt ihn auf 0 zurück. |
@@ -1409,7 +1422,7 @@ Mit einer `Char`-Laufvariable läuft `for c in s` weiter über die Bytes.
 | `FreeMem(var P: Pointer; Size: Cardinal)` | Gibt `Size` Bytes frei; `Size` = 0 tut nichts. `nil` oder eine Adresse außerhalb des Heaps (globale oder lokale Variable, Literal) ergibt Laufzeitfehler 204, wie bei `Dispose`. |
 | `Mark(var P: Pointer)` | Merkt sich den aktuellen Stand des Heaps. |
 | `Release(var P: Pointer)` | Gibt alles frei, was nach dem zugehörigen `Mark` angelegt wurde. |
-| `MemAvail: Cardinal` | Freier Heap-Speicher insgesamt in Byte bis zur Obergrenze: `heapmax` aus `{$M stack,heapmax}` bzw. `{$M stack,heapmin,heapmax}`, höchstens der verfügbare Bereich (unter `wasip1` knapp 4 GB, unter `win32` die beim Start gelungene Reserve, ohne `heapmax` 256 MB, unter `win64` und `linux64` 4 GB). Unter `win32` kostet die Reserve Adressraum: `heapmax` über etwa 1 GB lässt DLLs und Windows wenig Platz, eine zu große Reserve wird halbiert. |
+| `MemAvail: Cardinal` | Freier Heap-Speicher insgesamt in Byte bis zur Obergrenze: `heapmax` aus `{$M stack,heapmax}` bzw. `{$M stack,heapmin,heapmax}`, höchstens der verfügbare Bereich (unter `wasip1` knapp 4 GB, unter `win32` und `linux32` die beim Start gelungene Reserve, ohne `heapmax` 256 MB, unter `win64` und `linux64` 4 GB). Unter `win32` kostet die Reserve Adressraum: `heapmax` über etwa 1 GB lässt DLLs und Windows wenig Platz, eine zu große Reserve wird halbiert. |
 | `MaxAvail: Cardinal` | Größter zusammenhängender freier Block in Byte (mit derselben Obergrenze wie `MemAvail`). |
 | `SizeOf(X): Cardinal` | Größe eines Typs oder einer Variablen in Byte (siehe Tabelle der Typen; `SizeOf(string)` = 256). Bei Objekten mit VMT ist `SizeOf(X)` die Größe des tatsächlichen Typs, bei einem offenen Array-Parameter die des übergebenen Arrays. |
 | `TypeOf(X): Pointer` | Adresse der VMT eines Objekttyps bzw. VMT-Feld einer Objektvariable (TP 5.5). |
@@ -2040,7 +2053,7 @@ mit `File`, `Line`, `Col`, `Code` und `Msg`.
 | 154 | Fail only allowed within constructors | |
 | 900 | Source file is not valid UTF-8 | mit dem Hinweis auf `iconv -f CP437 -t UTF-8` |
 | 901 | Invalid character; identifiers and symbols must be ASCII | |
-| 902 | Not supported by TPWA | `asm`, `absolute` mit fester Adresse, `interrupt`, `inline`, `far`, `near`, `assembler`, `external` ohne Modulname oder unter `linux64`, Bezeichner des DOS-Speichermodells |
+| 902 | Not supported by TPWA | `asm`, `absolute` mit fester Adresse, `interrupt`, `inline`, `far`, `near`, `assembler`, `external` ohne Modulname oder unter `linux64`/`linux32`, Bezeichner des DOS-Speichermodells |
 | 904 | Nesting too deep | `Limits.MaxDepth` (Vorgabe 500) |
 | 905 | Source too large | `Limits.MaxSourceBytes` (16 MB), `MaxIncludes` (1000) oder `MaxResourceBytes` (16 MB) |
 | 906 | Program too large | `Limits.MaxTokens` (2 000 000) |

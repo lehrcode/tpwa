@@ -15,6 +15,8 @@ import (
 	"testing"
 	"time"
 	"unsafe"
+
+	"github.com/lehrcode/tpwa/compiler"
 )
 
 // openPTY öffnet ein Pseudo-Terminal über /dev/ptmx (nur Standardbibliothek).
@@ -148,12 +150,14 @@ begin
 end.
 `
 
-// TestLinux64Terminal: ReadKey und KeyPressed am Terminal (Etappe 56) im
+// TestLinuxTerminal: ReadKey und KeyPressed am Terminal (Etappe 56) im
 // Raw-Mode ohne Echo, Sondertasten aus Escape-Folgen wie an der Konsole
 // unter Windows, ReadLn dazwischen im Zeilenmodus mit Echo; am Ende ist
-// das Terminal wieder im alten Zustand.
-func TestLinux64Terminal(t *testing.T) {
-	r := startPTY(t, compileLinux64(t, ptyKeys))
+// das Terminal wieder im alten Zustand. Unter linux64 und linux32.
+func TestLinuxTerminal(t *testing.T) { forLinux(t, testTerminal) }
+
+func testTerminal(t *testing.T, target compiler.Target) {
+	r := startPTY(t, compileLinux(t, target, ptyKeys))
 	r.waitFor(t, "bereit")
 	r.master.WriteString("a")
 	r.waitFor(t, "97")
@@ -204,10 +208,12 @@ KeyPressed 122
 	}
 }
 
-// TestLinux64TerminalInterrupt: Strg+C im Raw-Mode beendet das Programm
+// TestLinuxTerminalInterrupt: Strg+C im Raw-Mode beendet das Programm
 // durch SIGINT, vorher stellt der Handler das Terminal wieder her.
-func TestLinux64TerminalInterrupt(t *testing.T) {
-	r := startPTY(t, compileLinux64(t, ptyKeys))
+func TestLinuxTerminalInterrupt(t *testing.T) { forLinux(t, testTerminalInterrupt) }
+
+func testTerminalInterrupt(t *testing.T, target compiler.Target) {
+	r := startPTY(t, compileLinux(t, target, ptyKeys))
 	r.waitFor(t, "bereit")
 	r.master.WriteString("a")
 	r.waitFor(t, "97")

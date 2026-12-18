@@ -155,8 +155,8 @@ type Config struct {
 	Ctx context.Context
 	// Layout ist das Ziel-Layout (Zeigergröße, Integer, Cardinal …); nil heißt Layout32.
 	Layout *types.Layout
-	// NoExternal ist der Name eines Ziels ohne external (linux64, Etappe
-	// 55); jede external-Deklaration ist dann Error 902. Leer: erlaubt.
+	// NoExternal ist der Name eines Ziels ohne external (linux64 und
+	// linux32, Etappen 55 und 57); jede external-Deklaration ist dann Error 902. Leer: erlaubt.
 	NoExternal string
 }
 

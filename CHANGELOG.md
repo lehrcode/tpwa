@@ -14,6 +14,7 @@ ausdrücklich genannt. Einzelheiten zu jeder Änderung stehen in
 
 Etappe 55: Ziel `linux64` – ELF, Syscalls, Laufzeit über eine WASI-Schicht.
 Etappe 56: `linux64` – Laufzeitfehler über Signale, `Crt`, `Dos`, Ortszeit.
+Etappe 57: Ziel `linux32` (i386).
 
 ### Hinzugefügt
 
@@ -31,8 +32,12 @@ Etappe 56: `linux64` – Laufzeitfehler über Signale, `Crt`, `Dos`, Ortszeit.
   aus Escape-Folgen); `Exec`, `DosExitCode`, `DiskFree`/`DiskSize` und
   `DosVersion`; Ortszeit je Zeitpunkt mit Sommerzeit aus `TZ` bzw.
   `/etc/localtime` (TZif und POSIX-Regeln).
-- `pascal run -target linux64` startet das Programm unter Linux auf x86-64
-  direkt.
+- Ziel `linux32`: dasselbe für i386 (ELF32, `-target linux32`,
+  `compiler.TargetLinux32`) mit Typen wie `win32`, Symbole `GNULINUX`,
+  `LINUX32`, `CPU32`, `CPUX86`; Dateien über 4 GB und Zeiten nach 2038. Auf
+  64-Bit-Linux laufen die Programme über die IA32-Emulation des Kernels.
+- `pascal run -target linux64` bzw. `linux32` startet das Programm unter
+  Linux direkt.
 - VS-Code-Erweiterung: Aufgaben `build`, `run` und `check` mit Ziel
   (Einstellungen `tpwa.compiler.target` und `tpwa.compiler.path`) und
   Problem-Matcher `$tpwa` für die Compilermeldungen.
@@ -42,6 +47,8 @@ Etappe 56: `linux64` – Laufzeitfehler über Signale, `Crt`, `Dos`, Ortszeit.
 - `Seek`, `FilePos`, `FileSize` und `Truncate` rechnen den Versatz in Byte in
   64 Bit: Mit großen Sätzen gehen unter `wasip1` und `linux64` Dateien über
   4 GB (unter Windows weiter bis 2 GB).
+- Die Tests für Linux heißen `linux_test.go`, `linux_pty_test.go` und
+  `linux_tz_test.go` und laufen für beide Linux-Ziele.
 
 ### Behoben
 

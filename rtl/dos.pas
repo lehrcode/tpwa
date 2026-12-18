@@ -134,10 +134,18 @@ function SetErrorMode(Mode: LongWord): LongWord; stdcall; external 'kernel32.dll
   Abstand zu diesem Zeitpunkt (rtl/linux/tz.inc), sonst mit dem festen beim
   Start }
 function Local(Ns: Real): Real;
+{$IFDEF GNULINUX}
+var
+  S: Real;
+  Hi: LongInt;
+{$ENDIF}
 begin
 {$IFDEF GNULINUX}
-  { je Zeitpunkt mit Sommerzeit (Etappe 56) }
-  Local := Ns + _TzOffsetAt(Trunc(Int(Ns / 1E9))) * 60E9
+  { je Zeitpunkt mit Sommerzeit (Etappe 56); die Sekunden in zwei Teilen,
+    weil Trunc unter linux32 nur 32 Bit liefert (Zeiten nach 2038) }
+  S := Int(Ns / 1E9);
+  Hi := Trunc(Int(S / 65536));
+  Local := Ns + _TzOffsetAt(Int64(Hi) * 65536 + Trunc(S - Hi * 65536.0)) * 60E9
 {$ELSE}
   Local := Ns + OffsetMin * 60E9
 {$ENDIF}

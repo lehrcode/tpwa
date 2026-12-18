@@ -382,7 +382,7 @@ festgelegt wurde, gilt weiter, soweit die Abschnitte oben oder
 | 54 | `Char`-Arrays als String-Wert (`S := Buf + 'x'`) und als Wert von `PChar`-Konstanten | 0.14.1 |
 | 55 | Ziel `linux64`: ELF, Syscalls, Laufzeit über eine WASI-Schicht | unveröffentlicht |
 | 56 | Ziel `linux64`: Laufzeitfehler über Signale, `Crt`, `Dos`, Ortszeit aus `/etc/localtime` | unveröffentlicht |
-| 57 | Ziel `linux32` (i386) | geplant |
+| 57 | Ziel `linux32` (i386) | unveröffentlicht |
 
 ### Etappen 23–26: Natives Ziel `win32` (x86-32, PE) ✅
 
@@ -614,7 +614,7 @@ Compiler, ohne Linker und ohne libc.
 | --- | --- |
 | 55 | `linux64`: Ziel, ELF-Schreiber, Syscalls, Laufzeit über eine WASI-Schicht – alle Programme laufen (erledigt, [docs/etappen.md](docs/etappen.md)) |
 | 56 | `linux64`: Laufzeitfehler über Signale, `Crt` am Terminal, `Dos` (`Exec`, Laufwerke), Ortszeit aus `/etc/localtime`, Werkzeuge (erledigt, [docs/etappen.md](docs/etappen.md)) |
-| 57 | `linux32`: dasselbe für i386 mit dem Codegenerator `x86` |
+| 57 | `linux32`: dasselbe für i386 mit dem Codegenerator `x86` (erledigt, [docs/etappen.md](docs/etappen.md)) |
 
 **Gemeinsame Entscheidungen (nach Rückfrage, Dec 13, 2026):**
 
@@ -647,38 +647,6 @@ Compiler, ohne Linker und ohne libc.
 - **Ortszeit richtig:** aus `/etc/localtime` (TZif) bzw. `TZ`, je
   Zeitpunkt mit Sommerzeit (Etappe 56).
 - `WinDos` folgt danach als Etappe 58.
-
-#### Etappe 57: `linux32` – i386
-
-**Ziel:** Etappen 55 und 56 für 32 Bit mit dem Codegenerator `x86`.
-
-- **Ziel:** `compiler.TargetLinux32`, Symbole `GNULINUX`, `LINUX32`, `CPU32`,
-  `CPUX86`, `Layout32`; ELF32 (`EM_386`), Basis `0x400000`.
-- **`x86` mit Zielsystem:** keine Importe; `ir.Syscall` als `int 0x80`
-  mit `eax` (Nummer), `ebx`, `ecx`, `edx`, `esi`, `edi`, `ebp`. Weil `ebp`
-  der Frame-Zeiger ist und `ebx`/`esi`/`edi` Registervariablen tragen
-  können, werden die Argumente erst auf den Stapel gelegt, die belegten
-  Register gesichert, dann geladen (`ebp` zuletzt) und danach alles
-  wiederhergestellt.
-- **ABI-Tabellen für i386:** eigene Syscall-Nummern; `_llseek` statt
-  `lseek`, `mmap2` (Versatz in Seiten), `statx` und `getdents64` wie
-  64 Bit, `clock_gettime64` (ab Kernel 5.1, Zeiten nach 2038) mit
-  Rückfall auf `clock_gettime`; `wait4`, `fork`, `statfs64`.
-- **Signale:** `sigcontext` für i386 (`eip`), Handler mit `cdecl` (unter
-  `linux32` die normale Konvention von i386), `sigaltstack` wie oben.
-- **CPU:** SSE2 wie unter `win32` vorausgesetzt.
-- **Lauffähigkeit:** auf 64-Bit-Linux über die IA32-Emulation des
-  Kernels; seit Kernel 6.7 lässt sie sich abschalten (`ia32_emulation=0`),
-  dann starten die Programme nicht (Doku).
-
-**Tests:** `TestProgramsLinux32` und `…NoOpt` auf `linux/amd64` mit
-IA32-Emulation (Probelauf eines Mini-Programms, sonst übersprungen); alle
-Linux-Tests aus 55/56 auch für 32 Bit; Dateien über 4 GB (`_llseek`);
-Zeiten nach 2038, wenn `clock_gettime64` vorhanden; Encoder-Test für
-`int 0x80` mit gesicherten Registern.
-
-**Fertig, wenn:** alle Tests unter `linux32` grün sind wie unter
-`linux64` und `win32`.
 
 ## Arbeitsregeln für Claude Code
 

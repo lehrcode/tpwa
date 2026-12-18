@@ -77,18 +77,21 @@ lassen sich Adressen über 2 GB erzwingen, etwa für `etappe32/gross` und
 (`win64/adressen`; Code und Daten liegen seit Etappe 40 wie unter `win32` ab 0x400000). Eine `*.err` unter `windows/` prüfen `TestErrorsWin32` und
 `TestErrorsWin64` mit dem jeweiligen Ziel (Fehler in Ressourcen, Etappe 30;
 `-update` schreibt sie neu), `TestErrorsWin64` auch die unter `win64/`.
-`TestProgramsLinux64` und `TestProgramsLinux64NoOpt` (`linux64_test.go`,
+`TestProgramsLinux64` und `TestProgramsLinux64NoOpt` (`linux_test.go`,
 Etappe 55) übersetzen alle Programme mit `*.out` für `linux64` (dazu die unter
-`linux/`, die nur dort laufen) und starten das ELF direkt, nur auf
+`linux/`, die nur unter Linux laufen) und starten das ELF direkt, nur auf
 linux/amd64; die Umgebung ist genau `name.env`. Vorrang hat
 `name.linux64.out`, dann `name.win64.out` (gleiches Layout), dann
-`name.out`; Ausnahmen in `linux64Skip` (mit Grund). `TestCompileLinux64`
+`name.out`; Ausnahmen in `linuxSkip` (mit Grund). `TestCompileLinux64`
 übersetzt dieselben Programme auf jedem System und erwartet bei denen mit
-`external` Error 902.
+`external` Error 902. `TestProgramsLinux32`, `…NoOpt` und
+`TestCompileLinux32` (Etappe 57) tun dasselbe für `linux32` mit
+`name.linux32.out` vor `name.out`; sie laufen unter linux/386 und unter
+linux/amd64 mit der IA32-Emulation des Kernels (sonst übersprungen).
 Seit Etappe 56 laufen dort auch die Laufzeitfehler der Hardware (über
-Signale). `linux64_pty_test.go` prüft `ReadKey` am Terminal mit einem
-Pseudo-Terminal, `linux64_tz_test.go` die Ortszeit mit den TZif-Dateien unter
-`linux/zoneinfo` gegen das Paket `time` von Go.
+Signale). `linux_pty_test.go` prüft `ReadKey` am Terminal mit einem
+Pseudo-Terminal, `linux_tz_test.go` die Ortszeit mit den TZif-Dateien unter
+`linux/zoneinfo` gegen das Paket `time` von Go, beide für beide Linux-Ziele.
 
 `console_windows_test.go` (nur unter Windows, Etappe 44) tippt Tasten in eine
 Pseudokonsole: `TestConsoleKeys` prüft `ReadKey`/`KeyPressed` mit Sondertasten

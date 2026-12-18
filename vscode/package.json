@@ -94,10 +94,11 @@
             "wasip1",
             "win32",
             "win64",
-            "linux64"
+            "linux64",
+            "linux32"
           ],
           "default": "wasip1",
-          "description": "Ziel der Aufgaben, wenn eine Aufgabe kein eigenes nennt: wasip1 (WebAssembly), win32 und win64 (Windows, .exe) oder linux64 (Linux, ELF). `run` geht mit wasip1 überall, mit linux64 nur unter Linux auf x86-64."
+          "description": "Ziel der Aufgaben, wenn eine Aufgabe kein eigenes nennt: wasip1 (WebAssembly), win32 und win64 (Windows, .exe), linux64 oder linux32 (Linux, ELF). `run` geht mit wasip1 überall, mit linux64 nur unter Linux auf x86-64, mit linux32 unter Linux auf x86-64 (IA32-Emulation) und i386."
         }
       }
     },
@@ -129,7 +130,8 @@
               "wasip1",
               "win32",
               "win64",
-              "linux64"
+              "linux64",
+              "linux32"
             ],
             "description": "Ziel (pascal -target); ohne Angabe tpwa.compiler.target."
           },

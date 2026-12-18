@@ -3,7 +3,7 @@
 // Tests in Node laufen; extension.js meldet den Provider an.
 
 /** Ziele des Compilers (`pascal -target`). */
-export const TARGETS = ['wasip1', 'win32', 'win64', 'linux64'];
+export const TARGETS = ['wasip1', 'win32', 'win64', 'linux64', 'linux32'];
 
 /** Befehle des Compilers, für die es Aufgaben gibt. */
 export const COMMANDS = ['build', 'run', 'check'];
@@ -36,12 +36,14 @@ export function taskName(def, defaultTarget) {
 
 /**
  * Meldet, ob `pascal run` das Ziel auf diesem System ausführen kann:
- * wasip1 überall, linux64 nur unter Linux auf x86-64 (Etappe 56).
+ * wasip1 überall, linux64 nur unter Linux auf x86-64 (Etappe 56), linux32
+ * unter Linux auf x86-64 (IA32-Emulation) und i386 (Etappe 57).
  * @param {string} target
  * @param {string} platform process.platform
  * @param {string} arch process.arch
  */
 export function canRun(target, platform, arch) {
   if (target === 'wasip1' || target === 'wasi') return true;
-  return target === 'linux64' && platform === 'linux' && arch === 'x64';
+  if (platform !== 'linux') return false;
+  return target === 'linux64' ? arch === 'x64' : target === 'linux32' && (arch === 'x64' || arch === 'ia32');
 }
