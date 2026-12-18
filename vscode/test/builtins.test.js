@@ -34,7 +34,7 @@ test('die Liste enthält alle Standardroutinen des Compilers und der Units', () 
   const names = [...universe.matchAll(/\{"(\w+)", B\w+, (?:true|false)\}/g)].map((m) => m[1]);
   assert.ok(names.length > 80, 'builtinProcs in universe.go gelesen');
 
-  for (const unit of ['system', 'crt', 'dos', 'strings', 'widestrutils']) {
+  for (const unit of ['system', 'crt', 'dos', 'windos', 'strings', 'widestrutils']) {
     const src = fs.readFileSync(path.join(repoRoot, 'rtl', `${unit}.pas`), 'utf8');
     const decl = src.slice(0, src.search(/^implementation\b/im));
     const routines = [...decl.matchAll(/^\s*(?:procedure|function)\s+(\w+)/gim)].map((m) => m[1]);

@@ -27,7 +27,8 @@ Ohne `*.out` und damit kein Testfall sind die Laufzeitmessungen in
 `bench/` (Etappe 33, von Hand gemessen, Ergebnisse in `docs/etappen.md`).
 `etappe49/tp70_fehler.tsv` enthält 1907 Einzelfälle mit der Fehlernummer des
 echten TP 7.0; `TestErrorCodesTP70` (`fehlercodes_test.go`) vergleicht jeden
-und führt die bewussten Ausnahmen mit Grund.
+und führt die bewussten Ausnahmen mit Grund. `etappe58/tp70_windos.tsv` hält
+die Messungen der Unit `WinDos` am echten TP 7.0 neben TPWA fest (Etappe 58).
 `TestCodeSize` (`codesize_test.go`) vergleicht die Größe von `.text` einiger
 Programme unter `win32` mit `etappe33/size.golden`, `TestCodeSizeWin64`
 unter `win64` mit `win64/size.golden` (Etappe 37); größer ist ein Fehler,

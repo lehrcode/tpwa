@@ -1,0 +1,18 @@
+GetArgCount 3
+-1: [] TRUE
+0: TRUE TRUE
+1: [eins] TRUE
+2: [zweit] TRUE
+3: [dritt] TRUE
+4: [] TRUE
+MaxLen 0: []
+MaxLen 255: [drittes_argument]
+GetEnvVar NAME: [Ada] 3
+GetEnvVar name: [Ada] 3
+GetEnvVar Pfad: [/usr/bin] 8
+GetEnvVar PFAD: [/usr/bin] 8
+GetEnvVar FEHLT: nil
+GetEnvVar NAM: nil
+GetEnvVar NAME=: nil
+GetEnvVar : nil
+derselbe Zeiger: TRUE

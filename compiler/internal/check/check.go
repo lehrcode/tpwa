@@ -400,6 +400,7 @@ func (c *checker) unit(u *ast.Unit, outer *types.Scope) (intf, impl *types.Scope
 	c.uses(u.IntfUses)
 	c.decls(u.Intf, true)
 	impl = c.openScope(types.UnitScope, nil)
+	impl.Impl = true
 	c.unitIntf, c.unitImpl = intf, impl
 	c.uses(u.ImplUses)
 	c.decls(u.Impl, false)
@@ -469,6 +470,7 @@ func (c *checker) checkImpl(st *unitState) {
 	c.scope = st.info.Intf
 	c.module = st.info.Intf
 	impl := c.openScope(types.UnitScope, nil)
+	impl.Impl = true
 	st.info.Impl = impl
 	c.unitIntf, c.unitImpl = st.info.Intf, impl
 	c.uses(st.info.AST.ImplUses)

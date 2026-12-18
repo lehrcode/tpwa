@@ -1,8 +1,8 @@
 /**
- * Eingebaute Bezeichner von TPWA: Units System (ohne `uses` sichtbar), Crt, Dos, Strings und
- * WideStrUtils. Einzige Quelle dieser Namen: `npm run grammar` schreibt sie in die Grammatik
- * der Extension, im Browser lässt sich das Modul direkt laden. Die Konstanten von Crt und Dos
- * (`Red`, `Archive`, …) fehlen absichtlich: Die Grammatik kennt die `uses`-Klausel nicht und
+ * Eingebaute Bezeichner von TPWA: Units System (ohne `uses` sichtbar), Crt, Dos, WinDos, Strings
+ * und WideStrUtils. Einzige Quelle dieser Namen: `npm run grammar` schreibt sie in die Grammatik
+ * der Extension, im Browser lässt sich das Modul direkt laden. Die Konstanten von Crt, Dos und
+ * WinDos (`Red`, `Archive`, `faArchive`, …) fehlen absichtlich: Die Grammatik kennt die `uses`-Klausel nicht und
  * würde sonst gleichnamige eigene Bezeichner einfärben. Auch die Unit Windows fehlt.
  */
 export const BUILTINS = {
@@ -13,6 +13,8 @@ export const BUILTINS = {
     'Pointer', 'PChar', 'PWideChar', 'Text', 'OpenString', 'string',
     // Dos
     'PathStr', 'DirStr', 'NameStr', 'ExtStr', 'DateTime', 'SearchRec', 'FileRec', 'TextRec', 'TextBuf',
+    // WinDos
+    'TDateTime', 'TSearchRec', 'TFileRec', 'TTextRec', 'TTextBuf', 'PTextBuf',
   ],
   constant: ['True', 'False', 'MaxInt', 'MaxLongInt', 'Pi'],
   // Bezeichner, die die Extension wie Schlüsselwörter einfärbt
@@ -40,6 +42,9 @@ export const BUILTINS = {
     'GetDate', 'GetTime', 'PackTime', 'UnpackTime', 'GetFAttr', 'GetFTime', 'FindFirst', 'FindNext', 'FExpand',
     'FSplit', 'FSearch', 'GetEnv', 'EnvCount', 'EnvStr', 'DosVersion', 'Exec', 'DosExitCode', 'SwapVectors',
     'DiskFree', 'DiskSize',
+    // WinDos (die übrigen Routinen heißen wie in Dos)
+    'FileSearch', 'FileExpand', 'FileSplit', 'GetCurDir', 'SetCurDir', 'CreateDir', 'RemoveDir', 'GetArgCount',
+    'GetArgStr', 'GetEnvVar',
     // Strings
     'StrLen', 'StrEnd', 'StrMove', 'StrCopy', 'StrECopy', 'StrLCopy', 'StrPCopy', 'StrCat', 'StrLCat', 'StrComp',
     'StrIComp', 'StrLComp', 'StrLIComp', 'StrScan', 'StrRScan', 'StrPos', 'StrUpper', 'StrLower', 'StrPas', 'StrNew',
@@ -54,7 +59,7 @@ export const BUILTINS = {
     'Input', 'Output', 'RandSeed', 'FileMode', 'ExitCode', 'ExitProc', 'ErrorAddr', 'HeapError', 'HInstance',
     // Crt
     'TextAttr', 'CheckBreak', 'CheckEof', 'DirectVideo', 'CheckSnow', 'LastMode',
-    // Dos
+    // Dos und WinDos
     'DosError',
   ],
 };

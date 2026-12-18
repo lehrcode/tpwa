@@ -28,7 +28,7 @@ in `[ ]` sind optional.
 [Bedingte Übersetzung](#bedingte-übersetzung),
 [Vordefinierte Symbole](#vordefinierte-symbole),
 [Ressourcen](#ressourcen)) · [Units](#units): [System](#system),
-[Crt](#crt), [Dos](#dos), [Strings](#strings),
+[Crt](#crt), [Dos](#dos), [WinDos](#windos), [Strings](#strings),
 [WideStrUtils](#widestrutils), [Windows](#windows) ·
 [Fehlermeldungen](#fehlermeldungen) ([Compilerfehler](#compilerfehler),
 [Laufzeitfehler](#laufzeitfehler))
@@ -1208,7 +1208,8 @@ unscharf hoch; das Programm rechnet Schrift und Größen beim Start nach
 | --- | --- | --- |
 | [System](#system) | immer da, ohne `uses` | Standardtypen, Ein- und Ausgabe, Dateien, Strings, Mathematik, Speicher, Programmablauf |
 | [Crt](#crt) | `uses Crt;` | Farben, Cursor, Bildschirm löschen, `TextMode`, `Delay`, `ReadKey`, `KeyPressed` |
-| [Dos](#dos) | `uses Dos;` | Datum und Uhrzeit, Dateiattribute, Suche, Pfade, Umgebung, unter Windows Laufwerke und `Exec` |
+| [Dos](#dos) | `uses Dos;` | Datum und Uhrzeit, Dateiattribute, Suche, Pfade, Umgebung, unter Windows und Linux Laufwerke und `Exec` |
+| [WinDos](#windos) | `uses WinDos;` | dasselbe wie Dos mit `PChar` statt `string` (TP 7.0) |
 | [Strings](#strings) | `uses Strings;` | Routinen für nullterminierte Strings (`PChar`) wie in TP 7 |
 | [WideStrUtils](#widestrutils) | `uses WideStrUtils;` | dasselbe für `PWideChar` (UTF-16), Namen mit `W` wie in Delphi |
 | [Windows](#windows) | `uses Windows;` (nur `win32`/`win64`) | Windows-API für Fenster und Nachrichten, Menüs, Schriften, Dateien |
@@ -1779,7 +1780,7 @@ end.
 | Signatur | Beschreibung |
 | --- | --- |
 | `FExpand(Path: PathStr): PathStr` | Vollständiger Pfad ab der Wurzel wie bei `GetDir`: `FExpand('..\b\c.pas')` in `/a` ergibt `/b/c.pas`. **Abweichung:** `/` als Trenner, kein Laufwerk, keine Großschreibung; `..` über die Wurzel hinaus bleibt in der Wurzel. Unter `win32` der Windows-Pfad (`GetFullPathNameW`): `C:\b\c.pas`. |
-| `FSplit(Path: PathStr; var Dir: DirStr; var Name: NameStr; var Ext: ExtStr)` | Zerlegt `Path`: `Dir` mit abschließendem Trenner (`\` oder `/`), `Ext` mit Punkt (ab dem letzten Punkt im Namen). |
+| `FSplit(Path: PathStr; var Dir: DirStr; var Name: NameStr; var Ext: ExtStr)` | Zerlegt `Path`: `Dir` mit abschließendem Trenner (`\` oder `/`), `Ext` mit Punkt (ab dem letzten Punkt im Namen). **Abweichung:** TP 7.0 nimmt den ersten Punkt (`a.b.c` ergibt `a` und `.b.c`) und kürzt auf 8 bzw. 4 Zeichen. |
 | `FSearch(Path: PathStr; DirList: string): PathStr` | Sucht eine **Datei** zuerst im aktuellen Verzeichnis, dann in den Verzeichnissen aus `DirList` (getrennt mit `;`); liefert den gefundenen Pfad oder `''`. |
 | `GetEnv(EnvVar: string): string` | Wert der Umgebungsvariable; zuerst der exakte Name, dann ohne Rücksicht auf Groß-/Kleinschreibung. Fehlt sie: `''`. |
 | `EnvCount: Integer` | Anzahl der Umgebungsvariablen. |
@@ -1836,6 +1837,71 @@ end.
 
 Alle anderen Routinen der Unit Dos (z. B. `Keep`, `SetDate`, `SetFAttr`,
 `GetCBreak`, `SetVerify`) gibt es nicht.
+
+## WinDos
+
+`uses WinDos;` – das Gegenstück zur Unit [Dos](#dos) mit nullterminierten
+Strings (`PChar`) statt `string`, wie in TP 7.0 und Turbo Pascal für
+Windows (seit Etappe 58, auf allen Zielen). Die Routinen rufen die der Unit
+Dos auf und verhalten sich wie diese: Attribute, Ortszeit, Pfade, Suche,
+Umgebung und Laufwerke. Ergebnis-Puffer übergibt der Aufrufer (`Dest`),
+meist als `array[0..fsPathName] of Char`; jede Routine schreibt höchstens
+die jeweilige Länge und `#0`. Fehler stehen in `WinDos.DosError`, einer
+eigenen Variable neben `Dos.DosError`.
+
+### Konstanten, Typen, Variablen
+
+| Name | Bedeutung |
+| --- | --- |
+| `faReadOnly = $01`, `faHidden = $02`, `faSysFile = $04`, `faVolumeID = $08`, `faDirectory = $10`, `faArchive = $20`, `faAnyFile = $3F` | Dateiattribute wie `ReadOnly` … `AnyFile` in Dos (wirksam nur `faDirectory` und `faHidden`). |
+| `fmClosed`, `fmInput`, `fmOutput`, `fmInOut` | Dateimodi wie in Dos. |
+| `fsPathName`, `fsDirectory`, `fsFileName`, `fsExtension` | Längen der Puffer ohne `#0`. **Abweichung:** je 255 Bytes (TP: 79, 67, 8, 4). |
+| `fcExtension = $0001`, `fcFileName = $0002`, `fcDirectory = $0004`, `fcWildcards = $0008` | Ergebnis von `FileSplit`. |
+| `TDateTime = record Year, Month, Day, Hour, Min, Sec: Word end` | wie `DateTime`. |
+| `TSearchRec = record Fill: array[1..21] of Byte; Attr: Byte; Time, Size: LongInt; Name: array[0..fsFileName] of Char end` | Ergebnis von `FindFirst`/`FindNext`; `Fill` ist intern. **Abweichung:** `Name` hat 256 Zeichen (TP: 13), 288 Byte insgesamt. |
+| `TFileRec`, `TTextRec`, `TTextBuf`, `PTextBuf` | Laufzeit-Records wie `FileRec`, `TextRec` in Dos (`Name` ist ein `string`, keine Treiberzeiger). |
+| `DosError: Integer` | Fehler der letzten Routine, Codes wie in Dos. |
+
+### Routinen
+
+| Signatur | Beschreibung |
+| --- | --- |
+| `GetDate`, `GetTime`, `PackTime`, `UnpackTime`, `GetFAttr`, `GetFTime`, `DosVersion` | wie in Dos (`PackTime`/`UnpackTime` mit `TDateTime`). |
+| `DiskFree(Drive: Byte): Int64`, `DiskSize(Drive: Byte): Int64` | wie in Dos. **Abweichung:** `Int64` (TP: `LongInt`). |
+| `FindFirst(Path: PChar; Attr: Word; var F: TSearchRec)`, `FindNext(var F: TSearchRec)` | wie in Dos; am Ende `DosError` 18, 3 bei fehlendem Pfad. |
+| `FileSearch(Dest, Name, List: PChar): PChar` | sucht die Datei `Name` im aktuellen Verzeichnis, dann in den Verzeichnissen aus `List` (getrennt mit `;`); schreibt den gefundenen Pfad oder `''` nach `Dest`, liefert `Dest`. |
+| `FileExpand(Dest, Name: PChar): PChar` | vollständiger Pfad wie `FExpand` nach `Dest`, liefert `Dest`. |
+| `FileSplit(Path, Dir, Name, Ext: PChar): Word` | zerlegt `Path` wie `FSplit`; `Dir`, `Name`, `Ext` dürfen `nil` sein (der Teil wird dann nicht gespeichert). Ergebnis: `fcDirectory`, `fcFileName`, `fcExtension` für jeden nicht leeren Teil, dazu `fcWildcards`, wenn Name oder Endung `*` oder `?` enthalten. **Abweichung:** Die Endung beginnt wie bei `FSplit` am letzten Punkt im Namen (TP: am ersten, `a.b.c` ergibt dort `a` und `.b.c`); nichts wird gekürzt. |
+| `GetCurDir(Dir: PChar; Drive: Byte): PChar` | aktuelles Verzeichnis wie `GetDir` nach `Dir`, liefert `Dir`. Außer unter Windows gilt `Drive` nicht; ein fehlendes Laufwerk ist kein Fehler (TP: `DosError` 15). |
+| `SetCurDir(Dir: PChar)`, `CreateDir(Dir: PChar)`, `RemoveDir(Dir: PChar)` | wie `ChDir`, `MkDir`, `RmDir`, aber Fehler in `DosError` statt als Laufzeitfehler (3 fehlt, 5 gibt es schon bzw. nicht leer; ein fehlendes Verzeichnis bei `CreateDir`/`RemoveDir` unter `wasip1` und Linux 2, TP: 3). |
+| `GetArgCount: Integer` | wie `ParamCount`. |
+| `GetArgStr(Dest: PChar; Index: Integer; MaxLen: Word): PChar` | Argument `Index` (0 = das Programm wie `ParamStr(0)`) mit höchstens `MaxLen` Bytes nach `Dest`; außerhalb von 0..`GetArgCount` ein leerer String. Liefert `Dest`. |
+| `GetEnvVar(VarName: PChar): PChar` | Zeiger auf den Wert der Umgebungsvariable oder `nil`. Die Werte liegen in einer Kopie der Umgebung, die beim ersten Aufruf auf dem Heap entsteht und bis zum Programmende bleibt (in TP der Umgebungsblock); der Name wird wie bei `GetEnv` zuerst genau, dann ohne Rücksicht auf Groß-/Kleinschreibung gesucht. |
+
+```pascal
+uses WinDos;
+var
+  Pfad: array[0..fsPathName] of Char;
+  Name: array[0..fsFileName] of Char;
+  S: TSearchRec;
+begin
+  FindFirst('*.pas', faAnyFile, S);
+  while DosError = 0 do
+  begin
+    FileSplit(S.Name, nil, Name, nil);
+    WriteLn(Name, ': ', FileExpand(Pfad, S.Name));
+    FindNext(S)
+  end
+end.
+```
+
+Mit `uses Dos, WinDos` verdeckt die zuletzt genannte Unit die gleichnamigen
+Bezeichner der anderen (`FindFirst`, `GetDate`, `DosError` …); mit
+`Dos.`/`WinDos.` davor erreicht man beide. Wie in Dos fehlen `SetDate`,
+`SetTime`, `SetFAttr`, `SetFTime`, `GetCBreak`, `SetCBreak`, `GetVerify`,
+`SetVerify`, `GetIntVec`, `SetIntVec`, der Typ `TRegisters` und die
+Konstanten `fCarry` … `fOverflow` (Error 3); `Intr` und `MsDos` sind wie
+überall Error 902.
 
 ## Strings
 

@@ -1,0 +1,34 @@
+[C:\TP\BIN\TPC.EXE] 7 [C:\TP\BIN\] [TPC] [.EXE]
+[tpc.exe] 3 [] [tpc] [.exe]
+[tpc] 2 [] [tpc] []
+[.exe] 1 [] [] [.exe]
+[a.b.c] 3 [] [a.b] [.c]
+[dir\] 4 [dir\] [] []
+[\] 4 [\] [] []
+[] 0 [] [] []
+[*.PAS] 11 [] [*] [.PAS]
+[a?c.txt] 11 [] [a?c] [.txt]
+[abc.t*] 11 [] [abc] [.t*]
+[di*r\abc.txt] 7 [di*r\] [abc] [.txt]
+[.] 1 [] [] [.]
+[dir\.profile] 5 [dir\] [] [.profile]
+[a.] 3 [] [a] [.]
+[ABCDEFGHIJ.PASCAL] 3 [] [ABCDEFGHIJ] [.PASCAL]
+[d/e/f.g] 7 [d/e/] [f] [.g]
+[dir.d\name] 6 [dir.d\] [name] []
+nil 7 [TPC] 11
+FileExpand [abc] [abc]
+FileExpand [sub\..\x.txt] [x.txt]
+FileExpand [.\.\q] [q]
+FileExpand [sub/datei.txt] [sub/datei.txt]
+FileExpand [sub\a\..\b] [sub/b]
+Ergebnis ist Dest: TRUE
+FileSearch [datei.txt] [sub] [sub/datei.txt] TRUE
+FileSearch [datei.txt] [fehlt;sub] [sub/datei.txt] TRUE
+FileSearch [andere.txt] [sub;s2] [s2/andere.txt] TRUE
+FileSearch [andere.txt] [;;s2/] [s2/andere.txt] TRUE
+FileSearch [hier.txt] [sub] [hier.txt] TRUE
+FileSearch [fehlt.txt] [sub;s2] [] TRUE
+FileSearch [datei.txt] [] [] TRUE
+FileSearch [sub] [] [] TRUE
+FileSearch [] [sub] [] TRUE

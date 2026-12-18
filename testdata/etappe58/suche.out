@@ -1,0 +1,14 @@
+*.txt: a.txt/0/3 b.txt/0/0 (18)
+?.txt: a.txt/0/3 b.txt/0/0 (18)
+*.*: a.txt/0/3 b.txt/0/0 c.pas/0/0 (18)
+*: a.txt/0/3 b.txt/0/0 c.pas/0/0 ordner/16 (18)
+*.txt: .versteckt.txt/2/0 a.txt/0/3 b.txt/0/0 (18)
+*: .versteckt.txt/2/0 a.txt/0/3 b.txt/0/0 c.pas/0/0 ordner/16 (18)
+ordner\*.*: innen.txt/0/12 (18)
+gibts.nicht: (18)
+fehlt\*.*: (3)
+GetFAttr a.txt: 0 0
+GetFAttr ordner: 16 0
+GetFAttr fehlt.txt: 2
+GetFTime: 0 TRUE TRUE TRUE TRUE TRUE
+PackTime: 1569898365 2026-12-18 23:59:58

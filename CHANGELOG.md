@@ -15,6 +15,7 @@ ausdrücklich genannt. Einzelheiten zu jeder Änderung stehen in
 Etappe 55: Ziel `linux64` – ELF, Syscalls, Laufzeit über eine WASI-Schicht.
 Etappe 56: `linux64` – Laufzeitfehler über Signale, `Crt`, `Dos`, Ortszeit.
 Etappe 57: Ziel `linux32` (i386).
+Etappe 58: Unit `WinDos`.
 
 ### Hinzugefügt
 
@@ -36,6 +37,12 @@ Etappe 57: Ziel `linux32` (i386).
   `compiler.TargetLinux32`) mit Typen wie `win32`, Symbole `GNULINUX`,
   `LINUX32`, `CPU32`, `CPUX86`; Dateien über 4 GB und Zeiten nach 2038. Auf
   64-Bit-Linux laufen die Programme über die IA32-Emulation des Kernels.
+- Unit `WinDos` (TP 7.0): das Gegenstück zu `Dos` mit `PChar` statt
+  `string` – `FileSplit`, `FileExpand`, `FileSearch`, `GetCurDir`,
+  `SetCurDir`, `CreateDir`, `RemoveDir`, `GetArgCount`, `GetArgStr`,
+  `GetEnvVar`, `FindFirst`/`FindNext` mit `TSearchRec` und die übrigen
+  Routinen wie in `Dos`, auf allen Zielen (Längen 255,
+  [docs/abweichungen.md](docs/abweichungen.md)).
 - `pascal run -target linux64` bzw. `linux32` startet das Programm unter
   Linux direkt.
 - VS-Code-Erweiterung: Aufgaben `build`, `run` und `check` mit Ziel
@@ -52,6 +59,10 @@ Etappe 57: Ziel `linux32` (i386).
 
 ### Behoben
 
+- Eine Unit kann eine Routine ihres Interface implementieren, auch wenn eine
+  Unit aus der uses-Liste der Implementation denselben Namen hat (bisher
+  Error 59); im Implementation-Teil gehen die eigenen Bezeichner vor, wie in
+  TP 7.0.
 - `wasip1`: Ein Speicherfehler (WASM-Trap) in einer Exit-Prozedur nach einem
   ersten Laufzeitfehler meldete die Nummer des ersten Fehlers statt 216.
 

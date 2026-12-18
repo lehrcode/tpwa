@@ -1,0 +1,101 @@
+# Unit WinDos am echten TP 7.0 (deutsch, DOSBox 0.74-3, Dez 18, 2026) und in TPWA (wasip1), Etappe 58.
+# Spalten: Routine, Eingabe, TP 7.0, TPWA, Bemerkung. Dateisystem und DosError von DOSBox belegen nichts über MS-DOS.
+Konstanten	fCarry fParity fAuxiliary fZero fSign fOverflow	1 4 16 64 128 2048	fehlen	nur mit Intr/MsDos sinnvoll, fehlen wie TRegisters
+Konstanten	fmClosed fmInput fmOutput fmInOut	55216 55217 55218 55219	55216 55217 55218 55219	
+Konstanten	faReadOnly … faAnyFile	1 2 4 8 16 32 63	1 2 4 8 16 32 63	
+Konstanten	fsPathName fsDirectory fsFileName fsExtension	79 67 8 4	255 255 255 255	Abweichung: Längen wie Dos in TPWA
+Konstanten	fcExtension fcFileName fcDirectory fcWildcards	1 2 4 8	1 2 4 8	
+TSearchRec	SizeOf, Fill, Ofs Attr/Time/Size/Name, SizeOf Name, SizeOf Attr	43 21 21 22 26 30 13 1	288 21 21 24 28 32 256 1	Name array[0..255]; Time ausgerichtet
+TDateTime	SizeOf, SizeOf Year	12 2	12 2	
+TFileRec	SizeOf, Name, Private, UserData, Ofs Name	128 80 26 16 48	Laufzeit-Record	wie Dos.FileRec (Name ist string)
+TTextRec	SizeOf, Name, TTextBuf, Ofs Name	256 80 128 48	Laufzeit-Record	wie Dos.TextRec
+TRegisters, DosError	SizeOf TRegisters, DosError, Flags	20 2 2	– Integer –	TRegisters fehlt; DosError: Integer (8 Byte unter Layout64)
+Signaturen	alle Routinen als Prozedurvariable zugewiesen	ok	ok	DiskFree/DiskSize: Int64 statt LongInt (wie Dos)
+FileSplit	C:\TP\BIN\TPC.EXE	7 [C:\TP\BIN\] [TPC] [.EXE]	7 [C:\TP\BIN\] [TPC] [.EXE]	
+FileSplit	tpc.exe	3 [] [tpc] [.exe]	3 [] [tpc] [.exe]	
+FileSplit	tpc	2 [] [tpc] []	2 [] [tpc] []	
+FileSplit	.exe	1 [] [] [.exe]	1 [] [] [.exe]	
+FileSplit	a.b.c	3 [] [a] [.b.c]	3 [] [a.b] [.c]	letzter Punkt, keine Kürzung auf 8/4/67, keine Laufwerke, / als Trenner (wie Dos.FSplit)
+FileSplit	dir\	4 [dir\] [] []	4 [dir\] [] []	
+FileSplit	\	4 [\] [] []	4 [\] [] []	
+FileSplit		0 [] [] []	0 [] [] []	
+FileSplit	C:	4 [C:] [] []	2 [] [C:] []	letzter Punkt, keine Kürzung auf 8/4/67, keine Laufwerke, / als Trenner (wie Dos.FSplit)
+FileSplit	C:name.ext	7 [C:] [name] [.ext]	3 [] [C:name] [.ext]	letzter Punkt, keine Kürzung auf 8/4/67, keine Laufwerke, / als Trenner (wie Dos.FSplit)
+FileSplit	*.PAS	11 [] [*] [.PAS]	11 [] [*] [.PAS]	
+FileSplit	a?c.txt	11 [] [a?c] [.txt]	11 [] [a?c] [.txt]	
+FileSplit	abc.t*	11 [] [abc] [.t*]	11 [] [abc] [.t*]	
+FileSplit	di*r\abc.txt	7 [di*r\] [abc] [.txt]	7 [di*r\] [abc] [.txt]	
+FileSplit	..	1 [] [] [..]	3 [] [.] [.]	letzter Punkt, keine Kürzung auf 8/4/67, keine Laufwerke, / als Trenner (wie Dos.FSplit)
+FileSplit	.	1 [] [] [.]	1 [] [] [.]	
+FileSplit	dir\.profile	5 [dir\] [] [.pro]	5 [dir\] [] [.profile]	letzter Punkt, keine Kürzung auf 8/4/67, keine Laufwerke, / als Trenner (wie Dos.FSplit)
+FileSplit	a.	3 [] [a] [.]	3 [] [a] [.]	
+FileSplit	ABCDEFGHIJ.PASCAL	3 [] [ABCDEFGH] [.PAS]	3 [] [ABCDEFGHIJ] [.PASCAL]	letzter Punkt, keine Kürzung auf 8/4/67, keine Laufwerke, / als Trenner (wie Dos.FSplit)
+FileSplit	d/e/f.g	3 [] [d/e/f] [.g]	7 [d/e/] [f] [.g]	letzter Punkt, keine Kürzung auf 8/4/67, keine Laufwerke, / als Trenner (wie Dos.FSplit)
+FileSplit	C:\	4 [C:\] [] []	4 [C:\] [] []	
+FileSplit	\\server\share\x.y	7 [\\server\share\] [x] [.y]	7 [\\server\share\] [x] [.y]	
+FileSplit	dir.d\name	6 [dir.d\] [name] []	6 [dir.d\] [name] []	
+FileSplit	verylongdirectorynameabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz0123456789\x.y	7 [verylongdirectorynameabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrst] [x] [.y]	7 [verylongdirectorynameabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz0123456789\] [x] [.y]	letzter Punkt, keine Kürzung auf 8/4/67, keine Laufwerke, / als Trenner (wie Dos.FSplit)
+FileSplit nil-Ziele	C:\TP\TPC.EXE	7 [TPC] 7	7 [TPC] 7	
+FileSplit nil-Ziele	*.*	11 [*] 11	11 [*] 11	
+FileExpand	.	C:\W	/	Pfad ab der Wurzel mit /, keine Großschreibung, kein Laufwerk (wie Dos.FExpand); Arbeitsverzeichnis C:\W bzw. /
+FileExpand	..	C:\	/	Pfad ab der Wurzel mit /, keine Großschreibung, kein Laufwerk (wie Dos.FExpand); Arbeitsverzeichnis C:\W bzw. /
+FileExpand	abc	C:\W\ABC	/abc	Pfad ab der Wurzel mit /, keine Großschreibung, kein Laufwerk (wie Dos.FExpand); Arbeitsverzeichnis C:\W bzw. /
+FileExpand	sub\..\x.txt	C:\W\X.TXT	/x.txt	Pfad ab der Wurzel mit /, keine Großschreibung, kein Laufwerk (wie Dos.FExpand); Arbeitsverzeichnis C:\W bzw. /
+FileExpand	\x\y\..\z	C:\X\Z	/x/z	Pfad ab der Wurzel mit /, keine Großschreibung, kein Laufwerk (wie Dos.FExpand); Arbeitsverzeichnis C:\W bzw. /
+FileExpand	C:\TP	C:\TP	/C:/TP	Pfad ab der Wurzel mit /, keine Großschreibung, kein Laufwerk (wie Dos.FExpand); Arbeitsverzeichnis C:\W bzw. /
+FileExpand	c:abc	C:\W\ABC	/c:abc	Pfad ab der Wurzel mit /, keine Großschreibung, kein Laufwerk (wie Dos.FExpand); Arbeitsverzeichnis C:\W bzw. /
+FileExpand		C:\W\	/	Pfad ab der Wurzel mit /, keine Großschreibung, kein Laufwerk (wie Dos.FExpand); Arbeitsverzeichnis C:\W bzw. /
+FileExpand	a/b	C:\W\A/B	/a/b	Pfad ab der Wurzel mit /, keine Großschreibung, kein Laufwerk (wie Dos.FExpand); Arbeitsverzeichnis C:\W bzw. /
+FileExpand	Datei.Txt	C:\W\DATEI.TXT	/Datei.Txt	Pfad ab der Wurzel mit /, keine Großschreibung, kein Laufwerk (wie Dos.FExpand); Arbeitsverzeichnis C:\W bzw. /
+FileExpand	..\..\..\x	C:\X	/x	Pfad ab der Wurzel mit /, keine Großschreibung, kein Laufwerk (wie Dos.FExpand); Arbeitsverzeichnis C:\W bzw. /
+FileExpand	.\.\q	C:\W\Q	/q	Pfad ab der Wurzel mit /, keine Großschreibung, kein Laufwerk (wie Dos.FExpand); Arbeitsverzeichnis C:\W bzw. /
+FileExpand	sub\	C:\W\SUB\	/sub	Pfad ab der Wurzel mit /, keine Großschreibung, kein Laufwerk (wie Dos.FExpand); Arbeitsverzeichnis C:\W bzw. /
+FileExpand	C:	C:\W\	/C:	Pfad ab der Wurzel mit /, keine Großschreibung, kein Laufwerk (wie Dos.FExpand); Arbeitsverzeichnis C:\W bzw. /
+FileExpand	*.pas	C:\W\*.PAS	/*.pas	Pfad ab der Wurzel mit /, keine Großschreibung, kein Laufwerk (wie Dos.FExpand); Arbeitsverzeichnis C:\W bzw. /
+FileSearch	DATEI.TXT in sub	[sub\DATEI.TXT] DosError 0	[sub/DATEI.TXT] DosError 0	
+FileSearch	datei.txt in xx;sub	[sub\datei.txt] DosError 0	[] DosError 0	Dateisystem unterscheidet Groß-/Kleinschreibung bzw. Datei fehlt im Testverzeichnis
+FileSearch	ANDERE.TXT in sub;s2	[s2\ANDERE.TXT] DosError 0	[s2/ANDERE.TXT] DosError 0	
+FileSearch	ANDERE.TXT in sub;s2\	[s2\ANDERE.TXT] DosError 0	[s2\ANDERE.TXT] DosError 0	Dateisystem unterscheidet Groß-/Kleinschreibung bzw. Datei fehlt im Testverzeichnis
+FileSearch	fehlt.txt in sub;s2	[] DosError 0	[] DosError 0	
+FileSearch	DATEI.TXT in 	[] DosError 0	[] DosError 0	
+FileSearch	sub\DATEI.TXT in 	[sub\DATEI.TXT] DosError 0	[sub\DATEI.TXT] DosError 0	Dateisystem unterscheidet Groß-/Kleinschreibung bzw. Datei fehlt im Testverzeichnis
+FileSearch	SPLIT.PAS in sub	[SPLIT.PAS] DosError 0	[SPLIT.PAS] DosError 0	
+FileSearch	ANDERE.TXT in ;;s2	[s2\ANDERE.TXT] DosError 0	[s2/ANDERE.TXT] DosError 0	
+FileSearch	 in sub	[] DosError 0	[] DosError 0	
+FileSearch	sub in 	[] DosError 0	[] DosError 0	
+GetArgCount	Argumente eins zweite "dr itte"	4	3	DOS kennt keine Anführungszeichen; TPWA bekommt die Argumente vom Host
+GetArgStr	Index -1, MaxLen 3	[]	[]	
+GetArgStr	Index 0, MaxLen 3	[C:\]	[umg]	Programmname: TP voller Pfad, TPWA ParamStr(0) des Ziels
+GetArgStr	Index 1, MaxLen 3	[ein]	[ein]	auf MaxLen gekürzt
+GetArgStr	Index GetArgCount+1, MaxLen 3	[]	[]	außerhalb: leerer String
+GetArgStr	Index 1, MaxLen 0	[]	[]	
+GetArgStr	Index 1, MaxLen 100	[eins]	[eins]	
+GetArgStr	Index 0, MaxLen 255	[C:\W\UMG.EXE]	[umg]	unter wasip1 der Name aus args[0], nativ der volle Pfad
+GetEnvVar	NAME (gesetzt Ada)	[Ada]	[Ada]	
+GetEnvVar	name	[Ada]	[Ada]	DOSBox speichert Namen groß; TPWA sucht exakt, dann ohne Groß-/Kleinschreibung (TP-ANNAHME)
+GetEnvVar	LEER (set LEER=)	nil	[] (Länge 0)	DOS löscht die Variable bei leerem Wert; unter Unix gibt es leere Werte
+GetEnvVar	FEHLT	nil	nil	
+GetEnvVar	NAM (Anfang von NAME)	nil	nil	
+GetEnvVar	'' (leer)	nil	nil	
+GetEnvVar	zweimal NAME	derselbe Zeiger	derselbe Zeiger	Kopie der Umgebung auf dem Heap
+GetCurDir	Laufwerk 0	[C:\W] DosError 0	[/] DosError 0	Pfad wie GetDir
+GetCurDir	Laufwerk 3 (C:)	[C:\W] DosError 0	[/] DosError 0	ohne Laufwerke gilt Drive nicht (Windows: Laufwerk des Buchstabens)
+GetCurDir	Laufwerk 9 (gibt es nicht)	[I:\] DosError 15	[/] DosError 0	TP-ANNAHME: kein Fehler 15
+CreateDir	neu	0	0	
+CreateDir	neu (gibt es schon)	5	5	
+CreateDir	fehlt\neu	3	2	MkDir der System-Unit meldet ENOENT als 2 (wie in TPWA bisher)
+SetCurDir	neu, dann ..	0, 0	0, 0	
+SetCurDir	nichtda	3	3	
+SetCurDir	c:\w\sub	0	3	keine Laufwerke
+RemoveDir	sub (nicht leer)	5	5	
+RemoveDir	neu (leer)	0	0	
+RemoveDir	neu (gibt es nicht mehr)	3	2	RmDir der System-Unit meldet ENOENT als 2
+RemoveDir	fehlt\x	3	2	wie oben
+FindFirst	sub\*.*, faAnyFile	., .., DATEI.TXT (Attr 32), dann 18	DATEI.TXT (Attr 0), dann 18	. und .. nie, kein Archiv-Attribut (wie Dos)
+FindFirst	fehlt.txt	18	18	DOSBox; MS-DOS meldet hier laut Literatur 2 oder 18
+FindFirst	nichtda\x.txt	3	3	
+FindNext	nach dem Ende weiter aufgerufen	18	18	
+GetFAttr	vorhandene Datei	32, DosError 0	0, DosError 0	kein Archiv-Attribut (wie Dos)
+GetFAttr	fehlende Datei	DosError 2	DosError 2	
+DosVersion		5.0	5.0 (wasip1)	nativ die Version von Windows bzw. des Kernels
+DiskFree	Laufwerk 0 / 9	> 0 / -1	-1 / -1 (wasip1)	unter Windows und Linux wie Dos

@@ -323,7 +323,7 @@ mit Speichergrenze und automatischem Neustart betreiben.
 
 | Datei | Inhalt |
 | --- | --- |
-| [docs/language.md](docs/language.md) | Referenz für Programmierer: Typen, Objekte, externe Routinen, Direktiven und Schalter, vordefinierte Symbole, die Units System, Crt, Dos, Strings, WideStrUtils und Windows, alle Compiler- und Laufzeitfehler |
+| [docs/language.md](docs/language.md) | Referenz für Programmierer: Typen, Objekte, externe Routinen, Direktiven und Schalter, vordefinierte Symbole, die Units System, Crt, Dos, WinDos, Strings, WideStrUtils und Windows, alle Compiler- und Laufzeitfehler |
 | [docs/abweichungen.md](docs/abweichungen.md) | Wo und warum TPWA von Turbo Pascal 7.0 abweicht, nach Themen |
 | [CHANGELOG.md](CHANGELOG.md) | Änderungen je Version |
 | [PLAN.md](PLAN.md) | Sprachumfang, Erweiterungen, Typabbildung, Speichermodell, Architektur, offene Etappen |

@@ -1,0 +1,12 @@
+GetCurDir: TRUE 0 TRUE
+CreateDir neu: DosError 0, []
+CreateDir neu (gibt es): 5
+SetCurDir neu: DosError 0, [neu]
+SetCurDir tief: DosError 0, [neu/tief]
+SetCurDir ..\..: DosError 0, []
+SetCurDir nichtda: DosError 3, []
+RemoveDir neu (nicht leer): 5
+RemoveDir neu/tief: 0
+RemoveDir neu: 0
+SetCurDir neu (weg): 3
+IOResult: 0

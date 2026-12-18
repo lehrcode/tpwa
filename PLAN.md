@@ -18,7 +18,7 @@ Wir bauen in Go **Turbo Pascal WebAssembly** (kurz **TPWA**), einen Compiler, de
 - Optimiert wird nur maßvoll: Routinen, die das Programm nicht erreicht, kommen nicht ins Modul (Etappe 18); `ir.Simplify` und die nativen Backends optimieren seit den Etappen 33, 34 und 40 (abschaltbar mit `-noopt` bzw. `{$O-}`, Etappe 41). Konstante Ausdrücke werden nur dort ausgewertet, wo die Sprache es verlangt.
 - Laufzeitfehler beenden das Programm mit `Runtime error NNN at datei.pas(zeile) in Prozedur`, also mit Quelltextposition statt Adresse (siehe Abschnitt Laufzeitfehler mit Zeilennummern).
 
-**Weggelassen:** `Graph` (BGI), `Printer`, `Overlay`, `Turbo3`, `Graph3`, `inline(...)`, `external` ohne Modulname und `.OBJ`-Linking (`external 'modul'` gibt es seit Etappe 17), `interrupt`-Prozeduren, `absolute` mit festen Adressen (auf Variablen gibt es seit Etappe 46), `Mem[]`, `Port[]`, `Intr`/`MsDos` und aus `Dos` alles außer Datum, Uhrzeit, `ParamStr`/`ParamCount` und (seit Etappe 15) den Routinen für Attribute, Dateizeit, Suche, Pfade und Umgebung sowie (seit Etappe 42) `DiskFree`, `DiskSize`, `Exec` und `DosExitCode` unter Windows und `SwapVectors` ohne Wirkung; die in TP 5.0 neuen `GetCBreak`, `SetCBreak`, `GetVerify` und `SetVerify` fehlen ebenfalls. `Sound`/`NoSound` werden zu Nicht-Operationen. Aus Crt entfallen WhereX, WhereY und Window (GotoXY nach Rückfrage nachgereicht, über ANSI; `TextMode` setzt seit Etappe 43 nur die Größe des Terminals über ANSI); ReadKey und KeyPressed lesen seit Etappe 44 einzelne Tasten aus einer Tastatur-Datei (`KEYBOARD_IN`) bzw. unter Windows aus der Konsole, Sondertasten nur dort. Es gibt keinen Schatten-Bildschirm und kein Cursor-Tracking. Die alte Windows-Konsole ohne ANSI-Unterstützung wird nicht unterstützt. Ebenfalls bewusst nicht enthalten sind die Direktiven `far`, `near` und `assembler`, die `asm`-Anweisung (alle Error 902), Turbo Vision und aus TP 7 dynamische Methoden (`virtual N`), die Überlaufprüfung `{$Q+}`, `ByteBool`/`WordBool` und die Unit `WinDos`.
+**Weggelassen:** `Graph` (BGI), `Printer`, `Overlay`, `Turbo3`, `Graph3`, `inline(...)`, `external` ohne Modulname und `.OBJ`-Linking (`external 'modul'` gibt es seit Etappe 17), `interrupt`-Prozeduren, `absolute` mit festen Adressen (auf Variablen gibt es seit Etappe 46), `Mem[]`, `Port[]`, `Intr`/`MsDos` und aus `Dos` alles außer Datum, Uhrzeit, `ParamStr`/`ParamCount` und (seit Etappe 15) den Routinen für Attribute, Dateizeit, Suche, Pfade und Umgebung sowie (seit Etappe 42) `DiskFree`, `DiskSize`, `Exec` und `DosExitCode` unter Windows und `SwapVectors` ohne Wirkung; die in TP 5.0 neuen `GetCBreak`, `SetCBreak`, `GetVerify` und `SetVerify` fehlen ebenfalls. `Sound`/`NoSound` werden zu Nicht-Operationen. Aus Crt entfallen WhereX, WhereY und Window (GotoXY nach Rückfrage nachgereicht, über ANSI; `TextMode` setzt seit Etappe 43 nur die Größe des Terminals über ANSI); ReadKey und KeyPressed lesen seit Etappe 44 einzelne Tasten aus einer Tastatur-Datei (`KEYBOARD_IN`) bzw. unter Windows aus der Konsole, Sondertasten nur dort. Es gibt keinen Schatten-Bildschirm und kein Cursor-Tracking. Die alte Windows-Konsole ohne ANSI-Unterstützung wird nicht unterstützt. Ebenfalls bewusst nicht enthalten sind die Direktiven `far`, `near` und `assembler`, die `asm`-Anweisung (alle Error 902), Turbo Vision und aus TP 7 dynamische Methoden (`virtual N`), die Überlaufprüfung `{$Q+}` und `ByteBool`/`WordBool`.
 
 **Direktiven:** Unterstützt werden `{$I datei}` (auch `{$INCLUDE datei}` wie Delphi, seit Etappe 30), `{$I-}`/`{$I+}` mit `IOResult`, `{$V-}`/`{$V+}` (seit Etappe 22a), `{$APPTYPE CONSOLE|GUI}` (wie Delphi, seit Etappe 23), die Ressourcen-Direktiven `{$R datei}`/`{$RESOURCE datei}`, `{$ICON datei}` und `{$MANIFEST datei}` (nur unter Windows, unter `wasip1` übergangen; seit Etappe 30) sowie `{$DEFINE}`, `{$UNDEF}`, `{$IFDEF}`, `{$IFNDEF}`, `{$IFOPT}`, `{$ELSE}` und `{$ENDIF}` (`{$UNDEF}` und `{$IFOPT}` seit Etappe 1, weil TP 4.0 sie kennt). `{$M stack}`, `{$M stack,heapmax}` (wie Free Pascal) und `{$M stack,heapmin,heapmax}` (wie TP) werden ganz ausgewertet (seit Etappe 32, siehe Größengrenzen). Die Schalter `{$O}` (Optimierung), `{$D}` (Zeilennummern) und `{$R}` (Bereichsprüfung) wirken seit Etappe 41 für das ganze Programm, `{$T}` (typisierter `@`-Operator) seit Etappe 48 je Programm oder Unit. Alle anderen werden ignoriert, auch `{$A-}` (TP 5.0; Records und Arrays sind immer natürlich ausgerichtet), aber für `{$IFOPT}` mitgeführt. Boolesche Ausdrücke werden immer mit Kurzschlussauswertung berechnet (entspricht `{$B-}`). Die vollständige Liste der Direktiven, Schalter und vordefinierten Symbole steht in [docs/language.md](docs/language.md#direktiven).
 
@@ -52,6 +52,7 @@ Wir bauen in Go **Turbo Pascal WebAssembly** (kurz **TPWA**), einen Compiler, de
 | `Include`, `Exclude` | Ein Element in eine Mengenvariable aufnehmen bzw. herausnehmen (Etappe 29). |
 | `PChar`, erweiterte Syntax, Unit `Strings` | Nullterminierte Strings: Literale und null-basierte `Char`-Arrays an `PChar`, `P[I]`, `P ± N`, `P - Q`, `Write`; Literale sind schreibgeschützt (Etappe 19); `Buf ± N` mit `Char`-Arrays (Etappe 53), `Char`-Arrays als String-Wert und als Wert von `PChar`-Konstanten (Etappe 54). |
 | `public` | Abschnitte `private` und `public` beliebig oft im Objekttyp (Etappe 22). |
+| Unit `WinDos` | Das Gegenstück zu `Dos` mit `PChar` (TP 7.0), über die Routinen von `Dos`; Längen 255, ohne die DOS-Teile, die auch `Dos` weglässt (Etappe 58). |
 
 **Erweiterungen:** Diese Sprachmittel kommen über TP 7.0 hinaus dazu. Keines braucht ein neues reserviertes Wort; `Result` ist ein vordefinierter Bezeichner.
 
@@ -383,6 +384,7 @@ festgelegt wurde, gilt weiter, soweit die Abschnitte oben oder
 | 55 | Ziel `linux64`: ELF, Syscalls, Laufzeit über eine WASI-Schicht | unveröffentlicht |
 | 56 | Ziel `linux64`: Laufzeitfehler über Signale, `Crt`, `Dos`, Ortszeit aus `/etc/localtime` | unveröffentlicht |
 | 57 | Ziel `linux32` (i386) | unveröffentlicht |
+| 58 | Unit `WinDos` | unveröffentlicht |
 
 ### Etappen 23–26: Natives Ziel `win32` (x86-32, PE) ✅
 
@@ -646,7 +648,7 @@ Compiler, ohne Linker und ohne libc.
   die Tabellen ergänzt.
 - **Ortszeit richtig:** aus `/etc/localtime` (TZif) bzw. `TZ`, je
   Zeitpunkt mit Sommerzeit (Etappe 56).
-- `WinDos` folgt danach als Etappe 58.
+- `WinDos` folgt danach als Etappe 58 (erledigt, [docs/etappen.md](docs/etappen.md)).
 
 ## Arbeitsregeln für Claude Code
 

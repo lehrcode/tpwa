@@ -203,6 +203,10 @@ type Scope struct {
 	// Reihenfolge der uses-Liste. Sie werden nach Syms durchsucht, die zuletzt
 	// genannte Unit zuerst (sie überdeckt frühere).
 	Imports []*Scope
+	// Impl markiert den Implementation-Teil einer Unit (Parent ist ihr
+	// Interface): Wie in TP 7.0 gehen die eigenen Bezeichner des Interface
+	// den Units aus der uses-Liste der Implementation vor (Etappe 58).
+	Impl bool
 }
 
 // NewScope erzeugt einen leeren Scope.
@@ -228,6 +232,11 @@ func (s *Scope) Lookup(name string) (Symbol, *Scope) {
 	for sc := s; sc != nil; sc = sc.Parent {
 		if sym, ok := sc.Syms[name]; ok {
 			return sym, sc
+		}
+		if sc.Impl && sc.Parent != nil {
+			if sym, ok := sc.Parent.Syms[name]; ok {
+				return sym, sc.Parent
+			}
 		}
 		for i := len(sc.Imports) - 1; i >= 0; i-- {
 			if sym, ok := sc.Imports[i].Syms[name]; ok {

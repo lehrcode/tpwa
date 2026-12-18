@@ -7547,6 +7547,69 @@ für `linux32`, `ExampleCompile_linux32`, `compilereq.TestLinux`,
 **Offen:** `clock_gettime` vor Kernel 5.1 ließ sich hier nicht prüfen.
 Benchmarks unter Linux stehen weiter aus.
 
+## Etappe 58: Unit `WinDos` ✅
+
+**Ziel:** Die Unit `WinDos` aus TP 7.0, das Gegenstück zur Unit `Dos` mit
+`PChar` statt `string`, auf allen fünf Zielen.
+
+**Erledigt (Dez 18, 2026).**
+
+**Messung am echten TP 7.0** (DOSBox wie in Etappe 49, Tabelle
+`testdata/etappe58/tp70_windos.tsv` mit TP 7.0 und TPWA nebeneinander; der
+Plan nannte noch `testdata/etappe53`, das es für Etappe 53 schon gibt).
+`WINDOS.TPU` enthält genau die Namen der Tabelle im Plan, dazu die
+Flag-Konstanten `fCarry` (1), `fParity` (4), `fAuxiliary` (16), `fZero`
+(64), `fSign` (128) und `fOverflow` (2048) für `TRegisters`; eine
+`WINDOS.INT` liegt nicht bei. Alle Signaturen bestätigt (Probe: jede
+Routine an eine passende Prozedurvariable), Werte der Konstanten wie in
+`Dos`, `TSearchRec` 43 Byte (`Name` an 30, 13 Zeichen), `TDateTime`
+12 Byte. Verhalten: `FileSplit` nimmt die Endung ab dem **ersten** Punkt
+(`a.b.c` → `a`, `.b.c`; `..` → Endung `..`), kürzt auf 67/8/4 Zeichen und
+kennt `/` nicht als Trenner; `fcWildcards` nur für Name und Endung.
+`FileExpand` schreibt groß, `FileSearch` sucht zuerst im aktuellen
+Verzeichnis. `GetArgStr` kürzt auf `MaxLen`, außerhalb der Argumente
+leer; `GetCurDir` mit einem fehlenden Laufwerk liefert `I:\` und
+`DosError` 15; `CreateDir`/`RemoveDir` melden ein fehlendes Verzeichnis
+mit 3, ein vorhandenes bzw. nicht leeres mit 5; `FindFirst` auf eine
+fehlende Datei unter DOSBox 18.
+
+**Entscheidungen (nach Rückfrage):** Längen 255, Umsetzung über `Dos`,
+gleicher Umfang wie `Dos`, ohne `fCarry` … `fOverflow` (wie
+`TRegisters`). `FileSplit` und `Dos.FSplit` behalten den letzten Punkt;
+das ist jetzt bei beiden als Abweichung dokumentiert.
+
+**Umsetzung:** `rtl/windos.pas` (eingebettet über `*.pas`), Implementation
+mit `uses Dos, Strings`; jede Routine ruft die von `Dos` (qualifiziert mit
+`Dos.`) bzw. `ChDir`/`MkDir`/`RmDir` mit `{$I-}` und setzt
+`WinDos.DosError`. `TSearchRec.Fill` trägt wie in `Dos` den Zeiger auf den
+Suchzustand; `FindNext` kopiert ihn in ein `Dos.SearchRec` und zurück.
+`GetEnvVar` legt beim ersten Aufruf eine Kopie der Umgebung
+(`NAME=WERT#0 … #0`) auf dem Heap an und sucht darin wie `_GetEnv`.
+
+**Dabei behoben (Compiler):** Eine Unit konnte eine Routine ihres
+Interface nicht implementieren, wenn eine Unit aus der uses-Liste der
+Implementation denselben Namen exportiert (Error 59 „Undefined forward“),
+und Aufrufe im Implementation-Teil gingen an die fremde Routine. TP 7.0
+sucht zuerst in der eigenen Unit (gemessen). `types.Scope.Impl` markiert
+den Implementation-Teil; `Scope.Lookup` sucht dort nach den eigenen
+Bezeichnern die des Interface (`Parent`) vor den Importen. Genau das
+braucht `WinDos.GetDate` neben `Dos.GetDate`.
+
+**Tests:** `testdata/etappe58` auf allen Zielen mit derselben Ausgabe
+(Pfade relativ zum aktuellen Verzeichnis und mit `/` ausgegeben):
+`pfade` (`FileSplit` mit 18 Fällen und `nil`-Zielen, `FileExpand`,
+`FileSearch`), `suche` (`FindFirst`/`FindNext`, 18 und 3, `GetFAttr`,
+`GetFTime`, `PackTime`/`UnpackTime`), `verz` (Verzeichnisse mit
+Fehlern in `DosError`), `umgebung` (mit `.args` und `.env`), `beide`
+(`uses Dos, WinDos`), `groesse` (Konstanten, `SizeOf(TSearchRec)` = 288
+auf allen Zielen), `eigene` mit `eigeneu` (Reihenfolge der Bezeichner),
+Fehler `ohne_intr` (902), `ohne_setftime`, `ohne_tregisters` (3).
+VS-Code-Erweiterung: Namen der Unit in `builtins.js`, `windos.pas` im
+Formatierungstest.
+
+**Offen:** `MkDir`/`RmDir` (und damit `CreateDir`/`RemoveDir`) melden ein
+fehlendes Verzeichnis unter `wasip1` und Linux mit 2, DOS mit 3.
+
 ## Messungen am echten TP 7.0 (Dez 12, 2026)
 
 Vorarbeit für Etappe 49 (Schritt 1 von Abschnitt 2) und Prüfung der

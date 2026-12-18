@@ -112,6 +112,7 @@ test('formatiert alle realen Pascal-Dateien des Repos idempotent und ohne Abweic
     'demos/notepad.pas',
     'rtl/crt.pas',
     'rtl/dos.pas',
+    'rtl/windos.pas',
     'rtl/strings.pas',
     'rtl/widestrutils.pas',
     'rtl/system.pas',
