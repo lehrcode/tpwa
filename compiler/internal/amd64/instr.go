@@ -63,7 +63,7 @@ func (g *gen) instr(in ir.Instr) {
 		a.Call(g.funcs[in.Fn])
 		g.afterCall(vals)
 		if vt, ok := in.Fn.ResultVT(); ok {
-			if boundary(in.Fn) {
+			if g.boundary(in.Fn) {
 				switch in.Fn.Result.Mem {
 				case ir.MemF32:
 					vt = ir.F32
@@ -85,7 +85,10 @@ func (g *gen) instr(in ir.Instr) {
 		t := g.eval(in.Index)
 		pin(t)
 		vals := g.args(in.Args)
-		g.placeArgs(vals, in.Sig.Cdecl)
+		g.placeArgs(vals, in.Sig.Cdecl && g.opts.OS == Windows)
+		if in.Sig.Cdecl && g.opts.OS == Linux {
+			g.toSysV(vals)
+		}
 		unpin(t)
 		if t.loc == lMem && t.mt == ir.MemI64 {
 			a.CallM(t.m)

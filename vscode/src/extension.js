@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import { computeFoldingRanges } from './folding.js';
 import { formatPascal, formatPascalRange } from './formatter.js';
 import { tokenize } from './lexer.js';
+import { canRun, taskArgs, taskName, COMMANDS } from './tasks.js';
 
 const LANGUAGE_ID = 'tpwa-pascal';
 
@@ -27,6 +28,21 @@ function readFormatOptions(document, editorOptions) {
     trimTrailingWhitespace: cfg.get('trimTrailingWhitespace', true),
     insertFinalNewline: cfg.get('insertFinalNewline', true),
   };
+}
+
+// Aufgabe aus ihrer Definition: pascal <befehl> -target <ziel> <datei> [args]
+// im Ordner der Datei, Meldungen über den Problem-Matcher $tpwa.
+function makeTask(def, scope) {
+  const cfg = vscode.workspace.getConfiguration('tpwa.compiler');
+  const target = cfg.get('target', 'wasip1');
+  const editor = vscode.window.activeTextEditor;
+  const active = editor && editor.document.languageId === LANGUAGE_ID ? editor.document.fileName : '${file}';
+  const exec = new vscode.ProcessExecution(cfg.get('path', 'pascal'), taskArgs(def, target, active), {
+    cwd: '${fileDirname}',
+  });
+  const task = new vscode.Task(def, scope || vscode.TaskScope.Workspace, taskName(def, target), 'tpwa', exec, ['$tpwa']);
+  if (def.command === 'build') task.group = vscode.TaskGroup.Build;
+  return task;
 }
 
 function fullDocumentRange(document) {
@@ -143,12 +159,27 @@ export function activate(context) {
     }
   });
 
+  // Aufgaben build, run und check für die Datei im Editor (Etappe 56);
+  // run nur, wenn das Ziel hier läuft.
+  const taskProvider = vscode.tasks.registerTaskProvider('tpwa', {
+    provideTasks() {
+      const target = vscode.workspace.getConfiguration('tpwa.compiler').get('target', 'wasip1');
+      return COMMANDS.filter((c) => c !== 'run' || canRun(target, process.platform, process.arch)).map((command) =>
+        makeTask({ type: 'tpwa', command })
+      );
+    },
+    resolveTask(task) {
+      return task.definition && task.definition.command ? makeTask(task.definition, task.scope) : undefined;
+    },
+  });
+
   context.subscriptions.push(
     foldingProvider,
     semanticTokensProvider,
     docFormattingProvider,
     rangeFormattingProvider,
-    formatCommand
+    formatCommand,
+    taskProvider
   );
 }
 

@@ -934,6 +934,14 @@ Wirkung. Zeiger, `Integer` und `Cardinal` haben 8 Byte, `Single` geht als
 `float`, `Comp` als 64-Bit-Ganzzahl; Rückrufe dürfen mehr als vier
 Argumente haben.
 
+**Unter `linux64`** gilt intern dieselbe Konvention wie unter `win64`.
+`cdecl` heißt dort System V (Argumente in `rdi`, `rsi`, `rdx`, `rcx`, `r8`,
+`r9`), wie der Kern Signal-Handler aufruft: Eine `cdecl`-Routine als
+prozeduraler Wert und Aufrufe über eine `cdecl`-Prozedurvariable folgen
+System V, direkte Aufrufe nicht. Erlaubt sind bis zu sechs (über eine
+Prozedurvariable vier) Argumente ohne Gleitkomma, sonst Error 902. `stdcall`
+hat keine Wirkung.
+
 **Rückrufe:** `stdcall` und `cdecl` stehen auch hinter eigenen Routinen der
 obersten Ebene und in prozeduralen Typen (wie in Delphi direkt hinter dem
 Typ oder nach `;`). Eine solche Routine lässt sich an die API übergeben und
@@ -1615,6 +1623,14 @@ mit `ReadKey`, Eingaben mit `ReadLn`). Woher die Tasten kommen:
 - **Konsole** (`win32`/`win64` ohne `KEYBOARD_IN`): die Tastenereignisse der
   Konsole, mit Sondertasten wie in TP (Tabelle unten). Was vor einem
   `ReadLn` getippt wurde, bleibt erhalten.
+- **Terminal** (`linux64` ohne `KEYBOARD_IN`, stdin ist ein Terminal, seit
+  Etappe 56): Der erste Aufruf schaltet das Terminal in den Raw-Mode (ohne
+  Echo und ohne Zeilenpuffer, Strg+C bleibt ein Signal); Sondertasten kommen
+  aus den Escape-Folgen des Terminals (xterm, VT220, Linux-Konsole) mit den
+  Scancodes der Tabelle unten. `Read`/`ReadLn` schalten für die Zeile zurück
+  in den Zeilenmodus mit Echo, ebenso `Exec` für das Kind; Programmende,
+  `Halt`, Laufzeitfehler und Strg+C stellen den alten Zustand wieder her.
+  Ohne Terminal ergibt `ReadKey` wie unter `wasip1` Laufzeitfehler 1.
 - **Pipe oder Datei als stdin** (`win32`/`win64` ohne `KEYBOARD_IN` und ohne
   Konsole, ebenso `pascal run` ohne Terminal): derselbe Strom wie `ReadLn`;
   `ReadKey` nimmt das nächste Byte, `ReadLn` den Rest der Zeile.
@@ -1637,8 +1653,8 @@ Funktionstasten, Alt+Taste) versteht Crt nicht; `pascal run` lässt sie weg.
 | ungültiges UTF-8, Zeichen ab U+10000 | – | U+FFFD (`#239#191#189`) |
 | Dateiende | – | `#26` |
 
-Unter Windows an der Konsole kommen dazu die Sondertasten, als `#0` und dann
-der Scancode:
+Unter Windows an der Konsole und unter `linux64` am Terminal kommen dazu die
+Sondertasten, als `#0` und dann der Scancode:
 
 | Taste | allein | Shift | Strg | Alt |
 | --- | --- | --- | --- | --- |
@@ -1661,7 +1677,10 @@ ihrer Lage auf der Tastatur), Alt+1 bis Alt+= 120..131, Strg+2 `#0#3`.
 Strg+Rücktaste ergibt `#127`, AltGr-Zeichen (`@`, `€`) das Zeichen, Alt+Ziffernblock
 das Zeichen beim Loslassen von Alt. Umschalttasten allein, Maus und Fokus
 zählen nicht. Strg+C beendet das Programm (unter `pascal run` mit Exit-Code 130,
-unter Windows durch Windows selbst); `ReadKey` sieht nie `#3` von Strg+C.
+unter Windows durch Windows selbst, unter `linux64` durch SIGINT); `ReadKey`
+sieht nie `#3` von Strg+C. Am Terminal unter `linux64` hängen Strg und Alt an
+den Escape-Folgen; was das Terminal nicht sendet (Strg+Tab, Alt+Ziffernblock,
+AltGr), fehlt, und ein Esc unmittelbar vor einem Zeichen gilt als Alt+Zeichen.
 
 ## Dos
 
@@ -1699,6 +1718,16 @@ zu UTC liest die Unit beim Programmstart aus der Umgebungsvariable
 **Abweichung:** Der Versatz bleibt für den ganzen Lauf gleich – ein Wechsel
 der Sommerzeit während des Laufs und Dateizeiten aus der anderen
 Jahreshälfte sind um eine Stunde verschoben.
+
+**Unter `linux64`** gilt der Versatz zum jeweiligen Zeitpunkt, mit
+Sommerzeit (seit Etappe 56): für `GetDate`/`GetTime` jetzt, für `GetFTime`
+und `FindFirst`/`FindNext` die Zeit der Datei. Die Zone kommt aus
+`UTC_OFFSET_MIN` (fester Versatz wie oben, für Tests), sonst aus `TZ`
+(leer = UTC; `:Pfad`, `/Pfad` oder ein Name unter `/usr/share/zoneinfo` wie
+`Europe/Berlin`; sonst eine POSIX-Regel wie `CET-1CEST,M3.5.0,M10.5.0/3`;
+Ungültiges = UTC), sonst aus `/etc/localtime`, sonst UTC. Gelesen werden
+TZif-Dateien der Versionen 1 bis 4; nach dem letzten Übergang einer Datei
+gilt die Regel ihrer Fußzeile. Versätze zählen in ganzen Minuten.
 
 ### Dateien und Verzeichnisse
 
@@ -1742,7 +1771,7 @@ end.
 | `GetEnv(EnvVar: string): string` | Wert der Umgebungsvariable; zuerst der exakte Name, dann ohne Rücksicht auf Groß-/Kleinschreibung. Fehlt sie: `''`. |
 | `EnvCount: Integer` | Anzahl der Umgebungsvariablen. |
 | `EnvStr(Index: Integer): string` | `'NAME=WERT'` der `Index`-ten Variable (ab 1), außerhalb `''`. |
-| `DosVersion: Word` | `Lo(DosVersion)` ist die Haupt-, `Hi(DosVersion)` die Nebenversion. Unter `wasip1` immer 5.0. **Abweichung:** Unter Windows die Version von Windows (6.1 = Windows 7, 10.0 = Windows 10 und 11), unabhängig vom Manifest. |
+| `DosVersion: Word` | `Lo(DosVersion)` ist die Haupt-, `Hi(DosVersion)` die Nebenversion. Unter `wasip1` immer 5.0. **Abweichung:** Unter Windows die Version von Windows (6.1 = Windows 7, 10.0 = Windows 10 und 11), unabhängig vom Manifest; unter `linux64` die des Kernels (`uname`, etwa 6.8). |
 
 Woher die Umgebung kommt: `pascal run` gibt die Umgebung des Rechners weiter,
 `runner.Options.Env` genau die angegebenen Variablen. Unter `win32` ist es
@@ -1753,7 +1782,7 @@ am Anfang, die Windows für Laufwerke anlegt).
 
 | Signatur | Beschreibung |
 | --- | --- |
-| `DiskFree(Drive: Byte): Int64` | Freier Platz auf dem Laufwerk in Byte, den das Programm nutzen kann (bei Kontingenten weniger als insgesamt frei). `Drive` 0 = aktuelles Laufwerk, 1 = A:, 2 = B:, 3 = C: …; gibt es das Laufwerk nicht oder hat es keinen Datenträger: −1. |
+| `DiskFree(Drive: Byte): Int64` | Freier Platz auf dem Laufwerk in Byte, den das Programm nutzen kann (bei Kontingenten weniger als insgesamt frei). `Drive` 0 = aktuelles Laufwerk, 1 = A:, 2 = B:, 3 = C: …; gibt es das Laufwerk nicht oder hat es keinen Datenträger: −1. Unter `wasip1` immer −1, unter `linux64` gibt es nur Laufwerk 0 (das Dateisystem des aktuellen Verzeichnisses, `statfs`). |
 | `DiskSize(Drive: Byte): Int64` | Größe des Laufwerks in Byte, sonst wie `DiskFree`. |
 
 **Abweichung:** Ergebnis `Int64` (TP: `LongInt`, also höchstens 2 GB). Unter
@@ -1763,7 +1792,7 @@ am Anfang, die Windows für Laufwerke anlegt).
 
 | Signatur | Beschreibung |
 | --- | --- |
-| `Exec(Path: PathStr; CmdLine: string)` | Startet das Programm `Path` mit den Argumenten `CmdLine` und wartet auf sein Ende. `DosError` ist 0 oder die Fehlernummer (2 Datei fehlt, 3 Pfad fehlt, 5 Zugriff verweigert, 8 zu wenig Speicher, 11 kein Programm). Nur unter `win32`/`win64`; unter `wasip1` und `linux64` Laufzeitfehler 1. |
+| `Exec(Path: PathStr; CmdLine: string)` | Startet das Programm `Path` mit den Argumenten `CmdLine` und wartet auf sein Ende. `DosError` ist 0 oder die Fehlernummer (2 Datei fehlt, 3 Pfad fehlt, 5 Zugriff verweigert, 8 zu wenig Speicher, 11 kein Programm). Unter `win32`/`win64` und `linux64`; unter `wasip1` Laufzeitfehler 1. Unter `linux64` zerlegt die Unit `CmdLine` nach den Regeln von Windows in Argumente (Leerzeichen trennen, `"` fasst zusammen, `\"` ist ein `"`), das Kind bekommt `Path` als `argv[0]`, die Umgebung und das Terminal im alten Zustand; `DosExitCode` ist der Exit-Code, nach einem Ende durch Strg+C (SIGINT) `$100` wie in TP, durch ein anderes Signal 128 + Signalnummer. |
 | `DosExitCode: LongInt` | Exit-Code des letzten Programms aus `Exec`, 0 vor dem ersten Aufruf und nach einem Fehler. **Abweichung:** alle 32 Bit (TP: `Word` mit dem Grund des Endes im oberen Byte). |
 | `SwapVectors` | Ohne Wirkung; in TP vor und nach `Exec` nötig, hier nur, damit solche Programme sich übersetzen lassen. |
 
@@ -2031,7 +2060,10 @@ Ein Laufzeitfehler beendet das Programm mit einer Meldung wie
 `Runtime error 002 at daten.pas(7) in Lade` (Nummer wie in TP dreistellig) oder
 `Runtime error 200 at zahlen.pas(42) in Auswerten` (ohne Zeilennummern, mit
 `{$D-}` oder `-nolines`, nur `Runtime error 200`); der Exit-Code ist die
-Fehlernummer. Vorher laufen die Exit-Prozeduren (siehe
+Fehlernummer. Unter Windows und `linux64` meldet das Programm auch Fehler
+der Hardware selbst (Division durch 0: 200, Zugriffsverletzung: 216,
+Stapelüberlauf: 202); unter `linux64` über Signal-Handler auf einem eigenen
+Stapel (seit Etappe 56). Vorher laufen die Exit-Prozeduren (siehe
 [Programmablauf](#programmablauf)); sie können die Meldung unterdrücken und
 den Exit-Code ändern. In Go kommt der Fehler als `*runner.RuntimeError`.
 Unter `{$I-}` beenden die E/A-Fehler (2 bis 106) das Programm nicht, sondern
@@ -2040,7 +2072,7 @@ stehen in `IOResult`.
 | Nummer | Bedeutung |
 | --- | --- |
 | 0 | `RunError` ohne Nummer |
-| 1 | Funktion nicht vorhanden: `Exec` unter `wasip1`, `ReadKey`/`KeyPressed` unter `wasip1` ohne `KEYBOARD_IN` |
+| 1 | Funktion nicht vorhanden: `Exec` unter `wasip1`, `ReadKey`/`KeyPressed` unter `wasip1` ohne `KEYBOARD_IN` (unter `linux64` ohne `KEYBOARD_IN` und ohne Terminal) |
 | 2 | Datei nicht gefunden, auch `Erase` und `Rename` ohne `Assign` |
 | 3 | Pfad nicht gefunden |
 | 4 | Zu viele offene Dateien |
@@ -2059,6 +2091,6 @@ stehen in `IOResult`.
 | 204 | `Dispose(nil)`, `FreeMem(nil, N)` mit `N > 0`; `Dispose`, `FreeMem`, `StrDispose` oder `WStrDispose` mit einer Adresse außerhalb des Heaps |
 | 207 | Ungültige Gleitkommaoperation (`Sqrt` negativ, `Ln` ≤ 0, Überlauf bei `Trunc`/`Round`), auch `Low(LongInt) div -1` und `Low(Int64) div -1` |
 | 210 | Virtueller Methodenaufruf auf einem Objekt, dessen Konstruktor nie lief (immer geprüft) |
-| 216 | Zugriff über `nil` oder außerhalb des Speichers, Schreiben in ein `PChar`-Literal, Aufruf über eine ungültige Prozedurvariable; unter Windows auch Zugriffsverletzungen |
+| 216 | Zugriff über `nil` oder außerhalb des Speichers, Schreiben in ein `PChar`-Literal, Aufruf über eine ungültige Prozedurvariable; unter Windows auch Zugriffsverletzungen, unter `linux64` die Signale SIGSEGV, SIGBUS und SIGILL |
 
 `RunError(N)` beendet das Programm mit jeder anderen Nummer von 0 bis 255.

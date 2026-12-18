@@ -126,13 +126,21 @@ function GetDiskFreeSpaceExW(Dir: PWideChar; var Avail, Total, Free: QWord): Lon
   external 'kernel32.dll' name 'GetDiskFreeSpaceExW';
 function SetErrorMode(Mode: LongWord): LongWord; stdcall; external 'kernel32.dll' name 'SetErrorMode';
 {$ENDIF}
+{$IFDEF GNULINUX} {$I linux/dos.inc} {$ENDIF}
 
 { ----------------------------------------------------------- Zeit }
 
-{ Ortszeit in Nanosekunden aus UTC-Nanosekunden }
+{ Ortszeit in Nanosekunden aus UTC-Nanosekunden: unter Linux mit dem
+  Abstand zu diesem Zeitpunkt (rtl/linux/tz.inc), sonst mit dem festen beim
+  Start }
 function Local(Ns: Real): Real;
 begin
+{$IFDEF GNULINUX}
+  { je Zeitpunkt mit Sommerzeit (Etappe 56) }
+  Local := Ns + _TzOffsetAt(Trunc(Int(Ns / 1E9))) * 60E9
+{$ELSE}
   Local := Ns + OffsetMin * 60E9
+{$ENDIF}
 end;
 
 { Tage und Hundertstelsekunden des Tages seit dem 1. 1. 1970. Ns hat als
@@ -270,7 +278,8 @@ begin
   GetEnv := _GetEnv(EnvVar)
 end;
 
-{ Lo = Haupt-, Hi = Nebenversion. Unter wasip1 fest 5.0, unter Windows die
+{ Lo = Haupt-, Hi = Nebenversion. Unter wasip1 fest 5.0, unter Linux die
+  Version des Kernels (uname), unter Windows die
   Version von Windows ueber RtlGetVersion (ntdll.dll), das anders als
   GetVersion nicht vom Manifest abhaengt (ohne passendes Manifest meldet
   GetVersion ab Windows 8 immer 6.2); fehlt es, gilt GetVersion. Windows 7
@@ -300,7 +309,11 @@ begin
 end;
 {$ELSE}
 begin
+{$IFDEF GNULINUX}
+  DosVersion := LxDosVersion
+{$ELSE}
   DosVersion := 5
+{$ENDIF}
 end;
 {$ENDIF}
 
@@ -311,7 +324,8 @@ end;
   Laufwerk nicht gibt. TP-ANNAHME: frei ist, was dem Programm zur Verfuegung
   steht (bei Kontingenten weniger als insgesamt frei, wie DiskFree in
   Delphi). SetErrorMode unterdrueckt die Rueckfrage von Windows bei einem
-  Laufwerk ohne Datentraeger. Unter wasip1 gibt es keine Laufwerke: -1. }
+  Laufwerk ohne Datentraeger. Unter wasip1 gibt es keine Laufwerke: -1;
+  unter Linux nur Laufwerk 0 (statfs auf das aktuelle Verzeichnis). }
 function DiskSpace(Drive: Byte; Total: Boolean): Int64;
 {$IFDEF MSWINDOWS}
 var
@@ -344,7 +358,11 @@ begin
 end;
 {$ELSE}
 begin
+{$IFDEF GNULINUX}
+  DiskSpace := LxDiskSpace(Drive, Total)
+{$ELSE}
   DiskSpace := -1
+{$ENDIF}
 end;
 {$ENDIF}
 
@@ -367,8 +385,9 @@ end;
   DosError ist die Fehlernummer von Windows (deren kleine Nummern sind die
   von DOS: 2 Datei, 3 Pfad, 5 Zugriff, 8 Speicher); kein Programm
   (ERROR_BAD_EXE_FORMAT 193, ERROR_EXE_MACHINE_TYPE_MISMATCH 216) ist wie in
-  TP 11. Unter wasip1 gibt es keine Prozesse: Runtime error 1 (Invalid
-  function number), wie os/exec in Go. }
+  TP 11. Unter Linux fork/execve/wait4 (LxExec), die Kommandozeile wird
+  wie unter Windows in Argumente zerlegt. Unter wasip1 gibt es keine
+  Prozesse: Runtime error 1 (Invalid function number), wie os/exec in Go. }
 procedure Exec(Path: PathStr; CmdLine: string);
 {$IFDEF MSWINDOWS}
 var
@@ -414,12 +433,17 @@ begin
 end;
 {$ELSE}
 begin
+{$IFDEF GNULINUX}
+  LxExec(Path, CmdLine)
+{$ELSE}
   RunError(1)
+{$ENDIF}
 end;
 {$ENDIF}
 
 { Exit-Code des letzten Programms aus Exec mit allen 32 Bit (TP: Word mit
-  dem Grund des Endes im oberen Byte, den es unter Windows nicht gibt) }
+  dem Grund des Endes im oberen Byte, den es unter Windows nicht gibt;
+  unter Linux $100 nach einem Ende durch SIGINT) }
 function DosExitCode: LongInt;
 begin
   DosExitCode := ChildCode

@@ -6,7 +6,7 @@
   ANSI; nicht enthalten sind WhereX, WhereY und Window. Delay wartet
   ueber poll_oneoff. ReadKey und KeyPressed lesen einzelne Tasten aus der
   Datei in KEYBOARD_IN, unter Windows ohne KEYBOARD_IN aus der Konsole bzw.
-  aus stdin (Etappe 44). TextMode setzt nur die Groesse
+  aus stdin (Etappe 44), unter Linux aus dem Terminal (Etappe 56). TextMode setzt nur die Groesse
   des Terminals (ESC[8;Zeilen;Spaltent); in BW40, BW80 und Mono sowie mit
   der Umgebungsvariablen NO_COLOR gibt es keine Farbsequenzen (Etappe 43). }
 unit Crt;
@@ -215,6 +215,9 @@ end;
     KbdConsole  (Windows ohne KEYBOARD_IN) Tastenereignisse der Konsole
     KbdInput    (Windows ohne KEYBOARD_IN und ohne Konsole) die Bytes von
                 stdin ueber Input, derselbe Strom wie ReadLn
+    KbdTerm     (Linux ohne KEYBOARD_IN, stdin ist ein Terminal) die Bytes
+                von stdin im Raw-Mode, Escape-Folgen als Sondertasten
+                (Etappe 56)
   ReadKey gibt die UTF-8-Bytes einer Taste nacheinander aus (OutBuf),
   _ReadKeyW den Codepoint. KeyPressed merkt sich eine gelesene Taste in
   NextCP/NextScan, ohne sie zu verbrauchen. }
@@ -250,6 +253,9 @@ type
   end;
 
 {$IFDEF GNULINUX}
+const
+  {$I linux/sysnr.inc}
+
 { Linux (Etappe 55): dieselben Grundfunktionen aus der WASI-Schicht der
   System-Unit (rtl/linux/wasi.inc) }
 function KbdFdRead(Fd: LongInt; Iovs, IovsLen, NRead: Cardinal): LongInt;
@@ -272,6 +278,7 @@ const
   KbdFile = 1;
   KbdConsole = 2;
   KbdInput = 3;
+  KbdTerm = 4;
   NoData = -1;     { noch keine Taste (nur ohne Warten) }
   EndOfData = -2;  { Ende der Tastendruecke }
 
@@ -330,9 +337,38 @@ begin
   else
     KbdKind := KbdInput
 {$ELSE}
+{$IFDEF GNULINUX}
+  if _LxTermRaw then
+  begin
+    KbdHandle := 0;
+    KbdKind := KbdTerm;
+    Exit
+  end;
+{$ENDIF}
   RunError(1)
 {$ENDIF}
 end;
+
+{$IFDEF GNULINUX}
+{ True, wenn ohne Warten ein Byte von stdin bereitsteht (ppoll mit 0 ms) }
+function TermReady: Boolean;
+var
+  Fd: array[0..1] of LongInt;   { struct pollfd: fd, events/revents }
+  T: array[0..1] of Int64;      { struct timespec: 0 }
+begin
+  if KbdBack >= 0 then
+  begin
+    TermReady := True;
+    Exit
+  end;
+  Fd[0] := 0;
+  Fd[1] := 1;   { POLLIN }
+  T[0] := 0;
+  T[1] := 0;
+  TermReady := _Syscall(NrPpoll, Cardinal(@Fd), 1, Cardinal(@T), 0, 8) > 0
+end;
+
+{$ENDIF}
 
 { Ein Byte der Tasten: 0..255, NoData (Block = False, nichts da) oder
   EndOfData. }
@@ -347,6 +383,9 @@ var
   N: Cardinal;
   E: LongInt;
   Flags: LongInt;
+{$IFDEF GNULINUX}
+  R: Integer;
+{$ENDIF}
 {$ENDIF}
 begin
   if KbdBack >= 0 then
@@ -393,6 +432,26 @@ begin
   else
     KbdByte := B
 {$ELSE}
+{$IFDEF GNULINUX}
+  if KbdKind = KbdTerm then
+  begin
+    { Raw-Mode erneut, falls ReadLn ihn verlassen hat }
+    if _LxTermRaw then;
+    if not Block and not TermReady then
+    begin
+      KbdByte := NoData;
+      Exit
+    end;
+    repeat
+      R := _Syscall(NrRead, 0, Cardinal(@B), 1)
+    until R <> -4;   { EINTR }
+    if R = 1 then
+      KbdByte := B
+    else
+      KbdByte := EndOfData;
+    Exit
+  end;
+{$ENDIF}
   { Nicht blockierend ueber fd_fdstat_set_flags (poll_oneoff prueft in
     wazero nur stdin); laesst sich die Datei nicht umschalten, gilt sie
     als immer bereit. }
@@ -494,7 +553,6 @@ begin
   end
 end;
 
-{$IFDEF MSWINDOWS}
 { Scancode einer Sondertaste wie TP (BIOS, INT 16h Funktion 10h fuer F11,
   F12 und die erweiterten Codes mit Strg und Alt), 0 = keine. }
 function SpecialScan(S: Integer; Shift, Ctrl, Alt: Boolean): Byte;
@@ -538,6 +596,160 @@ begin
   end
 end;
 
+{$IFDEF GNULINUX}
+{ Terminal unter Linux (Etappe 56): Tasten kommen als Bytes im Raw-Mode,
+  Sondertasten als Escape-Folgen (xterm, VT220, Linux-Konsole). }
+
+{ Scancode der Taste Ch fuer Alt+Ch (Lage auf der Tastatur), 0 = keine }
+function AltScan(Ch: Integer): Byte;
+const
+  Letters: array['a'..'z'] of Byte = (30, 48, 46, 32, 18, 33, 34, 35, 23, 36,
+    37, 38, 50, 49, 24, 25, 16, 19, 31, 20, 22, 47, 17, 45, 21, 44);
+begin
+  AltScan := 0;
+  if (Ch >= Ord('A')) and (Ch <= Ord('Z')) then
+    Ch := Ch + 32;
+  if (Ch >= Ord('a')) and (Ch <= Ord('z')) then
+    AltScan := Letters[Chr(Ch)]
+  else if (Ch >= Ord('1')) and (Ch <= Ord('9')) then
+    AltScan := Ch - Ord('1') + 2
+  else if Ch = Ord('0') then
+    AltScan := 11
+  else if Ch = Ord('-') then
+    AltScan := 12
+  else if Ch = Ord('=') then
+    AltScan := 13
+end;
+
+{ Rest einer Escape-Folge nach ESC (die naechsten Bytes stehen bereit):
+  Scancode wie an der Konsole unter Windows; False fuer eine unbekannte
+  Folge. ESC mit einem Zeichen ohne Scancode liefert Esc, das Zeichen kommt
+  als naechste Taste. }
+function EscKey(var CP: Word; var Scan: Byte): Boolean;
+var
+  B, P1, P2, N, S: Integer;
+  M: Integer;
+begin
+  EscKey := False;
+  CP := 0;
+  Scan := 0;
+  B := KbdByte(True);
+  if B < 0 then
+    Exit;
+  S := 0;
+  M := 0;
+  if B = Ord('[') then
+  begin
+    P1 := 0;
+    P2 := 0;
+    N := 0;
+    B := KbdByte(True);
+    if B = Ord('[') then
+    begin
+      { Linux-Konsole: ESC [ [ A .. E = F1 .. F5 }
+      B := KbdByte(True);
+      if (B >= Ord('A')) and (B <= Ord('E')) then
+        S := 59 + B - Ord('A')
+    end
+    else
+    begin
+      while (B >= 0) and ((B < $40) or (B > $7E)) do
+      begin
+        if (B >= Ord('0')) and (B <= Ord('9')) then
+        begin
+          if N = 0 then
+            P1 := P1 * 10 + B - Ord('0')
+          else
+            P2 := P2 * 10 + B - Ord('0')
+        end
+        else if B = Ord(';') then
+          Inc(N);
+        B := KbdByte(True)
+      end;
+      if P2 > 1 then
+        M := P2 - 1;   { 1 Shift, 2 Alt, 4 Strg }
+      case B of
+        Ord('A'): S := 72;
+        Ord('B'): S := 80;
+        Ord('C'): S := 77;
+        Ord('D'): S := 75;
+        Ord('H'): S := 71;
+        Ord('F'): S := 79;
+        Ord('P')..Ord('S'): S := 59 + B - Ord('P');
+        Ord('Z'):
+          begin
+            Scan := 15;   { Shift+Tab }
+            EscKey := True;
+            Exit
+          end;
+        Ord('~'):
+          case P1 of
+            1, 7: S := 71;
+            2: S := 82;
+            3: S := 83;
+            4, 8: S := 79;
+            5: S := 73;
+            6: S := 81;
+            11..15: S := 59 + P1 - 11;
+            17..21: S := 64 + P1 - 17;
+            23, 24: S := 87 + P1 - 23
+          end
+      end
+    end
+  end
+  else if B = Ord('O') then
+  begin
+    B := KbdByte(True);
+    case B of
+      Ord('A'): S := 72;
+      Ord('B'): S := 80;
+      Ord('C'): S := 77;
+      Ord('D'): S := 75;
+      Ord('H'): S := 71;
+      Ord('F'): S := 79;
+      Ord('P')..Ord('S'): S := 59 + B - Ord('P')
+    end
+  end
+  else
+  begin
+    { Alt+Taste }
+    S := AltScan(B);
+    if S = 0 then
+    begin
+      KbdBack := B;
+      CP := 27;
+      EscKey := True;
+      Exit
+    end;
+    M := 2
+  end;
+  if S = 0 then
+    Exit;
+  Scan := SpecialScan(S, M and 1 <> 0, M and 4 <> 0, M and 2 <> 0);
+  EscKey := Scan <> 0
+end;
+
+{ Eine Taste vom Terminal: Escape-Folgen werden zu Sondertasten,
+  unbekannte verworfen; ESC allein ist Esc. }
+function TermKey(Block: Boolean; var CP: Word; var Scan: Byte): Boolean;
+var
+  Got: Boolean;
+begin
+  repeat
+    Got := ByteKey(Block, CP, Scan);
+    TermKey := Got;
+    if not Got or (CP <> 27) or (Scan <> 0) or not TermReady then
+      Exit;
+    if EscKey(CP, Scan) then
+      Exit;
+    TermKey := False;
+    if not Block and not TermReady then
+      Exit
+  until False
+end;
+{$ENDIF}
+
+{$IFDEF MSWINDOWS}
 { Uebersetzt ein Konsolenereignis in eine Taste; False fuer alles, was
   keine Taste ist (Loslassen, Umschalttasten allein, Maus, Fokus ...). }
 function ConsoleKey(const R: TInputRecord; var CP: Word; var Scan: Byte): Boolean;
@@ -654,6 +866,13 @@ begin
   if KbdKind = KbdConsole then
   begin
     FetchKey := ConKey(Block, CP, Scan);
+    Exit
+  end;
+{$ENDIF}
+{$IFDEF GNULINUX}
+  if KbdKind = KbdTerm then
+  begin
+    FetchKey := TermKey(Block, CP, Scan);
     Exit
   end;
 {$ENDIF}

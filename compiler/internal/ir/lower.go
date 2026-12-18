@@ -187,6 +187,7 @@ func Lower(prog *ast.Program, system *ast.Unit, info *check.Info, opts Options) 
 		}
 		if l.opts.Linux {
 			l.m.StartSP = l.rtlVar("_StartSP")
+			l.m.StackGuard = l.rtlVar("_StackGuard")
 		}
 	}
 	// Hauptprogramm: erst die Initialisierungen, am Ende _Halt(0) (im exit-Block)
@@ -689,6 +690,16 @@ func (l *lowerer) funcSig(sig *types.Signature) *FuncSig {
 			vt = l.m.AddrVT
 		}
 		params = append(params, vt)
+	}
+	if l.opts.Linux && sig.Conv == types.ConvCdecl {
+		// System V wie der Einsprung der cdecl-Routinen (Etappe 56)
+		key := SigKey(params, results) + "c"
+		fs, ok := l.m.Sigs[key]
+		if !ok {
+			fs = &FuncSig{Params: params, Results: results, Cdecl: true}
+			l.m.Sigs[key] = fs
+		}
+		return fs
 	}
 	return l.sig(params, results)
 }

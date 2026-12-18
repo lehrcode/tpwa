@@ -7372,6 +7372,108 @@ Programm mit `SIGSEGV`/`SIGFPE` ohne Meldung), `Crt` am Terminal (heute wie
 `DosVersion`, Ortszeit aus `/etc/localtime`. Benchmarks gegen `win64`
 stehen noch aus.
 
+## Etappe 56: `linux64` – Laufzeitfehler, `Crt`, `Dos`, Ortszeit ✅
+
+**Ziel:** Alles, was unter `win64` geht, geht auch unter `linux64`; die
+Ortszeit stimmt je Zeitpunkt.
+
+**Erledigt (Dez 18, 2026).**
+
+**Laufzeitfehler über Signale** (`rtl/linux/signal.inc`, per `{$I}` hinter
+`_ErrorTrap` in `system.pas`): `SigInit` (aus `LinuxInit`) meldet
+`SigHandler` für SIGSEGV, SIGBUS, SIGFPE und SIGILL mit `SA_SIGINFO |
+SA_ONSTACK | SA_RESTORER | SA_NODEFER` an. Der Handler läuft auf einem
+Signal-Stapel von 64 KB, den `_start` im selben `mmap` oberhalb des Stapels
+anlegt (`sigaltstack`): Dort liegt `rsp` über der Stapelgrenze, die Prüfung
+im Prolog schlägt also nicht an. SIGFPE ist 200, ein Zugriff auf die
+Schutzseite (`_start` schreibt ihre Adresse nach `_StackGuard`,
+`ir.Module.StackGuard`) 202 (nur die Meldung, wie der Ausnahmefilter unter
+Windows), alles andere 216. Die Stelle kommt aus `RIP`, `RSP` und `RBP` des
+`ucontext` über `PCPos` (`windows/pcpos.inc`, jetzt für beide nativen Ziele;
+`FaultPos` bleibt Windows); gerät die Suche selbst an einen Fehler, gilt die
+vorgemerkte. Dann `_ErrorTrap`; der Handler kehrt nie zurück (der Restorer
+endet sicherheitshalber mit 216). Mit `SA_NODEFER` kommt ein Fehler in einer
+Exit-Prozedur wieder im Handler an und ersetzt den ersten wie unter Windows.
+`Low(Int64) div -1` bleibt 207 (die Prüfung im Code kommt vor `idiv`).
+
+**`cdecl` = System V:** Der Kern ruft den Handler mit System V auf.
+`amd64.funcLabel` liefert für eine `cdecl`-Routine unter Linux einen
+Einsprung (`sysvEntry`/`emitSysV`): 56 Byte Platz (Heimplätze und Argumente
+5 und 6, `rsp` danach ausgerichtet), Register umlegen, Routine rufen.
+Abweichend vom Plan gehen auch Aufrufe über eine `cdecl`-Prozedurvariable
+mit System V (`toSysV`, `FuncSig.Cdecl` setzt `ir.funcSig` dafür auch unter
+Linux), sonst passten Aufrufer und Einsprung nicht zusammen
+(`etappe29/rueckruf_bool`); höchstens sechs bzw. vier Argumente, kein
+Gleitkomma (Error 902). Routinen mit solchen Aufrufen sichern `rsi`/`rdi`
+wie bei `Syscall`. `gen.boundary` (Single und Comp im Format der Grenze)
+gilt nur noch unter Windows.
+
+**`Crt` am Terminal:** Ohne `KEYBOARD_IN` prüft `OpenKbd` mit
+`_LxTermRaw`, ob stdin ein Terminal ist (`TCGETS`); dann `KbdTerm`. Der
+Raw-Mode (`TCSETS` wie `cfmakeraw`, aber mit `ISIG` und `OPOST`, `VMIN = 1`)
+wird vor jedem Lesen einer Taste gesetzt; `_FdRead` auf fd 0 (also
+`Read`/`ReadLn`), `Exec`, `_ProcExit` (Programmende, `Halt`,
+Laufzeitfehler) und SIGINT stellen den alten Zustand wieder her. Den
+Handler für SIGINT meldet `_LxTermRaw` beim ersten Mal an (nicht, wenn
+SIGINT ignoriert wird); er stellt das Terminal zurück und löst SIGINT mit
+der Vorgabe erneut aus. Escape-Folgen (CSI mit Modifikatoren, SS3,
+Linux-Konsole `ESC [ [ A`) werden über `SpecialScan` zu den Scancodes der
+Konsole unter Windows; ESC mit einem Zeichen ist Alt+Zeichen, ESC allein
+Esc. `KeyPressed` über `ppoll` mit 0 ms.
+
+**`Dos`** (`rtl/linux/dos.inc`): `Exec` über `fork`, im Kind SIGPIPE
+zurück auf die Vorgabe und `execve`, Fehler von `execve` über eine Pipe mit
+`O_CLOEXEC` an den Elternprozess, dann `wait4`. Die Kommandozeile wird nach
+den Regeln von `CommandLineToArgvW` zerlegt. `DosError`: 2, 3, 5, 8, 11
+(`// TP-ANNAHME`: alles Übrige 5); `DosExitCode`: Exit-Code, SIGINT `$100`,
+anderes Signal 128 + Nummer (`// TP-ANNAHME`). `DiskFree`/`DiskSize` über
+`statfs(".")` für Laufwerk 0 (`f_bavail` bzw. `f_blocks` mal `f_frsize`),
+andere −1. `DosVersion` aus `uname`.
+
+**Ortszeit** (`rtl/linux/tz.inc`, `_TzOffsetAt`): Reihenfolge
+`UTC_OFFSET_MIN`, `TZ` (leer = UTC; `:Pfad`, `/Pfad`; POSIX-Regel; sonst Name
+unter `/usr/share/zoneinfo`; Ungültiges = UTC), `/etc/localtime`, UTC.
+TZif-Leser für Version 1 bis 4 (Teil mit 64-Bit-Zeiten ab Version 2,
+Übergänge binär gesucht, Zeitart 0 vor dem ersten Übergang, Fußzeile
+danach). POSIX-Regeln mit `<…>`-Namen, `Jn`, `n`, `Mm.w.d` und Zeiten von
+−167 bis 167 Stunden; ohne Regel die der USA (`M3.2.0,M11.1.0`, wie Go und
+glibc). `Dos.Local` rechnet unter `GNULINUX` jede Zeit mit dem Versatz zu
+ihrem Zeitpunkt. Die Syscall-Nummern stehen einmal in `rtl/linux/sysnr.inc`
+(System, `Dos`, `Crt`).
+
+**Werkzeuge:** `pascal run -target linux64` schreibt das Programm unter dem
+Namen der Quelle in ein temporäres Verzeichnis und startet es direkt
+(`runNative`; Strg+C geht an das Programm, Exit-Code wie in der Shell); auf
+anderen Systemen bleibt es beim Hinweis auf `build`. Die VS-Code-Erweiterung
+hatte noch keine Aufgaben: neu sind der Typ `tpwa` (`command`, `target`,
+`file`, `args`), die Einstellungen `tpwa.compiler.target` und
+`tpwa.compiler.path` und der Problem-Matcher `$tpwa` (`vscode/src/tasks.js`).
+
+**Dabei behoben:** Unter `wasip1` erbte ein WASM-Trap in einer
+Exit-Prozedur die Nummer des vorigen Fehlers (`__rt_code` blieb stehen;
+`runner` setzt es jetzt vor jedem `_exit` zurück). Die Formatierung von
+`rtl/*.pas` nach Etappe 55 (Leerzeichen um Direktiven) war nicht die des
+Formatters der Erweiterung; `npm test` in `vscode/` ist wieder grün.
+
+**Tests:** `linux64Skip` enthält keine Laufzeitfehler der Hardware mehr; es
+bleiben Programme, die gerade das Verhalten unter `wasip1` prüfen (absolute
+Pfade, `external`, `ParamStr(0)`, `WASIP1`, `DosVersion`/`DiskFree`/`Exec`),
+alle mit Grund. `testdata/etappe56` (alle Ziele): Division durch 0 mit
+`Integer` und `LongInt`, `Low(LongInt) div -1` und `Low(Int64) div -1` mit
+Variablen, Fehler der Hardware in einer Exit-Prozedur.
+`testdata/linux/schutzseite` (Rekursion in einer Exit-Prozedur nach 202
+trifft die Schutzseite), `testdata/linux/exec` (eigenes Programm als Kind,
+Argumente, Exit-Code, SIGINT, SIGKILL, Fehler, Laufwerk, Version).
+`linux64_pty_test.go`: `ReadKey`/`KeyPressed`/`ReadLn` über `/dev/ptmx`,
+Zustand des Terminals während und nach dem Lauf, Strg+C.
+`linux64_tz_test.go`: 21 Zeitpunkte in 19 Einstellungen (vier Zonen aus
+tzdata, eine Datei der Version 1, sieben POSIX-Regeln, ungültige Werte,
+`UTC_OFFSET_MIN`, `/etc/localtime`, Name unter `/usr/share/zoneinfo`),
+erwartet wird, was das Paket `time` von Go aus denselben Daten rechnet.
+`cmd/pascal` `TestRunLinux64`, `vscode/test/tasks.test.js`.
+
+**Offen:** Benchmarks unter `linux64` gegen `win64` stehen weiter aus.
+
 ## Messungen am echten TP 7.0 (Dez 12, 2026)
 
 Vorarbeit für Etappe 49 (Schritt 1 von Abschnitt 2) und Prüfung der

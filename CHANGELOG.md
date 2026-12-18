@@ -13,6 +13,7 @@ ausdrücklich genannt. Einzelheiten zu jeder Änderung stehen in
 ## [Unreleased]
 
 Etappe 55: Ziel `linux64` – ELF, Syscalls, Laufzeit über eine WASI-Schicht.
+Etappe 56: `linux64` – Laufzeitfehler über Signale, `Crt`, `Dos`, Ortszeit.
 
 ### Hinzugefügt
 
@@ -22,16 +23,30 @@ Etappe 55: Ziel `linux64` – ELF, Syscalls, Laufzeit über eine WASI-Schicht.
   `compiler.TargetLinux64`). Typen wie `win64`, Laufzeit wie `wasip1`,
   Symbole `GNULINUX`, `LINUX64`, `CPU64`, `CPUX64`, `CPUX86_64`; `external`
   ist dort Error 902. Der Stapel hat die Größe aus `{$M}` unabhängig von
-  `ulimit -s`; Schreiben in eine geschlossene Pipe ist Laufzeitfehler 101.
-  Laufzeitfehler aus der Hardware (Division durch 0, Zugriffsverletzung)
-  melden sich erst mit Etappe 56
+  `ulimit -s`; Schreiben in eine geschlossene Pipe ist Laufzeitfehler 101
   ([docs/abweichungen.md](docs/abweichungen.md)).
+- `linux64`: Laufzeitfehler der Hardware (Division durch 0, Zugriffsverletzung,
+  Stapelüberlauf) mit Meldung und Exit-Prozeduren wie unter Windows;
+  `ReadKey`/`KeyPressed` am Terminal ohne `KEYBOARD_IN` (Raw-Mode, Sondertasten
+  aus Escape-Folgen); `Exec`, `DosExitCode`, `DiskFree`/`DiskSize` und
+  `DosVersion`; Ortszeit je Zeitpunkt mit Sommerzeit aus `TZ` bzw.
+  `/etc/localtime` (TZif und POSIX-Regeln).
+- `pascal run -target linux64` startet das Programm unter Linux auf x86-64
+  direkt.
+- VS-Code-Erweiterung: Aufgaben `build`, `run` und `check` mit Ziel
+  (Einstellungen `tpwa.compiler.target` und `tpwa.compiler.path`) und
+  Problem-Matcher `$tpwa` für die Compilermeldungen.
 
 ### Geändert
 
 - `Seek`, `FilePos`, `FileSize` und `Truncate` rechnen den Versatz in Byte in
   64 Bit: Mit großen Sätzen gehen unter `wasip1` und `linux64` Dateien über
   4 GB (unter Windows weiter bis 2 GB).
+
+### Behoben
+
+- `wasip1`: Ein Speicherfehler (WASM-Trap) in einer Exit-Prozedur nach einem
+  ersten Laufzeitfehler meldete die Nummer des ersten Fehlers statt 216.
 
 ## [0.14.1] - 2026-12-15
 

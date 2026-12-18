@@ -1,5 +1,5 @@
-{ Teil von system.pas (Windows, Etappe 34/36): Stellen der Laufzeitfehler
-  ueber Code-Adressen. Eingebunden mit $I, damit die Zeilen der uebrigen
+{ Teil von system.pas (Windows, Etappe 34/36; PCPos auch Linux, Etappe 56):
+  Stellen der Laufzeitfehler ueber Code-Adressen. Eingebunden mit $I, damit die Zeilen der uebrigen
   Laufzeit (und damit die Stellen unter wasip1) gleich bleiben. Die Tabelle
   der Code-Adressen hat je Eintrag den Versatz in .text (LongWord) und die
   Stelle ab diesem Versatz (LongInt), aufsteigend sortiert. }
@@ -46,6 +46,7 @@ begin
     PCPos := PLongInt(Ptr(0, T + 8 * (Lo - 1) + 4))^
 end;
 
+{$IFDEF MSWINDOWS}
 { Stelle eines Abbruchs der Hardware ueber die Code-Adresse aus dem
   Kontext der Ausnahme (Etappe 34); 0 = die vorgemerkte. Vor der ersten
   Anweisung einer Routine gilt die Stelle des Aufrufers: ueber die
@@ -92,3 +93,4 @@ begin
   if P > 0 then
     _RtPos := P
 end;
+{$ENDIF}

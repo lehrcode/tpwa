@@ -87,6 +87,7 @@ func Generate(m *ir.Module, opts Options) (f *obj.File, err error) {
 		funcs:   map[*ir.Func]Label{},
 		layouts: map[*ir.Func]*frame{},
 		thunks:  map[*ir.Host]Label{},
+		sysv:    map[*ir.Func]Label{},
 		helpers: map[string]Label{},
 		imports: map[string]*obj.Import{},
 		poolIdx: map[string]int32{},
@@ -131,6 +132,7 @@ func Generate(m *ir.Module, opts Options) (f *obj.File, err error) {
 		}
 	}
 	g.emitHelpers()
+	g.emitSysV()
 	if len(g.thunkOrder) > 0 {
 		g.markPC(0)
 	}
@@ -179,6 +181,10 @@ type gen struct {
 	layouts    map[*ir.Func]*frame
 	thunks     map[*ir.Host]Label
 	thunkOrder []*ir.Host
+	// sysv: Einsprünge mit System-V-Konvention für cdecl-Routinen als
+	// prozeduraler Wert unter Linux (Etappe 56)
+	sysv       map[*ir.Func]Label
+	sysvOrder  []*ir.Func
 	helpers    map[string]Label
 	helperUse  []string
 	imports    map[string]*obj.Import
@@ -276,16 +282,22 @@ func stackMargin(size int64) int32 {
 	return int32(min(size/4, 64<<10))
 }
 
-func boundary(fn *ir.Func) bool { return fn.Conv != types.ConvDefault }
+// boundary meldet, ob fn an der Grenze zu fremdem Code liegt (stdcall/
+// cdecl unter Windows): Single und Comp kommen dann im Speicherformat.
+// Unter Linux gibt es keinen fremden Code; cdecl heißt dort nur System V
+// beim Einsprung (sysvEntry).
+func (g *gen) boundary(fn *ir.Func) bool {
+	return g.opts.OS == Windows && fn.Conv != types.ConvDefault
+}
 
 // wireVT ist die Darstellung eines Parameters bei der Übergabe: Adressen
 // und Ganzzahlen in Ganzzahlregistern, Double in xmm; an der Grenze
 // (stdcall/cdecl) Single als F32 in xmm und Comp als Int64.
-func wireVT(fn *ir.Func, p *ir.Var) ir.ValType {
+func (g *gen) wireVT(fn *ir.Func, p *ir.Var) ir.ValType {
 	if p.Storage == ir.Indirect {
 		return ir.I64
 	}
-	if boundary(fn) {
+	if g.boundary(fn) {
 		switch p.Mem {
 		case ir.MemF32:
 			return ir.F32
@@ -316,7 +328,7 @@ func (g *gen) layout(fn *ir.Func) *frame {
 	}
 	// Systemaufrufe (Etappe 55) brauchen rdi und rsi für Argumente: keine
 	// Registervariablen, der Prolog sichert beide.
-	sys := hasSyscall(fn)
+	sys := g.opts.OS == Linux && hasSyscall(fn)
 	if !g.opts.NoOptimize && fn.Host == nil {
 		fr.forward = native.ForwardTemps(fn, true)
 		// Mit Kopien auf dem Stack (StackCopy, Etappe 46) liegt rsp nicht
@@ -360,7 +372,7 @@ func (g *gen) layout(fn *ir.Func) *frame {
 			// Single und Comp kommen als Double; der Prolog wandelt sie in
 			// ihr Speicherformat in einem eigenen Platz um. An der Grenze
 			// kommen sie schon im Speicherformat.
-			if v.Storage != ir.Indirect && (v.Mem == ir.MemF32 || v.Mem == ir.MemComp) && !boundary(fn) {
+			if v.Storage != ir.Indirect && (v.Mem == ir.MemF32 || v.Mem == ir.MemComp) && !g.boundary(fn) {
 				local(v)
 				fr.conv = append(fr.conv, v)
 			} else {
@@ -430,6 +442,9 @@ func (g *gen) importSym(dll, name string) string {
 func (g *gen) funcLabel(idx int32) Label {
 	f := g.m.Table[idx-1]
 	if f.Host == nil {
+		if g.opts.OS == Linux && f.Conv == types.ConvCdecl {
+			return g.sysvEntry(f)
+		}
 		return g.funcs[f]
 	}
 	l, ok := g.thunks[f.Host]
@@ -553,14 +568,14 @@ func (g *gen) function(fn *ir.Func) {
 			continue // loadRegVars
 		}
 		dst := At(RBP, g.fr.argOff[p])
-		if g.cacheable(p) && wireVT(fn, p) == p.VT {
+		if g.cacheable(p) && g.wireVT(fn, p) == p.VT {
 			if p.VT == ir.F64 {
 				g.entryCache.x[i] = p
 			} else {
 				g.entryCache.g[argRegs[i]] = p
 			}
 		}
-		switch wireVT(fn, p) {
+		switch g.wireVT(fn, p) {
 		case ir.F64:
 			a.SseRM(MOVSDst, uint8(i), dst)
 		case ir.F32:
@@ -888,7 +903,7 @@ func (g *gen) setReturn(set ir.Set) {
 
 func (g *gen) returnValue(r *ir.Var) {
 	a := &g.a
-	if boundary(g.fn) && r.Mem == ir.MemComp {
+	if g.boundary(g.fn) && r.Mem == ir.MemComp {
 		m, base := g.varRef(r)
 		v := g.memVal(ir.I64, m, ir.MemI64)
 		if base != nil {
@@ -902,7 +917,7 @@ func (g *gen) returnValue(r *ir.Var) {
 	switch {
 	case isFloat(r.VT):
 		g.fixX(v, XMM0)
-		if boundary(g.fn) && r.Mem == ir.MemF32 && v.vt == ir.F64 {
+		if g.boundary(g.fn) && r.Mem == ir.MemF32 && v.vt == ir.F64 {
 			a.SseRR(CVTSD2SS, 0, 0)
 		}
 	default:

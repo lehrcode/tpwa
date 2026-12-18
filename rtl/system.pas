@@ -15,7 +15,7 @@
 
   Laufzeitroutinen setzen die vorgemerkte Quelltextstelle nicht; Fehler darin
   nennen die Anweisung des Anwenderprogramms. }
-unit System; {$IFDEF MSWINDOWS}{$DEFINE NATIVE}{$ENDIF}{$IFDEF GNULINUX}{$DEFINE NATIVE}{$ENDIF}
+unit System; {$IFDEF MSWINDOWS} {$DEFINE NATIVE} {$ENDIF} {$IFDEF GNULINUX} {$DEFINE NATIVE} {$ENDIF}
 
 interface
 
@@ -124,7 +124,7 @@ procedure _DirClose(Handle: Cardinal);
 { Abstand der Ortszeit von UTC in Minuten; nur unter win32
   (GetTimeZoneInformation, Etappe 25), unter wasip1 liest die Unit Dos
   UTC_OFFSET_MIN }
-function _TzOffsetMin: LongInt; {$IFDEF GNULINUX}{$I linux/intf.inc}{$ENDIF}
+function _TzOffsetMin: LongInt; {$IFDEF GNULINUX} {$I linux/intf.inc} {$ENDIF}
 
 implementation
 
@@ -186,7 +186,7 @@ function GetModuleFileNameW(Module, Buf: Cardinal; Len: LongInt): LongInt; exter
 function SetConsoleOutputCP(CodePage: LongInt): LongInt; external 'kernel32.dll' name 'SetConsoleOutputCP';
 function SetConsoleCP(CodePage: LongInt): LongInt; external 'kernel32.dll' name 'SetConsoleCP';
 function GetConsoleMode(Handle: Integer; Mode: Cardinal): LongInt; external 'kernel32.dll' name 'GetConsoleMode';
-function SetConsoleMode(Handle: Integer; Mode: LongInt): LongInt; external 'kernel32.dll' name 'SetConsoleMode'; {$ENDIF}{$IFDEF GNULINUX}{$I linux/wasi.inc}{$ENDIF}{$IFDEF NATIVE}
+function SetConsoleMode(Handle: Integer; Mode: LongInt): LongInt; external 'kernel32.dll' name 'SetConsoleMode'; {$ENDIF} {$IFDEF GNULINUX} {$I linux/wasi.inc} {$ENDIF} {$IFDEF NATIVE}
 
 const
 {$IFDEF CPU64}
@@ -2698,7 +2698,7 @@ begin
     Exit
   end;
   if SysClose(Fd) <> 0 then;
-  CurDir := P {$IFDEF GNULINUX}; LxChDir(P){$ENDIF}
+  CurDir := P {$IFDEF GNULINUX}; LxChDir(P) {$ENDIF}
 end;
 
 {$ENDIF}
@@ -3595,7 +3595,7 @@ begin
   end
 end;
 
-{$IFDEF NATIVE}{$IFDEF MSWINDOWS}
+{$IFDEF NATIVE} {$IFDEF MSWINDOWS}
 { Subsystem der eigenen .exe aus dem PE-Kopf (APPTYPE): 2 = GUI }
 function IsGui: Boolean;
 var
@@ -3603,7 +3603,7 @@ var
 begin
   B := GetModuleHandleW(0);
   IsGui := PWord16(Ptr(0, B + Cardinal(PLongInt(Ptr(0, B + $3C))^) + 24 + 68))^ = 2
-end;{$ENDIF}
+end; {$ENDIF}
 
 { Laufzeitfehler nativ (win32 Etappe 26, 33, 34; linux64 Etappe 55). Der Codegenerator merkt die
   Nummer der Quelltextstelle in _RtPos vor (wie __rt_pos unter wasip1, 0 = keine),
@@ -3620,10 +3620,10 @@ var
 
 type
   PShortStr = ^string;
-{$IFDEF MSWINDOWS}  TMessageBoxW = function(Wnd: Cardinal; Text, Caption: PWideChar; Kind: LongInt): LongInt; stdcall;{$ENDIF}
+  {$IFDEF MSWINDOWS} TMessageBoxW = function(Wnd: Cardinal; Text, Caption: PWideChar; Kind: LongInt): LongInt; stdcall; {$ENDIF}
 
-{$IFDEF MSWINDOWS}function LoadLibraryW(Name: PWideChar): Cardinal; stdcall; external 'kernel32.dll' name 'LoadLibraryW';
-function GetProcAddress(Module: Cardinal; Name: PChar): Cardinal; stdcall; external 'kernel32.dll' name 'GetProcAddress';{$ENDIF}
+{$IFDEF MSWINDOWS} function LoadLibraryW(Name: PWideChar): Cardinal; stdcall; external 'kernel32.dll' name 'LoadLibraryW';
+function GetProcAddress(Module: Cardinal; Name: PChar): Cardinal; stdcall; external 'kernel32.dll' name 'GetProcAddress'; {$ENDIF}
 
 { Name Nr. I (ab 0) aus der Namentabelle: Dateien ab Index 0, Routinen
   ab Index NFiles; ausserhalb '' }
@@ -3665,7 +3665,7 @@ begin
     ErrProc := RtName(PLongInt(Ptr(0, _RtNames))^ + F - 1);
   ErrLine := PLongInt(Ptr(0, E + 8))^
 end;
-{$IFDEF MSWINDOWS}{$I windows/pcpos.inc}{$ENDIF}
+{$I windows/pcpos.inc}
 function NoMessageBox: Boolean;
 var
   I: Integer;
@@ -3682,7 +3682,7 @@ end;
 procedure ShowError;
 var
   Done, Lib: Cardinal;
-{$IFDEF MSWINDOWS}  Box: TMessageBoxW;{$ENDIF}
+  {$IFDEF MSWINDOWS} Box: TMessageBoxW; {$ENDIF}
   Text, Caption: array[0..299] of WideChar;
 begin
   ErrMsg := _IntStr(ExitCode, 0);
@@ -3696,7 +3696,7 @@ begin
     if ErrProc <> '' then
       ErrMsg := ErrMsg + ' in ' + ErrProc
   end;
-{$IFDEF MSWINDOWS}  if IsGui then
+  {$IFDEF MSWINDOWS} if IsGui then
   begin
     if NoMessageBox then
       Exit;
@@ -3707,7 +3707,7 @@ begin
     if @Box <> nil then
       Box(0, StringToWideChar(ErrMsg, Text, 300), StringToWideChar('Error', Caption, 300), $10);
     Exit
-  end;{$ENDIF}
+  end; {$ENDIF}
   ErrMsg := ErrMsg + #10;
   if LastOut <> #10 then
     ErrMsg := #10 + ErrMsg;
@@ -3770,7 +3770,7 @@ procedure _ErrorTrap(Code: LongInt);
 begin
   CatchPos;
   _ErrorExit(Code, ErrLine)
-end;{$IFDEF MSWINDOWS}
+end; {$IFDEF GNULINUX} {$I linux/signal.inc} {$ENDIF} {$IFDEF MSWINDOWS}
 
 type
   TExceptionFilter = function(Info: Cardinal): LongInt; stdcall;
@@ -3803,7 +3803,7 @@ begin
   _ErrorTrap(E);
   ExceptionFilter := 0
 end; {$I windows/veh.inc}
-{$ENDIF}{$ENDIF}
+{$ENDIF} {$ENDIF}
 
 {$IFDEF MSWINDOWS}
 { Konsole auf UTF-8 und VT-Sequenzen schalten, soweit Windows das kann
@@ -3883,7 +3883,7 @@ begin
     HeapEnd := HeapEnd + Need * PageSize
   end;
   HeapInit := True
-end; {$I qword.inc}{$IFDEF GNULINUX}{$I linux/init.inc}{$ENDIF}
+end; {$I qword.inc} {$IFDEF GNULINUX} {$I linux/tz.inc} {$I linux/init.inc} {$ENDIF}
 
 begin
 {$IFDEF NATIVE}
@@ -3896,7 +3896,7 @@ begin
     _RunError(203);
   FreeList := nil;
   InOutRes := 0;
-  CurDir := ''; {$IFDEF GNULINUX}LinuxInit;{$ENDIF}
+  CurDir := ''; {$IFDEF GNULINUX} LinuxInit; {$ENDIF}
   ArgPtrs := 0;
   EnvPtrs := 0;
   EnvN := 0;

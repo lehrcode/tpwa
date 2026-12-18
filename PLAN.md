@@ -381,7 +381,7 @@ festgelegt wurde, gilt weiter, soweit die Abschnitte oben oder
 | 53 | `Char`-Arrays in der Zeigerarithmetik (`Buf + 7`), `{$IFOPT}` mit `Q`, `G` und `Y` | 0.14.1 |
 | 54 | `Char`-Arrays als String-Wert (`S := Buf + 'x'`) und als Wert von `PChar`-Konstanten | 0.14.1 |
 | 55 | Ziel `linux64`: ELF, Syscalls, Laufzeit über eine WASI-Schicht | unveröffentlicht |
-| 56 | Ziel `linux64`: Laufzeitfehler über Signale, `Crt`, `Dos`, Ortszeit aus `/etc/localtime` | geplant |
+| 56 | Ziel `linux64`: Laufzeitfehler über Signale, `Crt`, `Dos`, Ortszeit aus `/etc/localtime` | unveröffentlicht |
 | 57 | Ziel `linux32` (i386) | geplant |
 
 ### Etappen 23–26: Natives Ziel `win32` (x86-32, PE) ✅
@@ -613,7 +613,7 @@ Compiler, ohne Linker und ohne libc.
 | Etappe | Inhalt |
 | --- | --- |
 | 55 | `linux64`: Ziel, ELF-Schreiber, Syscalls, Laufzeit über eine WASI-Schicht – alle Programme laufen (erledigt, [docs/etappen.md](docs/etappen.md)) |
-| 56 | `linux64`: Laufzeitfehler über Signale, `Crt` am Terminal, `Dos` (`Exec`, Laufwerke), Ortszeit aus `/etc/localtime`, Werkzeuge |
+| 56 | `linux64`: Laufzeitfehler über Signale, `Crt` am Terminal, `Dos` (`Exec`, Laufwerke), Ortszeit aus `/etc/localtime`, Werkzeuge (erledigt, [docs/etappen.md](docs/etappen.md)) |
 | 57 | `linux32`: dasselbe für i386 mit dem Codegenerator `x86` |
 
 **Gemeinsame Entscheidungen (nach Rückfrage, Dec 13, 2026):**
@@ -647,69 +647,6 @@ Compiler, ohne Linker und ohne libc.
 - **Ortszeit richtig:** aus `/etc/localtime` (TZif) bzw. `TZ`, je
   Zeitpunkt mit Sommerzeit (Etappe 56).
 - `WinDos` folgt danach als Etappe 58.
-
-#### Etappe 56: `linux64` – Laufzeitfehler, `Crt`, `Dos`, Ortszeit
-
-**Ziel:** Alles, was unter `win64` geht, geht auch unter `linux64`; die
-Ortszeit stimmt je Zeitpunkt.
-
-- **Laufzeitfehler über Signale:** `rt_sigaction` für `SIGSEGV`,
-  `SIGBUS`, `SIGFPE`, `SIGILL` mit `SA_SIGINFO | SA_ONSTACK |
-  SA_RESTORER`, Signal-Stapel mit `sigaltstack` (64 KB). Der Handler
-  nimmt `RIP` aus dem `ucontext`; liegt es im eigenen `.text`, gilt die
-  Stelle aus der Tabelle der Code-Adressen, sonst `_RtPos`. Zuordnung:
-  `SIGFPE`/`FPE_INTDIV` und `FPE_INTOVF` → 200, `SIGSEGV`/`SIGBUS` → 216,
-  Zugriff auf die Guard-Page des eigenen Stapels → 202. Danach wie sonst
-  `_ErrorTrap` (Meldung, Exit-Prozeduren, Exit-Code); der Handler kehrt nie
-  zurück (der Restorer wird deshalb nie angesprungen).
-- **Einsprung aus dem Kernel:** Der Kernel ruft den Handler mit der
-  System-V-Konvention (`rdi`, `rsi`, `rdx`). Unter `linux64` bedeutet
-  `cdecl` deshalb System V (nur für Routinen, die als prozeduraler Wert an
-  den Kernel gehen; der Codegenerator erzeugt dafür einen Einsprung, der
-  die Argumente umlegt und `rsp` ausrichtet). Andere Fremdaufrufe gibt es
-  nicht.
-- **`Crt`:** Ohne `KEYBOARD_IN` und mit einem Terminal auf Deskriptor 0
-  (`ioctl(TCGETS)` gelingt) liest `ReadKey` im Raw-Mode
-  (`TCSETS` ohne `ICANON`/`ECHO`, `ISIG` bleibt, damit Strg+C wirkt;
-  `VMIN=1`), Sondertasten aus Escape-Folgen wie bei `KEYBOARD_IN`;
-  `KeyPressed` über `ppoll` mit 0 ms. Der alte Zustand wird am Ende, bei
-  `Halt` und nach Laufzeitfehlern wiederhergestellt. Ohne Terminal wie
-  bisher.
-- **`Dos`:** `Exec` über `fork`/`execve`/`wait4` (Kommandozeile an
-  Leerzeichen geteilt, doppelte Anführungszeichen fassen zusammen, wie die
-  Regeln unter Windows), `DosExitCode` aus dem Status (unteres Byte
-  Exit-Code, oberes 1 bei Ende durch `SIGINT`, sonst 0),
-  `DiskFree`/`DiskSize` über `statfs` (Laufwerk 0 = aktuelles
-  Verzeichnis, andere −1), `DosVersion` aus `uname` (Hauptversion im
-  unteren Byte wie bei DOS).
-- **Ortszeit:** neue Laufzeitroutine `_TzOffsetAt(UnixSec: Int64):
-  LongInt` (Minuten östlich von UTC). Reihenfolge: `UTC_OFFSET_MIN`
-  (fester Wert, wie bisher, vor allem für Tests), sonst `TZ` (POSIX-Regel
-  wie `CET-1CEST,M3.5.0,M10.5.0/3`, `:Pfad` oder Name unter
-  `/usr/share/zoneinfo`), sonst `/etc/localtime`, sonst UTC.
-  TZif-Leser für Version 1 bis 4 (64-Bit-Teil ab Version 2, Übergänge
-  binär gesucht, Fußzeile mit POSIX-Regel für Zeiten nach dem letzten
-  Übergang). Die Unit `Dos` rechnet unter `GNULINUX` jede Zeit mit dem Versatz
-  zu ihrem Zeitpunkt (`GetDate`/`GetTime` mit jetzt, `GetFTime` und
-  `FindFirst` mit der Zeit der Datei); `wasip1` und Windows bleiben beim
-  festen Versatz.
-- **Werkzeuge:** `pascal run -target linux64` startet das Programm unter
-  Linux direkt (sonst Fehler mit Hinweis); VS-Code-Erweiterung (Ziel in
-  den Aufgaben), README, docs.
-
-**Tests:** alle erwarteten Laufzeitfehler aus `testdata` (`linux64Skip`
-leer); eigene Fälle: Zugriffsverletzung, Division durch 0 in `Integer` und
-`Int64`, `Low(Int64) div -1`, Stapelüberlauf durch Rekursion, Fehler in
-einer Exit-Prozedur. Ortszeit: TZif-Dateien aus tzdata (gemeinfrei) unter
-`testdata/linux/zoneinfo` (`Europe/Berlin`, `America/New_York`,
-`Australia/Lord_Howe` mit 30 min Sommerzeit, `Asia/Kolkata`, eine
-Version-1-Datei), Zeitpunkte vor, in und nach Umstellungen, nach dem
-letzten Übergang (Fußzeile), POSIX-Regeln in `TZ`, ungültiges `TZ` → UTC.
-`Crt` mit einem Pseudo-Terminal aus dem Go-Test (`/dev/ptmx`), `Exec` mit
-Exit-Code und Abbruch durch Signal.
-
-**Fertig, wenn:** alle Tests unter `linux64` grün sind wie unter `win64`,
-einschließlich Fehlermeldungen, Tastatur und Ortszeit.
 
 #### Etappe 57: `linux32` – i386
 

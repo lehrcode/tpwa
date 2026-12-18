@@ -97,9 +97,9 @@ end.
   oder neuer).
   `linux64`: ein statisches ELF-Programm für GNU/Linux auf x86-64, ohne libc
   und ohne Linker, nur mit Aufrufen des Kernels (daher kein `external`);
-  Typen wie `win64`, Laufzeit wie `wasip1`. Laufzeitfehler aus der Hardware
-  (Division durch 0, Zugriffsverletzung) beenden das Programm dort noch mit
-  einem Signal statt einer Meldung (folgt mit Etappe 56).
+  Typen wie `win64`, Laufzeit wie `wasip1`; Laufzeitfehler der Hardware über
+  Signale, `ReadKey` am Terminal, `Exec` und die Ortszeit aus `TZ` bzw.
+  `/etc/localtime`.
 - **Kleine Module:** Ins Modul kommt nur, was das Programm erreicht; „Hallo
   Welt“ ist rund 2,9 KB groß, mit `uses Crt, Dos` rund 7 KB.
 - **Robust für fremde Quelltexte:** einstellbare Grenzen für Quelltextmenge,
@@ -130,7 +130,7 @@ pascal run mittel.pas
 
 | Befehl | Wirkung |
 | --- | --- |
-| `pascal run datei.pas [arg …]` | übersetzt und führt aus (Ziel wasip1 mit wazero, Dateizugriff im Arbeitsverzeichnis) |
+| `pascal run datei.pas [arg …]` | übersetzt und führt aus (Ziel wasip1 mit wazero, Dateizugriff im Arbeitsverzeichnis; unter Linux auf x86-64 mit `-target linux64` direkt als Programm) |
 | `pascal build datei.pas` | erzeugt `datei.wasm` im aktuellen Verzeichnis (wie `go build`); `-target wasip1` (Standard) oder `wasi` (Alias), mit `-target win32` bzw. `win64` `datei.exe`, mit `-target linux64` ein ausführbares `datei`; `-o` für den Namen, ohne `-target` bestimmt dessen Endung das Ziel (`.exe` = `win32`, `.wasm` = `wasip1`) |
 | `pascal check datei.pas` | prüft nur |
 | `pascal serve` | Compiler-Server: JSON-Anfragen zeilenweise auf stdin, Antworten auf stdout (siehe unten) |
@@ -327,7 +327,7 @@ mit Speichergrenze und automatischem Neustart betreiben.
 | [PLAN.md](PLAN.md) | Sprachumfang, Erweiterungen, Typabbildung, Speichermodell, Architektur, offene Etappen |
 | [docs/etappen.md](docs/etappen.md) | Erledigte Etappen mit allen Entscheidungen |
 | [testdata/README.md](testdata/README.md) | Aufbau der Testprogramme, Fuzzing |
-| [vscode/README.md](vscode/README.md) | VS-Code-Extension mit Syntax-Highlighting, Code-Folding und Formatierung für TPWA-Pascal |
+| [vscode/README.md](vscode/README.md) | VS-Code-Extension mit Syntax-Highlighting, Code-Folding, Formatierung und Aufgaben (`build`, `run`, `check` mit Ziel) für TPWA-Pascal |
 | [CLAUDE.md](CLAUDE.md) | Arbeitsregeln für die Weiterentwicklung |
 
 Die Go-Pakete sind mit Doku-Kommentaren und Beispielen versehen

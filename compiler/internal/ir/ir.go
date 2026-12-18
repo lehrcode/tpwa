@@ -483,7 +483,7 @@ type Call struct {
 // Typen, TP 5.0). Gleiche Signaturen teilen sich ein Objekt (Module.Sig).
 type FuncSig struct {
 	Params, Results []ValType
-	Cdecl           bool // win32: der Aufrufer räumt die Argumente ab (Etappe 25)
+	Cdecl           bool // win32: der Aufrufer räumt die Argumente ab (Etappe 25); linux64: System V (Etappe 56)
 }
 
 // CallIndirect ruft den prozeduralen Wert Index auf (wasip1:
@@ -786,6 +786,10 @@ type Module struct {
 	// StartSP (nur Linux, Etappe 55; rtl: _StartSP) nimmt beim Start den
 	// Stapelzeiger des Kernels auf: argc, argv, envp.
 	StartSP *Var
+	// StackGuard (nur Linux, Etappe 56; rtl: _StackGuard) nimmt die Adresse
+	// der Schutzseite unter dem eigenen Stapel auf: Ein Zugriff darauf ist
+	// Laufzeitfehler 202.
+	StackGuard *Var
 	// Positions ist die Stellentabelle (Etappe 33): Nummer i+1 ist
 	// Positions[i]; PosID legt Einträge an.
 	Positions []PosEntry

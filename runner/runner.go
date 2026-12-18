@@ -234,7 +234,13 @@ func errorExit(ctx context.Context, mod api.Module, wasm []byte, rte *RuntimeErr
 		return rte.Code, rte
 	}
 	for i := 0; i < maxErrorExits; i++ {
-		_, err := exit.Call(ctx, uint64(uint32(rte.Code)), errorLine(mod, wasm))
+		line := errorLine(mod, wasm)
+		// Ein WASM-Trap in einer Exit-Prozedur (Nummer 0) darf nicht die
+		// Nummer des vorigen Fehlers erben (Etappe 56).
+		if g, ok := mod.ExportedGlobal("__rt_code").(api.MutableGlobal); ok {
+			g.Set(0)
+		}
+		_, err := exit.Call(ctx, uint64(uint32(rte.Code)), line)
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return 0, ctxErr
 		}

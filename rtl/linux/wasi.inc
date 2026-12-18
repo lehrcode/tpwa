@@ -10,34 +10,7 @@
   der uebrigen Laufzeit gleich bleiben. }
 
 const
-{$IFDEF CPU64}
-  { Linux x86-64 }
-  NrRead = 0;
-  NrWrite = 1;
-  NrClose = 3;
-  NrLseek = 8;
-  NrMmap = 9;
-  NrMprotect = 10;
-  NrRtSigaction = 13;
-  NrReadv = 19;
-  NrFcntl = 72;
-  NrFtruncate = 77;
-  NrGetcwd = 79;
-  NrChdir = 80;
-  NrReadlink = 89;
-  NrGetdents64 = 217;
-  NrClockGettime = 228;
-  NrClockNanosleep = 230;
-  NrExitGroup = 231;
-  NrOpenat = 257;
-  NrMkdirat = 258;
-  NrUnlinkat = 263;
-  NrRenameat = 264;
-  NrPpoll = 271;
-  NrDup3 = 292;
-  NrStatx = 332;
-  LxLargeFile = 0;   { O_LARGEFILE ist unter x86-64 Vorgabe }
-{$ENDIF}
+{$I sysnr.inc}
   LxAtFdCwd = -100;
   LxAtRemoveDir = $200;
   LxAtSymlinkNoFollow = $100;
@@ -67,12 +40,19 @@ type
   LxPath = array[0..256] of Char;   { Pfad mit #0 }
   { struct statx des Kernels (256 Byte, auf allen Breiten gleich) }
   LxStatx = array[0..63] of LongInt;
+  LxTermios = array[0..15] of LongInt;   { struct termios des Kernels (36 Byte) }
 
 var
   _StartSP: Cardinal;   { Stapelzeiger des Kernels beim Start (_start): argc, argv, envp }
+  _StackGuard: Cardinal;   { Schutzseite unter dem eigenen Stapel (_start, Etappe 56) }
   LastOut: Char;        { letztes Byte auf stdout/stderr (#10 am Anfang), fuer die Fehlermeldung }
   LxArg0: array[0..255] of Char;   { ParamStr(0) aus /proc/self/exe }
   LxArg0Len: Integer;
+  { Terminal auf stdin (Etappe 56): 0 ungeprueft, 1 kein Terminal, 2
+    Terminal im alten Zustand LxTermOrig, 3 im Raw-Mode }
+  LxTermState: Byte;
+  LxTermOrig: LxTermios;
+  LxSigIntHook, LxSigRestorer: Cardinal;   { Handler fuer SIGINT im Raw-Mode und Ruecksprung (signal.inc) }
 
 { Fehler eines Systemaufrufs (-errno) als WASI-Fehlercode, 0 bei Erfolg }
 function LxErr(R: Integer): LongInt;
@@ -169,6 +149,8 @@ function _FdRead(Fd: LongInt; Iovs, IovsLen, NRead: Cardinal): LongInt;
 var
   R: Integer;
 begin
+  if Fd = 0 then
+    _LxTermRestore;   { ReadLn im Zeilenmodus mit Echo }
   repeat
     R := _Syscall(NrReadv, Fd, Iovs, IovsLen)
   until R <> LxEIntr;
@@ -368,6 +350,12 @@ end;
 function LxEnvp: Cardinal;
 begin
   LxEnvp := _StartSP + SizeOf(Pointer) * (LxArgc + 2)
+end;
+
+{ envp des Kernels fuer execve (Unit Dos, Etappe 56) }
+function _LxEnviron: Cardinal;
+begin
+  _LxEnviron := LxEnvp
 end;
 
 function LxEnvCount: Cardinal;
@@ -645,7 +633,59 @@ end;
 
 procedure _ProcExit(Code: LongInt);
 begin
+  _LxTermRestore;
   if _Syscall(NrExitGroup, Code) = 0 then;
+end;
+
+{ ------------------------------------------------- Terminal (Etappe 56) }
+
+{ Raw-Mode wie cfmakeraw, aber mit ISIG (Strg+C bleibt SIGINT) und OPOST
+  (#10 der Ausgabe wird weiter zu #13#10); VMIN = 1, VTIME = 0. Beim ersten
+  Mal meldet sich der Handler fuer SIGINT an, der den alten Zustand
+  wiederherstellt (nicht, wenn SIGINT ignoriert wird). }
+function _LxTermRaw: Boolean;
+var
+  T: LxTermios;
+  SA, Old: array[0..3] of Cardinal;
+begin
+  if LxTermState = 0 then
+  begin
+    if _Syscall(NrIoctl, 0, $5401, Cardinal(@LxTermOrig)) = 0 then   { TCGETS }
+    begin
+      LxTermState := 2;
+      if LxSigIntHook <> 0 then
+      begin
+        SA[0] := LxSigIntHook;
+        SA[1] := $4C000004;   { SA_SIGINFO, SA_RESTORER, SA_NODEFER }
+        SA[2] := LxSigRestorer;
+        SA[3] := 0;
+        if (_Syscall(NrRtSigaction, 2, 0, Cardinal(@Old), 8) = 0) and (Old[0] <> 1) then
+          if _Syscall(NrRtSigaction, 2, Cardinal(@SA), 0, 8) = 0 then;
+      end
+    end
+    else
+      LxTermState := 1
+  end;
+  _LxTermRaw := LxTermState >= 2;
+  if LxTermState <> 2 then
+    Exit;
+  T := LxTermOrig;
+  T[0] := T[0] and not $5EB;   { IGNBRK BRKINT PARMRK ISTRIP INLCR IGNCR ICRNL IXON }
+  T[3] := T[3] and not $804A;  { ECHO ECHONL ICANON IEXTEN }
+  T[2] := (T[2] and not $130) or $30;   { CS8 ohne PARENB }
+  LxPByte(Ptr(0, Cardinal(@T) + 22))^ := 0;   { c_cc[VTIME] }
+  LxPByte(Ptr(0, Cardinal(@T) + 23))^ := 1;   { c_cc[VMIN] }
+  if _Syscall(NrIoctl, 0, $5402, Cardinal(@T)) = 0 then   { TCSETS }
+    LxTermState := 3
+end;
+
+procedure _LxTermRestore;
+begin
+  if LxTermState = 3 then
+  begin
+    if _Syscall(NrIoctl, 0, $5402, Cardinal(@LxTermOrig)) = 0 then;
+    LxTermState := 2
+  end
 end;
 
 { fd_fdstat_set_flags: append (1) und nonblock (4) ueber fcntl }

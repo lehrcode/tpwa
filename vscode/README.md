@@ -82,6 +82,33 @@ Der Formatierer richtet sich am Stil der TPWA-Quelltexte aus (Standard:
 | `tpwa.format.trimTrailingWhitespace` | `true` | Nachgestellte Leerzeichen am Zeilenende entfernen |
 | `tpwa.format.insertFinalNewline` | `true` | Abschließenden Zeilenumbruch sicherstellen |
 
+## Aufgaben (Tasks)
+
+Die Erweiterung bietet für die Datei im Editor die Aufgaben `build`, `run` und
+`check` des Compilers `pascal` an („Terminal“ → „Aufgabe ausführen …“ → `tpwa`).
+Compilerfehler erscheinen über den Problem-Matcher `$tpwa` unter „Probleme“.
+Das Ziel kommt aus der Einstellung `tpwa.compiler.target` (`wasip1`, `win32`,
+`win64` oder `linux64`), der Pfad zum Compiler aus `tpwa.compiler.path`
+(Standard `pascal` aus `PATH`). `run` steht nur zur Wahl, wenn das Ziel hier
+läuft: `wasip1` überall, `linux64` unter Linux auf x86-64. In `tasks.json`
+lassen sich Ziel, Datei und Argumente je Aufgabe festlegen:
+
+```json
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "type": "tpwa",
+      "command": "run",
+      "target": "linux64",
+      "file": "${workspaceFolder}/hallo.pas",
+      "args": ["eins", "zwei"],
+      "problemMatcher": ["$tpwa"]
+    }
+  ]
+}
+```
+
 ## Verwendung im Browser
 
 `src/lexer.js`, `src/folding.js`, `src/formatter.js` und `src/builtins.js`
@@ -116,10 +143,11 @@ melden eine veraltete Grammatik und fehlende Standardroutinen.
 
 | Datei | Zweck |
 | --- | --- |
-| `package.json` | Manifest: Sprache `tpwa-pascal`, Grammatik, Befehle, Einstellungen |
+| `package.json` | Manifest: Sprache `tpwa-pascal`, Grammatik, Befehle, Einstellungen, Aufgaben |
 | `language-configuration.json` | Klammerpaare, Blockkommentar, Auto-Closing |
 | `syntaxes/tpwa-pascal.tmLanguage.json` | TextMate-Grammatik (Scope `source.pascal.tpwa`) |
-| `src/extension.js` | VS-Code-Einstiegspunkt (Folding-, Semantik- & Formatierungs-Provider) |
+| `src/extension.js` | VS-Code-Einstiegspunkt (Folding-, Semantik-, Formatierungs- & Task-Provider) |
+| `src/tasks.js` | Kommandozeile der Aufgaben für `pascal` |
 | `src/lexer.js` | Pascal-Tokenizer für Folding, Formatierung und Methodennamen |
 | `src/builtins.js` | Eingebaute Bezeichner (Quelle für Grammatik und Browser, nicht im `.vsix`) |
 | `src/folding.js` | Berechnung der Folding-Bereiche |

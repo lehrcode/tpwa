@@ -29,7 +29,8 @@
   "type": "module",
   "main": "./src/extension.js",
   "activationEvents": [
-    "onLanguage:tpwa-pascal"
+    "onLanguage:tpwa-pascal",
+    "onCommand:workbench.action.tasks.runTask"
   ],
   "contributes": {
     "languages": [
@@ -81,6 +82,22 @@
           "type": "boolean",
           "default": true,
           "description": "Abschließenden Zeilenumbruch am Dateiende sicherstellen."
+        },
+        "tpwa.compiler.path": {
+          "type": "string",
+          "default": "pascal",
+          "description": "Pfad zum Compiler `pascal` für die Aufgaben (Tasks)."
+        },
+        "tpwa.compiler.target": {
+          "type": "string",
+          "enum": [
+            "wasip1",
+            "win32",
+            "win64",
+            "linux64"
+          ],
+          "default": "wasip1",
+          "description": "Ziel der Aufgaben, wenn eine Aufgabe kein eigenes nennt: wasip1 (WebAssembly), win32 und win64 (Windows, .exe) oder linux64 (Linux, ELF). `run` geht mit wasip1 überall, mit linux64 nur unter Linux auf x86-64."
         }
       }
     },
@@ -89,7 +106,66 @@
         "editor.tabSize": 2,
         "editor.insertSpaces": true
       }
-    }
+    },
+    "taskDefinitions": [
+      {
+        "type": "tpwa",
+        "required": [
+          "command"
+        ],
+        "properties": {
+          "command": {
+            "type": "string",
+            "enum": [
+              "build",
+              "run",
+              "check"
+            ],
+            "description": "Befehl des Compilers: build, run oder check."
+          },
+          "target": {
+            "type": "string",
+            "enum": [
+              "wasip1",
+              "win32",
+              "win64",
+              "linux64"
+            ],
+            "description": "Ziel (pascal -target); ohne Angabe tpwa.compiler.target."
+          },
+          "file": {
+            "type": "string",
+            "description": "Quelldatei; ohne Angabe die Datei im Editor."
+          },
+          "args": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Argumente für das Programm (nur run)."
+          }
+        }
+      }
+    ],
+    "problemMatchers": [
+      {
+        "name": "tpwa",
+        "owner": "tpwa",
+        "source": "pascal",
+        "fileLocation": [
+          "autoDetect",
+          "${workspaceFolder}"
+        ],
+        "pattern": {
+          "regexp": "^(.*)\\((\\d+),(\\d+)\\): Error (\\d+): (.*)$",
+          "file": 1,
+          "line": 2,
+          "column": 3,
+          "code": 4,
+          "message": 5
+        }
+      }
+    ]
   },
   "scripts": {
     "test": "node --test test/*.test.js",

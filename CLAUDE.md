@@ -134,7 +134,7 @@ Parser-Golden-Tests: `compiler/internal/parser/testdata/*.pas` → `*.ast`, neu 
 Symbol-Golden-Tests der Typprüfung: `compiler/internal/check/testdata/*.pas` → `*.sym`, neu schreiben mit
 `go test ./compiler/internal/check -update`.
 
-## Pipeline (Stand Etappe 55)
+## Pipeline (Stand Etappe 56)
 
 `source` → `lexer` → `parser` (AST) → `check` (Typprüfung, `check.Info`) → `ir.Lower` (CFG; Rümpfe lazy über Arbeitsliste, nur erreichbare) → `analysis.Prune` (erreichbare Funktionen, Etappe 18) →
 `ir.PlacePos` (Stellennummern, mit `analysis.KeepsPos`; nicht bei `NoLines`; `div`/`mod` durch eine Konstante ≠ 0 bzw. ≠ −1 ohne Stelle, Etappe 40; unter win32 und win64 mit `PosOptions.HardwarePC`: `Line.ID`/`Block.PosID` für die Tabelle der Code-Adressen, Etappe 34) → `ir.Simplify` (Kontrollfluss; nicht bei `NoOptimize`, Etappe 33) →
@@ -143,7 +143,7 @@ Symbol-Golden-Tests der Typprüfung: `compiler/internal/check/testdata/*.pas` �
 `rtl/system.pas` (eingebettet über `rtl.FS`) wird immer mitgeprüft und mitübersetzt; sie enthält die gesamte
 Laufzeit in Pascal; `crt.pas`, `dos.pas`, `strings.pas`, `widestrutils.pas` und (Windows-Ziele) `windows/windows.pas` liegen daneben und werden per `uses` gefunden (nach Programmverzeichnis und `-I`). Routinen mit `_` am Anfang ruft der Compiler direkt auf; WASI erreicht die Laufzeit über
 eigene `external`-Deklarationen am Anfang des Implementation-Teils (Etappe 17). Echte Intrinsics
-bleiben nur `_MemGrow`, `_MemSize`, `_HeapBase`, `_RunError`, `_GetPos`/`_SetPos` (vorgemerkte Stelle, Etappe 49) und `_Syscall` (nur `linux64`, Etappe 55). Neue Laufzeitroutinen ohne Verschieben der Zeilen von
+bleiben nur `_MemGrow`, `_MemSize`, `_HeapBase`, `_RunError`, `_GetPos`/`_SetPos` (vorgemerkte Stelle, Etappe 49) und `_Syscall` (nur `linux64`, Etappe 55; für Units der Laufzeit mit `rtl/linux/sysnr.inc`). Neue Laufzeitroutinen ohne Verschieben der Zeilen von
 `system.pas` per `{$I}` auf einer vorhandenen Zeile (`rtl/qword.inc`, `rtl/random.inc`, `rtl/windows/pcpos.inc`, `rtl/linux/*.inc`).
 `external`: Aufrufe als `ir.HostCall`, Importe in Reihenfolge der ersten Verwendung; in der Funktionstabelle steht
 der Import selbst, mit Single/Comp an der Grenze eine Hüllfunktion. Host-Funktionen in Go: `runner.Options.Imports`
@@ -175,6 +175,9 @@ Ziel `linux64` (Etappe 55): `compiler.TargetLinux64` (`Layout64`, Symbole `GNULI
 Systemaufrufe über das Builtin `_Syscall(Nr, A1..A6): Integer` (`Builtin.RTLOnly`: nur in Units der Laufzeit, sonst Error 3; IR `ir.Syscall`, `amd64.syscall` in `start.go`; Routinen damit bekommen keine Registervariablen und sichern `rsi`/`rdi`).
 Laufzeit: Unter `GNULINUX` gilt der `wasip1`-Zweig von `system.pas`; `rtl/linux/wasi.inc` (per `{$I}`) setzt dessen WASI-Funktionen (`_FdRead` … `_ProcExit`) als Pascal-Routinen über Syscalls um (Nummern je ABI unter `{$IFDEF CPU64}`), `rtl/linux/init.inc` (`LinuxInit`: `SIGPIPE` ignorieren, `/` als fd 3, `CurDir` aus `getcwd`, `ParamStr(0)` aus `/proc/self/exe`), `rtl/linux/intf.inc` (für `Crt`). Lokales Symbol `NATIVE` (= `MSWINDOWS` oder `GNULINUX`) für die gemeinsamen Teile mit Windows: Heap über `VirtualAlloc` (unter Linux nachgebildet mit `mmap`/`mprotect`, 64 KB ausgerichtet), Meldung von Laufzeitfehlern, Tabelle der Code-Adressen. Dateiversätze rechnet die Laufzeit überall in 64 Bit (`SysSeek`/`SeekTo`).
 Tests: `linux64_test.go` (`TestProgramsLinux64`/`NoOpt` nur auf linux/amd64, Liste `linux64Skip`, `name.linux64.out` vor `name.win64.out` vor `name.out`, `TestLinux64ClosedPipe`), `compiler/etappe55_test.go`, `compiler/internal/elf`, `testdata/linux/` (nur unter `linux64`, Auswahl in `forTarget`), `TestPCTableLinux64`, Sprungtabellen auch für ELF.
+Etappe 56: Laufzeitfehler der Hardware über Signale (`rtl/linux/signal.inc`: `SigHandler` mit `cdecl`, `SA_SIGINFO|SA_ONSTACK|SA_RESTORER|SA_NODEFER`, Stelle über `PCPos` aus `windows/pcpos.inc`, das jetzt für beide nativen Ziele gilt; `_start` legt den Signal-Stapel oberhalb der Stapelgrenze an und schreibt die Schutzseite nach `_StackGuard`, `ir.Module.StackGuard`).
+`cdecl` unter Linux = System V: `amd64.sysvEntry`/`emitSysV` (Einsprung für prozedurale Werte, `funcLabel`), `toSysV` bei `CallIndirect` mit `FuncSig.Cdecl` (`ir.funcSig` setzt es unter Linux); `gen.boundary` (Single/Comp an der Grenze) gilt nur unter Windows. Terminal: `_LxTermRaw`/`_LxTermRestore` (wasi.inc; `_FdRead` auf fd 0, `_ProcExit`, `Exec` und SIGINT stellen zurück), `Crt` `KbdTerm` mit Escape-Folgen (`EscKey`, `SpecialScan` für beide Ziele). `Dos`: `rtl/linux/dos.inc` (`LxExec` über fork/execve/wait4, `LxDiskSpace`, `LxDosVersion`). Ortszeit: `_TzOffsetAt` (`rtl/linux/tz.inc`, TZif v1–v4 und POSIX-Regeln), `Dos.Local` nimmt sie je Zeitpunkt. Syscall-Nummern einmal in `rtl/linux/sysnr.inc`.
+Tests dazu: `testdata/etappe56` (alle Ziele), `testdata/linux/exec`, `schutzseite`, `linux64_pty_test.go` (`/dev/ptmx`), `linux64_tz_test.go` (Erwartung aus Go `time` mit `testdata/linux/zoneinfo`), `cmd/pascal` `TestRunLinux64`; `pascal run -target linux64` (`runNative`). VS-Code-Erweiterung: Aufgaben `tpwa` (`vscode/src/tasks.js`); `npm test` in `vscode/` prüft auch, dass `rtl/*.pas` formatiert ist.
 Die unterste Schicht von `rtl/system.pas` (Konsole, Eingabe, Uhr, Argumente, Warten: `SysWrite`, `SysRead`,
 `_Clock`, `SysArgs`, `_Sleep`) sowie Dateien und Verzeichnisse laufen über WASI-Aufrufe (unter win32 über die
 Windows-API, gleiche `Sys…`-Routinen); Eingabe und `Delay`

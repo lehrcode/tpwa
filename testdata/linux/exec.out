@@ -1,0 +1,13 @@
+  Kind 1: [eins]
+  Kind 2: [zwei drei]
+  Kind 3: [vier"fünf]
+  Kind 4: [a\b]
+  Kind 5: [c\"d]
+DosError 0, DosExitCode 5
+DosError 0, DosExitCode 42
+SIGINT: DosError 0, DosExitCode 256
+SIGKILL: DosError 0, DosExitCode 137
+fehlt: DosError 2
+Verzeichnis: DosError 5
+DiskFree TRUE, DiskSize TRUE, C: -1
+DosVersion TRUE

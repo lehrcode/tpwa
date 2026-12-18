@@ -85,6 +85,10 @@ linux/amd64; die Umgebung ist genau `name.env`. Vorrang hat
 `name.out`; Ausnahmen in `linux64Skip` (mit Grund). `TestCompileLinux64`
 übersetzt dieselben Programme auf jedem System und erwartet bei denen mit
 `external` Error 902.
+Seit Etappe 56 laufen dort auch die Laufzeitfehler der Hardware (über
+Signale). `linux64_pty_test.go` prüft `ReadKey` am Terminal mit einem
+Pseudo-Terminal, `linux64_tz_test.go` die Ortszeit mit den TZif-Dateien unter
+`linux/zoneinfo` gegen das Paket `time` von Go.
 
 `console_windows_test.go` (nur unter Windows, Etappe 44) tippt Tasten in eine
 Pseudokonsole: `TestConsoleKeys` prüft `ReadKey`/`KeyPressed` mit Sondertasten

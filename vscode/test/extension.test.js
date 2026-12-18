@@ -2,13 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 
-test('extension.activate registriert Folding-, Semantik-, Formatierungs-Provider und Befehl', async () => {
+test('extension.activate registriert Folding-, Semantik-, Formatierungs- und Task-Provider und Befehl', async () => {
   const registered = {
     folding: null,
     semantic: null,
     docFormat: null,
     rangeFormat: null,
     commands: [],
+    tasks: null,
   };
 
   const mockVscode = {
@@ -72,6 +73,26 @@ test('extension.activate registriert Folding-, Semantik-, Formatierungs-Provider
         return { dispose() {} };
       },
     },
+    tasks: {
+      registerTaskProvider(type, provider) {
+        registered.tasks = { type, provider };
+        return { dispose() {} };
+      },
+    },
+    TaskScope: { Workspace: 2 },
+    TaskGroup: { Build: 'build' },
+    ProcessExecution: class {
+      constructor(process, args, options) {
+        this.process = process;
+        this.args = args;
+        this.options = options;
+      }
+    },
+    Task: class {
+      constructor(definition, scope, name, source, execution, matchers) {
+        Object.assign(this, { definition, scope, name, source, execution, matchers });
+      }
+    },
     commands: {
       registerCommand(id, cb) {
         registered.commands.push({ id, cb });
@@ -97,7 +118,8 @@ test('extension.activate registriert Folding-, Semantik-, Formatierungs-Provider
     const context = { subscriptions: [] };
     ext.activate(context);
 
-    assert.equal(context.subscriptions.length, 5);
+    assert.equal(context.subscriptions.length, 6);
+    assert.equal(registered.tasks.type, 'tpwa');
     assert.deepEqual(registered.folding.selector, { language: 'tpwa-pascal' });
     assert.deepEqual(registered.semantic.selector, { language: 'tpwa-pascal' });
     assert.deepEqual(registered.docFormat.selector, { language: 'tpwa-pascal' });
@@ -136,6 +158,19 @@ test('extension.activate registriert Folding-, Semantik-, Formatierungs-Provider
       [0, 10, 6, 'type'],
       [0, 17, 5, 'method'],
     ]);
+    // Aufgaben: build und check immer, run mit wasip1 überall
+    const tasks = registered.tasks.provider.provideTasks();
+    assert.deepEqual(
+      tasks.map((t) => t.name),
+      ['build (wasip1)', 'run (wasip1)', 'check (wasip1)']
+    );
+    assert.equal(tasks[0].execution.process, 'pascal');
+    assert.deepEqual(tasks[0].execution.args, ['build', '-target', 'wasip1', '${file}']);
+    assert.deepEqual(tasks[0].matchers, ['$tpwa']);
+    const resolved = registered.tasks.provider.resolveTask({
+      definition: { type: 'tpwa', command: 'run', target: 'linux64', file: 'p.pas', args: ['a'] },
+    });
+    assert.deepEqual(resolved.execution.args, ['run', '-target', 'linux64', 'p.pas', 'a']);
   } finally {
     hooks.deregister();
     delete globalThis.mockVscode;

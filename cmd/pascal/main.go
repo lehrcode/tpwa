@@ -16,11 +16,14 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/lehrcode/tpwa/compiler"
@@ -36,14 +39,18 @@ func main() {
 	signal.Notify(sig, os.Interrupt)
 	isServe := len(os.Args) > 1 && os.Args[1] == "serve"
 	go func() {
-		<-sig
-		if h := activeIO.Load(); h != nil && h.term != nil {
-			h.term.Restore()
+		for range sig {
+			if nativeRunning.Load() {
+				continue // das Programm bekommt Strg+C selbst (runNative)
+			}
+			if h := activeIO.Load(); h != nil && h.term != nil {
+				h.term.Restore()
+			}
+			if !isServe { // serve schreibt nur JSON-Zeilen nach stdout
+				fmt.Fprint(os.Stdout, resetColors)
+			}
+			os.Exit(130)
 		}
-		if !isServe { // serve schreibt nur JSON-Zeilen nach stdout
-			fmt.Fprint(os.Stdout, resetColors)
-		}
-		os.Exit(130)
 	}()
 	os.Exit(run(context.Background(), os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 }
@@ -52,12 +59,16 @@ func main() {
 // Signal-Handler den Raw-Mode beenden kann.
 var activeIO atomic.Pointer[hostIO]
 
+// nativeRunning: Ein natives Programm läuft (runNative); Strg+C geht an
+// das Programm, pascal wartet auf sein Ende.
+var nativeRunning atomic.Bool
+
 // resetColors setzt die ANSI-Attribute zurück und beginnt eine neue Zeile.
 const resetColors = "\x1b[0m\n"
 
 const usage = `Aufruf:
   pascal build [Optionen] datei.pas          übersetzt nach WebAssembly
-  pascal run   [Optionen] datei.pas [arg...] übersetzt und führt aus (Ziel wasip1)
+  pascal run   [Optionen] datei.pas [arg...] übersetzt und führt aus (wasip1, unter Linux auch linux64)
   pascal check [Optionen] datei.pas          prüft nur, erzeugt nichts
   pascal serve [Optionen]                    Compiler-Server: JSON-Zeilen auf stdin/stdout
 
@@ -95,7 +106,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	)
 	fl.Var(&includes, "I", "Suchpfad für Units und {$I} (mehrfach möglich)")
 	fl.Var(&defines, "D", "Symbol wie {$DEFINE} setzen (mehrfach möglich)")
-	fl.StringVar(&target, "target", target, "Ziel: wasip1, wasi (Alias), win32 oder win64 (.exe) oder linux64 (ELF; die nativen Ziele nur build und check);\nbei build ohne -target bestimmt die Endung von -o das Ziel (.exe = win32, .wasm = wasip1)")
+	fl.StringVar(&target, "target", target, "Ziel: wasip1, wasi (Alias), win32 oder win64 (.exe, nur build und check) oder linux64 (ELF, run nur unter Linux auf x86-64);\nbei build ohne -target bestimmt die Endung von -o das Ziel (.exe = win32, .wasm = wasip1)")
 	if cmd == "build" {
 		fl.StringVar(&out, "o", "", "Ausgabedatei (Standard: datei.wasm, datei.exe bzw. datei im aktuellen Verzeichnis)")
 	}
@@ -131,7 +142,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	case "wasip1", "wasi":
 		opts.Target = compiler.TargetWASIP1
 	case "win32", "win64", "linux64":
-		if cmd == "run" {
+		if cmd == "run" && (target != "linux64" || !canRunLinux64) {
 			fmt.Fprintf(stderr, "pascal: run kann das Ziel %s nicht ausführen; mit pascal build -target %s bauen und das Programm direkt starten\n", target, target)
 			return 2
 		}
@@ -189,13 +200,17 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	}
 
 	// run
+	progName := strings.TrimSuffix(filepath.Base(mainFile), filepath.Ext(mainFile))
+	if opts.Target == compiler.TargetLinux64 {
+		return runNative(ctx, res.Exe, progName, fl.Args()[1:], stdin, stdout, stderr)
+	}
 	hio := newHostIO(stdin)
 	activeIO.Store(hio)
 	defer func() {
 		hio.restore()
 		activeIO.Store(nil)
 	}()
-	progArgs := append([]string{strings.TrimSuffix(filepath.Base(mainFile), filepath.Ext(mainFile))}, fl.Args()[1:]...)
+	progArgs := append([]string{progName}, fl.Args()[1:]...)
 	code, err := runner.Run(ctx, res.Wasm, runner.Options{
 		Args:     progArgs,
 		Stdin:    hio.stdin(),
@@ -213,6 +228,45 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		}
 	}
 	return code
+}
+
+// canRunLinux64: pascal run kann linux64-Programme direkt starten.
+const canRunLinux64 = runtime.GOOS == "linux" && runtime.GOARCH == "amd64"
+
+// runNative startet ein natives Programm (linux64, Etappe 56) aus einem
+// temporären Verzeichnis unter dem Namen der Quelle, mit stdin, stdout,
+// stderr und der Umgebung von pascal; Terminal, Tastatur und Ortszeit
+// regelt das Programm selbst. Exit-Code wie in der Shell (Signal: 128 +
+// Nummer).
+func runNative(ctx context.Context, exe []byte, name string, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	dir, err := os.MkdirTemp("", "pascal-run-")
+	if err != nil {
+		fmt.Fprintln(stderr, "pascal:", err)
+		return 1
+	}
+	defer os.RemoveAll(dir)
+	path := filepath.Join(dir, name)
+	if err := os.WriteFile(path, exe, 0o755); err != nil {
+		fmt.Fprintln(stderr, "pascal:", err)
+		return 1
+	}
+	cmd := exec.CommandContext(ctx, path, args...)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, stderr
+	nativeRunning.Store(true)
+	defer nativeRunning.Store(false)
+	err = cmd.Run()
+	var ee *exec.ExitError
+	switch {
+	case errors.As(err, &ee):
+		if ws, ok := ee.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
+			return 128 + int(ws.Signal())
+		}
+		return ee.ExitCode()
+	case err != nil:
+		fmt.Fprintln(stderr, "pascal:", err)
+		return 1
+	}
+	return 0
 }
 
 // flagSet meldet, ob die Option name auf der Kommandozeile stand.

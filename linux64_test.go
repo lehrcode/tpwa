@@ -21,8 +21,7 @@ import (
 )
 
 // linux64Skip sind Testprogramme, die unter linux64 nicht laufen, mit dem
-// Grund (wie win64Skip). Laufzeitfehler aus der Hardware (Division durch
-// 0, Zugriffsverletzung) fängt erst Etappe 56 über Signale ab.
+// Grund (wie win64Skip).
 var linux64Skip = map[string]string{
 	"etappe6/verzeichnis":    linuxPfade,
 	"etappe11/verzeichnisse": linuxPfade,
@@ -33,22 +32,14 @@ var linux64Skip = map[string]string{
 	"etappe35/extern_qword":  hostImports,
 	"etappe20/gojsimport":    hostImports,
 	"etappe20/zielsymbol":    "Zielsymbol WASIP1",
-	"etappe5/trap216":        hardwareFault,
-	"etappe26/zugriff":       hardwareFault,
-	"etappe33/stelle_a":      hardwareFault,
-	"etappe33/stelle_b":      hardwareFault,
-	"etappe33/stelle_e":      hardwareFault,
-	"etappe33/stelle_i":      hardwareFault,
-	"etappe34/stellen_pc_i":  hardwareFault,
+	"etappe15/umgebung":      "DosVersion ist unter linux64 die Version des Kernels (Umgebung: linux/umgebung)",
+	"etappe42/exec":          "Exec gibt es unter linux64 (linux/exec); Runtime error 1 nur unter wasip1",
+	"etappe42/diskfree":      "Laufwerk 0 gibt es unter linux64 (linux/exec); -1 nur unter wasip1",
 }
 
 // hostImports ist der Grund für Programme mit external: unter linux64
 // Error 902 (TestCompileLinux64 erwartet ihn).
 const hostImports = "external mit Test-Importen des Hosts (unter linux64 Error 902)"
-
-// hardwareFault ist der Grund für Laufzeitfehler aus der Hardware, die
-// unter linux64 erst Etappe 56 über Signale meldet.
-const hardwareFault = "Laufzeitfehler der Hardware (Signale erst in Etappe 56)"
 
 // linuxPfade ist der Grund für Tests mit absoluten Pfaden: Unter wasip1 ist
 // "/" das Verzeichnis des Testfalls, unter Linux die echte Wurzel.
@@ -269,4 +260,21 @@ end.
 	if !errors.As(err, &ee) || ee.ExitCode() != 101 {
 		t.Errorf("Ende: %v, erwartet Exit-Code 101", err)
 	}
+}
+
+// compileLinux64 übersetzt src für linux64 (nur unter linux/amd64, sonst
+// übersprungen).
+func compileLinux64(t *testing.T, src string) []byte {
+	t.Helper()
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("linux64: nur unter linux/amd64 ausführbar")
+	}
+	res, err := compiler.Compile(t.Context(), "p.pas", compiler.Options{
+		Target: compiler.TargetLinux64,
+		FS:     fstest.MapFS{"p.pas": {Data: []byte(src)}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res.Exe
 }
