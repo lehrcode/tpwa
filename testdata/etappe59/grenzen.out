@@ -1,0 +1,20 @@
+FileExpand 4095: 0 4095
+FileExpand 4096: 3 0
+SetCurDir 4096: 3
+CreateDir 4096: 3
+FindFirst 4096: 3
+FileSplit: 7 0 4000 700 61
+FileSplit (Name zu lang): 0 3 0 0 0
+FSearch (nicht da): [] 0
+FSearch (zu lang): [] 3
+FileSearch: 0 TRUE
+Tiefe: 3939
+Rewrite kurz: 0
+Reset (ueber 4095): 3
+Rewrite (ueber 4095): 3
+MkDir (ueber 4095): 3
+ChDir (ueber 4095): 3
+GetDir: [] 3
+FExpand: [] 3
+Erase kurz: 0
+zurueck: TRUE

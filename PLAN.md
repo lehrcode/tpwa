@@ -52,7 +52,7 @@ Wir bauen in Go **Turbo Pascal WebAssembly** (kurz **TPWA**), einen Compiler, de
 | `Include`, `Exclude` | Ein Element in eine Mengenvariable aufnehmen bzw. herausnehmen (Etappe 29). |
 | `PChar`, erweiterte Syntax, Unit `Strings` | Nullterminierte Strings: Literale und null-basierte `Char`-Arrays an `PChar`, `P[I]`, `P ± N`, `P - Q`, `Write`; Literale sind schreibgeschützt (Etappe 19); `Buf ± N` mit `Char`-Arrays (Etappe 53), `Char`-Arrays als String-Wert und als Wert von `PChar`-Konstanten (Etappe 54). |
 | `public` | Abschnitte `private` und `public` beliebig oft im Objekttyp (Etappe 22). |
-| Unit `WinDos` | Das Gegenstück zu `Dos` mit `PChar` (TP 7.0), über die Routinen von `Dos`; Längen 255, ohne die DOS-Teile, die auch `Dos` weglässt (Etappe 58). |
+| Unit `WinDos` | Das Gegenstück zu `Dos` mit `PChar` (TP 7.0), ohne die DOS-Teile, die auch `Dos` weglässt (Etappe 58); seit Etappe 59 die Unit für lange Pfade (`fsPathName` 4095, `fsFileName` 765). |
 
 **Erweiterungen:** Diese Sprachmittel kommen über TP 7.0 hinaus dazu. Keines braucht ein neues reserviertes Wort; `Result` ist ein vordefinierter Bezeichner.
 
@@ -276,6 +276,7 @@ Alle skalaren Typen werden auf WASM-Werttypen abgebildet. Aggregate liegen im li
 - Globale Variablen sind nur durch den linearen Speicher begrenzt (wasm32: höchstens 4 GB; Browser und Laufzeitumgebungen setzen oft niedrigere Grenzen).
 - Der Schatten-Stack hat standardmäßig 1 MB. Einstellbar über die Option `-stack` oder den ersten Wert von `{$M}` im Hauptprogramm. Ein Überlauf bricht mit `Runtime error 202` ab, wie in TP.
 - Der Heap wächst bei Bedarf mit `memory.grow`; eine einzelne Anforderung per `New`/`GetMem` darf ebenfalls größer als 64 KB sein. Ist kein Speicher mehr zu bekommen: `Runtime error 203`. `MemAvail` und `MaxAvail` liefern vorzeichenlose `Cardinal`-Werte (auf 32 Bit bis knapp 4 GB bei `HeapTop = $FFFF0000`, unter `win32` bis zur Reserve von 256 MB). `{$M}` gibt es mit einer, zwei oder drei Zahlen (seit Etappe 32): `{$M stack}` setzt nur die Stackgröße, `{$M stack,heapmax}` zusätzlich die Obergrenze des Heaps (wie Free Pascal; in Delphi wären es kleinste und größte Stackgröße), `{$M stack,heapmin,heapmax}` wie TP. `heapmax` begrenzt den Heap unter beiden Zielen wörtlich (in Byte; `{$M 16384,0,655360}` ergibt also 640 KB Heap wie unter DOS, `heapmax` 0 keinen Heap). Eine feste Obergrenze gibt es nicht, nur `High(Cardinal)` des Ziels (auf 32 Bit 4294967295, größer: Error 17); `heapmax` ist eine Obergrenze, keine Zusage: Ist weniger Speicher da, endet der Heap früher. `heapmin` ist wie in TP der Heap, den das Programm beim Start mindestens braucht; ist er nicht zu bekommen, endet das Programm vor der ersten Anweisung mit `Runtime error 203` (ohne Stelle, Exit-Code 203). Der Compiler trägt die Werte in `_HeapMax`, `_HeapMin` (und `_HasHeapMax`) der Laufzeit ein. Unter `win32` legt die Laufzeit beim Start eine Reserve (`VirtualAlloc`, `MEM_RESERVE`) von `heapmax` (auf 64 KB aufgerundet, sonst 256 MB) an; scheitert sie, halbiert sie die Größe bis höchstens auf `heapmin` und stellt `heapmin` gleich bereit (`MEM_COMMIT`).
+- Pfade haben höchstens 4095 Bytes UTF-8 (seit Etappe 59; auch nach dem Auflösen gegen das aktuelle Verzeichnis, sonst Fehler 3), Namen von Verzeichniseinträgen bis 765 Bytes (Windows) bzw. 255 Bytes (Linux). Was ein `string` ist (`Assign`, `ChDir`, `PathStr` in `Dos`), bleibt bei 255 Bytes; lange Pfade gehen über das aktuelle Verzeichnis (`WinDos.SetCurDir`) und relative Namen, `WinDos` liefert Pfade und Namen ganz. Zu lange Ergebnisse werden nie gekürzt, sondern sind Fehler 3.
 
 **Adressfunktionen:** Das Segment-Modell von DOS gibt es nicht; die zugehörigen Funktionen werden so abgebildet:
 
@@ -316,7 +317,7 @@ Eine Prozedur mit `goto` wird als Dispatch-Schleife übersetzt (`loop` + `br_tab
 
 ## Etappen mit Akzeptanzkriterien
 
-Neunundfünfzig Etappen (0 bis 58). Jede endet mit grünen Tests und einem Commit; die nächste beginnt erst danach. Nach jeder Etappe kurz berichten und auf Freigabe warten.
+Zweiundsechzig Etappen (0 bis 61). Jede endet mit grünen Tests und einem Commit; die nächste beginnt erst danach. Nach jeder Etappe kurz berichten und auf Freigabe warten.
 
 Erledigte Etappen stehen mit allen Entscheidungen, Umsetzungsnotizen und Tests in
 [docs/etappen.md](docs/etappen.md); hier bleibt nur die Übersicht. Was dort
@@ -385,6 +386,9 @@ festgelegt wurde, gilt weiter, soweit die Abschnitte oben oder
 | 56 | Ziel `linux64`: Laufzeitfehler über Signale, `Crt`, `Dos`, Ortszeit aus `/etc/localtime` | unveröffentlicht |
 | 57 | Ziel `linux32` (i386) | unveröffentlicht |
 | 58 | Unit `WinDos` | unveröffentlicht |
+| 59 | Lange Pfade und Dateinamen: `WinDos` ohne 255-Byte-Grenze, langes aktuelles Verzeichnis | unveröffentlicht |
+| 60 | Ausrichtung von Records: `packed record`, `{$A1}`…`{$A8}` | geplant |
+| 61 | Unit `CommDlg`, Notepad-Demo ohne eigene `external` | geplant |
 
 ### Etappen 23–26: Natives Ziel `win32` (x86-32, PE) ✅
 
@@ -649,6 +653,115 @@ Compiler, ohne Linker und ohne libc.
 - **Ortszeit richtig:** aus `/etc/localtime` (TZif) bzw. `TZ`, je
   Zeitpunkt mit Sommerzeit (Etappe 56).
 - `WinDos` folgt danach als Etappe 58 (erledigt, [docs/etappen.md](docs/etappen.md)).
+
+### Etappe 59: Lange Pfade und Dateinamen ✅
+
+Erledigt, Entscheidungen und Umsetzung in [docs/etappen.md](docs/etappen.md).
+
+### Etappen 60–61: Ausrichtung von Records und `CommDlg` (Windows)
+
+Die Unit `CommDlg` (Standarddialoge aus `comdlg32.dll`, wie TPW/Delphi)
+nur für `win32`/`win64` und als Voraussetzung dafür gepackte Records.
+Unter `wasip1`, `linux32` und `linux64` gibt es die Unit nicht (Error 15
+„File not found“ wie bei jeder fehlenden Unit; Doku).
+
+| Etappe | Inhalt |
+| --- | --- |
+| 60 | Ausrichtung von Records: `packed record`, `{$A1}`/`{$A2}`/`{$A4}`/`{$A8}` (Voraussetzung für `CommDlg`) |
+| 61 | Unit `CommDlg`; Notepad-Demo ohne eigene `external` |
+
+**Gemeinsame Entscheidungen (Vorschlag vom 19.12.2026; vor Etappe 61
+bestätigen):**
+
+- **Namen wie die Unit `Windows`:** nur die Unicode-Varianten mit `W`
+  (`GetOpenFileNameW`, `TOpenFileNameW`), Texte als `PWideChar`; keine
+  ANSI-Varianten. TPW-Programme mit `GetOpenFileName` brauchen also
+  Anpassungen, wie bei der Unit `Windows`.
+- **Nur klassische Win32-API** (`comdlg32`, dazu `user32`): keine
+  COM-Schnittstellen (deshalb ohne `PrintDlgExW`).
+
+#### Etappe 60: Ausrichtung von Records – `packed record` und `{$A n}`
+
+**Ziel:** Records mit dem Layout der Windows-Header. `commdlg.h` packt
+seine Strukturen unter 32 Bit auf 1 Byte (`pshpack1.h`, nicht unter
+`_WIN64`; z. B. `PRINTDLGW` 66 statt 68 Byte); andere Header packen auf
+2 oder 4 Byte. Heute sind Records immer natürlich ausgerichtet, `{$A-}`
+hat keine Wirkung.
+
+- **`packed record`** (auch `packed object`): Felder ohne Füllbytes,
+  Ausrichtung des Records 1 (Delphi). `packed array` bleibt ohne Wirkung.
+- **`{$A1}`, `{$A2}`, `{$A4}`, `{$A8}`** und lang `{$ALIGN 1|2|4|8}`
+  (Delphi): größte Ausrichtung eines Felds in danach deklarierten Records
+  und Objekten (Feld an `min(natürlich, n)`, Record an
+  `min(größtes Feld, n)`). `{$A+}` = `{$A8}` (Vorgabe, wie heute),
+  `{$A-}` = `{$A1}`. Lokal änderbar wie andere Schalter; `{$IFOPT A+}`
+  meldet weiter, ob `n > 1`.
+- Wirkung nur auf das Layout (Versätze, `SizeOf`, Kopien, typisierte
+  Dateien); unausgerichtete Zugriffe sind auf x86, x86-64 und unter WASM
+  erlaubt (`align`-Hinweis 0 in `load`/`store`).
+- **Abweichung bisher:** Programme mit `{$A-}` bekommen dadurch gepackte
+  Records, wie in TP (dort sind Records immer gepackt). CHANGELOG
+  (**Verhalten geändert**), `docs/abweichungen.md` Zeile `{$A}`.
+
+**Tests:** `testdata/etappe60` (alle Ziele): Versätze und `SizeOf` für
+`packed record`, `{$A1}`…`{$A8}` mit Byte/Word/LongInt/Int64/Double/
+Pointer-Feldern, verschachtelte Records, Arrays aus gepackten Records,
+Varianten, Objekte mit VMT (Zeiger auf die VMT folgt der Ausrichtung),
+Lesen/Schreiben unausgerichteter Felder in allen Typen, `var`-Parameter
+auf unausgerichtete Felder, Kopie und Vergleich, typisierte Datei;
+`check`/`types`-Tests für die Layout-Regeln.
+
+**Fertig, wenn:** die Layouts für alle Ziele den Regeln entsprechen (wie
+MSVC/Delphi bei gleicher Packung) und alle Tests grün sind.
+
+#### Etappe 61: Unit `CommDlg`, Notepad ohne eigene `external`
+
+**Ziel:** Alle Standarddialoge aus `comdlg32.dll` als Unit `CommDlg` für
+`win32`/`win64`; `demos/notepad.pas` deklariert danach keine
+`external`-Routinen und keine Records der Dialoge mehr selbst.
+
+- **Routinen** (alle `stdcall`, `external 'comdlg32.dll'`):
+  `GetOpenFileNameW`, `GetSaveFileNameW`, `GetFileTitleW`,
+  `ChooseColorW`, `ChooseFontW`, `PrintDlgW`, `PageSetupDlgW`,
+  `FindTextW`, `ReplaceTextW`, `CommDlgExtendedError`. Nicht:
+  `PrintDlgExW` (braucht das COM-Interface `IPrintDialogCallback`).
+- **Records** mit `P…`-Typen: `TOpenFileNameW` (Größe von Windows 2000 an,
+  mit `pvReserved`, `dwReserved`, `FlagsEx`), `TChooseColorW`,
+  `TChooseFontW`, `TPrintDlgW`, `TPageSetupDlgW`, `TFindReplaceW`;
+  unter `win32` mit `{$A1}` wie `commdlg.h`, unter `win64` natürlich
+  ausgerichtet (über `{$IFDEF WIN32}`). Hook-Typen `TOFNHookProc`,
+  `TCCHookProc`, `TCFHookProc`, `TPrintHookProc`, `TSetupHookProc`,
+  `TFRHookProc`, `TPagePaintHook`, `TPageSetupHook` (`stdcall`).
+- **Konstanten:** `OFN_*` (auch `OFN_EX_NOPLACESBAR`), `CC_*`, `CF_*`,
+  `PD_*`, `PSD_*`, `FR_*`, Fehlercodes `CDERR_*`, `PDERR_*`, `CFERR_*`,
+  `FNERR_*`, `FRERR_*`, Nachrichtennamen `FINDMSGSTRINGW`,
+  `HELPMSGSTRINGW` usw. als `PWideChar`-Konstanten für
+  `RegisterWindowMessageW` (falls nötig in der Unit `Windows` ergänzt).
+  Werte aus `commdlg.h`/`cderr.h`.
+- **Notepad:** `uses Windows, CommDlg`; eigene Records und
+  `external`-Deklarationen entfallen; Suchen/Ersetzen mit
+  `FindTextW`/`ReplaceTextW` als neuer Menüpunkt (zeigt den nicht-modalen
+  Dialog samt `IsDialogMessageW` in der Nachrichtenschleife).
+- `demos/fenster.pas` prüfen, ob es Dialoge braucht; sonst unverändert.
+
+**Tests:**
+- Größen aller Records unter `win32` und `win64` gegen `sizeof` aus dem
+  SDK (MSVC, z. B. `OPENFILENAMEW` 88/152, `PRINTDLGW` 66/120 Byte; alle
+  Werte vor Beginn mit einem kleinen C-Programm bzw. der Doku festhalten)
+  und Versätze ausgewählter Felder.
+- `testdata/windows/commdlg_*.pas` (beide Windows-Ziele, auch Wine): jeder
+  Dialog mit einer Hook-Prozedur, die bei `WM_INITDIALOG` sofort
+  `IDCANCEL` schickt; erwartet: Rückgabe `False` und
+  `CommDlgExtendedError = 0` (eine falsche Größe in `StructSize` ergäbe
+  `CDERR_STRUCTSIZE`), ein absichtlich falscher `StructSize` liefert genau
+  diesen Fehler.
+- Notepad übersetzt auf beiden Zielen ohne `external` im Quelltext
+  (Test durchsucht die Datei).
+
+**Fertig, wenn:** `CommDlg` auf beiden Windows-Zielen alle Dialoge mit
+richtigen Strukturen aufruft, Notepad ohne eigene `external` läuft (von
+Hand: Öffnen, Speichern, Schrift, Suchen/Ersetzen) und alle Tests grün
+sind.
 
 ## Arbeitsregeln für Claude Code
 

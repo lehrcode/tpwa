@@ -99,6 +99,10 @@ Symbole, Units, Compiler- und Laufzeitfehler); bei Änderungen an Standardroutin
   `Layout64` geht. Vor `absolute` sind mehrere Namen erlaubt, alle überlagern dieselbe Variable.
 - **Etappe 53:** `Buf + N`, `N + Buf`, `Buf - N` mit null-basierten `Char`-/`WideChar`-Arrays (ganzzahliger Index) ergeben einen `PChar`/`PWideChar` (`checker.charPtrType`).
 - **Etappe 58:** Im Implementation-Teil einer Unit gehen die Bezeichner ihres Interface den Units aus der uses-Liste der Implementation vor (`types.Scope.Impl`, `Scope.Lookup`), wie in TP 7.0.
+- **Etappe 59 (lange Pfade):** Pfade bis `_PathMax` = 4095 Byte, Namen bis `_NameMax` = 765; der Pfadkern arbeitet mit Zeiger und Länge und `_TPathBuf`
+  (`rtl/pathintf.inc` im Interface: `_FindFirstP`, `_FExpandP`, `_ChDirP` …; `pathcore.inc`, `curdir.inc`, `pathdir.inc`, `windows/path.inc`). `CurDir` ist ein Puffer mit `CurLen`;
+  unter Windows nur ein langes aktuelles Verzeichnis (`CurLen > 0`, über 258 Zeichen), sonst das des Systems; `WPath` setzt ab 248 Zeichen `\\?\` bzw. `\\?\UNC\` davor.
+  `Dos` (255 Byte, nichts wird gekürzt: `''` und Fehler 3) und `WinDos` gehen beide über diese Routinen; `Dos._PackNs` ist intern für WinDos.
 - **Etappe 54:** `Char`-/`WideChar`-Arrays bis 255 Elemente sind String-Werte (`types.IsCharArray` in `isStringish`; `strAddr` kopiert alle Elemente in einen Hilfsstring,
   `_WideBufToStr`/`_UpToZero` in `rtl/charbuf.inc`). `Buf`, `Buf ± N` als Wert von `PChar`-Konstanten und initialisierten Variablen: `types.VAddr` (`checker.staticAddr`), eingetragen am Ende von `ir.Lower` (`addrRefs`), weil BSS-Adressen erst dort feststehen.
 - **Fehlernummern wie TP 7.0 (Etappe 49):** Referenz ist `testdata/etappe49/tp70_fehler.tsv` (1907 am Original gemessene Fälle, `TestErrorCodesTP70`,
@@ -135,17 +139,17 @@ Parser-Golden-Tests: `compiler/internal/parser/testdata/*.pas` → `*.ast`, neu 
 Symbol-Golden-Tests der Typprüfung: `compiler/internal/check/testdata/*.pas` → `*.sym`, neu schreiben mit
 `go test ./compiler/internal/check -update`.
 
-## Pipeline (Stand Etappe 58)
+## Pipeline (Stand Etappe 59)
 
 `source` → `lexer` → `parser` (AST) → `check` (Typprüfung, `check.Info`) → `ir.Lower` (CFG; Rümpfe lazy über Arbeitsliste, nur erreichbare) → `analysis.Prune` (erreichbare Funktionen, Etappe 18) →
 `ir.PlacePos` (Stellennummern, mit `analysis.KeepsPos`; nicht bei `NoLines`; `div`/`mod` durch eine Konstante ≠ 0 bzw. ≠ −1 ohne Stelle, Etappe 40; unter win32 und win64 mit `PosOptions.HardwarePC`: `Line.ID`/`Block.PosID` für die Tabelle der Code-Adressen, Etappe 34) → `ir.Simplify` (Kontrollfluss; nicht bei `NoOptimize`, Etappe 33) →
 `codegen.Generate` (Ablage, Frames, Static Links; strukturierter Kontrollfluss oder Dispatch-Schleife für
 `goto`, siehe `codegen/dispatch.go`; einen Scheduler gibt es seit Etappe 21 nicht mehr) → `wasm` (Encoder). Die System-Unit
 `rtl/system.pas` (eingebettet über `rtl.FS`) wird immer mitgeprüft und mitübersetzt; sie enthält die gesamte
-Laufzeit in Pascal; `crt.pas`, `dos.pas`, `windos.pas` (Etappe 58, über `Dos` und `Strings`), `strings.pas`, `widestrutils.pas` und (Windows-Ziele) `windows/windows.pas` liegen daneben und werden per `uses` gefunden (nach Programmverzeichnis und `-I`). Routinen mit `_` am Anfang ruft der Compiler direkt auf; WASI erreicht die Laufzeit über
+Laufzeit in Pascal; `crt.pas`, `dos.pas`, `windos.pas` (Etappe 58, seit Etappe 59 über die Pfadroutinen der Laufzeit und `Strings`), `strings.pas`, `widestrutils.pas` und (Windows-Ziele) `windows/windows.pas` liegen daneben und werden per `uses` gefunden (nach Programmverzeichnis und `-I`). Routinen mit `_` am Anfang ruft der Compiler direkt auf; WASI erreicht die Laufzeit über
 eigene `external`-Deklarationen am Anfang des Implementation-Teils (Etappe 17). Echte Intrinsics
 bleiben nur `_MemGrow`, `_MemSize`, `_HeapBase`, `_RunError`, `_GetPos`/`_SetPos` (vorgemerkte Stelle, Etappe 49) und `_Syscall` (nur `linux64`, Etappe 55; für Units der Laufzeit mit `rtl/linux/sysnr.inc`). Neue Laufzeitroutinen ohne Verschieben der Zeilen von
-`system.pas` per `{$I}` auf einer vorhandenen Zeile (`rtl/qword.inc`, `rtl/random.inc`, `rtl/windows/pcpos.inc`, `rtl/linux/*.inc`).
+`system.pas` per `{$I}` auf einer vorhandenen Zeile (`rtl/qword.inc`, `rtl/random.inc`, `rtl/windows/pcpos.inc`, `rtl/linux/*.inc`, die Pfad-Includes aus Etappe 59); geänderte Stellen behalten ihre Zeilenzahl.
 `external`: Aufrufe als `ir.HostCall`, Importe in Reihenfolge der ersten Verwendung; in der Funktionstabelle steht
 der Import selbst, mit Single/Comp an der Grenze eine Hüllfunktion. Host-Funktionen in Go: `runner.Options.Imports`
 (Adapter per Reflection, Speicher über `runner.Memory`). Laufzeitroutinen (`Func.RTL`) pflegen die Fehlerstelle nicht.

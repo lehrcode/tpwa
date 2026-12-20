@@ -114,13 +114,13 @@ const
 function _LastSep(const P: string): Integer;
 function _EnvCount: Integer;
 function _EnvStr(I: LongInt): string; function _GetEnv(const Name: string): string;
-function _FullPath(const Name: string): string;
+function _FullPath(Name: string): string;
 function _FileName(var F): string;
-function _FileStat(const Name: string; var Kind, Size: LongInt; var MTime: Real): Integer;
 function _FileStatF(var F; var Kind, Size: LongInt; var MTime: Real): Integer;
-function _DirOpen(const Dir: string; var Handle: Cardinal): Integer;
-function _DirNext(Handle: Cardinal; var Cookie: Int64; var Name: string; var Kind: LongInt): Boolean;
-procedure _DirClose(Handle: Cardinal);
+{ Lange Pfade fuer Dos und WinDos (Etappe 59): _PathMax, _TFound,
+  _FExpandP, _FindFirstP, _ChDirP usw. in rtl/pathintf.inc; _FullPath,
+  ChDir, GetDir usw. mit string sind Huellen darum }
+{$I pathintf.inc}
 { Abstand der Ortszeit von UTC in Minuten; nur unter win32
   (GetTimeZoneInformation, Etappe 25), unter wasip1 liest die Unit Dos
   UTC_OFFSET_MIN }
@@ -340,7 +340,7 @@ const
 
 var
   InOutRes: Integer;     { Fehler der letzten E/A, bis IOResult }
-  CurDir: string;        { aktuelles Verzeichnis relativ zur Wurzel, ohne / }
+  CurDir: _TPathBuf; CurLen: Integer;   { aktuelles Verzeichnis (rtl/pathcore.inc) }
   IoVec: record
     Buf, Len: Cardinal
   end;
@@ -1145,7 +1145,7 @@ begin
   if L < 0 then
     L := L + 4294967296.0;
   U64 := Hi * 4294967296.0 + L
-end;
+end; {$I pathcore.inc}
 
 {$IFDEF MSWINDOWS}
 { Handle 0 bis 2 sind die Standard-Handles der Konsole (Etappe 23), alle
@@ -1201,7 +1201,7 @@ begin
   case E of
     0: WinErrno := 0;
     2, 123: WinErrno := 44;     { FILE_NOT_FOUND, INVALID_NAME }
-    3, 267: WinErrno := 54;     { PATH_NOT_FOUND, DIRECTORY }
+    3, 206, 267: WinErrno := 54;   { PATH_NOT_FOUND, FILENAME_EXCED_RANGE, DIRECTORY }
     4: WinErrno := 33;          { TOO_MANY_OPEN_FILES }
     5, 32, 33: WinErrno := 2;   { ACCESS_DENIED, SHARING/LOCK_VIOLATION }
     80, 183: WinErrno := 20;    { FILE_EXISTS, ALREADY_EXISTS }
@@ -1248,7 +1248,7 @@ begin
     L := 0;
   Move(Buf, Result[1], L);
   Result[0] := Chr(L)
-end;
+end; {$I windows/path.inc}
 
 { Konsole (Handle 0 bis 2) bleibt offen. }
 function SysClose(Fd: Integer): LongInt;
@@ -1307,14 +1307,14 @@ begin
     WinInfo(I[0], I[8], I[9], I[5], I[6], Kind, Size, MTime)
 end;
 
-function SysStat(var P: string; var Kind, Size: LongInt; var MTime: Real): LongInt;
+function SysStatP(P: PChar; var Kind, Size: LongInt; var MTime: Real): LongInt;
 var
-  W: TWBuf;
+  W: TWPath;
   D: array[0..8] of LongInt;   { WIN32_FILE_ATTRIBUTE_DATA }
 begin
-  SysStat := 0;
-  if GetFileAttributesExW(WStr(P, W), 0, Cardinal(@D)) = 0 then
-    SysStat := SysErr
+  SysStatP := 0;
+  if GetFileAttributesExW(WPath(P, W), 0, Cardinal(@D)) = 0 then
+    SysStatP := SysErr
   else
     WinInfo(D[0], D[7], D[8], D[5], D[6], Kind, Size, MTime)
 end;
@@ -1336,9 +1336,9 @@ end;
 { OFlags und Rechte wie bei WASI (path_open): O_CREAT 1, O_EXCL 4, O_TRUNC 8;
   fd_read 2, fd_write $40; FdFlags 1 = ans Ende. Geteilt zum Lesen,
   Schreiben und Loeschen wie unter POSIX. }
-function SysOpen(var P: string; OFlags, Rights, FdFlags: LongInt; var Fd: Integer): LongInt;
+function SysOpenP(P: PChar; OFlags, Rights, FdFlags: LongInt; var Fd: Integer): LongInt;
 var
-  W: TWBuf;
+  W: TWPath;
   Access, Disp: LongInt;
   H: Integer;
 begin
@@ -1355,53 +1355,53 @@ begin
   else
     Disp := 3            { OPEN_EXISTING }
   end;
-  H := CreateFileW(WStr(P, W), Access, 7, 0, Disp, $80, 0);
+  H := CreateFileW(WPath(P, W), Access, 7, 0, Disp, $80, 0);
   if H = -1 then
   begin
-    SysOpen := SysErr;
+    SysOpenP := SysErr;
     Exit
   end;
   if FdFlags and 1 <> 0 then
     if SetFilePointer(H, 0, 0, 2) = -1 then;
   Fd := H;
-  SysOpen := 0
+  SysOpenP := 0
 end;
 
-function SysUnlink(var P: string): LongInt;
+function SysUnlinkP(P: PChar): LongInt;
 var
-  W: TWBuf;
+  W: TWPath;
 begin
-  SysUnlink := 0;
-  if DeleteFileW(WStr(P, W)) = 0 then
-    SysUnlink := SysErr
+  SysUnlinkP := 0;
+  if DeleteFileW(WPath(P, W)) = 0 then
+    SysUnlinkP := SysErr
 end;
 
 { wie rename unter POSIX: ein vorhandenes Ziel wird ersetzt }
-function SysRename(var P, Q: string): LongInt;
+function SysRenameP(P, Q: PChar): LongInt;
 var
-  W, V: TWBuf;
+  W, V: TWPath;
 begin
-  SysRename := 0;
-  if MoveFileExW(WStr(P, W), WStr(Q, V), 1) = 0 then   { MOVEFILE_REPLACE_EXISTING }
-    SysRename := SysErr
+  SysRenameP := 0;
+  if MoveFileExW(WPath(P, W), WPath(Q, V), 1) = 0 then   { MOVEFILE_REPLACE_EXISTING }
+    SysRenameP := SysErr
 end;
 
-function SysMkDir(var P: string): LongInt;
+function SysMkDirP(P: PChar): LongInt;
 var
-  W: TWBuf;
+  W: TWPath;
 begin
-  SysMkDir := 0;
-  if CreateDirectoryW(WStr(P, W), 0) = 0 then
-    SysMkDir := SysErr
+  SysMkDirP := 0;
+  if CreateDirectoryW(WPath(P, W), 0) = 0 then
+    SysMkDirP := SysErr
 end;
 
-function SysRmDir(var P: string): LongInt;
+function SysRmDirP(P: PChar): LongInt;
 var
-  W: TWBuf;
+  W: TWPath;
 begin
-  SysRmDir := 0;
-  if RemoveDirectoryW(WStr(P, W)) = 0 then
-    SysRmDir := SysErr
+  SysRmDirP := 0;
+  if RemoveDirectoryW(WPath(P, W)) = 0 then
+    SysRmDirP := SysErr
 end;
 
 {$ELSE}
@@ -1483,23 +1483,23 @@ begin
   StatInfo(St, Kind, Size, MTime)
 end;
 
-function SysStat(var P: string; var Kind, Size: LongInt; var MTime: Real): LongInt;
+function SysStatP(P: PChar; var Kind, Size: LongInt; var MTime: Real): LongInt;
 var
   St: TStat;
 begin
   { Flag 1: symbolischen Verweisen folgen }
-  SysStat := _PathFilestatGet(RootFd, 1, Cardinal(@P[1]), Length(P), Cardinal(@St));
+  SysStatP := _PathFilestatGet(RootFd, 1, Cardinal(P), ZLen(P), Cardinal(@St));
   StatInfo(St, Kind, Size, MTime)
 end;
 
 { liest den Verzeichniseintrag ab Cookie; Next ist das Cookie des folgenden.
-  Ergebnis 0 mit Eintrag, -1 am Ende, sonst errno. Cookies haben 64 Bit
-  (wazero zaehlt sie hoch, unter Linux d_off von getdents64). }
-function SysReadDir(Fd: LongInt; Cookie: Int64; var Next: Int64; var Name: string; var Kind: LongInt): LongInt;
+  Ergebnis 0 mit Eintrag (Name mit #0), -1 am Ende, sonst errno. Cookies
+  haben 64 Bit (wazero zaehlt sie hoch, unter Linux d_off von getdents64). }
+function SysReadDir(Fd: LongInt; Cookie: Int64; var Next: Int64; Name: PChar; var Kind: LongInt): LongInt;
 var
-  Buf: array[0..79] of LongInt;   { 320 Byte: Kopf 24 + Name bis 255 }
+  Buf: array[0..197] of LongInt;   { 792 Byte: Kopf 24 + Name bis _NameMax }
   Used: Cardinal;
-  N, I: LongInt;
+  N: LongInt;
 begin
   SysReadDir := _FdReaddir(Fd, Cardinal(@Buf), SizeOf(Buf), Cookie, Cardinal(@Used));
   if Result <> 0 then
@@ -1513,11 +1513,11 @@ begin
   N := Buf[4];
   if N > Used - 24 then
     N := Used - 24;
-  if N > 255 then
-    N := 255;
-  for I := 1 to N do
-    Name[I] := PChar(Ptr(0, Cardinal(@Buf) + 23 + Cardinal(I)))^;
-  Name[0] := Chr(N);
+  if N > _NameMax then
+    N := _NameMax;
+  { Name hinter dem Kopf von 24 Byte }
+  Move(Buf[6], Name^, N);
+  Name[N] := #0;
   Kind := KindOf(Buf[5])
 end;
 
@@ -1526,32 +1526,32 @@ begin
   SysSetSize := _FdFilestatSetSize(Fd, Size)
 end;
 
-function SysOpen(var P: string; OFlags, Rights, FdFlags: LongInt; var Fd: Integer): LongInt;
+function SysOpenP(P: PChar; OFlags, Rights, FdFlags: LongInt; var Fd: Integer): LongInt;
 var
   R: LongInt;
 begin
-  SysOpen := _PathOpen(RootFd, 1, Cardinal(@P[1]), Length(P), OFlags, Rights, Rights, FdFlags, Cardinal(@R));
+  SysOpenP := _PathOpen(RootFd, 1, Cardinal(P), ZLen(P), OFlags, Rights, Rights, FdFlags, Cardinal(@R));
   Fd := R
 end;
 
-function SysUnlink(var P: string): LongInt;
+function SysUnlinkP(P: PChar): LongInt;
 begin
-  SysUnlink := _PathUnlinkFile(RootFd, Cardinal(@P[1]), Length(P))
+  SysUnlinkP := _PathUnlinkFile(RootFd, Cardinal(P), ZLen(P))
 end;
 
-function SysRename(var P, Q: string): LongInt;
+function SysRenameP(P, Q: PChar): LongInt;
 begin
-  SysRename := _PathRename(RootFd, Cardinal(@P[1]), Length(P), RootFd, Cardinal(@Q[1]), Length(Q))
+  SysRenameP := _PathRename(RootFd, Cardinal(P), ZLen(P), RootFd, Cardinal(Q), ZLen(Q))
 end;
 
-function SysMkDir(var P: string): LongInt;
+function SysMkDirP(P: PChar): LongInt;
 begin
-  SysMkDir := _PathCreateDirectory(RootFd, Cardinal(@P[1]), Length(P))
+  SysMkDirP := _PathCreateDirectory(RootFd, Cardinal(P), ZLen(P))
 end;
 
-function SysRmDir(var P: string): LongInt;
+function SysRmDirP(P: PChar): LongInt;
 begin
-  SysRmDir := _PathRemoveDirectory(RootFd, Cardinal(@P[1]), Length(P))
+  SysRmDirP := _PathRemoveDirectory(RootFd, Cardinal(P), ZLen(P))
 end;
 
 
@@ -1819,14 +1819,14 @@ end;
 {$ENDIF}
 
 
-
 { ------------------------------------------------------------- Dateien }
 
 function IoError(Errno, Default: LongInt): Integer;
 begin
   case Errno of
+    0: IoError := 0;
     44: IoError := 2;                 { ENOENT: Datei nicht gefunden }
-    54: IoError := 3;                 { ENOTDIR: Pfad nicht gefunden }
+    37, 54: IoError := 3;             { ENAMETOOLONG, ENOTDIR: Pfad nicht gefunden }
     33: IoError := 4;                 { EMFILE: zu viele offene Dateien }
     2, 20, 31, 55, 63, 76: IoError := 5; { Zugriff verweigert }
   else
@@ -1874,99 +1874,99 @@ begin
     InOutRes := 103
 end;
 
-{ Pascal-Dateiname in einen Pfad relativ zum Wurzelverzeichnis. }
-{ Loest Name relativ zu CurDir auf: "\" gilt als "/", ein fuehrendes "/"
-  meint die Wurzel, "." und leere Teile entfallen, ".." geht eine Ebene
-  zurueck. P ist der Pfad relativ zur Wurzel ohne fuehrendes "/" ('' = die
-  Wurzel selbst). False, wenn der Pfad die Wurzel verlassen wuerde.
+{ Pascal-Dateiname in einen Pfad bis _PathMax Bytes (Etappe 59; Windows:
+  rtl/windows/path.inc) }
+{$IFNDEF MSWINDOWS}
+{ Loest Name (Len Bytes) gegen CurDir auf: "\" gilt als "/", ein fuehrendes
+  "/" meint die Wurzel, "." und leere Teile entfallen, ".." geht eine Ebene
+  zurueck. P ist der Pfad relativ zur Wurzel ohne "/" davor mit #0 ('' =
+  die Wurzel selbst), PLen seine Laenge. Ergebnis 0; 3, wenn der Pfad mit
+  "/" davor laenger als _PathMax Bytes wuerde (auch unterwegs); 5, wenn er
+  die Wurzel verlassen wuerde. Mit Clamp bleibt ".." in der Wurzel stehen
+  (FExpand, wie DOS), statt zu scheitern.
   TP-ANNAHME: Unter DOS bleibt ".." in der Wurzel stehen; wir melden einen
   Fehler (ChDir 3, sonst 5), damit nichts ausserhalb der Wurzel erreichbar
   scheint. }
-{ wie NormPath; mit Clamp bleibt ".." in der Wurzel stehen (FExpand, wie
-  DOS), statt zu scheitern }
-function NormPathEx(const Name: string; Clamp: Boolean; var P: string): Boolean;
+function NormPathP(Name: PChar; Len: Integer; Clamp: Boolean; var P: _TPathBuf; var PLen: Integer): Integer;
 var
-  S, Part: string;
   I, J, K: Integer;
 begin
-  NormPathEx := True;
-  S := Name;
-  for I := 1 to Length(S) do
-    if S[I] = '\' then
-      S[I] := '/';
-  if (Length(S) > 0) and (S[1] = '/') then
-    P := ''
-  else
-    P := CurDir;
-  I := 1;
-  while I <= Length(S) do
+  NormPathP := 3;
+  PLen := 0;
+  if Len > _PathMax then
+    Exit;
+  if (Len = 0) or not IsSep(Name[0]) then
+  begin
+    Move(CurDir, P, CurLen);
+    PLen := CurLen
+  end;
+  I := 0;
+  while I < Len do
   begin
     J := I;
-    while (J <= Length(S)) and (S[J] <> '/') do
+    while (J < Len) and not IsSep(Name[J]) do
       Inc(J);
-    Part := Copy(S, I, J - I);
-    if Part = '..' then
+    if (J - I = 2) and (Name[I] = '.') and (Name[I + 1] = '.') then
     begin
-      if (P = '') and not Clamp then
+      if PLen > 0 then
       begin
-        NormPathEx := False;
+        K := PLen;
+        while (K > 0) and (P[K - 1] <> '/') do
+          Dec(K);
+        if K > 0 then
+          Dec(K);
+        PLen := K
+      end
+      else if not Clamp then
+      begin
+        NormPathP := 5;
         Exit
-      end;
-      K := _LastSep(P);
-      if K = 0 then
-        P := ''
-      else
-        P := Copy(P, 1, K - 1)
+      end
     end
-    else if (Part <> '') and (Part <> '.') then
+    else if (J > I) and not ((J - I = 1) and (Name[I] = '.')) then
     begin
-      if P <> '' then
-        P := P + '/';
-      P := P + Part
+      K := J - I;
+      if PLen > 0 then
+        Inc(K);
+      if 1 + PLen + K > _PathMax then
+        Exit;
+      if PLen > 0 then
+        P[PLen] := '/';
+      Move(Name[I], P[PLen + K - (J - I)], J - I);
+      PLen := PLen + K
     end;
     I := J + 1
+  end;
+  P[PLen] := #0;
+  NormPathP := 0
+end;
+
+{ Pfad fuer die Sys-Routinen: wie NormPathP, die Wurzel selbst als "." }
+function HostPathP(Name: PChar; Len: Integer; var P: _TPathBuf): Integer;
+var
+  L: Integer;
+begin
+  HostPathP := NormPathP(Name, Len, False, P, L);
+  if (Result = 0) and (L = 0) then
+  begin
+    P[0] := '.';
+    P[1] := #0
   end
 end;
-
-function NormPath(const Name: string; var P: string): Boolean;
-begin
-  NormPath := NormPathEx(Name, False, P)
-end;
-
-{$IFDEF MSWINDOWS}
-{ Pfad fuer Windows: unveraendert (Windows loest relativ zum aktuellen
-  Verzeichnis auf, "/" und "\" gelten beide, "/" am Anfang ist die Wurzel
-  des aktuellen Laufwerks; Etappe 25); leer als "." }
-function HostPath(const Name: string; var P: string): Boolean;
-begin
-  P := Name;
-  if P = '' then
-    P := '.';
-  HostPath := True
-end;
-{$ELSE}
-{ Pfad fuer den Host: wie NormPath, die Wurzel selbst als "." }
-function HostPath(const Name: string; var P: string): Boolean;
-begin
-  HostPath := NormPath(Name, P);
-  if P = '' then
-    P := '.'
-end;
-
 {$ENDIF}
 
-function OpenPath(const Name: string; OFlags, Rights, FdFlags: LongInt; var Handle: Integer): Integer;
+{ Oeffnet Name; Ergebnis 0 oder ein E/A-Fehler (3, wenn der Pfad zu lang
+  ist, 5 ausserhalb der Wurzel). }
+function OpenPath(var Name: string; OFlags, Rights, FdFlags: LongInt; var Handle: Integer): Integer;
 var
-  P: string;
+  P: _TPathBuf;
   Fd: Integer;
   Err: LongInt;
 begin
-  if not HostPath(Name, P) then
-  begin
-    OpenPath := 5;
-    Exit
-  end;
-  Err := SysOpen(P, OFlags, Rights, FdFlags, Fd);
+  OpenPath := HostPathP(@Name[1], Length(Name), P);
+  if Result <> 0 then
+    Exit;
+  Err := SysOpenP(@P, OFlags, Rights, FdFlags, Fd);
   if Err = 0 then
   begin
     Handle := Fd;
@@ -2629,12 +2629,16 @@ begin
       InOutRes := 101
 end;
 
-{ Hostpfad zu Name; ausserhalb der Wurzel E/A-Fehler 5 }
-function IoPath(const Name: string; var P: string): Boolean;
+{ Hostpfad zu Name; sonst E/A-Fehler 3 (zu lang) bzw. 5 (ausserhalb der
+  Wurzel) }
+function IoPath(var Name: string; var P: _TPathBuf): Boolean;
+var
+  E: Integer;
 begin
-  IoPath := HostPath(Name, P);
-  if not Result then
-    InOutRes := 5
+  E := HostPathP(@Name[1], Length(Name), P);
+  IoPath := E = 0;
+  if E <> 0 then
+    InOutRes := E
 end;
 
 { Ergebnis Err eines WASI-Aufrufs als E/A-Fehler (sonst 5); liefert, ob
@@ -2648,98 +2652,94 @@ end;
 
 procedure _Erase(var F: TFileRec);
 var
-  P: string;
+  P: _TPathBuf;
 begin
   if IoReady(F.Mode, 2) and IoPath(F.Name, P) then
-    IoCheck(SysUnlink(P))
+    IoCheck(SysUnlinkP(@P))
 end;
 
-procedure _Rename(var F: TFileRec; const NewName: string);
+procedure _Rename(var F: TFileRec; NewName: string);
 var
-  P, Q: string;
+  P, Q: _TPathBuf;
 begin
   if IoReady(F.Mode, 2) and IoPath(F.Name, P) and IoPath(NewName, Q) then
-    if IoCheck(SysRename(P, Q)) then
+    if IoCheck(SysRenameP(@P, @Q)) then
       F.Name := NewName
 end;
 
 { ---------------------------------------------------------- Verzeichnisse }
 
-{$IFDEF MSWINDOWS}
-procedure _ChDir(const Dir: string);
-var
-  W: TWBuf;
+{ Die Routinen mit string setzen InOutRes, _ChDirP usw. liefern die
+  Fehlernummer (Etappe 59). ChDirCore und GetDirCore stehen in
+  rtl/curdir.inc bzw. rtl/windows/path.inc. Relative Namen gelten in
+  allen Dateiroutinen gegen das aktuelle Verzeichnis, auch wenn es laenger
+  als 255 Bytes ist. }
+{$IFNDEF MSWINDOWS} {$I curdir.inc} {$ENDIF}
+function _ChDirP(Dir: PChar; Len: Integer): Integer;
 begin
-  if InOutRes <> 0 then
-    Exit;
-  if (Dir = '') or (SetCurrentDirectoryW(WStr(Dir, W)) = 0) then
-    InOutRes := 3
+  _ChDirP := ChDirCore(Dir, Len)
 end;
 
-{$ELSE}
-procedure _ChDir(const Dir: string);
+function _MkDirP(Dir: PChar; Len: Integer): Integer;
 var
-  P, Q: string;
-  Fd: Integer;
+  P: _TPathBuf;
 begin
-  if InOutRes <> 0 then
-    Exit;
-  if not NormPath(Dir, P) then
-  begin
-    InOutRes := 3;
-    Exit
-  end;
-  Q := P;
-  if Q = '' then
-    Q := '.';
-  if SysOpen(Q, 2, 0, 0, Fd) <> 0 then   { O_DIRECTORY, ohne Rechte }
-  begin
-    InOutRes := 3;
-    Exit
-  end;
-  if SysClose(Fd) <> 0 then;
-  CurDir := P {$IFDEF GNULINUX}; LxChDir(P) {$ENDIF}
+  _MkDirP := HostPathP(Dir, Len, P);
+  if Result = 0 then
+    _MkDirP := IoError(SysMkDirP(@P), 5)
 end;
 
-{$ENDIF}
-
-procedure _MkDir(const Dir: string);
+function _RmDirP(Dir: PChar; Len: Integer): Integer;
 var
-  P: string;
+  P: _TPathBuf;
 begin
-  if (InOutRes = 0) and IoPath(Dir, P) then
-    IoCheck(SysMkDir(P))
+  _RmDirP := HostPathP(Dir, Len, P);
+  if Result = 0 then
+    _RmDirP := IoError(SysRmDirP(@P), 5)
 end;
 
-procedure _RmDir(const Dir: string);
-var
-  P: string;
+function _GetDirP(Drive: LongInt; Dest: PChar; Max: Integer): Integer;
 begin
-  if (InOutRes = 0) and IoPath(Dir, P) then
-    IoCheck(SysRmDir(P))
+  _GetDirP := 0;
+  if GetDirCore(Drive, Dest, Max) < 0 then
+    _GetDirP := 3
 end;
 
-{$IFDEF MSWINDOWS}
-{ aktuelles Verzeichnis; Drive 1 = A: usw. das des Laufwerks }
+procedure _ChDir(Dir: string);
+begin
+  if InOutRes = 0 then
+    InOutRes := ChDirCore(@Dir[1], Length(Dir))
+end;
+
+procedure _MkDir(Dir: string);
+begin
+  if InOutRes = 0 then
+    InOutRes := _MkDirP(@Dir[1], Length(Dir))
+end;
+
+procedure _RmDir(Dir: string);
+begin
+  if InOutRes = 0 then
+    InOutRes := _RmDirP(@Dir[1], Length(Dir))
+end;
+
+{ GetDir; passt das Verzeichnis nicht in 255 Bytes, ist das Ergebnis leer
+  und IOResult 3 (Etappe 59). Drive 1 = A: usw. nur unter Windows. }
 function _GetDir(Drive: LongInt): string;
 var
-  W, V: TWBuf;
-  N: LongInt;
+  B: array[0..255] of Char;
+  L: Integer;
 begin
-  if Drive = 0 then
-    N := GetCurrentDirectoryW(High(W), Cardinal(@W))
-  else
-    N := GetFullPathNameW(WStr(Chr(Ord('A') + Drive - 1) + ':', V), High(W), Cardinal(@W), 0);
-  _GetDir := UStr(Cardinal(@W), N)
+  L := GetDirCore(Drive, @B, 255);
+  if L < 0 then
+  begin
+    L := 0;
+    if InOutRes = 0 then
+      InOutRes := 3
+  end;
+  Move(B, Result[1], L);
+  Result[0] := Chr(L)
 end;
-
-{$ELSE}
-function _GetDir(Drive: LongInt): string;
-begin
-  _GetDir := '/' + CurDir
-end;
-
-{$ENDIF}
 
 { ----------------------------------------------------------- Mathematik }
 
@@ -3370,68 +3370,49 @@ begin
   _LastSep := I
 end;
 
-{$IFDEF MSWINDOWS}
-function _FullPath(const Name: string): string;
-var
-  W, V: TWBuf;
-  N: LongInt;
-begin
-  if Name = '' then
-    N := GetFullPathNameW(WStr('.', V), High(W), Cardinal(@W), 0)
-  else
-    N := GetFullPathNameW(WStr(Name, V), High(W), Cardinal(@W), 0);
-  _FullPath := UStr(Cardinal(@W), N)
-end;
-
-{$ELSE}
-function _FullPath(const Name: string): string;
-var
-  P: string;
-begin
-  if NormPathEx(Name, True, P) then;
-  _FullPath := '/' + P
-end;
-
-{$ENDIF}
+{ FullPathLen, _FullPath, die Suche (_FindFirstP) und die uebrigen
+  Routinen fuer Dos und WinDos stehen in rtl/pathdir.inc (Etappe 59). }
 
 function _FileName(var F): string;
 begin
   _FileName := TFileRec(F).Name
 end;
 
-{ DOS-Nummer fuer einen gescheiterten Zugriff auf P: 3, wenn das
-  Verzeichnis davor fehlt, sonst 2 }
-function MissingCode(var P: string): Integer;
+{ DOS-Nummer fuer einen gescheiterten Zugriff auf den Hostpfad P: 3, wenn
+  das Verzeichnis davor fehlt, sonst 2 }
+function MissingCode(var P: _TPathBuf): Integer;
 var
   K, Kind, Size: LongInt;
   M: Real;
-  D: string;
 begin
   MissingCode := 2;
-  K := _LastSep(P);
+  K := ZLen(@P);
+  while (K > 0) and not IsSep(P[K - 1]) do
+    Dec(K);
   if K = 0 then
     Exit;
-  D := Copy(P, 1, K - 1);
-  if (SysStat(D, Kind, Size, M) <> 0) or (Kind <> _KindDir) then
+  P[K - 1] := #0;
+  if (SysStatP(@P, Kind, Size, M) <> 0) or (Kind <> _KindDir) then
     MissingCode := 3
 end;
 
-function _FileStat(const Name: string; var Kind, Size: LongInt; var MTime: Real): Integer;
+{ Art, Groesse und Zeit zu Name; Ergebnis 0, 2 oder 3 }
+function FileStatCore(Name: PChar; Len: Integer; var Kind, Size: LongInt; var MTime: Real): Integer;
 var
-  P: string;
+  P: _TPathBuf;
 begin
   Kind := _KindOther;
   Size := 0;
   MTime := 0;
-  if not HostPath(Name, P) then
+  if HostPathP(Name, Len, P) <> 0 then
   begin
-    _FileStat := 3;
+    FileStatCore := 3;
     Exit
   end;
-  if SysStat(P, Kind, Size, MTime) = 0 then
-    _FileStat := 0
+  if SysStatP(@P, Kind, Size, MTime) = 0 then
+    FileStatCore := 0
   else
-    _FileStat := MissingCode(P)
+    FileStatCore := MissingCode(P)
 end;
 
 { Datei muss geoeffnet sein, sonst 6 (ungueltiges Handle) }
@@ -3449,124 +3430,143 @@ begin
 end;
 
 {$IFDEF MSWINDOWS}
-{ Verzeichnis lesen mit FindFirstFileW/FindNextFileW: _DirOpen liest alle
+{ Verzeichnis lesen mit FindFirstFileW/FindNextFileW: DirOpenP liest alle
   Eintraege in eine Liste im Heap und schliesst das Suchhandle sofort, weil
   ein offenes Handle unter Windows RmDir des Verzeichnisses verhindert und
-  TP kein FindClose kennt. Handle zeigt auf den naechsten Eintrag. }
+  TP kein FindClose kennt. Handle zeigt auf den Kopf der Liste; jeder
+  Eintrag ist nur so gross wie sein Name (bis _NameMax Bytes, 255
+  UTF-16-Einheiten). }
 type
   PDirEntry = ^TDirEntry;
   TDirEntry = record
     Next: PDirEntry;
-    Kind: LongInt;
-    Name: string
+    Kind, Len: LongInt;
+    Name: array[0.._NameMax] of Char
   end;
 
-function _DirOpen(const Dir: string; var Handle: Cardinal): Integer;
+function EntrySize(Len: LongInt): Cardinal;
+begin
+  EntrySize := SizeOf(TDirEntry) - _NameMax + Cardinal(Len)
+end;
+
+function DirOpenP(Dir: PChar; Len: Integer; var Handle: Cardinal): Integer;
 var
-  P: string;
-  W: TWBuf;
+  P: _TPathBuf;
+  W: TWPath;
   Data: array[0..147] of LongInt;   { WIN32_FIND_DATAW, 592 Byte }
   H: Integer;
-  First, Last, E: PDirEntry;
+  Head, Last, E: PDirEntry;
+  L: LongInt;
 begin
-  P := Dir;
-  if P = '' then
-    P := '.';
-  if (P[Length(P)] <> '/') and (P[Length(P)] <> '\') and (P[Length(P)] <> ':') then
-    P := P + '\';
-  First := nil;
-  Last := nil;
-  H := FindFirstFileW(WStr(P + '*', W), Cardinal(@Data));
-  if H = -1 then
-    if GetLastError <> 2 then   { ERROR_FILE_NOT_FOUND: leeres Verzeichnis }
-    begin
-      _DirOpen := 3;
-      Exit
-    end;
+  DirOpenP := 3;
+  if HostPathP(Dir, Len, P) <> 0 then
+    Exit;
+  L := ZLen(@P);
+  if L + 2 > _PathMax then
+    Exit;
+  if not IsSep(P[L - 1]) and (P[L - 1] <> ':') then
+  begin
+    P[L] := '\';
+    Inc(L)
+  end;
+  P[L] := '*';
+  P[L + 1] := #0;
+  H := FindFirstFileW(WPath(@P, W), Cardinal(@Data));
+  if (H = -1) and (GetLastError <> 2) then   { ERROR_FILE_NOT_FOUND: leeres Verzeichnis }
+    Exit;
+  Head := _GetMem(EntrySize(0));
+  Head^.Next := nil;
+  Head^.Len := 0;
+  Last := Head;
   if H <> -1 then
   begin
     repeat
-      E := _GetMem(SizeOf(TDirEntry));
-      E^.Next := nil;
-      E^.Name := UStr(Cardinal(@Data[11]), -1);
-      if Data[0] and $10 <> 0 then
-        E^.Kind := _KindDir
-      else
-        E^.Kind := _KindFile;
-      if Last = nil then
-        First := E
-      else
+      { Name als UTF-8 mit #0, voruebergehend in P }
+      L := WideCharToMultiByte(65001, 0, Cardinal(@Data[11]), -1, Cardinal(@P), _NameMax + 1, 0, 0) - 1;
+      if L >= 0 then
+      begin
+        E := _GetMem(EntrySize(L));
+        E^.Next := nil;
+        E^.Len := L;
+        Move(P, E^.Name, L + 1);
+        if Data[0] and $10 <> 0 then
+          E^.Kind := _KindDir
+        else
+          E^.Kind := _KindFile;
         Last^.Next := E;
-      Last := E
+        Last := E
+      end
     until FindNextFileW(H, Cardinal(@Data)) = 0;
     if FindClose(H) = 0 then;
   end;
-  { Kopf: Next zeigt auf den ersten Eintrag }
-  E := _GetMem(SizeOf(TDirEntry));
-  E^.Next := First;
-  Handle := Cardinal(E);
-  _DirOpen := 0
+  Handle := Cardinal(Head);
+  DirOpenP := 0
 end;
 
-function _DirNext(Handle: Cardinal; var Cookie: Int64; var Name: string; var Kind: LongInt): Boolean;
+function DirNextP(Handle: Cardinal; var Cookie: Int64; Name: PChar; var Kind: LongInt): Boolean;
 var
   Head, E: PDirEntry;
 begin
   Head := PDirEntry(Ptr(0, Handle));
   E := Head^.Next;
-  _DirNext := E <> nil;
+  DirNextP := E <> nil;
   if E = nil then
     Exit;
-  Name := E^.Name;
+  Move(E^.Name, Name^, E^.Len + 1);
   Kind := E^.Kind;
   Inc(Cookie);
   Head^.Next := E^.Next;
-  _FreeMem(E, SizeOf(TDirEntry))
+  _FreeMem(E, EntrySize(E^.Len))
 end;
 
-procedure _DirClose(Handle: Cardinal);
+procedure DirClose(Handle: Cardinal);
 var
-  Cookie: Int64; Kind: LongInt;
-  Name: string;
+  Head, E: PDirEntry;
 begin
-  while _DirNext(Handle, Cookie, Name, Kind) do;
-  _FreeMem(Pointer(Ptr(0, Handle)), SizeOf(TDirEntry))
+  Head := PDirEntry(Ptr(0, Handle));
+  while Head^.Next <> nil do
+  begin
+    E := Head^.Next;
+    Head^.Next := E^.Next;
+    _FreeMem(E, EntrySize(E^.Len))
+  end;
+  _FreeMem(Head, EntrySize(0))
 end;
 
 {$ELSE}
-function _DirOpen(const Dir: string; var Handle: Cardinal): Integer;
+function DirOpenP(Dir: PChar; Len: Integer; var Handle: Cardinal): Integer;
 var
-  P: string;
+  P: _TPathBuf;
   Fd: Integer;
 begin
-  _DirOpen := 3;
-  if not HostPath(Dir, P) then
+  DirOpenP := 3;
+  if HostPathP(Dir, Len, P) <> 0 then
     Exit;
-  if SysOpen(P, 2, $4000, 0, Fd) = 0 then   { O_DIRECTORY, fd_readdir }
+  if SysOpenP(@P, 2, $4000, 0, Fd) = 0 then   { O_DIRECTORY, fd_readdir }
   begin
     Handle := Cardinal(Fd);
-    _DirOpen := 0
+    DirOpenP := 0
   end
 end;
 
-function _DirNext(Handle: Cardinal; var Cookie: Int64; var Name: string; var Kind: LongInt): Boolean;
+function DirNextP(Handle: Cardinal; var Cookie: Int64; Name: PChar; var Kind: LongInt): Boolean;
 var
   Next: Int64;
 begin
-  _DirNext := False;
+  DirNextP := False;
   if SysReadDir(LongInt(Handle), Cookie, Next, Name, Kind) = 0 then
   begin
     Cookie := Next;
-    _DirNext := True
+    DirNextP := True
   end
 end;
 
-procedure _DirClose(Handle: Cardinal);
+procedure DirClose(Handle: Cardinal);
 begin
   if SysClose(LongInt(Handle)) <> 0 then;
 end;
 
-{$ENDIF}
+{$ENDIF} {$I pathdir.inc}
 
 { ---------------------------------------------------------- Programmende }
 
@@ -3896,7 +3896,7 @@ begin
     _RunError(203);
   FreeList := nil;
   InOutRes := 0;
-  CurDir := ''; {$IFDEF GNULINUX} LinuxInit; {$ENDIF}
+  CurLen := 0; {$IFDEF GNULINUX} LinuxInit; {$ENDIF}
   ArgPtrs := 0;
   EnvPtrs := 0;
   EnvN := 0;

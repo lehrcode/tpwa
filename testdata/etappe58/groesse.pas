@@ -1,6 +1,7 @@
 program Groesse;
 { WinDos: Konstanten und Groessen (TP 7.0: TSearchRec 43 Byte mit Name
-  array[0..12], fsPathName 79 usw.; in TPWA 255, docs/abweichungen.md). }
+  array[0..12], fsPathName 79 usw.; in TPWA seit Etappe 59 4095 bzw. 765,
+  docs/abweichungen.md). }
 uses WinDos;
 var
   S: TSearchRec;

@@ -1271,6 +1271,18 @@ ein Verzeichnis aus `runner.Options.Dirs`. `\` gilt als `/`, ein führendes `/`
 meint die Wurzel, `.` und `..` werden aufgelöst; Laufwerksbuchstaben gibt
 es nicht. Pfade, die die Wurzel verlassen, ergeben E/A-Fehler 5.
 
+**Lange Pfade (seit Etappe 59):** Ein Dateiname in `Assign`, `Rename`,
+`ChDir`, `MkDir` und `RmDir` ist ein `string` (bis 255 Bytes), das aktuelle
+Verzeichnis darf aber bis 4095 Bytes lang sein. Relative Namen gelten
+dagegen, so erreicht man Dateien in beliebig tiefen Verzeichnissen mit den
+Routinen von TP: mit [`WinDos.SetCurDir`](#windos) (Pfad als `PChar`) oder
+schrittweise mit `ChDir` hinein, dann `Assign(F, 'datei.txt')`. Ein Pfad
+über 4095 Bytes (UTF-8), auch einer, der erst zusammen mit dem aktuellen
+Verzeichnis so lang wird, ist E/A-Fehler 3, auch wenn das System mehr
+erlaubt. Einzelne Dateinamen über 255 Bytes (unter Windows mit vielen
+Zeichen außerhalb von ASCII möglich, bis 765 Bytes) lassen sich mit
+`Assign` nicht öffnen; `WinDos.FindFirst` zeigt sie.
+
 **Groß-/Kleinschreibung** in Datei- und Verzeichnisnamen bestimmt das
 Dateisystem des Rechners, auf dem das Programm läuft (**Abweichung:** TP
 kannte keinen Unterschied). Unter Windows und macOS (Standardeinstellung)
@@ -1318,16 +1330,23 @@ if Fehler <> 0 then WriteLn('Fehler ', Fehler);
 
 | Signatur | Beschreibung |
 | --- | --- |
-| `ChDir(Pfad: string)` | Wechselt das aktuelle Verzeichnis des Programms. Fehlt das Verzeichnis oder läge es oberhalb der Wurzel: E/A-Fehler 3. Unter `win32` das echte Arbeitsverzeichnis des Prozesses. |
+| `ChDir(Pfad: string)` | Wechselt das aktuelle Verzeichnis des Programms. Fehlt das Verzeichnis oder läge es oberhalb der Wurzel: E/A-Fehler 3. Unter Windows das echte Arbeitsverzeichnis des Prozesses, solange es höchstens 258 Zeichen hat (`MAX_PATH` − 2); ein längeres führt die Laufzeit selbst (siehe unten). Unter Linux wechselt auch der Prozess (`chdir`). |
 | `MkDir(Pfad: string)` | Legt ein Verzeichnis an. |
 | `RmDir(Pfad: string)` | Löscht ein leeres Verzeichnis. |
-| `GetDir(Laufwerk: Byte; var S: string)` | Liefert das aktuelle Verzeichnis als `/pfad` (normalisiert, die Wurzel als `/`); `Laufwerk` wird ignoriert. Unter `win32` der Windows-Pfad (`C:\Daten`), mit `Laufwerk` 1 = A: … das aktuelle Verzeichnis dieses Laufwerks. |
+| `GetDir(Laufwerk: Byte; var S: string)` | Liefert das aktuelle Verzeichnis als `/pfad` (normalisiert, die Wurzel als `/`); `Laufwerk` wird ignoriert. Unter Windows der Windows-Pfad (`C:\Daten`), mit `Laufwerk` 1 = A: … das aktuelle Verzeichnis dieses Laufwerks. Passt es nicht in 255 Bytes, ist `S` leer und `IOResult` 3 (mit `{$I+}` Laufzeitfehler 3); `WinDos.GetCurDir` liefert es ganz. |
 
 **Pfade unter `win32`:** Dateinamen gehen unverändert an Windows: relativ
 zum aktuellen Verzeichnis, `/` und `\` als Trenner, ein `/` am Anfang ist
 die Wurzel des aktuellen Laufwerks, Laufwerke (`C:\…`) und UNC-Pfade
 gehen. Es gibt kein virtuelles Wurzelverzeichnis wie unter `wasip1`. Namen
-sind UTF-8 und werden für Windows nach UTF-16 umgewandelt.
+sind UTF-8 und werden für Windows nach UTF-16 umgewandelt. Pfade ab 248
+Zeichen gibt die Laufzeit vollständig mit dem Präfix `\\?\` (bzw.
+`\\?\UNC\`) weiter; so gehen sie über `MAX_PATH` hinaus, ohne
+`LongPathsEnabled` in der Registry und ohne `longPathAware` im Manifest.
+Ein aktuelles Verzeichnis über 258 Zeichen führt die Laufzeit selbst und
+löst relative Namen dagegen auf (auch `\name` und `C:name` auf seinem
+Laufwerk); das Arbeitsverzeichnis des Prozesses bleibt solange beim letzten
+kürzeren, dort startet auch `Dos.Exec` andere Programme.
 
 ### Pascal Strings
 
@@ -1709,7 +1728,7 @@ melden die Routinen in `DosError`, nicht über `IOResult`.
 | `ReadOnly = $01`, `Hidden = $02`, `SysFile = $04`, `VolumeID = $08`, `Directory = $10`, `Archive = $20`, `AnyFile = $3F` | Dateiattribute. **Abweichung:** Nur `Directory` und `Hidden` haben eine Wirkung (siehe unten). |
 | `PathStr`, `DirStr`, `NameStr`, `ExtStr` | **Abweichung:** alle `string` mit 255 Bytes (TP: 79, 67, 8, 4), damit lange Namen ganz bleiben. |
 | `DateTime = record Year, Month, Day, Hour, Min, Sec: Word end` | Zerlegte Zeit für `PackTime`/`UnpackTime`. |
-| `SearchRec = record Fill; Attr: Byte; Time, Size: LongInt; Name: string end` | Ergebnis von `FindFirst`/`FindNext`; `Fill` ist intern. **Abweichung:** `Name` mit 255 Bytes (TP: 12). |
+| `SearchRec = record Fill; Attr: Byte; Time, Size: LongInt; Name: string end` | Ergebnis von `FindFirst`/`FindNext`; `Fill` ist intern. **Abweichung:** `Name` mit 255 Bytes (TP: 12); längere Namen überspringt `FindFirst`. |
 | `DosError: Integer` | Fehler der letzten Routine: 0 ok, 2 Datei fehlt, 3 Pfad fehlt, 5 Zugriff verweigert, 6 Datei nicht geöffnet, 8 zu wenig Speicher, 11 kein Programm (`Exec`), 18 keine weiteren Dateien. |
 | `fmClosed = $D7B0`, `fmInput = $D7B1`, `fmOutput = $D7B2`, `fmInOut = $D7B3` | Zustand einer Datei in `FileRec.Mode` bzw. `TextRec.Mode`. |
 | `FileRec = record Handle, Mode, RecSize, Access: LongInt; Name: string end` | Aufbau einer typisierten oder untypisierten Dateivariable: `FileRec(F).Name`. `Access` ist die Zugriffsart aus `FileMode`. |
@@ -1774,14 +1793,18 @@ end.
   Ende frei; bricht ein Programm eine Suche vorher ab, bleibt er bis
   Programmende belegt (TP kennt kein `FindClose`). `?` steht für ein
   Byte, ein Umlaut braucht also `??`.
+- **Lange Namen:** Einträge, deren Name in UTF-8 länger als 255 Bytes ist
+  (unter Windows möglich), überspringen `FindFirst`/`FindNext`, weil sie
+  sich mit `string` weder anzeigen noch öffnen ließen; `WinDos.FindFirst`
+  liefert sie (seit Etappe 59).
 
 ### Pfade und Umgebung
 
 | Signatur | Beschreibung |
 | --- | --- |
-| `FExpand(Path: PathStr): PathStr` | Vollständiger Pfad ab der Wurzel wie bei `GetDir`: `FExpand('..\b\c.pas')` in `/a` ergibt `/b/c.pas`. **Abweichung:** `/` als Trenner, kein Laufwerk, keine Großschreibung; `..` über die Wurzel hinaus bleibt in der Wurzel. Unter `win32` der Windows-Pfad (`GetFullPathNameW`): `C:\b\c.pas`. |
+| `FExpand(Path: PathStr): PathStr` | Vollständiger Pfad ab der Wurzel wie bei `GetDir`: `FExpand('..\b\c.pas')` in `/a` ergibt `/b/c.pas`. **Abweichung:** `/` als Trenner, kein Laufwerk, keine Großschreibung; `..` über die Wurzel hinaus bleibt in der Wurzel. Unter Windows der Windows-Pfad (`GetFullPathNameW`): `C:\b\c.pas`. Passt das Ergebnis nicht in 255 Bytes, ist es `''` und `DosError` 3 (**Abweichung:** TP setzt hier kein `DosError`); `WinDos.FileExpand` liefert es ganz. |
 | `FSplit(Path: PathStr; var Dir: DirStr; var Name: NameStr; var Ext: ExtStr)` | Zerlegt `Path`: `Dir` mit abschließendem Trenner (`\` oder `/`), `Ext` mit Punkt (ab dem letzten Punkt im Namen). **Abweichung:** TP 7.0 nimmt den ersten Punkt (`a.b.c` ergibt `a` und `.b.c`) und kürzt auf 8 bzw. 4 Zeichen. |
-| `FSearch(Path: PathStr; DirList: string): PathStr` | Sucht eine **Datei** zuerst im aktuellen Verzeichnis, dann in den Verzeichnissen aus `DirList` (getrennt mit `;`); liefert den gefundenen Pfad oder `''`. |
+| `FSearch(Path: PathStr; DirList: string): PathStr` | Sucht eine **Datei** zuerst im aktuellen Verzeichnis, dann in den Verzeichnissen aus `DirList` (getrennt mit `;`); liefert den gefundenen Pfad oder `''`. Ist der gefundene Pfad länger als 255 Bytes: `''` und `DosError` 3 wie bei `FExpand`. |
 | `GetEnv(EnvVar: string): string` | Wert der Umgebungsvariable; zuerst der exakte Name, dann ohne Rücksicht auf Groß-/Kleinschreibung. Fehlt sie: `''`. |
 | `EnvCount: Integer` | Anzahl der Umgebungsvariablen. |
 | `EnvStr(Index: Integer): string` | `'NAME=WERT'` der `Index`-ten Variable (ab 1), außerhalb `''`. |
@@ -1842,12 +1865,31 @@ Alle anderen Routinen der Unit Dos (z. B. `Keep`, `SetDate`, `SetFAttr`,
 
 `uses WinDos;` – das Gegenstück zur Unit [Dos](#dos) mit nullterminierten
 Strings (`PChar`) statt `string`, wie in TP 7.0 und Turbo Pascal für
-Windows (seit Etappe 58, auf allen Zielen). Die Routinen rufen die der Unit
-Dos auf und verhalten sich wie diese: Attribute, Ortszeit, Pfade, Suche,
-Umgebung und Laufwerke. Ergebnis-Puffer übergibt der Aufrufer (`Dest`),
-meist als `array[0..fsPathName] of Char`; jede Routine schreibt höchstens
-die jeweilige Länge und `#0`. Fehler stehen in `WinDos.DosError`, einer
+Windows (seit Etappe 58, auf allen Zielen), und die Unit für **lange
+Pfade** (seit Etappe 59): Pfade bis 4095 Bytes, Namen bis 765 Bytes (UTF-8;
+unter Linux höchstens 255 Bytes je Name, unter Windows 255 UTF-16-Zeichen).
+Die Routinen verhalten sich wie die der Unit Dos: Attribute, Ortszeit,
+Pfade, Suche, Umgebung und Laufwerke. Ergebnis-Puffer übergibt der
+Aufrufer (`Dest`), meist als `array[0..fsPathName] of Char`; jede Routine
+schreibt höchstens die jeweilige Länge und `#0`, passt ein Ergebnis nicht,
+ist es leer und `DosError` 3. Fehler stehen in `WinDos.DosError`, einer
 eigenen Variable neben `Dos.DosError`.
+
+Nach `SetCurDir` in ein Verzeichnis mit langem Pfad gelten relative Namen in
+`Assign`, `Reset`, `Rewrite`, `Erase`, `Rename`, `ChDir`, `MkDir`, `RmDir`
+und den Routinen von Dos dort (siehe [Dateien](#dateien)):
+
+```pascal
+uses WinDos;
+var F: Text;
+begin
+  SetCurDir('sehr/tiefes/verzeichnis/…');   { bis 4095 Bytes }
+  Assign(F, 'notiz.txt');
+  Rewrite(F);
+  WriteLn(F, 'Hallo');
+  Close(F)
+end.
+```
 
 ### Konstanten, Typen, Variablen
 
@@ -1855,10 +1897,10 @@ eigenen Variable neben `Dos.DosError`.
 | --- | --- |
 | `faReadOnly = $01`, `faHidden = $02`, `faSysFile = $04`, `faVolumeID = $08`, `faDirectory = $10`, `faArchive = $20`, `faAnyFile = $3F` | Dateiattribute wie `ReadOnly` … `AnyFile` in Dos (wirksam nur `faDirectory` und `faHidden`). |
 | `fmClosed`, `fmInput`, `fmOutput`, `fmInOut` | Dateimodi wie in Dos. |
-| `fsPathName`, `fsDirectory`, `fsFileName`, `fsExtension` | Längen der Puffer ohne `#0`. **Abweichung:** je 255 Bytes (TP: 79, 67, 8, 4). |
+| `fsPathName`, `fsDirectory`, `fsFileName`, `fsExtension` | Längen der Puffer ohne `#0`. **Abweichung:** 4095, 4095, 765 und 765 Bytes (TP: 79, 67, 8, 4; bis Etappe 58 je 255). |
 | `fcExtension = $0001`, `fcFileName = $0002`, `fcDirectory = $0004`, `fcWildcards = $0008` | Ergebnis von `FileSplit`. |
 | `TDateTime = record Year, Month, Day, Hour, Min, Sec: Word end` | wie `DateTime`. |
-| `TSearchRec = record Fill: array[1..21] of Byte; Attr: Byte; Time, Size: LongInt; Name: array[0..fsFileName] of Char end` | Ergebnis von `FindFirst`/`FindNext`; `Fill` ist intern. **Abweichung:** `Name` hat 256 Zeichen (TP: 13), 288 Byte insgesamt. |
+| `TSearchRec = record Fill: array[1..21] of Byte; Attr: Byte; Time, Size: LongInt; Name: array[0..fsFileName] of Char end` | Ergebnis von `FindFirst`/`FindNext`; `Fill` ist intern. **Abweichung:** `Name` hat 766 Zeichen (TP: 13), 800 Byte insgesamt. |
 | `TFileRec`, `TTextRec`, `TTextBuf`, `PTextBuf` | Laufzeit-Records wie `FileRec`, `TextRec` in Dos (`Name` ist ein `string`, keine Treiberzeiger). |
 | `DosError: Integer` | Fehler der letzten Routine, Codes wie in Dos. |
 
@@ -1868,12 +1910,12 @@ eigenen Variable neben `Dos.DosError`.
 | --- | --- |
 | `GetDate`, `GetTime`, `PackTime`, `UnpackTime`, `GetFAttr`, `GetFTime`, `DosVersion` | wie in Dos (`PackTime`/`UnpackTime` mit `TDateTime`). |
 | `DiskFree(Drive: Byte): Int64`, `DiskSize(Drive: Byte): Int64` | wie in Dos. **Abweichung:** `Int64` (TP: `LongInt`). |
-| `FindFirst(Path: PChar; Attr: Word; var F: TSearchRec)`, `FindNext(var F: TSearchRec)` | wie in Dos; am Ende `DosError` 18, 3 bei fehlendem Pfad. |
-| `FileSearch(Dest, Name, List: PChar): PChar` | sucht die Datei `Name` im aktuellen Verzeichnis, dann in den Verzeichnissen aus `List` (getrennt mit `;`); schreibt den gefundenen Pfad oder `''` nach `Dest`, liefert `Dest`. |
-| `FileExpand(Dest, Name: PChar): PChar` | vollständiger Pfad wie `FExpand` nach `Dest`, liefert `Dest`. |
-| `FileSplit(Path, Dir, Name, Ext: PChar): Word` | zerlegt `Path` wie `FSplit`; `Dir`, `Name`, `Ext` dürfen `nil` sein (der Teil wird dann nicht gespeichert). Ergebnis: `fcDirectory`, `fcFileName`, `fcExtension` für jeden nicht leeren Teil, dazu `fcWildcards`, wenn Name oder Endung `*` oder `?` enthalten. **Abweichung:** Die Endung beginnt wie bei `FSplit` am letzten Punkt im Namen (TP: am ersten, `a.b.c` ergibt dort `a` und `.b.c`); nichts wird gekürzt. |
-| `GetCurDir(Dir: PChar; Drive: Byte): PChar` | aktuelles Verzeichnis wie `GetDir` nach `Dir`, liefert `Dir`. Außer unter Windows gilt `Drive` nicht; ein fehlendes Laufwerk ist kein Fehler (TP: `DosError` 15). |
-| `SetCurDir(Dir: PChar)`, `CreateDir(Dir: PChar)`, `RemoveDir(Dir: PChar)` | wie `ChDir`, `MkDir`, `RmDir`, aber Fehler in `DosError` statt als Laufzeitfehler (3 fehlt, 5 gibt es schon bzw. nicht leer; ein fehlendes Verzeichnis bei `CreateDir`/`RemoveDir` unter `wasip1` und Linux 2, TP: 3). |
+| `FindFirst(Path: PChar; Attr: Word; var F: TSearchRec)`, `FindNext(var F: TSearchRec)` | wie in Dos; am Ende `DosError` 18, 3 bei fehlendem Pfad. Anders als Dos liefern sie auch Namen über 255 Bytes. |
+| `FileSearch(Dest, Name, List: PChar): PChar` | sucht die Datei `Name` im aktuellen Verzeichnis, dann in den Verzeichnissen aus `List` (getrennt mit `;`); schreibt den gefundenen Pfad oder `''` nach `Dest`, liefert `Dest`. Über `fsPathName` Bytes: `''` und `DosError` 3. |
+| `FileExpand(Dest, Name: PChar): PChar` | vollständiger Pfad wie `FExpand` nach `Dest`, liefert `Dest`. Über `fsPathName` Bytes: `''` und `DosError` 3. |
+| `FileSplit(Path, Dir, Name, Ext: PChar): Word` | zerlegt `Path` wie `FSplit`; `Dir`, `Name`, `Ext` dürfen `nil` sein (der Teil wird dann nicht gespeichert). Ergebnis: `fcDirectory`, `fcFileName`, `fcExtension` für jeden nicht leeren Teil, dazu `fcWildcards`, wenn Name oder Endung `*` oder `?` enthalten. **Abweichung:** Die Endung beginnt wie bei `FSplit` am letzten Punkt im Namen (TP: am ersten, `a.b.c` ergibt dort `a` und `.b.c`); nichts wird gekürzt: Ist ein Teil länger als seine Konstante (`fsDirectory`, `fsFileName`, `fsExtension`), sind alle Teile leer, das Ergebnis 0 und `DosError` 3. |
+| `GetCurDir(Dir: PChar; Drive: Byte): PChar` | aktuelles Verzeichnis wie `GetDir` nach `Dir` (bis 4095 Bytes), liefert `Dir`. Außer unter Windows gilt `Drive` nicht; ein fehlendes Laufwerk ist kein Fehler (TP: `DosError` 15). |
+| `SetCurDir(Dir: PChar)`, `CreateDir(Dir: PChar)`, `RemoveDir(Dir: PChar)` | wie `ChDir`, `MkDir`, `RmDir` mit Pfaden bis 4095 Bytes, aber Fehler in `DosError` statt als Laufzeitfehler (3 fehlt oder zu lang, 5 gibt es schon bzw. nicht leer; ein fehlendes Verzeichnis bei `CreateDir`/`RemoveDir` unter `wasip1` und Linux 2, TP: 3); ein offener Fehler in `IOResult` hält sie nicht auf. |
 | `GetArgCount: Integer` | wie `ParamCount`. |
 | `GetArgStr(Dest: PChar; Index: Integer; MaxLen: Word): PChar` | Argument `Index` (0 = das Programm wie `ParamStr(0)`) mit höchstens `MaxLen` Bytes nach `Dest`; außerhalb von 0..`GetArgCount` ein leerer String. Liefert `Dest`. |
 | `GetEnvVar(VarName: PChar): PChar` | Zeiger auf den Wert der Umgebungsvariable oder `nil`. Die Werte liegen in einer Kopie der Umgebung, die beim ersten Aufruf auf dem Heap entsteht und bis zum Programmende bleibt (in TP der Umgebungsblock); der Name wird wie bei `GetEnv` zuerst genau, dann ohne Rücksicht auf Groß-/Kleinschreibung gesucht. |

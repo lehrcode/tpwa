@@ -41,7 +41,7 @@ type
   LxPInt64 = ^Int64;
   LxPWord = ^Word;
   LxPByte = ^Byte;
-  LxPath = array[0..256] of Char;   { Pfad mit #0 }
+  LxPath = array[0..4096] of Char;   { Pfad mit #0 (bis 4095 Bytes, Etappe 59) }
   { struct statx des Kernels (256 Byte, auf allen Breiten gleich) }
   LxStatx = array[0..63] of LongInt;
   LxTermios = array[0..15] of LongInt;   { struct termios des Kernels (36 Byte) }
@@ -770,16 +770,14 @@ begin
     VirtualAlloc := Addr
 end;
 
-{ chdir zum Pfad P relativ zur Wurzel, damit Kindprozesse das
+{ chdir zum Pfad P (Len Bytes) relativ zur Wurzel, damit Kindprozesse das
   Verzeichnis erben (ChDir) }
-procedure LxChDir(const P: string);
+procedure LxChDir(P: PChar; Len: Integer);
 var
   Z: LxPath;
-  I: Integer;
 begin
   Z[0] := '/';
-  for I := 1 to Length(P) do
-    Z[I] := P[I];
-  Z[Length(P) + 1] := #0;
+  Move(P^, Z[1], Len);
+  Z[Len + 1] := #0;
   if _Syscall(NrChdir, Cardinal(@Z)) = 0 then;
 end;

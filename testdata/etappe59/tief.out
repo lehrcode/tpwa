@@ -1,0 +1,27 @@
+Tiefe: 1212
+Rewrite: 0
+Append: 0
+gelesen: eins
+gelesen: zwei
+Reset: 0
+Rename: 0
+GetFAttr: 0 0
+GetFTime: 0 TRUE
+WinDos.FindFirst: 0 neu.txt 10
+WinDos.FindNext: 18
+Dos.FindFirst: neu.txt 10
+FileExpand: 1220
+FileExpand ..: 1119
+FSearch: neu.txt
+FExpand (zu lang): [] 3
+MkDir: 0
+ChDir: 0 1218
+GetDir (zu lang): [] 3
+ChDir ..: 0 1212
+RmDir: 0
+Erase: 0
+Reset (geloescht): 2
+zurueck: TRUE
+GetDir: TRUE
+FExpand: 9
+weg: 18

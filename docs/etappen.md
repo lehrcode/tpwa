@@ -7610,6 +7610,124 @@ Formatierungstest.
 **Offen:** `MkDir`/`RmDir` (und damit `CreateDir`/`RemoveDir`) melden ein
 fehlendes Verzeichnis unter `wasip1` und Linux mit 2, DOS mit 3.
 
+## Etappe 59: Lange Pfade und Dateinamen ✅
+
+**Ziel:** Programme können mit den Pfaden und Dateinamen moderner Systeme
+umgehen: unter Linux Namen bis 255 Byte und Pfade bis 4095 Byte, unter
+Windows Namen bis 255 UTF-16-Einheiten (in UTF-8 bis 765 Byte) und Pfade
+über `MAX_PATH` (260) hinaus. Der Weg dahin ist, wie in TP, die Unit
+`WinDos` mit nullterminierten Strings; `System`, `Dos` und alles mit
+`string` bleibt bei 255 Byte je Name bzw. Parameter, schneidet aber nie
+mehr still ab. Dateien in tiefen Verzeichnissen öffnet man nach
+`SetCurDir` mit einem relativen Namen.
+
+**Erledigt (Dez 20, 2026).**
+
+**Ausgangslage** (`749d9fe`): Alle Pfade der Laufzeit waren `string`
+(`HostPath`, `CurDir`, `_DirNext`, unter Windows `TDirEntry.Name`), das
+aktuelle Verzeichnis unter Windows das des Betriebssystems (ohne Opt-in auf
+`MAX_PATH` begrenzt), `WinDos` rief `Dos` auf, `fsPathName` usw. waren 255.
+Lange Verzeichniseinträge und Ergebnisse von `FExpand` wurden gekürzt.
+
+**Entscheidungen (nach Rückfrage, 19. und 20.12.2026):**
+
+- `WinDos` wird die Unit für lange Namen: `fsPathName = fsDirectory = 4095`,
+  `fsFileName = fsExtension = 765`, `TSearchRec.Name` ist
+  `array[0..fsFileName] of Char` (800 statt 288 Byte). `Dos` bleibt bei
+  255 Byte (`PathStr` usw. sind `string`).
+- Keine Änderungen an `Assign` und `Rename`: der Name bleibt ein `string`,
+  `TFileRec`/`TTextRec` bleiben, `Assign(F, P)` mit `PChar` ist weiter
+  Error 67.
+- Langes aktuelles Verzeichnis statt langer Dateinamen: Mit
+  `WinDos.SetCurDir` kommt man in Verzeichnisse bis 4095 Byte; relative
+  Namen in `Assign`, `Rename`, `Erase`, `ChDir`, `MkDir`, `RmDir` und in
+  `Dos` gelten dort. Dateinamen über 255 Byte UTF-8 (nur unter Windows)
+  lassen sich nur finden, nicht öffnen.
+- Kein stilles Abschneiden: Was nicht passt, ist leer mit Fehler 3.
+- Windows ohne Registry-Schalter: lange Pfade bekommen in der Laufzeit das
+  Präfix `\\?\` bzw. `\\?\UNC\`.
+
+**Umsetzung (Laufzeit):** Der Pfadkern arbeitet mit Zeiger und Länge und
+Puffern `_TPathBuf` (4096 Byte); die Zeilen von `rtl/system.pas` bleiben
+gleich (jede geänderte Stelle hat dieselbe Zahl Zeilen, der Rest steht in
+Include-Dateien).
+
+- `rtl/pathintf.inc` (Interface): `_PathMax`, `_NameMax`, `_TPathBuf`,
+  `_TFound` und `_FExpandP`, `_FSearchP`, `_FSplitP`, `_FileAttrP`,
+  `_FindFirstP`/`_FindNextP` (Suche mit Höchstlänge je Name, Zustand im
+  Heap), `_GetDirP`, `_ChDirP`, `_MkDirP`, `_RmDirP` (Ergebnis statt
+  `InOutRes`). Weggefallen: `_FileStat`, `_DirOpen`, `_DirNext`,
+  `_DirClose` (nur Dos nutzte sie).
+- `rtl/pathcore.inc` (vor den Sys-Routinen): `ZLen`, `IsSep`, `_FSplitP`,
+  die Musterprüfung aus Dos (`Matches`, `DosMatches`) und `AttrOf`.
+- `rtl/system.pas`: `NormPathP`/`HostPathP` (wasip1, Linux; `CurDir` ist ein
+  Puffer mit `CurLen`, der Pfad mit `/` davor höchstens 4095 Byte, auch
+  unterwegs beim Auflösen), `OpenPath`, `IoPath`, `_Erase`, `_Rename`,
+  `_ChDir`/`_MkDir`/`_RmDir`/`_GetDir` als Hüllen, `SysOpenP`, `SysStatP`,
+  `SysUnlinkP`, `SysRenameP`, `SysMkDirP`, `SysRmDirP` mit `PChar`,
+  `SysReadDir` mit Namen bis 765 Byte, `FileStatCore`, `DirOpenP`/
+  `DirNextP`/`DirClose`; `IoError` kennt `ENAMETOOLONG` (37 → 3) und 0,
+  `WinErrno` `ERROR_FILENAME_EXCED_RANGE` (206 → 3). Die Parameter von
+  `_ChDir`, `_MkDir`, `_RmDir`, `_Rename` und `_FullPath` sind
+  Wertparameter statt `const` (`@S[1]` auf einen `const`-Parameter ist wie
+  in TP Error 83); der Compiler übergibt beide gleich.
+- `rtl/curdir.inc` (wasip1, Linux): `ChDirCore`, `GetDirCore`; unter
+  Linux zusätzlich `chdir` (`LxChDir` mit `PChar`). `rtl/pathdir.inc`:
+  `FullPathLen`, `_FullPath` (nur noch für `Exec` unter Linux), `_FExpandP`,
+  `_FSearchP`, `_FileAttrP`, die Suche.
+- `rtl/windows/path.inc`: `TWPath` (UTF-16, 4608 Einheiten), `ToW`/`FromW`,
+  `FullW` (vollständiger Pfad über `GetFullPathNameW`, vorher bei einem
+  langen aktuellen Verzeichnis mit diesem verbunden: relativ, `\x` ab
+  seiner Wurzel, `C:x` auf seinem Laufwerk; über 4095 Byte UTF-8 → Fehler
+  3), `HostPathP` (kurze Namen ohne langes Verzeichnis unverändert wie
+  bisher, sonst vollständig), `WPath` (ab 248 Zeichen `\\?\` bzw.
+  `\\?\UNC\` vor dem vollständigen Pfad), `ChDirCore` (bis 258 Zeichen
+  `SetCurrentDirectoryW`, sonst eigenes `CurDir` nach Prüfung mit
+  `GetFileAttributesExW`), `GetDirCore`. `TDirEntry` ist nur so groß wie
+  sein Name.
+- `rtl/linux`: `LxPath` 4097 Byte, `LinuxInit` übernimmt ein aktuelles
+  Verzeichnis bis 4095 Byte.
+- `rtl/dos.pas`: `FExpand`, `FSearch` (`''` und `DosError` 3, wenn das
+  Ergebnis nicht in 255 Byte passt; sonst bleibt `DosError` wie in TP),
+  `FSplit`, `GetFAttr`, `FindFirst`/`FindNext` (Höchstlänge 255) über die
+  Laufzeit; `_PackNs` steht für WinDos im Interface (intern).
+- `rtl/windos.pas`: alles über die Laufzeit statt über `Dos`;
+  `WinDos.DosError` ist damit wirklich unabhängig von `Dos.DosError`.
+  `FileSplit`: Ist ein Teil länger als seine Konstante, sind alle Teile
+  leer, das Ergebnis 0 und `DosError` 3.
+
+**Annahmen:** Unter Windows liefert `GetDir`/`GetCurDir` für das Laufwerk
+des langen aktuellen Verzeichnisses dieses (sonst das des Betriebssystems
+für das Laufwerk). `FindFirst` nimmt bei `C:\*.*` und `\*.*` den Trenner
+in den Ordner (bisher wurde aus `C:\*.*` das aktuelle Verzeichnis von C:).
+
+**Kosten:** Unter Windows wird jedes Programm, das Dateien öffnet, rund
+2,5 KB größer (`size.golden` beider Ziele neu geschrieben); die übrigen
+Programme der Größentests werden 10 Byte kleiner.
+
+**Tests:** `testdata/etappe59` auf allen fünf Zielen mit derselben Ausgabe
+(Längen statt Pfaden): `tief` (12 Verzeichnisse mit 100 Zeichen, darin
+`Rewrite`, `Append`, `Reset`, `Rename`, `GetFAttr`, `GetFTime`,
+`FindFirst` beider Units, `FileExpand`, `FSearch`, `MkDir`/`ChDir`/
+`RmDir` relativ, `GetDir` → `''`/3, `Erase`, zurück auf das kurze
+Verzeichnis; unter Windows über den Pfad `\\wsl.localhost\…` mit
+`\\?\UNC\` geprüft), `grenzen` (`FileExpand` mit 4095 und 4096 Byte,
+`SetCurDir`/`CreateDir`/`FindFirst` mit 4096, `FileSplit` mit langen
+Teilen und zu langem Namen, `FSearch` über 255 Byte, 39 Verzeichnisse
+mit 3939 Byte und Namen, die zusammen über 4095 kommen), `namen` (Name mit
+255 Byte), Fehler `assign_pchar` (67). `testdata/windows/langnamen`
+(beide Windows-Ziele): Name mit 200 × `ä` (400 Byte) unter `TEMP`,
+angelegt mit `CreateFileW` und `FILE_FLAG_DELETE_ON_CLOSE`; `WinDos`
+zeigt ihn, `Dos` überspringt ihn. `etappe58/groesse` und `beide` neu
+(Größen, unabhängiges `DosError`).
+
+**Nicht in dieser Etappe:** `Assign`/`Rename` mit `PChar`/`PWideChar` oder
+Namen über 255 Byte, lange Namen in `string`-Parametern von `ChDir`/
+`MkDir`/`RmDir`/`Erase`, `ParamStr` über 255 Byte (gibt es über
+`GetArgStr`), lange Programmpfade und ein langes Arbeitsverzeichnis für
+`Exec`, ein eigener Fehlercode für „Name zu lang“, `{$MANIFEST}` mit
+`longPathAware` als Vorgabe.
+
 ## Messungen am echten TP 7.0 (Dez 12, 2026)
 
 Vorarbeit für Etappe 49 (Schritt 1 von Abschnitt 2) und Prüfung der

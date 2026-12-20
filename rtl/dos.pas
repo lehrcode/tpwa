@@ -79,6 +79,9 @@ function DosExitCode: LongInt;
 procedure SwapVectors;
 procedure PackTime(var T: DateTime; var P: LongInt);
 procedure UnpackTime(P: LongInt; var T: DateTime);
+{ intern fuer WinDos: Dateizeit (Nanosekunden UTC) als gepackte DOS-Zeit
+  in Ortszeit }
+function _PackNs(Ns: Real): LongInt;
 
 implementation
 
@@ -243,7 +246,7 @@ end;
 { Dateizeit (UTC-Nanosekunden) als gepackte DOS-Zeit in Ortszeit.
   TP-ANNAHME: Zeiten vor 1980 bzw. nach 2107 werden auf die Grenzen des
   DOS-Formats gesetzt. }
-function PackNs(Ns: Real): LongInt;
+function _PackNs(Ns: Real): LongInt;
 var
   Days, H: LongInt;
   T: DateTime;
@@ -264,7 +267,7 @@ begin
     T.Hour := 23; T.Min := 59; T.Sec := 58
   end;
   PackTime(T, P);
-  PackNs := P
+  _PackNs := P
 end;
 
 { ------------------------------------------------------ Umgebung }
@@ -465,103 +468,62 @@ end;
 
 { --------------------------------------------------------- Pfade }
 
-function FExpand(Path: PathStr): PathStr;
+type
+  PPointer = ^Pointer;
+
+{ String aus einem Puffer mit #0 (hoechstens 255 Bytes) }
+function ZStr(var B): string;
+var
+  P: PChar;
+  N: Integer;
 begin
-  FExpand := _FullPath(Path)
+  P := @B;
+  N := 0;
+  while (N < 255) and (P[N] <> #0) do
+    Inc(N);
+  Move(P^, Result[1], N);
+  Result[0] := Chr(N)
+end;
+
+{ Passt das Ergebnis nicht in 255 Bytes, ist es leer und DosError 3
+  (Etappe 59; TP setzt hier kein DosError). }
+function FExpand(Path: PathStr): PathStr;
+var
+  B: array[0..255] of Char;
+begin
+  if _FExpandP(@Path[1], Length(Path), @B, 255) <> 0 then
+    DosError := 3;
+  FExpand := ZStr(B)
 end;
 
 procedure FSplit(Path: PathStr; var Dir: DirStr; var Name: NameStr; var Ext: ExtStr);
 var
-  I, P: Integer;
+  D, N: Integer;
 begin
-  I := _LastSep(Path);
-  Dir := Copy(Path, 1, I);
-  Name := Copy(Path, I + 1, 255);
-  P := Length(Name);
-  while (P > 0) and (Name[P] <> '.') do
-    Dec(P);
-  if P > 0 then
-  begin
-    Ext := Copy(Name, P, 255);
-    Name := Copy(Name, 1, P - 1)
-  end
-  else
-    Ext := ''
+  _FSplitP(@Path[1], Length(Path), D, N);
+  Dir := Copy(Path, 1, D);
+  Name := Copy(Path, D + 1, N);
+  Ext := Copy(Path, D + N + 1, 255)
 end;
 
-function IsFile(const P: string): Boolean;
-var
-  Kind, Size: LongInt;
-  M: Real;
-begin
-  IsFile := (_FileStat(P, Kind, Size, M) = 0) and (Kind = _KindFile)
-end;
-
+{ wie FExpand: ein Ergebnis ueber 255 Bytes ist leer mit DosError 3 }
 function FSearch(Path: PathStr; DirList: string): PathStr;
 var
-  I, J: Integer;
-  D, P: string;
+  B: array[0..255] of Char;
 begin
-  FSearch := '';
-  if IsFile(Path) then
-  begin
-    FSearch := Path;
-    Exit
-  end;
-  I := 1;
-  while I <= Length(DirList) do
-  begin
-    J := I;
-    while (J <= Length(DirList)) and (DirList[J] <> ';') do
-      Inc(J);
-    D := Copy(DirList, I, J - I);
-    I := J + 1;
-    if D = '' then
-      Continue;
-    if (D[Length(D)] = '/') or (D[Length(D)] = '\') then
-      P := D + Path
-    else
-      P := D + '/' + Path;
-    if IsFile(P) then
-    begin
-      FSearch := P;
-      Exit
-    end
-  end
+  if _FSearchP(@Path[1], Length(Path), @DirList[1], Length(DirList), @B, 255) <> 0 then
+    DosError := 3;
+  FSearch := ZStr(B)
 end;
 
 { ------------------------------------------------- Attribute, Zeit }
 
-{ Letzter Teil eines Pfads (nach dem letzten "/" oder "\") }
-function BaseName(const P: string): string;
-begin
-  BaseName := Copy(P, _LastSep(P) + 1, 255)
-end;
-
-function AttrOf(const Name: string; Kind: LongInt): Byte;
-var
-  A: Byte;
-begin
-  A := 0;
-  if Kind = _KindDir then
-    A := Directory;
-  if (Length(Name) > 0) and (Name[1] = '.') then
-    A := A or Hidden;
-  AttrOf := A
-end;
-
 procedure GetFAttr(var F; var Attr: Word);
 var
-  Kind, Size: LongInt;
-  M: Real;
   N: string;
 begin
   N := _FileName(F);
-  DosError := _FileStat(N, Kind, Size, M);
-  if DosError = 0 then
-    Attr := AttrOf(BaseName(_FullPath(N)), Kind)
-  else
-    Attr := 0
+  DosError := _FileAttrP(@N[1], Length(N), Attr)
 end;
 
 procedure GetFTime(var F; var Time: LongInt);
@@ -571,146 +533,38 @@ var
 begin
   DosError := _FileStatF(F, Kind, Size, M);
   if DosError = 0 then
-    Time := PackNs(M)
+    Time := _PackNs(M)
 end;
 
 { ------------------------------------------------------ Suchen }
 
-type
-  PSearch = ^TSearch;
-  TSearch = record
-    Handle: Cardinal;
-    Cookie: Int64;
-    Attr: Word;
-    Pattern: string;
-    Dir: string
-  end;
-  PPSearch = ^PSearch;
-
-{ Meldet, ob Name auf Pattern passt (* und ?), ohne Ruecksicht auf Gross-/
-  Kleinschreibung (wie DOS). ? steht fuer ein Byte. }
-function Matches(const Pattern, Name: string): Boolean;
-var
-  M, N, StarM, StarN: Integer;
+{ Die Suche selbst steht in der Laufzeit (_FindFirstP, Etappe 59); Fill
+  traegt den Zeiger auf ihren Zustand. Eintraege mit Namen ueber 255 Bytes
+  UTF-8 (unter Windows moeglich) ueberspringt Dos; WinDos zeigt sie. }
+procedure Found(var F: _TFound; var S: SearchRec);
 begin
-  M := 1;
-  N := 1;
-  StarM := 0;
-  StarN := 0;
-  while N <= Length(Name) do
-  begin
-    if (M <= Length(Pattern)) and ((Pattern[M] = '?') or (UpCase(Pattern[M]) = UpCase(Name[N]))) then
-    begin
-      Inc(M);
-      Inc(N)
-    end
-    else if (M <= Length(Pattern)) and (Pattern[M] = '*') then
-    begin
-      StarM := M;
-      StarN := N;
-      Inc(M)
-    end
-    else if StarM > 0 then
-    begin
-      M := StarM + 1;
-      Inc(StarN);
-      N := StarN
-    end
-    else
-    begin
-      Matches := False;
-      Exit
-    end
-  end;
-  while (M <= Length(Pattern)) and (Pattern[M] = '*') do
-    Inc(M);
-  Matches := M > Length(Pattern)
-end;
-
-{ TP-ANNAHME: Wie unter DOS passt "*.*" (allgemein ein Muster, das auf ".*"
-  endet) auch auf Namen ohne Punkt. }
-function DosMatches(const Pattern, Name: string): Boolean;
-var
-  L: Integer;
-begin
-  L := Length(Pattern);
-  if Matches(Pattern, Name) then
-    DosMatches := True
-  else if (L >= 2) and (Pattern[L - 1] = '.') and (Pattern[L] = '*') and (Pos('.', Name) = 0) then
-    DosMatches := Matches(Copy(Pattern, 1, L - 2), Name)
-  else
-    DosMatches := False
-end;
-
-function SearchState(var S: SearchRec): PPSearch;
-begin
-  SearchState := PPSearch(@S.Fill)
+  if DosError <> 0 then
+    Exit;
+  S.Attr := F.Attr;
+  S.Time := _PackNs(F.MTime);
+  S.Size := F.Size;
+  S.Name := ZStr(F.Name)
 end;
 
 procedure FindNext(var S: SearchRec);
 var
-  Z: PSearch;
-  Name: string;
-  Kind, Size: LongInt;
-  M: Real;
-  A: Byte;
+  F: _TFound;
 begin
-  Z := SearchState(S)^;
-  DosError := 18;
-  if Z = nil then
-    Exit;
-  while _DirNext(Z^.Handle, Z^.Cookie, Name, Kind) do
-  begin
-    if (Name = '.') or (Name = '..') or not DosMatches(Z^.Pattern, Name) then
-      Continue;
-    if _FileStat(Z^.Dir + '/' + Name, Kind, Size, M) <> 0 then
-      Continue;
-    A := AttrOf(Name, Kind);
-    if (A and Directory <> 0) and (Z^.Attr and Directory = 0) then
-      Continue;
-    if (A and Hidden <> 0) and (Z^.Attr and Hidden = 0) then
-      Continue;
-    S.Attr := A;
-    S.Time := PackNs(M);
-    if Kind = _KindDir then
-      S.Size := 0
-    else
-      S.Size := Size;
-    S.Name := Name;
-    DosError := 0;
-    Exit
-  end;
-  { Ende: Zustand freigeben }
-  _DirClose(Z^.Handle);
-  Dispose(Z);
-  SearchState(S)^ := nil
+  DosError := _FindNextP(PPointer(@S.Fill)^, F);
+  Found(F, S)
 end;
 
 procedure FindFirst(Path: PathStr; Attr: Word; var S: SearchRec);
 var
-  I: Integer;
-  Z: PSearch;
-  H: Cardinal;
-  Dir: string;
+  F: _TFound;
 begin
-  SearchState(S)^ := nil;
-  I := _LastSep(Path);
-  Dir := Copy(Path, 1, I - 1);
-  if (I = 1) then
-    Dir := '/'
-  else if I = 0 then
-    Dir := '.';
-  DosError := _DirOpen(Dir, H);
-  if DosError <> 0 then
-    Exit;
-  New(Z);
-  Z^.Handle := H;
-  Z^.Cookie := 0;
-  Z^.Attr := Attr;
-  Z^.Pattern := Copy(Path, I + 1, 255);
-  Z^.Dir := Dir;
-  SearchState(S)^ := Z;
-  FindNext(S)
+  DosError := _FindFirstP(@Path[1], Length(Path), Attr, 255, PPointer(@S.Fill)^, F);
+  Found(F, S)
 end;
 
 var

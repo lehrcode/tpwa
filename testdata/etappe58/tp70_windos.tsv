@@ -3,9 +3,9 @@
 Konstanten	fCarry fParity fAuxiliary fZero fSign fOverflow	1 4 16 64 128 2048	fehlen	nur mit Intr/MsDos sinnvoll, fehlen wie TRegisters
 Konstanten	fmClosed fmInput fmOutput fmInOut	55216 55217 55218 55219	55216 55217 55218 55219	
 Konstanten	faReadOnly … faAnyFile	1 2 4 8 16 32 63	1 2 4 8 16 32 63	
-Konstanten	fsPathName fsDirectory fsFileName fsExtension	79 67 8 4	255 255 255 255	Abweichung: Längen wie Dos in TPWA
+Konstanten	fsPathName fsDirectory fsFileName fsExtension	79 67 8 4	4095 4095 765 765	Abweichung: lange Pfade (Etappe 59; bis Etappe 58 je 255)
 Konstanten	fcExtension fcFileName fcDirectory fcWildcards	1 2 4 8	1 2 4 8	
-TSearchRec	SizeOf, Fill, Ofs Attr/Time/Size/Name, SizeOf Name, SizeOf Attr	43 21 21 22 26 30 13 1	288 21 21 24 28 32 256 1	Name array[0..255]; Time ausgerichtet
+TSearchRec	SizeOf, Fill, Ofs Attr/Time/Size/Name, SizeOf Name, SizeOf Attr	43 21 21 22 26 30 13 1	800 21 21 24 28 32 766 1	Name array[0..765] (Etappe 59); Time ausgerichtet
 TDateTime	SizeOf, SizeOf Year	12 2	12 2	
 TFileRec	SizeOf, Name, Private, UserData, Ofs Name	128 80 26 16 48	Laufzeit-Record	wie Dos.FileRec (Name ist string)
 TTextRec	SizeOf, Name, TTextBuf, Ofs Name	256 80 128 48	Laufzeit-Record	wie Dos.TextRec

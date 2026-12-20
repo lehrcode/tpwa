@@ -16,6 +16,7 @@ Etappe 55: Ziel `linux64` – ELF, Syscalls, Laufzeit über eine WASI-Schicht.
 Etappe 56: `linux64` – Laufzeitfehler über Signale, `Crt`, `Dos`, Ortszeit.
 Etappe 57: Ziel `linux32` (i386).
 Etappe 58: Unit `WinDos`.
+Etappe 59: Lange Pfade und Dateinamen.
 
 ### Hinzugefügt
 
@@ -43,6 +44,12 @@ Etappe 58: Unit `WinDos`.
   `GetEnvVar`, `FindFirst`/`FindNext` mit `TSearchRec` und die übrigen
   Routinen wie in `Dos`, auf allen Zielen (Längen 255,
   [docs/abweichungen.md](docs/abweichungen.md)).
+- Lange Pfade auf allen Zielen: Pfade bis 4095 Bytes, unter Windows über
+  `MAX_PATH` hinaus ohne Registry-Schalter und Manifest (Präfix `\\?\`).
+  `WinDos` liefert Pfade und Namen ganz (`fsPathName` 4095, `fsFileName`
+  765); mit `WinDos.SetCurDir` in ein tiefes Verzeichnis gelten relative
+  Namen in `Assign`, `Reset`, `Erase`, `Rename`, `ChDir` usw. dort
+  ([docs/language.md](docs/language.md#dateien)).
 - `pascal run -target linux64` bzw. `linux32` startet das Programm unter
   Linux direkt.
 - VS-Code-Erweiterung: Aufgaben `build`, `run` und `check` mit Ziel
@@ -56,7 +63,16 @@ Etappe 58: Unit `WinDos`.
   4 GB (unter Windows weiter bis 2 GB).
 - Die Tests für Linux heißen `linux_test.go`, `linux_pty_test.go` und
   `linux_tz_test.go` und laufen für beide Linux-Ziele.
-
+- **Verhalten geändert:** Was nicht in einen `string` passt, wird nicht mehr
+  still gekürzt: `GetDir` liefert dann `''` mit `IOResult` 3, `FExpand` und
+  `FSearch` `''` mit `DosError` 3; `Dos.FindFirst`/`FindNext` überspringen
+  Namen über 255 Bytes. Ein Pfad über 4095 Bytes ist überall Fehler 3.
+- **Inkompatibel:** `WinDos.TSearchRec` hat 800 statt 288 Byte, die
+  Konstanten `fsPathName` usw. sind 4095 bzw. 765 statt 255.
+  `WinDos.DosError` hängt nicht mehr an `Dos.DosError` (die Routinen von
+  WinDos setzen nur noch ihren eigenen).
+- Unter Windows wird jedes Programm, das Dateien öffnet, rund 2,5 KB größer
+  (Auflösen und Umwandeln langer Pfade).
 ### Behoben
 
 - Eine Unit kann eine Routine ihres Interface implementieren, auch wenn eine

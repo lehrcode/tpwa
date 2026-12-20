@@ -1,0 +1,10 @@
+Dos.FindFirst: 0 255 TRUE 5
+Dos.FindNext: 18
+WinDos.FindFirst: 0 255 TRUE
+WinDos.FindFirst (Name): 0 255
+GetFAttr: 0 0
+FExpand (zu lang): [] 3
+FileExpand: TRUE
+Reset: 0 lang
+Erase: 0
+weg: 18

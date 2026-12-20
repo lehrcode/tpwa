@@ -1,0 +1,6 @@
+SetCurDir: 0
+CreateFileW: TRUE
+WinDos: kurz.txt
+WinDos: 400 Byte, TRUE
+Dos: kurz.txt
+RemoveDir: 0

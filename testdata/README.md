@@ -29,6 +29,11 @@ Ohne `*.out` und damit kein Testfall sind die Laufzeitmessungen in
 echten TP 7.0; `TestErrorCodesTP70` (`fehlercodes_test.go`) vergleicht jeden
 und führt die bewussten Ausnahmen mit Grund. `etappe58/tp70_windos.tsv` hält
 die Messungen der Unit `WinDos` am echten TP 7.0 neben TPWA fest (Etappe 58).
+`etappe59/tief` und `etappe59/grenzen` legen Bäume aus Verzeichnissen mit
+Pfaden über 1200 bzw. fast 4095 Byte an (unter wazero samt dem Pfad des
+Testverzeichnisses, das deshalb nicht viel länger als 100 Zeichen sein
+sollte); `windows/langnamen` legt eine Datei mit 400 Byte langem Namen unter
+`TEMP` an, braucht also NTFS (unter Wine scheitert es).
 `TestCodeSize` (`codesize_test.go`) vergleicht die Größe von `.text` einiger
 Programme unter `win32` mit `etappe33/size.golden`, `TestCodeSizeWin64`
 unter `win64` mit `win64/size.golden` (Etappe 37); größer ist ein Fehler,

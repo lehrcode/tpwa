@@ -1,16 +1,21 @@
-{ Unit WinDos von TPWA (docs/etappen.md, Etappe 58).
+{ Unit WinDos von TPWA (docs/etappen.md, Etappen 58 und 59).
 
   Das Gegenstueck zur Unit Dos mit nullterminierten Strings (PChar) statt
-  string, wie in TP 7.0. Die Routinen rufen die der Unit Dos auf und
-  verhalten sich wie diese (Attribute, Ortszeit, Pfade relativ zur Wurzel
-  unter wasip1, "\" gilt als "/"); WinDos.DosError ist eine eigene
-  Variable, die jede Routine aus Dos.DosError bzw. IOResult setzt.
+  string, wie in TP 7.0, und die Unit fuer lange Pfade: Pfade bis 4095
+  Bytes (UTF-8), Namen bis 765 Bytes (255 UTF-16-Einheiten unter
+  Windows). Die Routinen verhalten sich wie die der Unit Dos (Attribute,
+  Ortszeit, Pfade relativ zur Wurzel unter wasip1, "\" gilt als "/") und
+  gehen ueber dieselben Routinen der Laufzeit (_FindFirstP, _FExpandP
+  usw.); WinDos.DosError ist eine eigene Variable, die jede Routine setzt.
+  Nach SetCurDir in ein Verzeichnis mit langem Pfad gelten relative Namen
+  in Assign, Reset, Erase, Rename, ChDir usw. dort.
 
-  Abweichungen von TP 7.0: fsPathName, fsDirectory, fsFileName und
-  fsExtension sind je 255 (Bytes, UTF-8) statt 79, 67, 8 und 4, und
-  TSearchRec.Name hat 256 Zeichen; die Routinen schreiben nie mehr als
-  die jeweilige Laenge und #0. FileSplit nimmt die Endung wie Dos.FSplit
-  ab dem letzten Punkt im Namen (TP: ab dem ersten). Wie in der Unit Dos
+  Abweichungen von TP 7.0: fsPathName und fsDirectory sind 4095,
+  fsFileName und fsExtension 765 (Bytes, UTF-8) statt 79, 67, 8 und 4;
+  die Routinen schreiben nie mehr als die jeweilige Laenge und #0; passt
+  ein Ergebnis nicht, ist es leer und DosError 3. FileSplit nimmt die
+  Endung wie Dos.FSplit ab dem letzten Punkt im Namen (TP: ab dem
+  ersten). Wie in der Unit Dos
   fehlen SetDate, SetTime, SetFAttr, SetFTime, GetCBreak, SetCBreak,
   GetVerify, SetVerify, Intr, MsDos, GetIntVec, SetIntVec, der Typ
   TRegisters und die Konstanten fCarry ... fOverflow. TFileRec und TTextRec
@@ -35,11 +40,11 @@ const
   fmOutput = _fmOutput;
   fmInOut = _fmInOut;
 
-  { Laengen der Puffer fuer Pfade (ohne #0) }
-  fsPathName = 255;
-  fsDirectory = 255;
-  fsFileName = 255;
-  fsExtension = 255;
+  { Laengen der Puffer fuer Pfade (Bytes ohne #0, Etappe 59) }
+  fsPathName = 4095;
+  fsDirectory = 4095;
+  fsFileName = 765;
+  fsExtension = 765;
 
   { Ergebnis von FileSplit }
   fcExtension = $0001;
@@ -139,92 +144,126 @@ end;
 
 { ------------------------------------------------- Attribute, Suche }
 
+type
+  PPointer = ^Pointer;
+
 procedure GetFAttr(var F; var Attr: Word);
+var
+  N: string;
 begin
-  Dos.GetFAttr(F, Attr);
-  DosError := Dos.DosError
+  N := _FileName(F);
+  DosError := _FileAttrP(@N[1], Length(N), Attr)
 end;
 
 procedure GetFTime(var F; var Time: LongInt);
+var
+  Kind, Size: LongInt;
+  M: Real;
 begin
-  Dos.GetFTime(F, Time);
-  DosError := Dos.DosError
+  DosError := _FileStatF(F, Kind, Size, M);
+  if DosError = 0 then
+    Time := _PackNs(M)
 end;
 
-{ Ergebnis einer Suche der Unit Dos nach F; Fill traegt den Suchzustand }
-procedure FromSearch(var S: Dos.SearchRec; var F: TSearchRec);
+{ Eintrag R der Suche nach F; Fill traegt den Zeiger auf den Suchzustand }
+procedure Found(var R: _TFound; var F: TSearchRec);
 begin
-  Move(S.Fill, F.Fill, SizeOf(F.Fill));
-  DosError := Dos.DosError;
   if DosError <> 0 then
     Exit;
-  F.Attr := S.Attr;
-  F.Time := S.Time;
-  F.Size := S.Size;
-  StrPCopy(F.Name, S.Name)
+  F.Attr := R.Attr;
+  F.Time := _PackNs(R.MTime);
+  F.Size := R.Size;
+  StrCopy(F.Name, R.Name)
 end;
 
 procedure FindFirst(Path: PChar; Attr: Word; var F: TSearchRec);
 var
-  S: Dos.SearchRec;
+  R: _TFound;
 begin
-  Dos.FindFirst(StrPas(Path), Attr, S);
-  FromSearch(S, F)
+  DosError := _FindFirstP(Path, StrLen(Path), Attr, fsFileName, PPointer(@F.Fill)^, R);
+  Found(R, F)
 end;
 
 procedure FindNext(var F: TSearchRec);
 var
-  S: Dos.SearchRec;
+  R: _TFound;
 begin
-  Move(F.Fill, S.Fill, SizeOf(S.Fill));
-  Dos.FindNext(S);
-  FromSearch(S, F)
+  DosError := _FindNextP(PPointer(@F.Fill)^, R);
+  Found(R, F)
 end;
 
 { --------------------------------------------------------- Pfade }
 
-{ Schreibt S nach Dest (hoechstens fsPathName Bytes und #0); nil bleibt nil }
-function Store(Dest: PChar; const S: string): PChar;
-begin
-  if Dest <> nil then
-    StrPCopy(Dest, S);
-  Store := Dest
-end;
-
+{ FileSearch und FileExpand: passt das Ergebnis nicht in fsPathName
+  Bytes, ist es leer und DosError 3; sonst bleibt DosError (wie in TP).
+  Ein Dest von nil bleibt nil. }
 function FileSearch(Dest, Name, List: PChar): PChar;
+var
+  B: _TPathBuf;
 begin
-  FileSearch := Store(Dest, Dos.FSearch(StrPas(Name), StrPas(List)))
+  if _FSearchP(Name, StrLen(Name), List, StrLen(List), B, fsPathName) <> 0 then
+    DosError := 3;
+  if Dest <> nil then
+    StrCopy(Dest, B);
+  FileSearch := Dest
 end;
 
 function FileExpand(Dest, Name: PChar): PChar;
+var
+  B: _TPathBuf;
 begin
-  FileExpand := Store(Dest, Dos.FExpand(StrPas(Name)))
+  if _FExpandP(Name, StrLen(Name), B, fsPathName) <> 0 then
+    DosError := 3;
+  if Dest <> nil then
+    StrCopy(Dest, B);
+  FileExpand := Dest
 end;
 
 { Zerlegt Path wie Dos.FSplit; Dir, Name und Ext duerfen nil sein (der
   Teil wird dann nicht gespeichert). Ergebnis: fcDirectory, fcFileName,
   fcExtension fuer jeden nicht leeren Teil, fcWildcards, wenn Name oder
-  Endung "*" oder "?" enthalten (wie TP 7.0). }
+  Endung "*" oder "?" enthalten (wie TP 7.0). Passt ein Teil nicht in die
+  Laenge seiner Konstante (fsDirectory, fsFileName, fsExtension), sind
+  alle Teile leer, das Ergebnis 0 und DosError 3. }
 function FileSplit(Path, Dir, Name, Ext: PChar): Word;
 var
-  D: DirStr;
-  N: NameStr;
-  E: ExtStr;
+  L, D, N, E, I: Integer;
   R: Word;
+
+  procedure Put(Dest: PChar; From, Count: Integer);
+  begin
+    if Dest = nil then
+      Exit;
+    Move(Path[From], Dest^, Count);
+    Dest[Count] := #0
+  end;
+
 begin
-  Dos.FSplit(StrPas(Path), D, N, E);
+  L := StrLen(Path);
+  _FSplitP(Path, L, D, N);
+  E := L - D - N;
+  if (D > fsDirectory) or (N > fsFileName) or (E > fsExtension) then
+  begin
+    DosError := 3;
+    Put(Dir, 0, 0);
+    Put(Name, 0, 0);
+    Put(Ext, 0, 0);
+    FileSplit := 0;
+    Exit
+  end;
   R := 0;
-  if D <> '' then
+  if D > 0 then
     R := R or fcDirectory;
-  if N <> '' then
+  if N > 0 then
     R := R or fcFileName;
-  if E <> '' then
+  if E > 0 then
     R := R or fcExtension;
-  if (Pos('*', N) > 0) or (Pos('?', N) > 0) or (Pos('*', E) > 0) or (Pos('?', E) > 0) then
-    R := R or fcWildcards;
-  Store(Dir, D);
-  Store(Name, N);
-  Store(Ext, E);
+  for I := D to L - 1 do
+    if (Path[I] = '*') or (Path[I] = '?') then
+      R := R or fcWildcards;
+  Put(Dir, 0, D);
+  Put(Name, D, N);
+  Put(Ext, D + N, E);
   FileSplit := R
 end;
 
@@ -234,37 +273,30 @@ end;
   ausser unter Windows gibt es keine Laufwerke, Drive gilt dort nicht. }
 function GetCurDir(Dir: PChar; Drive: Byte): PChar;
 var
-  S: string;
+  B: _TPathBuf;
 begin
-  GetDir(Drive, S);
-  DosError := 0;
-  GetCurDir := Store(Dir, S)
+  DosError := _GetDirP(Drive, B, fsDirectory);
+  if Dir <> nil then
+    StrCopy(Dir, B);
+  GetCurDir := Dir
 end;
 
 { Die Verzeichnisroutinen melden Fehler in DosError statt als
-  Laufzeitfehler (wie in TP). }
+  Laufzeitfehler (wie in TP); ein offener Fehler in IOResult stoert sie
+  nicht. }
 procedure SetCurDir(Dir: PChar);
 begin
-  {$I-}
-  ChDir(StrPas(Dir));
-  {$I+}
-  DosError := IOResult
+  DosError := _ChDirP(Dir, StrLen(Dir))
 end;
 
 procedure CreateDir(Dir: PChar);
 begin
-  {$I-}
-  MkDir(StrPas(Dir));
-  {$I+}
-  DosError := IOResult
+  DosError := _MkDirP(Dir, StrLen(Dir))
 end;
 
 procedure RemoveDir(Dir: PChar);
 begin
-  {$I-}
-  RmDir(StrPas(Dir));
-  {$I+}
-  DosError := IOResult
+  DosError := _RmDirP(Dir, StrLen(Dir))
 end;
 
 { ------------------------------------------------------ Umgebung }
@@ -285,7 +317,9 @@ begin
     S := ParamStr(Index);
   if Length(S) > MaxLen then
     S := Copy(S, 1, MaxLen);
-  GetArgStr := Store(Dest, S)
+  if Dest <> nil then
+    StrPCopy(Dest, S);
+  GetArgStr := Dest
 end;
 
 { Legt beim ersten Aufruf eine Kopie aller Variablen als NAME=WERT#0 ...
