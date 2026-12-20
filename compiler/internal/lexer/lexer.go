@@ -60,6 +60,7 @@ type Lexer struct {
 	resources []Resource
 	typeMode  bool
 	prev      Kind
+	align     uint8 // größte Ausrichtung von Feldern aus {$A n}/{$ALIGN n} (Etappe 60)
 }
 
 // defaultSwitches sind die Voreinstellungen der Schalter von TP 7.0 (an
@@ -67,8 +68,8 @@ type Lexer struct {
 // immer gelten (Etappe 47), wie die Vorgabe in Delphi; O ist wie in Delphi die Optimierung
 // (Vorgabe an, Etappe 41). Wirkung haben I und V (Etappe 22a) sowie O, D
 // und R (Etappe 41, für das ganze Programm) und T (Etappe 48, je Datei); die
-// übrigen werden nur für {$IFOPT} mitgeführt, {$A-} ändert die Ausrichtung nicht
-// (docs/abweichungen.md).
+// übrigen werden nur für {$IFOPT} mitgeführt. A (Etappe 60) ist die Ausrichtung
+// von Records: A+ heißt {$A8}, A- {$A1} (Lexer.align).
 var defaultSwitches = map[byte]bool{
 	'A': true, 'B': false, 'D': true, 'E': true, 'F': false, 'G': false, 'I': true, 'L': true,
 	'N': false, 'O': true, 'P': true, 'Q': false, 'R': false, 'S': true, 'T': false, 'V': true,
@@ -104,6 +105,7 @@ func New(loader *source.Loader, name string, defines source.Defines) (*Lexer, er
 		defines:  defines.Clone(),
 		switches: map[byte]bool{},
 		prev:     -1,
+		align:    8,
 	}
 	for k, v := range defaultSwitches {
 		l.switches[k] = v
@@ -146,6 +148,12 @@ func (l *Lexer) setSwitch(c byte, on bool, pos source.Pos) error {
 		return source.Errorf(pos, source.ErrSwitchConflict, "{$%c%s} after the program heading", c, plusMinus(on))
 	}
 	l.switches[c] = on
+	if c == 'A' {
+		l.align = 1
+		if on {
+			l.align = 8
+		}
+	}
 	return nil
 }
 
@@ -244,6 +252,7 @@ func (l *Lexer) Next() (Token, error) {
 	}
 	tok.IOChecks = l.switches['I']
 	tok.StrictVarStrings = l.switches['V']
+	tok.Align = l.align
 	l.prev = tok.Kind
 	return tok, nil
 }
@@ -677,6 +686,19 @@ func (l *Lexer) directive(text string, pos source.Pos) error {
 		}
 		if l.hasHeap {
 			l.heapPos = pos
+		}
+	case name == "ALIGN" || len(name) > 1 && name[0] == 'A' && isDigit(name[1]) && arg == "":
+		// {$A1}, {$A2}, {$A4}, {$A8} und {$ALIGN n} wie Delphi (Etappe 60)
+		v := arg
+		if name != "ALIGN" {
+			v = name[1:]
+		}
+		switch v {
+		case "1", "2", "4", "8":
+			l.align = v[0] - '0'
+			l.switches['A'] = l.align > 1
+		default:
+			return bad("{$A} expects 1, 2, 4 or 8")
 		}
 	case name == "APPTYPE":
 		t := strings.ToUpper(arg)

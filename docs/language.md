@@ -676,6 +676,51 @@ end.
   Zugriff außerhalb 0..`High(A)` Laufzeitfehler 201, ohne `{$R+}` prüft wie
   in TP nichts. `{$P}` bleibt ohne Wirkung, offene Arrays gelten immer.
 
+### Ausrichtung von Records: `packed` und `{$A n}`
+
+Felder von Records und Objekten liegen wie bei MSVC und Delphi: jedes Feld
+an einem Vielfachen seiner Ausrichtung, der Record an der seines größten
+Felds, seine Größe aufgerundet darauf. Die Ausrichtung eines Felds ist die
+Größe seines Typs (`Byte` 1, `Word` 2, `LongInt` 4, `Int64`/`Double`/`Comp` 8,
+Zeiger 4 bzw. 8), bei Arrays die des Elements, bei Records die ermittelte;
+`string[n]` hat 1, Mengen haben 4.
+
+- **`{$A1}`, `{$A2}`, `{$A4}`, `{$A8}`** (auch `{$ALIGN 1|2|4|8}`, Delphi)
+  begrenzen die Ausrichtung in danach deklarierten Records und Objekten: ein
+  Feld liegt an `min(Ausrichtung, n)`, der Record an `min(größtes Feld, n)`.
+  Das entspricht `#pragma pack(n)` in C. `{$A+}` ist `{$A8}` (Vorgabe),
+  `{$A-}` ist `{$A1}`. Der Schalter gilt ab der Stelle, an der er steht, bis
+  zum nächsten, je Programm bzw. Unit; maßgeblich ist der Stand beim Wort
+  `record` bzw. `object`. `{$IFOPT A+}` ist wahr, solange `n` größer als 1 ist.
+  Andere Werte sind Error 17.
+- **`packed record`** und **`packed object`** haben keine Füllbytes und die
+  Ausrichtung 1, unabhängig von `{$A}`. `packed array`, `packed set` und
+  `packed file` bleiben wie ohne `packed`.
+- Ein Record behält in einem anderen seine eigene Anordnung; nur seine Lage
+  folgt dem Schalter des äußeren. Varianten beginnen alle an derselben Stelle.
+- Das VMT-Feld eines Objekts liegt wie ein Zeigerfeld.
+
+```pascal
+type
+  TPaar = packed record   { 5 Byte: B @0, L @1 }
+    B: Byte;
+    L: LongInt
+  end;
+{$A2}
+  TKopf = record          { 12 Byte: W @0, L @2, D @6, Z @8 }
+    W: Word;
+    L: LongInt;
+    D: Word;
+    Z: LongInt            { mit $A+ wären es 16 Byte }
+  end;
+{$A+}
+```
+
+Unausgerichtete Felder lesen und schreiben alle Ziele direkt, auch über
+`var`-Parameter, `with`, Zeiger und in typisierten Dateien. TP 7.0 hat
+keine Füllbytes in Records (dort richtet `{$A+}` nur Variablen aus); ein
+Programm, das Records wie TP anordnen will, schreibt `{$A-}` oder `packed`.
+
 ## Objekte
 
 TPWA kennt die objektorientierte Programmierung von Turbo Pascal 7.0: die
@@ -862,8 +907,9 @@ dürfen auch auf typisierten Konstanten aufgerufen werden.
 
 ### Speicherlayout
 
-- Felder wie bei Records mit natürlicher Ausrichtung, die des Vorfahren
-  zuerst; jeder Vorfahr ist ein Präfix seiner Nachfahren.
+- Felder wie bei Records ([Ausrichtung](#ausrichtung-von-records-packed-und-a-n),
+  auch `packed object` und `{$A n}`), die des Vorfahren zuerst; jeder
+  Vorfahr ist ein Präfix seiner Nachfahren.
 - Das VMT-Feld (so groß wie ein Zeiger, Adresse der VMT) liegt hinter den Feldern des
   ersten Typs der Kette, der virtuelle Methoden oder einen Konstruktor
   einführt; Nachfahren hängen ihre Felder dahinter an.
@@ -992,7 +1038,7 @@ einer Liste: `{$I-,R+}`. Die Vorgaben sind die von TP 7.0; abweichend sind
 
 | Schalter | Vorgabe | TP 7.0 | Wirkung in TPWA |
 | --- | --- | --- | --- |
-| `A` | `+` | Ausrichtung auf Wortgrenzen | ohne Wirkung: Records und Arrays sind immer natürlich ausgerichtet |
+| `A` | `+` | Ausrichtung auf Wortgrenzen | Ausrichtung von Records und Objekten: `{$A+}` = `{$A8}`, `{$A-}` = `{$A1}` (gepackt); dazu `{$A1}` … `{$A8}`, siehe [Ausrichtung](#ausrichtung-von-records-packed-und-a-n) |
 | `B` | `-` | vollständige Auswertung boolescher Ausdrücke | ohne Wirkung: Boolesche Ausdrücke werden immer kurzgeschlossen |
 | `D` | `+` | Debug-Informationen | Zeilennummern für Laufzeitfehler; `{$D-}` wirkt wie `-nolines` (Meldung ohne „ at …“), für das ganze Programm |
 | `E` | `+` | 8087-Emulation | ohne Wirkung |
@@ -1084,6 +1130,7 @@ selbst. Konstante Verstöße sind wie ohne `{$R+}` Error 76.
 | `{$M stack}`, `{$M stack,heapmax}`, `{$M stack,heapmin,heapmax}` | Größe des Stapels und Grenzen des Heaps in Byte, dezimal oder mit `$`, nur im Hauptprogramm. Die Form mit zwei Zahlen folgt Free Pascal. `heapmin` ist der Heap, den das Programm beim Start braucht (sonst Laufzeitfehler 203 vor der ersten Anweisung), `heapmax` die Obergrenze. Ungültige Werte: Error 17. |
 | `{$APPTYPE CONSOLE}`, `{$APPTYPE GUI}` | Subsystem der `.exe` wie in Delphi, nur im Hauptprogramm; unter `wasip1` und `linux64` ohne Wirkung. |
 | `{$R datei}`, `{$RESOURCE datei}`, `{$ICON datei}`, `{$MANIFEST datei}` | Ressourcen für die Windows-Ziele (unter `wasip1` und `linux64` übergangen), siehe [Ressourcen](#ressourcen). `{$R+}`/`{$R-}` (auch `{$R +}`) bleibt der Schalter. |
+| `{$A1}`, `{$A2}`, `{$A4}`, `{$A8}`, `{$ALIGN n}` | größte Ausrichtung eines Felds in danach deklarierten Records und Objekten (Delphi), siehe [Ausrichtung](#ausrichtung-von-records-packed-und-a-n); andere Werte: Error 17. |
 | `{$L datei}` | ohne Wirkung (TP linkte damit `.OBJ`-Dateien; `external` ohne Modulname ist Error 902). |
 
 ### Bedingte Übersetzung
@@ -2065,7 +2112,7 @@ mit `File`, `Line`, `Col`, `Code` und `Msg`.
 | 12 | Type identifier expected | auch `OpenString` als Funktionsergebnis, `New(P)` mit einer Variable im Ausdruck |
 | 14 | Invalid file name | in `{$I}`, `{$R}`, `{$ICON}`, `{$MANIFEST}` |
 | 15 | File not found | Programm, Unit, `{$I}`-Datei oder Ressource; die Unit `Windows` unter `wasip1` |
-| 17 | Invalid compiler directive | fehlerhafte Direktive, unbekannter Schalter in `{$IFOPT}`, ungültige Werte in `{$M}` oder `{$APPTYPE}`, Wechsel von `{$T}` im oder nach dem Deklarationsteil |
+| 17 | Invalid compiler directive | fehlerhafte Direktive, unbekannter Schalter in `{$IFOPT}`, ungültige Werte in `{$M}`, `{$A n}` oder `{$APPTYPE}`, Wechsel von `{$T}` im oder nach dem Deklarationsteil |
 | 19 | Undefined type in pointer definition | |
 | 20 | Variable identifier expected | Konstante oder Standardroutine, wo eine Variable stehen muss, auch `@5` und `@WriteLn` |
 | 21 | Error in type | auch `OpenString` außerhalb einer Parameterliste, anonymer Objekttyp |

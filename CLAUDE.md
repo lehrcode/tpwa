@@ -52,7 +52,7 @@ Symbole, Units, Compiler- und Laufzeitfehler); bei Änderungen an Standardroutin
 | Prozedurale Typen | `i32` | 4 Byte (8 Byte in `Layout64`): Index in die Funktionstabelle (Windows: Code-Adresse), 0 = `nil`; Aufruf mit `call_indirect` |
 | `string[n]`/`string` | Adresse | immer 256 Byte (Längenbyte + 255 Bytes UTF-8), beim Zuweisen auf `n` gekürzt |
 | `set of T` | Adresse | immer 32 Byte, Operationen mit `v128` |
-| Records, Arrays | Adresse | natürliche Ausrichtung, Varianten als Union |
+| Records, Arrays | Adresse | natürliche Ausrichtung (Feld an `min(natürlich, n)` mit `{$A n}`/`packed`, Etappe 60), Varianten als Union |
 | Objekte | Adresse | wie Records, Vorfahren als Präfix; VMT-Feld (`i32`) hinter den Feldern des ersten Typs mit `virtual` oder Konstruktor |
 | Dateivariablen | Adresse | Laufzeit-Record |
 
@@ -98,6 +98,9 @@ Symbole, Units, Compiler- und Laufzeitfehler); bei Änderungen an Standardroutin
 - **Etappe 52:** Teilbereichsgrenzen mit `Int64`/`QWord`-Konstanten zählen nach ihrem Wert (`check.subrangeBound`), damit `array[1..SizeOf(Pointer)]` auch in
   `Layout64` geht. Vor `absolute` sind mehrere Namen erlaubt, alle überlagern dieselbe Variable.
 - **Etappe 53:** `Buf + N`, `N + Buf`, `Buf - N` mit null-basierten `Char`-/`WideChar`-Arrays (ganzzahliger Index) ergeben einen `PChar`/`PWideChar` (`checker.charPtrType`).
+- **Etappe 60:** `{$A1|2|4|8}`, `{$ALIGN n}`, `{$A±}` (= 8/1) setzen `Lexer.align`, jedes Token trägt `Token.Align`; der Parser übernimmt es beim Wort `record`/`object`
+  (`ast.RecordType.Align`/`ObjectType.Align`, `packed object` geht). `check.packAlign` (1 bei `packed`) begrenzt in `fieldList`/`objectDecl` die Ausrichtung jedes Felds und des VMT-Felds.
+  Die Codegeneratoren lesen und schreiben unausgerichtet ohne Sonderfall.
 - **Etappe 58:** Im Implementation-Teil einer Unit gehen die Bezeichner ihres Interface den Units aus der uses-Liste der Implementation vor (`types.Scope.Impl`, `Scope.Lookup`), wie in TP 7.0.
 - **Etappe 59 (lange Pfade):** Pfade bis `_PathMax` = 4095 Byte, Namen bis `_NameMax` = 765; der Pfadkern arbeitet mit Zeiger und Länge und `_TPathBuf`
   (`rtl/pathintf.inc` im Interface: `_FindFirstP`, `_FExpandP`, `_ChDirP` …; `pathcore.inc`, `curdir.inc`, `pathdir.inc`, `windows/path.inc`). `CurDir` ist ein Puffer mit `CurLen`;
@@ -139,7 +142,7 @@ Parser-Golden-Tests: `compiler/internal/parser/testdata/*.pas` → `*.ast`, neu 
 Symbol-Golden-Tests der Typprüfung: `compiler/internal/check/testdata/*.pas` → `*.sym`, neu schreiben mit
 `go test ./compiler/internal/check -update`.
 
-## Pipeline (Stand Etappe 59)
+## Pipeline (Stand Etappe 60)
 
 `source` → `lexer` → `parser` (AST) → `check` (Typprüfung, `check.Info`) → `ir.Lower` (CFG; Rümpfe lazy über Arbeitsliste, nur erreichbare) → `analysis.Prune` (erreichbare Funktionen, Etappe 18) →
 `ir.PlacePos` (Stellennummern, mit `analysis.KeepsPos`; nicht bei `NoLines`; `div`/`mod` durch eine Konstante ≠ 0 bzw. ≠ −1 ohne Stelle, Etappe 40; unter win32 und win64 mit `PosOptions.HardwarePC`: `Line.ID`/`Block.PosID` für die Tabelle der Code-Adressen, Etappe 34) → `ir.Simplify` (Kontrollfluss; nicht bei `NoOptimize`, Etappe 33) →

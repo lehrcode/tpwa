@@ -275,10 +275,13 @@ type OpenArrayType struct {
 	Elem TypeExpr
 }
 
-// RecordType ist [packed] record ... end.
+// RecordType ist [packed] record ... end. Align ist die größte Ausrichtung
+// eines Felds nach {$A n} beim Wort record (1, 2, 4, 8; 0 gilt als 8,
+// Etappe 60); packed heißt 1.
 type RecordType struct {
 	Base
 	Packed bool
+	Align  uint8
 	Fields *FieldList
 }
 
@@ -359,6 +362,8 @@ const (
 // Köpfe ohne Block.
 type ObjectType struct {
 	Base
+	Packed  bool  // packed object (Delphi, Etappe 60)
+	Align   uint8 // wie RecordType.Align
 	Parent  *NamedType
 	Fields  []*FieldGroup
 	Methods []*ProcDecl

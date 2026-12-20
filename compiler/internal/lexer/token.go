@@ -244,4 +244,7 @@ type Token struct {
 	IOChecks bool
 	// StrictVarStrings ist der Zustand von {$V+}/{$V-} (Etappe 22a).
 	StrictVarStrings bool
+	// Align ist die größte Ausrichtung von Feldern nach {$A n} (1, 2, 4
+	// oder 8; Etappe 60).
+	Align uint8
 }

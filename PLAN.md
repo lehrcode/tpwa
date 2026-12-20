@@ -387,7 +387,7 @@ festgelegt wurde, gilt weiter, soweit die Abschnitte oben oder
 | 57 | Ziel `linux32` (i386) | unveröffentlicht |
 | 58 | Unit `WinDos` | unveröffentlicht |
 | 59 | Lange Pfade und Dateinamen: `WinDos` ohne 255-Byte-Grenze, langes aktuelles Verzeichnis | unveröffentlicht |
-| 60 | Ausrichtung von Records: `packed record`, `{$A1}`…`{$A8}` | geplant |
+| 60 | Ausrichtung von Records: `packed record`, `{$A1}`…`{$A8}` | unveröffentlicht |
 | 61 | Unit `CommDlg`, Notepad-Demo ohne eigene `external` | geplant |
 
 ### Etappen 23–26: Natives Ziel `win32` (x86-32, PE) ✅
@@ -680,39 +680,9 @@ bestätigen):**
 - **Nur klassische Win32-API** (`comdlg32`, dazu `user32`): keine
   COM-Schnittstellen (deshalb ohne `PrintDlgExW`).
 
-#### Etappe 60: Ausrichtung von Records – `packed record` und `{$A n}`
+#### Etappe 60: Ausrichtung von Records ✅
 
-**Ziel:** Records mit dem Layout der Windows-Header. `commdlg.h` packt
-seine Strukturen unter 32 Bit auf 1 Byte (`pshpack1.h`, nicht unter
-`_WIN64`; z. B. `PRINTDLGW` 66 statt 68 Byte); andere Header packen auf
-2 oder 4 Byte. Heute sind Records immer natürlich ausgerichtet, `{$A-}`
-hat keine Wirkung.
-
-- **`packed record`** (auch `packed object`): Felder ohne Füllbytes,
-  Ausrichtung des Records 1 (Delphi). `packed array` bleibt ohne Wirkung.
-- **`{$A1}`, `{$A2}`, `{$A4}`, `{$A8}`** und lang `{$ALIGN 1|2|4|8}`
-  (Delphi): größte Ausrichtung eines Felds in danach deklarierten Records
-  und Objekten (Feld an `min(natürlich, n)`, Record an
-  `min(größtes Feld, n)`). `{$A+}` = `{$A8}` (Vorgabe, wie heute),
-  `{$A-}` = `{$A1}`. Lokal änderbar wie andere Schalter; `{$IFOPT A+}`
-  meldet weiter, ob `n > 1`.
-- Wirkung nur auf das Layout (Versätze, `SizeOf`, Kopien, typisierte
-  Dateien); unausgerichtete Zugriffe sind auf x86, x86-64 und unter WASM
-  erlaubt (`align`-Hinweis 0 in `load`/`store`).
-- **Abweichung bisher:** Programme mit `{$A-}` bekommen dadurch gepackte
-  Records, wie in TP (dort sind Records immer gepackt). CHANGELOG
-  (**Verhalten geändert**), `docs/abweichungen.md` Zeile `{$A}`.
-
-**Tests:** `testdata/etappe60` (alle Ziele): Versätze und `SizeOf` für
-`packed record`, `{$A1}`…`{$A8}` mit Byte/Word/LongInt/Int64/Double/
-Pointer-Feldern, verschachtelte Records, Arrays aus gepackten Records,
-Varianten, Objekte mit VMT (Zeiger auf die VMT folgt der Ausrichtung),
-Lesen/Schreiben unausgerichteter Felder in allen Typen, `var`-Parameter
-auf unausgerichtete Felder, Kopie und Vergleich, typisierte Datei;
-`check`/`types`-Tests für die Layout-Regeln.
-
-**Fertig, wenn:** die Layouts für alle Ziele den Regeln entsprechen (wie
-MSVC/Delphi bei gleicher Packung) und alle Tests grün sind.
+Erledigt (docs/etappen.md).
 
 #### Etappe 61: Unit `CommDlg`, Notepad ohne eigene `external`
 

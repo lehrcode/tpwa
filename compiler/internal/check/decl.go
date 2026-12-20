@@ -538,7 +538,7 @@ func (c *checker) typeExpr(e ast.TypeExpr) types.Type {
 	case *ast.RecordType:
 		r := &types.Record{Packed: e.Packed}
 		var variant int
-		size, align := c.fieldList(r, e.Fields, 0, &variant, 0)
+		size, align := c.fieldList(r, e.Fields, 0, &variant, 0, packAlign(e.Packed, e.Align))
 		align = max(align, 1)
 		r.SetLayout(types.AlignTo(size, align), align)
 		c.checkSize(e, r.Size())
@@ -660,20 +660,34 @@ func containsFile(t types.Type) bool {
 	return false
 }
 
+// packAlign ist die größte Ausrichtung eines Felds in einem Record oder
+// Objekt (Etappe 60): 1 bei packed, sonst n aus {$A n} (0 gilt als 8).
+func packAlign(packed bool, n uint8) int64 {
+	switch {
+	case packed:
+		return 1
+	case n == 0:
+		return 8
+	}
+	return int64(n)
+}
+
 // fieldList legt die Felder ab Offset off an und liefert Ende und Ausrichtung.
 // Variantenzweige beginnen alle am selben Offset; das Ende ist das Maximum.
-func (c *checker) fieldList(r *types.Record, fl *ast.FieldList, off int64, variant *int, cur int) (int64, int64) {
+// Ein Feld liegt an min(eigene Ausrichtung, pack) wie bei MSVC und Delphi.
+func (c *checker) fieldList(r *types.Record, fl *ast.FieldList, off int64, variant *int, cur int, pack int64) (int64, int64) {
 	align := int64(1)
 	add := func(id *ast.Ident, t types.Type) {
 		if r.Field(id.Name) != nil {
 			c.fail(id.Pos(), source.ErrDuplicateIdent, "%s", id.Text)
 		}
-		off = types.AlignTo(off, t.Align())
+		a := min(t.Align(), pack)
+		off = types.AlignTo(off, a)
 		f := &types.Field{Name: id.Name, Text: id.Text, Type: t, Offset: off, Variant: cur}
 		r.Fields = append(r.Fields, f)
 		c.info.Fields[id] = f
 		off += t.Size()
-		align = max(align, t.Align())
+		align = max(align, a)
 	}
 	for _, g := range fl.Fixed {
 		t := c.typeExpr(g.Type)
@@ -698,7 +712,7 @@ func (c *checker) fieldList(r *types.Record, fl *ast.FieldList, off int64, varia
 				}
 			}
 			*variant++
-			e, a := c.fieldList(r, vc.Fields, start, variant, *variant)
+			e, a := c.fieldList(r, vc.Fields, start, variant, *variant, pack)
 			end = max(end, e)
 			align = max(align, a)
 		}

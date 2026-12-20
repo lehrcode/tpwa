@@ -609,7 +609,7 @@ func (p *parser) typeExpr() ast.TypeExpr {
 	case lexer.Packed:
 		p.next()
 		switch p.tok.Kind {
-		case lexer.Array, lexer.Record, lexer.Set, lexer.File:
+		case lexer.Array, lexer.Record, lexer.Set, lexer.File, lexer.Object:
 		default:
 			p.failHere(source.ErrInType)
 		}
@@ -622,6 +622,8 @@ func (p *parser) typeExpr() ast.TypeExpr {
 		case *ast.SetType:
 			t.Packed, t.At = true, pos
 		case *ast.FileType:
+			t.Packed, t.At = true, pos
+		case *ast.ObjectType:
 			t.Packed, t.At = true, pos
 		}
 		return t
@@ -639,8 +641,9 @@ func (p *parser) typeExpr() ast.TypeExpr {
 		t.Elem = p.typeExpr()
 		return t
 	case lexer.Record:
+		t := &ast.RecordType{Base: ast.At(pos), Align: p.tok.Align}
 		p.next()
-		t := &ast.RecordType{Base: ast.At(pos), Fields: p.fieldList()}
+		t.Fields = p.fieldList()
 		p.expect(lexer.End)
 		return t
 	case lexer.Object:
@@ -717,7 +720,7 @@ func (p *parser) typeExpr() ast.TypeExpr {
 // Felder, dann die Methoden (TP 7). private und public sind
 // Standarddirektiven und nur hier wirksam.
 func (p *parser) objectType() ast.TypeExpr {
-	t := &ast.ObjectType{Base: ast.At(p.tok.Pos)}
+	t := &ast.ObjectType{Base: ast.At(p.tok.Pos), Align: p.tok.Align}
 	p.next()
 	if p.got(lexer.LParen) {
 		if p.tok.Kind != lexer.Ident {

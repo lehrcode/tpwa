@@ -42,6 +42,7 @@ func (c *checker) objectDecl(d *ast.TypeDecl, ot *ast.ObjectType) {
 	obj.SetName(d.Name.Text)
 	c.declare(d.Name, types.NewTypeName(d.Name.Name, d.Name.Text, d.Name.Pos(), obj))
 	off, align := int64(0), int64(1)
+	pack := packAlign(ot.Packed, ot.Align)
 	if ot.Parent != nil {
 		par, ok := c.namedType(ot.Parent, source.ErrUnknownIdent, source.ErrTypeIdentExpected).(*types.Object)
 		if !ok {
@@ -59,12 +60,13 @@ func (c *checker) objectDecl(d *ast.TypeDecl, ot *ast.ObjectType) {
 			if c.objMember(obj, id.Name) {
 				c.fail(id.Pos(), source.ErrDuplicateIdent, "%s", id.Text)
 			}
-			off = types.AlignTo(off, t.Align())
+			a := min(t.Align(), pack)
+			off = types.AlignTo(off, a)
 			f := &types.Field{Name: id.Name, Text: id.Text, Type: t, Offset: off, Private: g.Private, Module: c.module}
 			obj.Fields = append(obj.Fields, f)
 			c.info.Fields[id] = f
 			off += t.Size()
-			align = max(align, t.Align())
+			align = max(align, a)
 		}
 	}
 	needVMT := false
@@ -124,10 +126,12 @@ func (c *checker) objectDecl(d *ast.TypeDecl, ot *ast.ObjectType) {
 	if !obj.HasVMT() && needVMT {
 		// TP-Regel: hinter den Feldern des ersten Typs der Kette mit
 		// virtuellen Methoden oder Konstruktor
-		off = types.AlignTo(off, c.layout.PtrAlign)
+		// das VMT-Feld folgt der Ausrichtung wie ein Zeigerfeld (Etappe 60)
+		a := min(c.layout.PtrAlign, pack)
+		off = types.AlignTo(off, a)
 		obj.VMTOffset = off
 		off += c.layout.PtrSize
-		align = max(align, c.layout.PtrAlign)
+		align = max(align, a)
 	}
 	obj.SetLayout(types.AlignTo(off, align), align)
 	c.checkSize(ot, obj.Size())

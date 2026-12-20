@@ -1,0 +1,51 @@
+(program ausrichtung
+  (type tp
+    (packed-record
+      (field (b) byte)
+      (field (w) word)
+      (field (l) longint)
+      (field (i) int64)
+      (field (s) (set-of char))))
+  (type t1
+    (record-a1
+      (field (b) byte)
+      (field (w) word)
+      (field (l) longint)
+      (field (i) int64)))
+  (type t2
+    (record-a2
+      (field (b) byte)
+      (field (w) word)
+      (field (l) longint)
+      (field (i) int64)))
+  (type tinnen
+    (record-a2
+      (field (b) byte)
+      (case _ byte
+        ((0) (field (l) longint))
+        ((1) (field (d) double) (field (c) byte)))))
+  (type t4
+    (record-a4
+      (field (b) byte)
+      (field (w) word)
+      (field (l) longint)
+      (field (i) int64)
+      (field (innen) tinnen)))
+  (type t8
+    (record
+      (field (b) byte)
+      (field (w) word)
+      (field (l) longint)
+      (field (i) int64)
+      (field (p) tp)))
+  (type to1 (packed-object (field (b) byte) (procedure m virtual)))
+  (type to2 (object-a2 (parent to1) (field (w) longint) (procedure m virtual)))
+  (type to8 (object (parent to2) (field (d) double)))
+  (var (v1) t1)
+  (var (v2) t2)
+  (var (v4) t4)
+  (var (v8) t8)
+  (var (vp) tp)
+  (procedure to1.m (begin (empty)))
+  (procedure to2.m (begin (empty)))
+  (begin (empty)))

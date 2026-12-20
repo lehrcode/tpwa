@@ -1,0 +1,52 @@
+type TP = packed record (size 47, align 1)
+  B: Byte @0
+  W: Word @1
+  L: LongInt @3
+  I: Int64 @7
+  S: set of Char @15
+type T1 = record (size 15, align 1)
+  B: Byte @0
+  W: Word @1
+  L: LongInt @3
+  I: Int64 @7
+type T2 = record (size 16, align 2)
+  B: Byte @0
+  W: Word @2
+  L: LongInt @4
+  I: Int64 @8
+type TInnen = record (size 12, align 2)
+  B: Byte @0
+  L: LongInt @2 [variant 1]
+  D: Double @2 [variant 2]
+  C: Byte @10 [variant 2]
+type T4 = record (size 28, align 4)
+  B: Byte @0
+  W: Word @2
+  L: LongInt @4
+  I: Int64 @8
+  Innen: TInnen @16
+type T8 = record (size 64, align 8)
+  B: Byte @0
+  W: Word @2
+  L: LongInt @4
+  I: Int64 @8
+  P: TP @16
+type TO1 = object (size 5, align 1)
+  B: Byte @0
+  vmt @1 (1 slots)
+  procedure M [virtual 0]
+type TO2 = object(TO1) (size 10, align 2)
+  B: Byte @0
+  W: LongInt @6
+  vmt @1 (1 slots)
+  procedure M [virtual 0]
+type TO8 = object(TO2) (size 24, align 8)
+  B: Byte @0
+  W: LongInt @6
+  D: Double @16
+  vmt @1 (1 slots)
+var V1: T1 (size 15)
+var V2: T2 (size 16)
+var V4: T4 (size 28)
+var V8: T8 (size 64)
+var VP: TP (size 47)

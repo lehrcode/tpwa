@@ -228,6 +228,14 @@ func private(p bool, name string) string {
 	return name
 }
 
+// aligned hängt eine Ausrichtung aus {$A n} an, außer der Vorgabe 8.
+func aligned(n uint8, name string) string {
+	if n == 0 || n == 8 {
+		return name
+	}
+	return name + "-a" + string(rune('0'+n))
+}
+
 func packed(p bool, name string) string {
 	if p {
 		return "packed-" + name
@@ -269,7 +277,7 @@ func typeSx(t TypeExpr) sx {
 	case *OpenArrayType:
 		return l("openarray", typeSx(t.Elem))
 	case *RecordType:
-		return la(packed(t.Packed, "record"), fieldsSx(t.Fields))
+		return la(aligned(t.Align, packed(t.Packed, "record")), fieldsSx(t.Fields))
 	case *SetType:
 		return l(packed(t.Packed, "set-of"), typeSx(t.Elem))
 	case *FileType:
@@ -290,7 +298,7 @@ func typeSx(t TypeExpr) sx {
 		for _, m := range t.Methods {
 			kids = append(kids, declSx(m))
 		}
-		return la("object", kids)
+		return la(aligned(t.Align, packed(t.Packed, "object")), kids)
 	case *ProcType:
 		head := "procedure-type"
 		if t.IsFunc {

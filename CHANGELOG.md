@@ -17,6 +17,7 @@ Etappe 56: `linux64` – Laufzeitfehler über Signale, `Crt`, `Dos`, Ortszeit.
 Etappe 57: Ziel `linux32` (i386).
 Etappe 58: Unit `WinDos`.
 Etappe 59: Lange Pfade und Dateinamen.
+Etappe 60: Ausrichtung von Records – `packed record` und `{$A n}`.
 
 ### Hinzugefügt
 
@@ -50,6 +51,10 @@ Etappe 59: Lange Pfade und Dateinamen.
   765); mit `WinDos.SetCurDir` in ein tiefes Verzeichnis gelten relative
   Namen in `Assign`, `Reset`, `Erase`, `Rename`, `ChDir` usw. dort
   ([docs/language.md](docs/language.md#dateien)).
+- `packed record` und `packed object` (ohne Füllbytes) sowie die Schalter
+  `{$A1}`, `{$A2}`, `{$A4}`, `{$A8}` und `{$ALIGN n}` wie in Delphi: Felder
+  liegen an `min(natürlich, n)`, für Strukturen der Windows-Header mit
+  `#pragma pack` ([docs/language.md](docs/language.md#ausrichtung-von-records-packed-und-a-n)).
 - `pascal run -target linux64` bzw. `linux32` startet das Programm unter
   Linux direkt.
 - VS-Code-Erweiterung: Aufgaben `build`, `run` und `check` mit Ziel
@@ -73,6 +78,11 @@ Etappe 59: Lange Pfade und Dateinamen.
   WinDos setzen nur noch ihren eigenen).
 - Unter Windows wird jedes Programm, das Dateien öffnet, rund 2,5 KB größer
   (Auflösen und Umwandeln langer Pfade).
+- **Verhalten geändert:** `{$A-}` hatte bisher keine Wirkung und gibt jetzt
+  gepackte Records und Objekte (wie in TP 7.0, `{$A1}`). Programme mit
+  `{$A-}` bekommen dadurch andere Versätze und Größen, auch in typisierten
+  Dateien.
+
 ### Behoben
 
 - Eine Unit kann eine Routine ihres Interface implementieren, auch wenn eine

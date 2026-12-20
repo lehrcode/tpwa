@@ -7728,6 +7728,62 @@ Namen über 255 Byte, lange Namen in `string`-Parametern von `ChDir`/
 `Exec`, ein eigener Fehlercode für „Name zu lang“, `{$MANIFEST}` mit
 `longPathAware` als Vorgabe.
 
+## Etappe 60: Ausrichtung von Records – `packed record` und `{$A n}` ✅
+
+**Ziel:** Records mit dem Layout der Windows-Header (`#pragma pack`), als
+Voraussetzung für die Unit `CommDlg` (Etappe 61): `commdlg.h` packt unter
+32 Bit auf 1 Byte, andere Header auf 2 oder 4 Byte.
+
+**Erledigt (Dez 20, 2026).**
+
+**Ausgangslage** (`c6e2e0d`): Records und Objekte waren immer natürlich
+ausgerichtet; `packed` wurde gelesen und nicht beachtet, `{$A-}` nur für
+`{$IFOPT}` mitgeführt.
+
+**Umsetzung:**
+
+- Lexer: `Lexer.align` (Vorgabe 8) wird von `{$A+}`/`{$A-}` (8/1), `{$A1}`,
+  `{$A2}`, `{$A4}`, `{$A8}` und `{$ALIGN n}` gesetzt, andere Werte sind
+  Error 17; `{$A n}` setzt zugleich den Schalter `A` (`n > 1`) für
+  `{$IFOPT}`. Jedes Token trägt den Stand (`Token.Align`), der Parser
+  übernimmt ihn beim Wort `record` bzw. `object` in
+  `ast.RecordType.Align`/`ast.ObjectType.Align`; `packed object` geht jetzt
+  auch (`ObjectType.Packed`). Der AST-Druck zeigt `record-a2` usw.
+- Typprüfung: `check.packAlign` (1 bei `packed`, sonst `n`); `fieldList`
+  und `objectDecl` legen jedes Feld an `min(Ausrichtung, pack)` und richten
+  den Record an `min(größtes Feld, pack)` aus; das VMT-Feld eines Objekts
+  folgt derselben Regel wie ein Zeigerfeld. Verschachtelte Records behalten
+  ihre eigene Ausrichtung, Variantenzweige erben `pack`.
+- Codegeneratoren: nichts zu ändern. WASM-`load`/`store` geben die
+  Ausrichtung nur als Hinweis an (unausgerichtete Zugriffe sind erlaubt),
+  x86 und x86-64 lesen Ganzzahlen und `movsd`/`movss` unausgerichtet;
+  Mengen gehen über `movdqu` bzw. `v128.load` mit Hinweis 0. Gleitkomma mit
+  Speicheroperand (`addsd xmm, m64`) braucht keine Ausrichtung, nur die
+  gepackten SSE-Befehle mit `m128` täten es, und die zeigen nur auf
+  Konstanten in `.rdata`.
+
+**Tests:** `testdata/etappe60` auf allen fünf Zielen, mit und ohne
+`-noopt` gleich: `layout` (Versätze und `SizeOf` für `packed` und `{$A1}`
+… `{$A8}` mit Byte/Word/LongInt/Int64/Double/Pointer, `{$A-}`/`{$A+}`,
+verschachtelt, Arrays aus gepackten Records, Varianten, Strings/Mengen/
+Comp/Single, Objekte mit VMT und Vererbung, `{$IFOPT A+}` bei `{$A1}` und
+`{$A4}`; 64-Bit-Ziele mit `layout.win64.out`), `zugriff` (jedes Feld eines
+`packed record` hinter einem Byte: alle Ganzzahl-, Gleitkomma- und
+Zeigertypen, `string[12]`, Menge, `WideChar`, Aufzählung, `Boolean`,
+`LongBool`, Prozedurvariable, inneres Record; `var`-Parameter, `Inc`/`Dec`,
+Rechnen im Speicher, `Include`, Kopie und Vergleich, Array mit `with`,
+typisierte Datei mit `Seek` und Größe 13 je Satz), `konst` (typisierte
+Konstanten, initialisierte und lokale Variablen), Fehler `falsch_a`
+(`{$A3}`) und `falsch_align` (`{$ALIGN 16}`), beide 17. Golden-Tests
+`check/testdata/ausrichtung.sym` und `parser/testdata/46_ausrichtung.ast`.
+
+**Verhalten geändert:** `{$A-}` gibt jetzt gepackte Records (CHANGELOG,
+`docs/abweichungen.md`).
+
+**Nicht in dieser Etappe:** `{$A16}` und `{$ALIGN ON|OFF}` (Error 17),
+Ausrichtung von Variablen durch `{$A}` (Variablen liegen immer natürlich),
+`packed array` mit Bits wie in Standard-Pascal.
+
 ## Messungen am echten TP 7.0 (Dez 12, 2026)
 
 Vorarbeit für Etappe 49 (Schritt 1 von Abschnitt 2) und Prüfung der
