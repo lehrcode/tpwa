@@ -7780,7 +7780,10 @@ Konstanten, initialisierte und lokale Variablen), Fehler `falsch_a`
 **Verhalten geändert:** `{$A-}` gibt jetzt gepackte Records (CHANGELOG,
 `docs/abweichungen.md`).
 
-**Nicht in dieser Etappe:** `{$A16}` und `{$ALIGN ON|OFF}` (Error 17),
+**Entschieden (20.12.2026):** `{$A16}` und `{$ALIGN ON|OFF}` aus Delphi
+kommen nicht dazu, sie bleiben Error 17.
+
+**Nicht in dieser Etappe:**
 Ausrichtung von Variablen durch `{$A}` (Variablen liegen immer natürlich),
 `packed array` mit Bits wie in Standard-Pascal.
 
