@@ -101,6 +101,8 @@ Symbole, Units, Compiler- und Laufzeitfehler); bei Änderungen an Standardroutin
 - **Etappe 60:** `{$A1|2|4|8}`, `{$ALIGN n}`, `{$A±}` (= 8/1) setzen `Lexer.align`, jedes Token trägt `Token.Align`; der Parser übernimmt es beim Wort `record`/`object`
   (`ast.RecordType.Align`/`ObjectType.Align`, `packed object` geht). `check.packAlign` (1 bei `packed`) begrenzt in `fieldList`/`objectDecl` die Ausrichtung jedes Felds und des VMT-Felds.
   Die Codegeneratoren lesen und schreiben unausgerichtet ohne Sonderfall.
+- **Etappe 61:** Unit `CommDlg` (`rtl/windows/commdlg.pas`, nur Windows-Ziele) mit den Standarddialogen, Records wie im SDK (unter `{$IFDEF WIN32} {$A1}`), Tests
+  `testdata/windows/commdlg_*`; `demos/notepad.pas` ohne eigene `external` (`compiler/etappe61_test.go`).
 - **Etappe 58:** Im Implementation-Teil einer Unit gehen die Bezeichner ihres Interface den Units aus der uses-Liste der Implementation vor (`types.Scope.Impl`, `Scope.Lookup`), wie in TP 7.0.
 - **Etappe 59 (lange Pfade):** Pfade bis `_PathMax` = 4095 Byte, Namen bis `_NameMax` = 765; der Pfadkern arbeitet mit Zeiger und Länge und `_TPathBuf`
   (`rtl/pathintf.inc` im Interface: `_FindFirstP`, `_FExpandP`, `_ChDirP` …; `pathcore.inc`, `curdir.inc`, `pathdir.inc`, `windows/path.inc`). `CurDir` ist ein Puffer mit `CurLen`;
@@ -142,14 +144,14 @@ Parser-Golden-Tests: `compiler/internal/parser/testdata/*.pas` → `*.ast`, neu 
 Symbol-Golden-Tests der Typprüfung: `compiler/internal/check/testdata/*.pas` → `*.sym`, neu schreiben mit
 `go test ./compiler/internal/check -update`.
 
-## Pipeline (Stand Etappe 60)
+## Pipeline (Stand Etappe 61)
 
 `source` → `lexer` → `parser` (AST) → `check` (Typprüfung, `check.Info`) → `ir.Lower` (CFG; Rümpfe lazy über Arbeitsliste, nur erreichbare) → `analysis.Prune` (erreichbare Funktionen, Etappe 18) →
 `ir.PlacePos` (Stellennummern, mit `analysis.KeepsPos`; nicht bei `NoLines`; `div`/`mod` durch eine Konstante ≠ 0 bzw. ≠ −1 ohne Stelle, Etappe 40; unter win32 und win64 mit `PosOptions.HardwarePC`: `Line.ID`/`Block.PosID` für die Tabelle der Code-Adressen, Etappe 34) → `ir.Simplify` (Kontrollfluss; nicht bei `NoOptimize`, Etappe 33) →
 `codegen.Generate` (Ablage, Frames, Static Links; strukturierter Kontrollfluss oder Dispatch-Schleife für
 `goto`, siehe `codegen/dispatch.go`; einen Scheduler gibt es seit Etappe 21 nicht mehr) → `wasm` (Encoder). Die System-Unit
 `rtl/system.pas` (eingebettet über `rtl.FS`) wird immer mitgeprüft und mitübersetzt; sie enthält die gesamte
-Laufzeit in Pascal; `crt.pas`, `dos.pas`, `windos.pas` (Etappe 58, seit Etappe 59 über die Pfadroutinen der Laufzeit und `Strings`), `strings.pas`, `widestrutils.pas` und (Windows-Ziele) `windows/windows.pas` liegen daneben und werden per `uses` gefunden (nach Programmverzeichnis und `-I`). Routinen mit `_` am Anfang ruft der Compiler direkt auf; WASI erreicht die Laufzeit über
+Laufzeit in Pascal; `crt.pas`, `dos.pas`, `windos.pas` (Etappe 58, seit Etappe 59 über die Pfadroutinen der Laufzeit und `Strings`), `strings.pas`, `widestrutils.pas` und (Windows-Ziele) `windows/windows.pas`, `windows/commdlg.pas` liegen daneben und werden per `uses` gefunden (nach Programmverzeichnis und `-I`). Routinen mit `_` am Anfang ruft der Compiler direkt auf; WASI erreicht die Laufzeit über
 eigene `external`-Deklarationen am Anfang des Implementation-Teils (Etappe 17). Echte Intrinsics
 bleiben nur `_MemGrow`, `_MemSize`, `_HeapBase`, `_RunError`, `_GetPos`/`_SetPos` (vorgemerkte Stelle, Etappe 49) und `_Syscall` (nur `linux64`, Etappe 55; für Units der Laufzeit mit `rtl/linux/sysnr.inc`). Neue Laufzeitroutinen ohne Verschieben der Zeilen von
 `system.pas` per `{$I}` auf einer vorhandenen Zeile (`rtl/qword.inc`, `rtl/random.inc`, `rtl/windows/pcpos.inc`, `rtl/linux/*.inc`, die Pfad-Includes aus Etappe 59); geänderte Stellen behalten ihre Zeilenzahl.

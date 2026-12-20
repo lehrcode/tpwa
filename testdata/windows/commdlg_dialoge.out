@@ -1,0 +1,16 @@
+FINDMSGSTRINGW registriert: TRUE
+GetOpenFileNameW: FALSE, Fehler 0, Hooks 1
+GetSaveFileNameW: FALSE, Fehler 0, Hooks 1
+GetOpenFileNameW falsche Groesse: FALSE, TRUE, Hooks 0
+ChooseColorW: FALSE, Fehler 0, Hooks 1
+ChooseColorW falsche Groesse: FALSE, TRUE, Hooks 0
+ChooseFontW: FALSE, Fehler 0, Hooks 1
+ChooseFontW falsche Groesse: FALSE, TRUE, Hooks 0
+PrintDlgW: FALSE, Fehler 0, Hooks 1
+PrintDlgW falsche Groesse: FALSE, TRUE, Hooks 0
+PageSetupDlgW: FALSE, Fehler 0, Hooks 1
+PageSetupDlgW falsche Groesse: FALSE, TRUE, Hooks 0
+FindTextW: Dialog TRUE, Ende TRUE, Fehler 0, Hooks 1, Fenster FALSE
+ReplaceTextW: Dialog TRUE, Ende TRUE, Fehler 0, Hooks 1, Fenster FALSE
+FindTextW falsche Groesse: FALSE, TRUE, Hooks 0
+GetFileTitleW: 0 Datei

@@ -29,7 +29,7 @@ in `[ ]` sind optional.
 [Vordefinierte Symbole](#vordefinierte-symbole),
 [Ressourcen](#ressourcen)) · [Units](#units): [System](#system),
 [Crt](#crt), [Dos](#dos), [WinDos](#windos), [Strings](#strings),
-[WideStrUtils](#widestrutils), [Windows](#windows) ·
+[WideStrUtils](#widestrutils), [Windows](#windows), [CommDlg](#commdlg) ·
 [Fehlermeldungen](#fehlermeldungen) ([Compilerfehler](#compilerfehler),
 [Laufzeitfehler](#laufzeitfehler))
 
@@ -1260,6 +1260,7 @@ unscharf hoch; das Programm rechnet Schrift und Größen beim Start nach
 | [Strings](#strings) | `uses Strings;` | Routinen für nullterminierte Strings (`PChar`) wie in TP 7 |
 | [WideStrUtils](#widestrutils) | `uses WideStrUtils;` | dasselbe für `PWideChar` (UTF-16), Namen mit `W` wie in Delphi |
 | [Windows](#windows) | `uses Windows;` (nur `win32`/`win64`) | Windows-API für Fenster und Nachrichten, Menüs, Schriften, Dateien |
+| [CommDlg](#commdlg) | `uses Windows, CommDlg;` (nur `win32`/`win64`) | Standarddialoge: Datei, Farbe, Schrift, Drucken, Seite, Suchen/Ersetzen |
 
 Eigene Units sucht der Compiler im Verzeichnis des Programms und in den
 `-I`-Pfaden, zuletzt unter den eingebauten; eine eigene `crt.pas` dort
@@ -2070,9 +2071,9 @@ Namen ohne Suffix, keine `…A`), `BOOL = LongBool` (also
 
 | Bereich | Inhalt |
 | --- | --- |
-| Typen | `DWORD`, `UINT` = `LongWord`; zeigergroß (Namen des Windows-SDK): `UINT_PTR`, `ULONG_PTR`, `SIZE_T` = `Cardinal`, `INT_PTR`, `LONG_PTR` = `Integer`; `WPARAM`, `THandle`, `HWND`, `HINST`, `HMODULE`, `HICON`, `HCURSOR`, `HBRUSH`, `HMENU`, `HDC`, `HFONT`, `HGDIOBJ`, `HRSRC`, `HGLOBAL` = `UINT_PTR`; `LPARAM`, `LRESULT` = `LONG_PTR`; `BOOL` = `LongBool`; `ATOM` = `Word`; `TPoint`, `TRect`, `TMsg`, `TWndClassW`, `TWndClassExW`, `TCreateStructW`, `TPaintStruct`, `TLogFontW` (mit `P…`-Zeigertypen; Größen und Ausrichtung wie im SDK, unter `win64` z. B. `TMsg` 48 und `TWndClassExW` 80 Byte); `TWndProc`, `TTimerProc` (`stdcall`) |
-| Fenster | `RegisterClassW`, `RegisterClassExW`, `UnregisterClassW`, `CreateWindowExW`, `DestroyWindow`, `IsWindow`, `IsWindowVisible`, `EnumWindows` (Rückruf `TEnumWindowsProc`), `ShowWindow`, `UpdateWindow`, `MoveWindow`, `SetWindowPos`, `GetClientRect`, `GetWindowRect`, `InvalidateRect`, `SetWindowTextW`, `GetWindowTextW`, `GetWindowTextLengthW`, `EnableWindow`, `SetFocus`, `GetDlgItem`, `GetWindowLongW`, `SetWindowLongW`, `GetWindowLongPtrW`, `SetWindowLongPtrW` (zeigergroß; unter `win32` dieselben Einsprungpunkte wie ohne `Ptr`) |
-| Nachrichten | `GetMessageW`, `PeekMessageW`, `TranslateMessage`, `DispatchMessageW`, `PostMessageW`, `SendMessageW`, `PostQuitMessage`, `DefWindowProcW`, `SetTimer`, `KillTimer` |
+| Typen | `DWORD`, `UINT` = `LongWord`; zeigergroß (Namen des Windows-SDK): `UINT_PTR`, `ULONG_PTR`, `SIZE_T` = `Cardinal`, `INT_PTR`, `LONG_PTR` = `Integer`; `WPARAM`, `THandle`, `HWND`, `HINST`, `HMODULE`, `HICON`, `HCURSOR`, `HBRUSH`, `HMENU`, `HDC`, `HFONT`, `HGDIOBJ`, `HRSRC`, `HGLOBAL` = `UINT_PTR`; `LPARAM`, `LRESULT` = `LONG_PTR`; `BOOL` = `LongBool`; `ATOM` = `Word`; `COLORREF` = `DWORD`; `TPoint`, `TRect`, `TMsg`, `TWndClassW`, `TWndClassExW`, `TCreateStructW`, `TPaintStruct`, `TLogFontW` (mit `P…`-Zeigertypen; Größen und Ausrichtung wie im SDK, unter `win64` z. B. `TMsg` 48 und `TWndClassExW` 80 Byte); `TWndProc`, `TTimerProc` (`stdcall`) |
+| Fenster | `RegisterClassW`, `RegisterClassExW`, `UnregisterClassW`, `CreateWindowExW`, `DestroyWindow`, `IsWindow`, `IsWindowVisible`, `EnumWindows` (Rückruf `TEnumWindowsProc`), `ShowWindow`, `UpdateWindow`, `MoveWindow`, `SetWindowPos`, `GetClientRect`, `GetWindowRect`, `InvalidateRect`, `SetWindowTextW`, `GetWindowTextW`, `GetWindowTextLengthW`, `EnableWindow`, `SetFocus`, `GetParent`, `GetDlgItem`, `GetWindowLongW`, `SetWindowLongW`, `GetWindowLongPtrW`, `SetWindowLongPtrW` (zeigergroß; unter `win32` dieselben Einsprungpunkte wie ohne `Ptr`) |
+| Nachrichten | `GetMessageW`, `PeekMessageW`, `TranslateMessage`, `DispatchMessageW`, `IsDialogMessageW` (Tastatur für nicht-modale Dialoge), `RegisterWindowMessageW`, `PostMessageW`, `SendMessageW`, `PostQuitMessage`, `DefWindowProcW`, `SetTimer`, `KillTimer` |
 | Zeichnen bei `WM_PAINT` | `BeginPaint`, `EndPaint`, `DrawTextW`, `FillRect`, `GetSysColorBrush`; Gerätekontext `GetDC`, `ReleaseDC` |
 | Ressourcen | `LoadIconW`, `LoadImageW` (`IMAGE_*`, `LR_*`), `DestroyIcon`, `LoadStringW`, `FindResourceW`, `LoadResource`, `LockResource`, `SizeofResource`, `RT_*` (siehe [Ressourcen](#ressourcen)) |
 | Sonstiges | `MessageBoxW`, `MessageBeep`, `LoadCursorW`, `GetSystemMetrics`, `GetKeyState`, Menüs (`CreateMenu`, `CreatePopupMenu`, `AppendMenuW`, `SetMenu`, `DrawMenuBar`, `EnableMenuItem`, `CheckMenuItem`), `IsClipboardFormatAvailable` |
@@ -2082,9 +2083,73 @@ Namen ohne Suffix, keine `…A`), `BOOL = LongBool` (also
 | Konstanten | `WM_*`, `WS_*`, `WS_EX_*`, `CS_*`, `CW_USEDEFAULT`, `SW_*`, `SWP_*`, `MB_*`, `ID*`, `IDC_*`, `IDI_*`, `COLOR_*`, `DT_*`, `PM_*`, `GWL_*`, `SM_*`, `VK_*`, `ES_*`, `EM_*`, `EN_*`, `MF_*`, `CF_TEXT`, `CF_UNICODETEXT`, `FW_*`, Zeichensätze und Schriftqualität, `GENERIC_*`, `FILE_SHARE_*`, `CREATE_*`, `OPEN_*`, `FILE_ATTRIBUTE_NORMAL`, `INVALID_HANDLE_VALUE` (= `THandle(-1)`), `CP_ACP`, `CP_UTF8`, `HORZRES`, `VERTRES`, `LOGPIXELSX`, `LOGPIXELSY` |
 
 Beispiele: [demos/fenster.pas](../demos/fenster.pas) (Fenster mit
-Fensterprozedur) und [demos/notepad.pas](../demos/notepad.pas) (Editor;
-deklariert nur die Standarddialoge aus `comdlg32.dll` selbst); beide mit
+Fensterprozedur) und [demos/notepad.pas](../demos/notepad.pas) (Editor mit
+den Standarddialogen aus [CommDlg](#commdlg), ohne eigene `external`); beide mit
 Symbol und Manifest aus `demos/tpwa.ico` und `demos/tpwa.manifest`.
+
+## CommDlg
+
+`uses Windows, CommDlg;` – die Standarddialoge aus `comdlg32.dll` wie in TPW
+und Delphi, nur bei den Zielen `win32` und `win64` (sonst
+`Error 15: File not found (CommDlg.pas)`). Wie die Unit Windows nur die
+`…W`-Varianten mit `PWideChar` und nur die klassische Win32-API: Es fehlt
+`PrintDlgExW`, das COM-Schnittstellen braucht. Records und Feldnamen wie im
+Windows-SDK; unter `win32` sind sie wie in `commdlg.h` auf 1 Byte gepackt
+(`{$A1}`, [Ausrichtung](#ausrichtung-von-records-packed-und-a-n)), unter
+`win64` natürlich ausgerichtet. Die Größen gehören vor dem Aufruf nach
+`lStructSize` (`SizeOf(…)`), sonst meldet `CommDlgExtendedError`
+`CDERR_STRUCTSIZE`.
+
+| Dialog | Routine | Record (Größe `win32`/`win64`) | Hook-Typ |
+| --- | --- | --- | --- |
+| Datei öffnen, speichern | `GetOpenFileNameW`, `GetSaveFileNameW` | `TOpenFileNameW` (88/152, Fassung ab Windows 2000 mit `FlagsEx`) | `TOFNHookProc` |
+| Farbe | `ChooseColorW` | `TChooseColorW` (36/72; `lpCustColors` zeigt auf 16 `COLORREF`) | `TCCHookProc` |
+| Schrift | `ChooseFontW` | `TChooseFontW` (60/104; `lpLogFont` auf ein `TLogFontW`) | `TCFHookProc` |
+| Drucken | `PrintDlgW` | `TPrintDlgW` (66/120) | `TPrintHookProc`, `TSetupHookProc` |
+| Seite einrichten | `PageSetupDlgW` | `TPageSetupDlgW` (84/128) | `TPageSetupHook`, `TPagePaintHook` |
+| Suchen, Ersetzen | `FindTextW`, `ReplaceTextW` (liefern das Fenster des Dialogs) | `TFindReplaceW` (40/80) | `TFRHookProc` |
+
+Dazu `GetFileTitleW` (Name ohne Ordner; ob mit Endung, bestimmt die
+Einstellung des Explorers), `CommDlgExtendedError`, `TDevNames` (Block hinter
+`hDevNames`) und `P…`-Zeiger auf alle Records. Hook-Prozeduren sind
+`function(Wnd: HWND; Msg: UINT; wParam: WPARAM; lParam: LPARAM): UINT_PTR;
+stdcall` auf oberster Ebene und gelten mit dem Flag `…_ENABLEHOOK`.
+
+**Konstanten:** `OFN_*` (auch `OFN_EX_NOPLACESBAR`), `CC_*`, `CF_*` der
+Schriftdialoge (die Formate der Zwischenablage `CF_TEXT`, `CF_UNICODETEXT`
+bleiben in Windows), Schriftarten `…_FONTTYPE`, `WM_CHOOSEFONT_*`, `PD_*`,
+`DN_DEFAULTPRN`, `PSD_*`, `FR_*`, die Fehler `CDERR_*`, `PDERR_*`, `CFERR_*`,
+`FNERR_*`, `FRERR_*`, `CCERR_CHOOSECOLORCODES` und die Namen der
+Nachrichten `FINDMSGSTRINGW`, `HELPMSGSTRINGW`, `FILEOKSTRINGW`,
+`COLOROKSTRINGW`, `SETRGBSTRINGW`, `SHAREVISTRINGW`, `LBSELCHSTRINGW` für
+`RegisterWindowMessageW`.
+
+**Suchen und Ersetzen** sind nicht-modal: `FindTextW` kehrt sofort zurück,
+das `TFindReplaceW` muss leben, solange der Dialog offen ist (global), die
+Meldeschleife reicht Nachrichten mit `IsDialogMessageW` an ihn weiter, und
+jeder Knopf schickt dem Besitzer `hwndOwner` die Nachricht
+`RegisterWindowMessageW(FINDMSGSTRINGW)`; beim Schließen ist
+`FR_DIALOGTERM` gesetzt.
+
+```pascal
+uses Windows, CommDlg;
+var
+  O: TOpenFileNameW;
+  Name: array[0..259] of WideChar;
+begin
+  FillChar(O, SizeOf(O), 0);
+  Name[0] := WideChar(0);
+  O.lStructSize := SizeOf(O);
+  O.lpstrFilter := 'Textdateien'#0'*.txt'#0'Alle Dateien'#0'*.*'#0;
+  O.lpstrFile := Name;
+  O.nMaxFile := 260;
+  O.Flags := OFN_FILEMUSTEXIST or OFN_HIDEREADONLY;
+  if GetOpenFileNameW(O) then
+    WriteLn(WideCharToString(Name))
+  else if CommDlgExtendedError <> 0 then
+    WriteLn('Fehler ', CommDlgExtendedError)
+end.
+```
 
 ## Fehlermeldungen
 
@@ -2111,7 +2176,7 @@ mit `File`, `Line`, `Col`, `Code` und `Msg`.
 | 10 | Unexpected end of file | |
 | 12 | Type identifier expected | auch `OpenString` als Funktionsergebnis, `New(P)` mit einer Variable im Ausdruck |
 | 14 | Invalid file name | in `{$I}`, `{$R}`, `{$ICON}`, `{$MANIFEST}` |
-| 15 | File not found | Programm, Unit, `{$I}`-Datei oder Ressource; die Unit `Windows` unter `wasip1` |
+| 15 | File not found | Programm, Unit, `{$I}`-Datei oder Ressource; die Units `Windows` und `CommDlg` ohne Windows-Ziel |
 | 17 | Invalid compiler directive | fehlerhafte Direktive, unbekannter Schalter in `{$IFOPT}`, ungültige Werte in `{$M}`, `{$A n}` oder `{$APPTYPE}`, Wechsel von `{$T}` im oder nach dem Deklarationsteil |
 | 19 | Undefined type in pointer definition | |
 | 20 | Variable identifier expected | Konstante oder Standardroutine, wo eine Variable stehen muss, auch `@5` und `@WriteLn` |

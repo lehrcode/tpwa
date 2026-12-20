@@ -362,8 +362,8 @@ func compile(ctx context.Context, mainFile string, opts Options, emit bool) (res
 
 // loadUnits sucht und parst alle Units, die von file aus per uses erreichbar
 // sind: zuerst im Verzeichnis des Programms, dann in den IncludePaths, zuletzt
-// unter den eingebetteten Laufzeit-Units (Crt, Dos …; beim Ziel win32 auch
-// rtl/win32/ mit der Unit Windows). Dateinamen sind der
+// unter den eingebetteten Laufzeit-Units (Crt, Dos …; bei den Windows-Zielen
+// auch rtl/windows/ mit den Units Windows und CommDlg). Dateinamen sind der
 // Unit-Name mit .pas; Groß-/Kleinschreibung ist egal.
 func loadUnits(ctx context.Context, file ast.File, loader *source.Loader, dir string, opts Options, res *[]resourceRef) (map[string]*ast.Unit, map[*ast.Unit]bool, error) {
 	units := map[string]*ast.Unit{}

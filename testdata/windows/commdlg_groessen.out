@@ -1,0 +1,42 @@
+TOpenFileNameW: 88
+  nMaxCustFilter: 20
+  nMaxFile: 32
+  lpstrFileTitle: 36
+  nFileOffset: 56
+  lpstrDefExt: 60
+  lpfnHook: 68
+  pvReserved: 76
+  FlagsEx: 84
+TChooseColorW: 36
+  rgbResult: 12
+  lpCustColors: 16
+  lpTemplateName: 32
+TChooseFontW: 60
+  iPointSize: 16
+  lCustData: 28
+  nFontType: 48
+  nSizeMin: 52
+  nSizeMax: 56
+TPrintDlgW: 66
+  Flags: 20
+  nFromPage: 24
+  nCopies: 32
+  hInstance: 34
+  lpfnSetupHook: 46
+  hSetupTemplate: 62
+TPageSetupDlgW: 84
+  ptPaperSize: 20
+  rtMinMargin: 28
+  rtMargin: 44
+  hInstance: 60
+  lpfnPagePaintHook: 72
+  hPageSetupTemplate: 80
+TFindReplaceW: 40
+  Flags: 12
+  wFindWhatLen: 24
+  lCustData: 28
+  lpTemplateName: 36
+TDevNames: 8
+  wDefault: 6
+Zeigertypen: 28
+Hook-Typen: 32

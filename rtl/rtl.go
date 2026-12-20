@@ -7,7 +7,7 @@ import "embed"
 
 // FS enthält die Pascal-Quelltexte der Laufzeit-Units, z. B. "system.pas";
 // unter windows/ die Units, die es nur auf Windows-Zielen gibt (Etappe 28:
-// windows.pas, Etappe 36: auch für win64).
+// windows.pas, Etappe 36: auch für win64, Etappe 61: commdlg.pas).
 //
 //go:embed *.pas *.inc windows/*.pas windows/*.inc linux/*.inc
 var FS embed.FS

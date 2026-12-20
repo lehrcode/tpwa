@@ -18,6 +18,7 @@ Etappe 57: Ziel `linux32` (i386).
 Etappe 58: Unit `WinDos`.
 Etappe 59: Lange Pfade und Dateinamen.
 Etappe 60: Ausrichtung von Records – `packed record` und `{$A n}`.
+Etappe 61: Unit `CommDlg`, Notepad ohne eigene `external`.
 
 ### Hinzugefügt
 
@@ -55,6 +56,15 @@ Etappe 60: Ausrichtung von Records – `packed record` und `{$A n}`.
   `{$A1}`, `{$A2}`, `{$A4}`, `{$A8}` und `{$ALIGN n}` wie in Delphi: Felder
   liegen an `min(natürlich, n)`, für Strukturen der Windows-Header mit
   `#pragma pack` ([docs/language.md](docs/language.md#ausrichtung-von-records-packed-und-a-n)).
+- Unit `CommDlg` für `win32` und `win64`: die Standarddialoge aus
+  `comdlg32.dll` (`GetOpenFileNameW`, `GetSaveFileNameW`, `ChooseColorW`,
+  `ChooseFontW`, `PrintDlgW`, `PageSetupDlgW`, `FindTextW`, `ReplaceTextW`,
+  `GetFileTitleW`, `CommDlgExtendedError`) mit Records, Hook-Typen und
+  Konstanten wie im Windows-SDK ([docs/language.md](docs/language.md#commdlg)).
+  In der Unit `Windows` neu: `COLORREF`, `WM_INITDIALOG`, `GetParent`,
+  `IsDialogMessageW`, `RegisterWindowMessageW`.
+- `demos/notepad.pas` nimmt die Dialoge aus `CommDlg` (ohne eigene
+  `external`) und kann suchen, weitersuchen (F3) und ersetzen.
 - `pascal run -target linux64` bzw. `linux32` startet das Programm unter
   Linux direkt.
 - VS-Code-Erweiterung: Aufgaben `build`, `run` und `check` mit Ziel

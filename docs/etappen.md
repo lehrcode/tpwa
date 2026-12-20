@@ -7787,6 +7787,81 @@ kommen nicht dazu, sie bleiben Error 17.
 Ausrichtung von Variablen durch `{$A}` (Variablen liegen immer natürlich),
 `packed array` mit Bits wie in Standard-Pascal.
 
+## Etappe 61: Unit `CommDlg`, Notepad ohne eigene `external` ✅
+
+**Ziel:** Alle Standarddialoge aus `comdlg32.dll` als Unit `CommDlg` für
+`win32`/`win64` (wie TPW/Delphi); `demos/notepad.pas` deklariert keine
+`external`-Routinen und keine Records der Dialoge mehr selbst.
+
+**Erledigt (Dez 20, 2026).**
+
+**Ausgangslage** (`c4e42f7`): Notepad deklarierte `TOpenFileName`,
+`TChooseFont` und drei Routinen aus `comdlg32` selbst; die Unit `Windows`
+hatte keine Standarddialoge.
+
+**Entscheidungen** (Vorschlag vom 19.12.2026, mit der Freigabe der Etappe
+bestätigt):
+
+- Namen wie die Unit `Windows`: nur die Unicode-Varianten mit `W`
+  (`GetOpenFileNameW`, `TOpenFileNameW`), Texte als `PWideChar`; keine
+  ANSI-Varianten und keine Namen ohne Suffix.
+- Nur klassische Win32-API (`comdlg32`, dazu `user32`): keine
+  COM-Schnittstellen, deshalb ohne `PrintDlgExW`.
+- Unter `wasip1`, `linux32` und `linux64` gibt es die Unit nicht (Error 15
+  wie jede fehlende Unit).
+
+**Umsetzung:**
+
+- `rtl/windows/commdlg.pas` (eingebettet wie `windows.pas`, nur für die
+  Windows-Ziele gefunden): `GetOpenFileNameW`, `GetSaveFileNameW`,
+  `GetFileTitleW`, `ChooseColorW`, `ChooseFontW`, `PrintDlgW`,
+  `PageSetupDlgW`, `FindTextW`, `ReplaceTextW` (liefern `HWND`),
+  `CommDlgExtendedError`; Records `TOpenFileNameW` (Fassung ab Windows 2000
+  mit `pvReserved`, `dwReserved`, `FlagsEx`), `TChooseColorW`,
+  `TChooseFontW` (mit `wReserved` für `___MISSING_ALIGNMENT__`),
+  `TPrintDlgW`, `TPageSetupDlgW`, `TFindReplaceW`, `TDevNames` mit
+  `P…`-Zeigern; Hook-Typen `TOFNHookProc`, `TCCHookProc`, `TCFHookProc`,
+  `TPrintHookProc`, `TSetupHookProc`, `TFRHookProc`, `TPagePaintHook`,
+  `TPageSetupHook` (`stdcall`). Die Records stehen unter
+  `{$IFDEF WIN32} {$A1} {$ENDIF}` wie `pshpack1.h` in `commdlg.h`.
+  Konstanten `OFN_*`, `CC_*`, `CF_*`, `…_FONTTYPE`, `WM_CHOOSEFONT_*`,
+  `PD_*`, `DN_DEFAULTPRN`, `PSD_*`, `FR_*`, Fehler aus `cderr.h`, Namen
+  der Nachrichten (`FINDMSGSTRINGW` usw.) als String-Konstanten, die als
+  `PWideChar` übergeben werden.
+- Unit `Windows`: `COLORREF`, `WM_INITDIALOG`, `GetParent`,
+  `IsDialogMessageW`, `RegisterWindowMessageW`.
+- Notepad: `uses Windows, CommDlg`, eigene Records und Importe entfallen;
+  neu im Menü Bearbeiten Suchen (Strg+F), Weitersuchen (F3) und Ersetzen
+  (Strg+H) mit dem nicht-modalen Dialog, `IsDialogMessageW` in der
+  Meldeschleife und der Nachricht `FINDMSGSTRINGW`; Vergleich ohne
+  Groß-/Kleinschreibung für ASCII und Latin-1, „Ganzes Wort“ ausgeblendet
+  (`FR_HIDEWHOLEWORD`). Der Info-Dialog nennt das Ziel. `demos/fenster.pas`
+  braucht keine Dialoge und bleibt unverändert.
+
+**Kosten:** Notepad wird durch Suchen/Ersetzen rund 3 KB größer
+(`size.golden` beider Ziele neu geschrieben).
+
+**Tests:** `testdata/windows/commdlg_groessen` (beide Windows-Ziele,
+`.win64.out`): Größen und Versätze aller Records gegen die Werte des SDK,
+vorab aus `commdlg.h` nachgerechnet (`OPENFILENAMEW` 88/152,
+`CHOOSECOLORW` 36/72, `CHOOSEFONTW` 60/104, `PRINTDLGW` 66/120,
+`PAGESETUPDLGW` 84/128, `FINDREPLACEW` 40/80). `commdlg_dialoge`: jeder
+Dialog mit einer Hook-Prozedur, die bei `WM_INITDIALOG` `IDCANCEL`
+schickt; erwartet `False` bzw. Fenster, Fehler 0 und genau einen
+Hook-Aufruf, beim nicht-modalen Dialog `FR_DIALOGTERM` an ein unsichtbares
+Besitzerfenster; mit `lStructSize - 2` jeweils `CDERR_STRUCTSIZE` ohne
+Hook; ohne Drucker gelten `PDERR_NODEVICES`/`PDERR_NODEFAULTPRN` als
+Abbruch (auf dem Testrechner mit Drucker liefen beide Druckdialoge bis zum
+Hook). `GetFileTitleW`. `compiler/etappe61_test.go`: Notepad ohne
+`external` (Suche im Quelltext) mit den Importen beider Ziele, `uses
+CommDlg` unter `wasip1`, `linux64`, `linux32` ist Error 15. Die
+VS-Code-Erweiterung prüft auch die Formatierung von `commdlg.pas`.
+
+**Nicht in dieser Etappe:** `PrintDlgExW`, ANSI-Varianten, die
+Benachrichtigungen `CDN_*`/`CDM_*` des Datei-Dialogs und `WM_PSD_*` des
+Seitendialogs, `GlobalLock`/`GlobalFree` für `hDevMode`/`hDevNames` (fehlen
+in der Unit `Windows`).
+
 ## Messungen am echten TP 7.0 (Dez 12, 2026)
 
 Vorarbeit für Etappe 49 (Schritt 1 von Abschnitt 2) und Prüfung der

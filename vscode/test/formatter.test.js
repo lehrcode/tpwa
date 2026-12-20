@@ -117,6 +117,7 @@ test('formatiert alle realen Pascal-Dateien des Repos idempotent und ohne Abweic
     'rtl/widestrutils.pas',
     'rtl/system.pas',
     'rtl/windows/windows.pas',
+    'rtl/windows/commdlg.pas',
     'testdata/etappe22/figuren.pas',
     'testdata/etappe22/geom.pas',
     'testdata/etappe46/namen.pas',

@@ -12,56 +12,23 @@ program Notepad;
 
   Aufbau wie das alte Notepad: ein Fenster mit Menue und einem
   mehrzeiligen EDIT-Steuerelement, das den ganzen Clientbereich fuellt.
-  Datei oeffnen/speichern ueber GetOpenFileNameW/GetSaveFileNameW
-  (comdlg32.dll), Datei-I/O ueber CreateFileW/ReadFile/WriteFile
-  (kernel32.dll), Text UTF-8 <-> UTF-16 ueber MultiByteToWideChar/
-  WideCharToMultiByte (die Strings von TPWA sind auf 255 Byte begrenzt,
-  deshalb Puffer im Heap). Die Fensterprozedur ist ein stdcall-Rueckruf,
-  Texte an die ...W-Funktionen sind PWideChar-Literale bzw. Puffer. Die
-  Windows-API kommt aus der Unit Windows (Etappe 28); nur die
-  Standarddialoge aus comdlg32.dll deklariert das Programm selbst.
+  Datei oeffnen/speichern, Schriftart und Suchen/Ersetzen ueber die
+  Standarddialoge der Unit CommDlg (Etappe 61; Suchen und Ersetzen sind
+  nicht-modal: die Meldeschleife gibt ihre Nachrichten mit
+  IsDialogMessageW weiter, Ergebnisse kommen als Nachricht FINDMSGSTRINGW),
+  Datei-I/O ueber CreateFileW/ReadFile/WriteFile (kernel32.dll), Text
+  UTF-8 <-> UTF-16 ueber MultiByteToWideChar/WideCharToMultiByte (die
+  Strings von TPWA sind auf 255 Byte begrenzt, deshalb Puffer im Heap).
+  Die Fensterprozedur ist ein stdcall-Rueckruf, Texte an die ...W-Funktionen
+  sind PWideChar-Literale bzw. Puffer. Die Windows-API kommt aus den Units
+  Windows (Etappe 28) und CommDlg; das Programm deklariert keine Routinen
+  oder Strukturen der API selbst.
   Symbol (tpwa.ico) und Manifest (tpwa.manifest) kommen als Ressourcen in
   die .exe (Etappe 30): Das Manifest meldet das Programm als DPI-bewusst
   und waehlt die Steuerelemente im Stil der Windows-Version; das Programm
   skaliert Schrift und Fenstergroesse nach den DPI des Bildschirms. }
 
-uses Windows;
-
-
-type
-  { OPENFILENAMEW (comdlg32), 88 Byte; Word-Felder richten sich natuerlich aus }
-  TOpenFileName = record
-    StructSize: DWORD;
-    Owner: HWND;
-    Instance: HINST;
-    Filter, CustomFilter: PWideChar;
-    MaxCustomFilter, FilterIndex: DWORD;
-    FileName: PWideChar;
-    MaxFileName: DWORD;
-    FileTitle: PWideChar;
-    MaxFileTitle: DWORD;
-    InitialDir, Title: PWideChar;
-    Flags: DWORD;
-    FileOffset, FileExtension: Word;
-    DefExt: PWideChar;
-    CustData: LPARAM;
-    Hook, TemplateName, Reserved: Pointer;
-    Reserved2, FlagsEx: DWORD;
-  end;
-  { CHOOSEFONTW (comdlg32), 60 Byte }
-  TChooseFont = record
-    StructSize: DWORD;
-    Owner: HWND;
-    DC: HDC;
-    LogFont: PLogFontW;
-    PointSize, Flags, Colors: DWORD;
-    CustData: LPARAM;
-    Hook, TemplateName: Pointer;
-    Instance: HINST;
-    Style: PWideChar;
-    FontType: Word;
-    SizeMin, SizeMax: LongInt;
-  end;
+uses Windows, CommDlg;
 
 const
   { Menuebefehle und Steuerelement }
@@ -76,24 +43,15 @@ const
   ID_EDIT_PASTE = 1014;
   ID_EDIT_DELETE = 1015;
   ID_EDIT_SELECTALL = 1016;
+  ID_EDIT_FIND = 1017;
+  ID_EDIT_FINDNEXT = 1018;
+  ID_EDIT_REPLACE = 1019;
   ID_FORMAT_WRAP = 1021;
   ID_FORMAT_FONT = 1022;
   ID_HELP_ABOUT = 1031;
   EDIT_ID = 100;
-  { Datei- und Schrift-Dialog (comdlg32) }
-  OFN_HIDEREADONLY = $0004;
-  OFN_OVERWRITEPROMPT = $0002;
-  OFN_PATHMUSTEXIST = $0800;
-  OFN_FILEMUSTEXIST = $1000;
-  CF_SCREENFONTS = $0001;
-  CF_INITTOLOGFONTSTRUCT = $0040;
 
   TextFilter: PWideChar = 'Textdateien (*.txt)'#0'*.txt'#0'Alle Dateien (*.*)'#0'*.*'#0;
-
-{ comdlg32.dll }
-function GetOpenFileNameW(var OFN: TOpenFileName): BOOL; stdcall; external 'comdlg32' name 'GetOpenFileNameW';
-function GetSaveFileNameW(var OFN: TOpenFileName): BOOL; stdcall; external 'comdlg32' name 'GetSaveFileNameW';
-function ChooseFontW(var CF: TChooseFont): BOOL; stdcall; external 'comdlg32' name 'ChooseFontW';
 
 var
   MainWnd, EditWnd: HWND;
@@ -104,6 +62,12 @@ var
   TitleBuf: array[0..319] of WideChar;
   MsgBuf: array[0..399] of WideChar;
   Modified, WordWrap: Boolean;
+  { Suchen und Ersetzen: FR muss leben, solange der Dialog offen ist }
+  FindMsg: UINT;                             { Nachricht FINDMSGSTRINGW }
+  FindDlg: HWND;                             { offener Dialog oder 0 }
+  Replacing: Boolean;                        { FindDlg ist der Ersetzen-Dialog }
+  FR: TFindReplaceW;
+  FindWhat, ReplaceWith: array[0..127] of WideChar;
 
 procedure UpdateTitle;
 var
@@ -129,19 +93,19 @@ end;
 { Oeffnen-/Speichern-Dialog; bei True wird WideName uebernommen }
 function ChooseFileName(Save: Boolean; Title: PWideChar): Boolean;
 var
-  OFN: TOpenFileName;
+  OFN: TOpenFileNameW;
 begin
   ChooseFileName := False;
   WideName[0] := WideChar(0);
   FillChar(OFN, SizeOf(OFN), 0);
-  OFN.StructSize := SizeOf(OFN);
-  OFN.Owner := MainWnd;
-  OFN.Instance := HInstance;
-  OFN.Filter := TextFilter;
-  OFN.FileName := WideName;
-  OFN.MaxFileName := 260;
-  OFN.Title := Title;
-  OFN.DefExt := 'txt';
+  OFN.lStructSize := SizeOf(OFN);
+  OFN.hwndOwner := MainWnd;
+  OFN.hInstance := HInstance;
+  OFN.lpstrFilter := TextFilter;
+  OFN.lpstrFile := WideName;
+  OFN.nMaxFile := 260;
+  OFN.lpstrTitle := Title;
+  OFN.lpstrDefExt := 'txt';
   if Save then
   begin
     OFN.Flags := OFN_HIDEREADONLY or OFN_OVERWRITEPROMPT;
@@ -372,15 +336,15 @@ end;
 { Schriftart ueber ChooseFontW aendern }
 procedure ChooseEditorFont;
 var
-  CF: TChooseFont;
+  CF: TChooseFontW;
   LF: TLogFontW;
   NewFont: HFONT;
 begin
   GetObjectW(Font, SizeOf(LF), @LF);
   FillChar(CF, SizeOf(CF), 0);
-  CF.StructSize := SizeOf(CF);
-  CF.Owner := MainWnd;
-  CF.LogFont := @LF;
+  CF.lStructSize := SizeOf(CF);
+  CF.hwndOwner := MainWnd;
+  CF.lpLogFont := @LF;
   CF.Flags := CF_SCREENFONTS or CF_INITTOLOGFONTSTRUCT;
   if not ChooseFontW(CF) then
     Exit;
@@ -390,6 +354,207 @@ begin
   SendMessageW(EditWnd, WM_SETFONT, NewFont, 1);
   DeleteObject(Font);
   Font := NewFont
+end;
+
+{ ---------------------------------------------------- Suchen/Ersetzen }
+
+{ Grossbuchstabe fuer den Vergleich ohne Gross-/Kleinschreibung (ASCII und
+  Latin-1, genug fuer die Demo) }
+function UpCaseW(C: WideChar): WideChar;
+var
+  N: Word;
+begin
+  N := Ord(C);
+  if (N >= Ord('a')) and (N <= Ord('z')) or (N >= $E0) and (N <= $FE) and (N <> $F7) then
+    N := N - 32;
+  UpCaseW := WideChar(N)
+end;
+
+function SameW(A, B: WideChar; MatchCase: Boolean): Boolean;
+begin
+  if MatchCase then
+    SameW := A = B
+  else
+    SameW := UpCaseW(A) = UpCaseW(B)
+end;
+
+function WideLen(P: PWideChar): LongInt;
+var
+  N: LongInt;
+begin
+  N := 0;
+  while P[N] <> WideChar(0) do
+    Inc(N);
+  WideLen := N
+end;
+
+{ Text des EDIT-Felds als UTF-16 im Heap (Len + 1 Zeichen mit #0) }
+function GetEditText(var Len: LongInt): PWideChar;
+var
+  P: PWideChar;
+begin
+  Len := SendMessageW(EditWnd, WM_GETTEXTLENGTH, 0, 0);
+  GetMem(P, (Len + 1) * 2);
+  SendMessageW(EditWnd, WM_GETTEXT, Len + 1, LPARAM(P));
+  P[Len] := WideChar(0);
+  GetEditText := P
+end;
+
+{ Steht FindWhat im Text an der Stelle At? }
+function MatchAt(Text: PWideChar; Len, At, N: LongInt; MatchCase: Boolean): Boolean;
+var
+  J: LongInt;
+begin
+  MatchAt := False;
+  if (At < 0) or (At + N > Len) then
+    Exit;
+  J := 0;
+  while (J < N) and SameW(Text[At + J], FindWhat[J], MatchCase) do
+    Inc(J);
+  MatchAt := J = N
+end;
+
+{ FindWhat ab der Auswahl suchen (Down: hinter ihr, sonst davor) und
+  markieren; Quiet: ohne Meldung, wenn nichts mehr kommt }
+function FindNext(Down, Quiet: Boolean): Boolean;
+var
+  Text: PWideChar;
+  Len, N, I: LongInt;
+  SelStart, SelEnd: DWORD;
+  MatchCase, Hit: Boolean;
+  Owner: HWND;
+begin
+  FindNext := False;
+  N := WideLen(FindWhat);
+  if N = 0 then
+    Exit;
+  MatchCase := (FR.Flags and FR_MATCHCASE) <> 0;
+  Text := GetEditText(Len);
+  SelStart := 0;
+  SelEnd := 0;
+  SendMessageW(EditWnd, EM_GETSEL, WPARAM(@SelStart), LPARAM(@SelEnd));
+  if Down then
+    I := SelEnd
+  else
+  begin
+    I := LongInt(SelStart) - 1;
+    if I > Len - N then
+      I := Len - N
+  end;
+  Hit := False;
+  while not Hit and (I >= 0) and (I <= Len - N) do
+    if MatchAt(Text, Len, I, N, MatchCase) then
+      Hit := True
+    else if Down then
+      Inc(I)
+    else
+      Dec(I);
+  FreeMem(Text, (Len + 1) * 2);
+  if Hit then
+  begin
+    SendMessageW(EditWnd, EM_SETSEL, I, I + N);
+    SendMessageW(EditWnd, EM_SCROLLCARET, 0, 0);
+    FindNext := True
+  end
+  else if not Quiet then
+  begin
+    Owner := FindDlg;
+    if Owner = 0 then
+      Owner := MainWnd;
+    StringToWideChar('"' + WideCharToString(FindWhat) + '" wurde nicht gefunden.', MsgBuf, 400);
+    MessageBoxW(Owner, MsgBuf, 'TPWA-Notepad', MB_OK or MB_ICONINFORMATION)
+  end
+end;
+
+{ Ist die Auswahl genau FindWhat? }
+function SelectionMatches: Boolean;
+var
+  Text: PWideChar;
+  Len: LongInt;
+  SelStart, SelEnd: DWORD;
+begin
+  SelStart := 0;
+  SelEnd := 0;
+  SendMessageW(EditWnd, EM_GETSEL, WPARAM(@SelStart), LPARAM(@SelEnd));
+  Text := GetEditText(Len);
+  SelectionMatches := (LongInt(SelEnd - SelStart) = WideLen(FindWhat)) and
+    MatchAt(Text, Len, SelStart, WideLen(FindWhat), (FR.Flags and FR_MATCHCASE) <> 0);
+  FreeMem(Text, (Len + 1) * 2)
+end;
+
+{ Ersetzen: die passende Auswahl ersetzen, dann weitersuchen }
+procedure ReplaceOnce;
+begin
+  if SelectionMatches then
+    SendMessageW(EditWnd, EM_REPLACESEL, 1, LPARAM(@ReplaceWith));
+  FindNext(True, False)
+end;
+
+{ Alle ersetzen: vom Anfang an; die Suche geht hinter dem Eingesetzten
+  weiter, also auch dann zu Ende, wenn der Ersatz den Suchtext enthaelt }
+procedure ReplaceAll;
+var
+  Count: LongInt;
+  S: string;
+begin
+  Count := 0;
+  SendMessageW(EditWnd, EM_SETSEL, 0, 0);
+  while FindNext(True, True) do
+  begin
+    SendMessageW(EditWnd, EM_REPLACESEL, 1, LPARAM(@ReplaceWith));
+    Inc(Count)
+  end;
+  Str(Count, S);
+  StringToWideChar(S + ' Stelle(n) ersetzt.', MsgBuf, 400);
+  MessageBoxW(FindDlg, MsgBuf, 'TPWA-Notepad', MB_OK or MB_ICONINFORMATION)
+end;
+
+{ Suchen- bzw. Ersetzen-Dialog oeffnen; ein offener bekommt den Fokus }
+procedure ShowFindDialog(Replace: Boolean);
+var
+  Keep: DWORD;
+begin
+  if FindDlg <> 0 then
+  begin
+    SetFocus(FindDlg);
+    Exit
+  end;
+  Keep := FR.Flags and (FR_MATCHCASE or FR_DOWN);
+  FillChar(FR, SizeOf(FR), 0);
+  FR.lStructSize := SizeOf(FR);
+  FR.hwndOwner := MainWnd;
+  FR.Flags := Keep or FR_HIDEWHOLEWORD;
+  FR.lpstrFindWhat := FindWhat;
+  FR.wFindWhatLen := SizeOf(FindWhat);
+  FR.lpstrReplaceWith := ReplaceWith;
+  FR.wReplaceWithLen := SizeOf(ReplaceWith);
+  Replacing := Replace;
+  if Replace then
+    FindDlg := ReplaceTextW(FR)
+  else
+    FindDlg := FindTextW(FR)
+end;
+
+{ F3: weitersuchen, ohne Suchtext den Dialog oeffnen }
+procedure CmdFindNext;
+begin
+  if FindWhat[0] = WideChar(0) then
+    ShowFindDialog(False)
+  else
+    FindNext(Replacing or ((FR.Flags and FR_DOWN) <> 0), False)
+end;
+
+{ Nachricht FINDMSGSTRINGW vom Suchen- bzw. Ersetzen-Dialog }
+procedure HandleFindMsg;
+begin
+  if (FR.Flags and FR_DIALOGTERM) <> 0 then
+    FindDlg := 0
+  else if (FR.Flags and FR_REPLACEALL) <> 0 then
+    ReplaceAll
+  else if (FR.Flags and FR_REPLACE) <> 0 then
+    ReplaceOnce
+  else if (FR.Flags and FR_FINDNEXT) <> 0 then
+    FindNext(Replacing or ((FR.Flags and FR_DOWN) <> 0), False)
 end;
 
 { Menueeintraege beim Oeffnen des Menues grau/aktiv schalten }
@@ -471,6 +636,10 @@ begin
   AppendMenuW(EditMenu, MF_STRING, ID_EDIT_DELETE, '&Loeschen'#9'Entf');
   AppendMenuW(EditMenu, MF_SEPARATOR, 0, nil);
   AppendMenuW(EditMenu, MF_STRING, ID_EDIT_SELECTALL, '&Alles auswaehlen'#9'Strg+A');
+  AppendMenuW(EditMenu, MF_SEPARATOR, 0, nil);
+  AppendMenuW(EditMenu, MF_STRING, ID_EDIT_FIND, '&Suchen ...'#9'Strg+F');
+  AppendMenuW(EditMenu, MF_STRING, ID_EDIT_FINDNEXT, '&Weitersuchen'#9'F3');
+  AppendMenuW(EditMenu, MF_STRING, ID_EDIT_REPLACE, 'E&rsetzen ...'#9'Strg+H');
   AppendMenuW(Menu, MF_POPUP, EditMenu, '&Bearbeiten');
   FormatMenu := CreatePopupMenu;
   AppendMenuW(FormatMenu, MF_STRING, ID_FORMAT_WRAP, '&Zeilenumbruch');
@@ -486,6 +655,11 @@ end;
 function WindowProc(Wnd: HWND; Msg: UINT; WParam: WPARAM; LParam: LPARAM): LRESULT; stdcall;
 begin
   WindowProc := 0;
+  if (Msg = FindMsg) and (FindMsg <> 0) then
+  begin
+    HandleFindMsg;
+    Exit
+  end;
   case Msg of
     WM_CREATE:
       begin
@@ -525,12 +699,16 @@ begin
           ID_EDIT_PASTE: SendMessageW(EditWnd, WM_PASTE, 0, 0);
           ID_EDIT_DELETE: SendMessageW(EditWnd, WM_CLEAR, 0, 0);
           ID_EDIT_SELECTALL: SendMessageW(EditWnd, EM_SETSEL, 0, -1);
+          ID_EDIT_FIND: ShowFindDialog(False);
+          ID_EDIT_FINDNEXT: CmdFindNext;
+          ID_EDIT_REPLACE: ShowFindDialog(True);
           ID_FORMAT_WRAP: ToggleWrap;
           ID_FORMAT_FONT: ChooseEditorFont;
           ID_HELP_ABOUT:
             MessageBoxW(MainWnd,
               'TPWA-Notepad'#13#10#13#10'Text-Editor in Turbo Pascal,'#13#10
-              + 'uebersetzt mit TPWA fuer das Ziel win32.',
+              + 'uebersetzt mit TPWA fuer das Ziel '
+              {$IFDEF WIN64} + 'win64.' {$ELSE} + 'win32.' {$ENDIF},
               'Info ueber TPWA-Notepad', MB_OK or MB_ICONINFORMATION)
         end;
     WM_CLOSE:
@@ -548,6 +726,8 @@ var
   Msg: TMsg;
   ClassName, Title: array[0..31] of WideChar;
 begin
+  FindMsg := RegisterWindowMessageW(FINDMSGSTRINGW);
+  FR.Flags := FR_DOWN;
   ReadDpi;
   Font := CreateFontW(ScaleY(-12), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET,
     0, 0, 0, 0, 'Consolas');
@@ -581,10 +761,16 @@ begin
       UpdateTitle
     end
   end;
-  { Meldeschleife; Strg+Taste wie die Menuebefehle behandeln }
+  { Meldeschleife; Nachrichten des Suchen-Dialogs gehen an ihn, Strg+Taste
+    und F3 wie die Menuebefehle }
   while GetMessageW(Msg, 0, 0, 0) > 0 do
   begin
-    if (Msg.message = WM_KEYDOWN) and ((GetKeyState(VK_CONTROL) and $8000) <> 0) and
+    if (FindDlg <> 0) and IsDialogMessageW(FindDlg, Msg) then
+      Continue;
+    if (Msg.message = WM_KEYDOWN) and (Msg.wParam = VK_F3) and
+      ((Msg.hwnd = MainWnd) or (Msg.hwnd = EditWnd)) then
+      CmdFindNext
+    else if (Msg.message = WM_KEYDOWN) and ((GetKeyState(VK_CONTROL) and $8000) <> 0) and
       ((Msg.hwnd = MainWnd) or (Msg.hwnd = EditWnd)) then
     begin
       case Msg.wParam of
@@ -595,7 +781,9 @@ begin
         Ord('X'): SendMessageW(EditWnd, WM_CUT, 0, 0);
         Ord('C'): SendMessageW(EditWnd, WM_COPY, 0, 0);
         Ord('V'): SendMessageW(EditWnd, WM_PASTE, 0, 0);
-        Ord('A'): SendMessageW(EditWnd, EM_SETSEL, 0, -1)
+        Ord('A'): SendMessageW(EditWnd, EM_SETSEL, 0, -1);
+        Ord('F'): ShowFindDialog(False);
+        Ord('H'): ShowFindDialog(True)
       else
         begin
           TranslateMessage(Msg);

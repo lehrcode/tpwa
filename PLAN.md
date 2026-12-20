@@ -388,7 +388,7 @@ festgelegt wurde, gilt weiter, soweit die Abschnitte oben oder
 | 58 | Unit `WinDos` | unveröffentlicht |
 | 59 | Lange Pfade und Dateinamen: `WinDos` ohne 255-Byte-Grenze, langes aktuelles Verzeichnis | unveröffentlicht |
 | 60 | Ausrichtung von Records: `packed record`, `{$A1}`…`{$A8}` | unveröffentlicht |
-| 61 | Unit `CommDlg`, Notepad-Demo ohne eigene `external` | geplant |
+| 61 | Unit `CommDlg`, Notepad-Demo ohne eigene `external` | unveröffentlicht |
 
 ### Etappen 23–26: Natives Ziel `win32` (x86-32, PE) ✅
 
@@ -658,80 +658,9 @@ Compiler, ohne Linker und ohne libc.
 
 Erledigt, Entscheidungen und Umsetzung in [docs/etappen.md](docs/etappen.md).
 
-### Etappen 60–61: Ausrichtung von Records und `CommDlg` (Windows)
+### Etappen 60–61: Ausrichtung von Records und `CommDlg` (Windows) ✅
 
-Die Unit `CommDlg` (Standarddialoge aus `comdlg32.dll`, wie TPW/Delphi)
-nur für `win32`/`win64` und als Voraussetzung dafür gepackte Records.
-Unter `wasip1`, `linux32` und `linux64` gibt es die Unit nicht (Error 15
-„File not found“ wie bei jeder fehlenden Unit; Doku).
-
-| Etappe | Inhalt |
-| --- | --- |
-| 60 | Ausrichtung von Records: `packed record`, `{$A1}`/`{$A2}`/`{$A4}`/`{$A8}` (Voraussetzung für `CommDlg`) |
-| 61 | Unit `CommDlg`; Notepad-Demo ohne eigene `external` |
-
-**Gemeinsame Entscheidungen (Vorschlag vom 19.12.2026; vor Etappe 61
-bestätigen):**
-
-- **Namen wie die Unit `Windows`:** nur die Unicode-Varianten mit `W`
-  (`GetOpenFileNameW`, `TOpenFileNameW`), Texte als `PWideChar`; keine
-  ANSI-Varianten. TPW-Programme mit `GetOpenFileName` brauchen also
-  Anpassungen, wie bei der Unit `Windows`.
-- **Nur klassische Win32-API** (`comdlg32`, dazu `user32`): keine
-  COM-Schnittstellen (deshalb ohne `PrintDlgExW`).
-
-#### Etappe 60: Ausrichtung von Records ✅
-
-Erledigt (docs/etappen.md).
-
-#### Etappe 61: Unit `CommDlg`, Notepad ohne eigene `external`
-
-**Ziel:** Alle Standarddialoge aus `comdlg32.dll` als Unit `CommDlg` für
-`win32`/`win64`; `demos/notepad.pas` deklariert danach keine
-`external`-Routinen und keine Records der Dialoge mehr selbst.
-
-- **Routinen** (alle `stdcall`, `external 'comdlg32.dll'`):
-  `GetOpenFileNameW`, `GetSaveFileNameW`, `GetFileTitleW`,
-  `ChooseColorW`, `ChooseFontW`, `PrintDlgW`, `PageSetupDlgW`,
-  `FindTextW`, `ReplaceTextW`, `CommDlgExtendedError`. Nicht:
-  `PrintDlgExW` (braucht das COM-Interface `IPrintDialogCallback`).
-- **Records** mit `P…`-Typen: `TOpenFileNameW` (Größe von Windows 2000 an,
-  mit `pvReserved`, `dwReserved`, `FlagsEx`), `TChooseColorW`,
-  `TChooseFontW`, `TPrintDlgW`, `TPageSetupDlgW`, `TFindReplaceW`;
-  unter `win32` mit `{$A1}` wie `commdlg.h`, unter `win64` natürlich
-  ausgerichtet (über `{$IFDEF WIN32}`). Hook-Typen `TOFNHookProc`,
-  `TCCHookProc`, `TCFHookProc`, `TPrintHookProc`, `TSetupHookProc`,
-  `TFRHookProc`, `TPagePaintHook`, `TPageSetupHook` (`stdcall`).
-- **Konstanten:** `OFN_*` (auch `OFN_EX_NOPLACESBAR`), `CC_*`, `CF_*`,
-  `PD_*`, `PSD_*`, `FR_*`, Fehlercodes `CDERR_*`, `PDERR_*`, `CFERR_*`,
-  `FNERR_*`, `FRERR_*`, Nachrichtennamen `FINDMSGSTRINGW`,
-  `HELPMSGSTRINGW` usw. als `PWideChar`-Konstanten für
-  `RegisterWindowMessageW` (falls nötig in der Unit `Windows` ergänzt).
-  Werte aus `commdlg.h`/`cderr.h`.
-- **Notepad:** `uses Windows, CommDlg`; eigene Records und
-  `external`-Deklarationen entfallen; Suchen/Ersetzen mit
-  `FindTextW`/`ReplaceTextW` als neuer Menüpunkt (zeigt den nicht-modalen
-  Dialog samt `IsDialogMessageW` in der Nachrichtenschleife).
-- `demos/fenster.pas` prüfen, ob es Dialoge braucht; sonst unverändert.
-
-**Tests:**
-- Größen aller Records unter `win32` und `win64` gegen `sizeof` aus dem
-  SDK (MSVC, z. B. `OPENFILENAMEW` 88/152, `PRINTDLGW` 66/120 Byte; alle
-  Werte vor Beginn mit einem kleinen C-Programm bzw. der Doku festhalten)
-  und Versätze ausgewählter Felder.
-- `testdata/windows/commdlg_*.pas` (beide Windows-Ziele, auch Wine): jeder
-  Dialog mit einer Hook-Prozedur, die bei `WM_INITDIALOG` sofort
-  `IDCANCEL` schickt; erwartet: Rückgabe `False` und
-  `CommDlgExtendedError = 0` (eine falsche Größe in `StructSize` ergäbe
-  `CDERR_STRUCTSIZE`), ein absichtlich falscher `StructSize` liefert genau
-  diesen Fehler.
-- Notepad übersetzt auf beiden Zielen ohne `external` im Quelltext
-  (Test durchsucht die Datei).
-
-**Fertig, wenn:** `CommDlg` auf beiden Windows-Zielen alle Dialoge mit
-richtigen Strukturen aufruft, Notepad ohne eigene `external` läuft (von
-Hand: Öffnen, Speichern, Schrift, Suchen/Ersetzen) und alle Tests grün
-sind.
+Erledigt, Entscheidungen und Umsetzung in [docs/etappen.md](docs/etappen.md).
 
 ## Arbeitsregeln für Claude Code
 

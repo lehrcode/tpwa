@@ -38,6 +38,7 @@ type
   HGDIOBJ = UINT_PTR;
   HRSRC = UINT_PTR;
   HGLOBAL = UINT_PTR;
+  COLORREF = DWORD;
 
   PPoint = ^TPoint;
   TPoint = record
@@ -143,6 +144,7 @@ const
   WM_CHAR = $0102;
   WM_SYSKEYDOWN = $0104;
   WM_SYSKEYUP = $0105;
+  WM_INITDIALOG = $0110;
   WM_COMMAND = $0111;
   WM_SYSCOMMAND = $0112;
   WM_TIMER = $0113;
@@ -478,6 +480,7 @@ function GetWindowTextW(Wnd: HWND; Text: PWideChar; MaxCount: LongInt): LongInt;
 function GetWindowTextLengthW(Wnd: HWND): LongInt; stdcall; external 'user32.dll' name 'GetWindowTextLengthW';
 function EnableWindow(Wnd: HWND; Enable: BOOL): BOOL; stdcall; external 'user32.dll' name 'EnableWindow';
 function SetFocus(Wnd: HWND): HWND; stdcall; external 'user32.dll' name 'SetFocus';
+function GetParent(Wnd: HWND): HWND; stdcall; external 'user32.dll' name 'GetParent';
 function GetDlgItem(Dlg: HWND; IDDlgItem: LongInt): HWND; stdcall; external 'user32.dll' name 'GetDlgItem';
 function GetWindowLongW(Wnd: HWND; Index: LongInt): LongInt; stdcall; external 'user32.dll' name 'GetWindowLongW';
 function SetWindowLongW(Wnd: HWND; Index: LongInt; NewLong: LongInt): LongInt; stdcall;
@@ -502,6 +505,9 @@ function PeekMessageW(var Msg: TMsg; Wnd: HWND; FilterMin, FilterMax, RemoveMsg:
   external 'user32.dll' name 'PeekMessageW';
 function TranslateMessage(const Msg: TMsg): BOOL; stdcall; external 'user32.dll' name 'TranslateMessage';
 function DispatchMessageW(const Msg: TMsg): LRESULT; stdcall; external 'user32.dll' name 'DispatchMessageW';
+function IsDialogMessageW(Dlg: HWND; var Msg: TMsg): BOOL; stdcall; external 'user32.dll' name 'IsDialogMessageW';
+function RegisterWindowMessageW(Name: PWideChar): UINT; stdcall;
+  external 'user32.dll' name 'RegisterWindowMessageW';
 function PostMessageW(Wnd: HWND; Msg: UINT; WParam: WPARAM; LParam: LPARAM): BOOL; stdcall;
   external 'user32.dll' name 'PostMessageW';
 function SendMessageW(Wnd: HWND; Msg: UINT; WParam: WPARAM; LParam: LPARAM): LRESULT; stdcall;
